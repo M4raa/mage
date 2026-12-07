@@ -50,7 +50,7 @@ export const EMPTY_NOTIFICATIONS: NotificationsState = { toasts: [], history: []
 
 // Tres a la vez, como VS Code: mas tapan el trabajo.
 export const MAX_VISIBLE_TOASTS = 3;
-// ponytail: tope fijo de la cola; al pasarlo se va el no-error mas antiguo (sigue en el centro).
+// Tope fijo de la cola; al pasarlo se va el no-error más antiguo (sigue en el centro).
 export const MAX_QUEUED_TOASTS = 20;
 // Lo que guarda el centro de notificaciones (en memoria, por ventana).
 export const MAX_HISTORY = 20;

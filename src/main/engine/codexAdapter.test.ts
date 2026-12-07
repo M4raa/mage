@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { EMPTY_ALWAYS_RULES, editFolderRuleOf, type AlwaysRules } from '@shared/alwaysRules';
 import { UserFacingError } from '@shared/i18n/localizedText';
 import { resolveServerConfig } from '../config/mcpResolved';
-import { CODEX_API_KEY_ENV, CodexAdapter } from './codexAdapter';
+import { CODEX_API_KEY_ENV, CodexAdapter, codexModelProviderFor, type CodexAdapterDeps } from './codexAdapter';
 import type { LaunchParams } from './providerAdapter';
 
 // Fixtures generados por `node spike/codex-spike.mjs --app-server` (codex-cli 0.144.4, sin cuenta,
@@ -206,7 +207,7 @@ describe('CodexAdapter: arranque (codex app-server, sin verificar)', () => {
     });
   });
 
-  describe('mageCaller (D-M6)', () => {
+  describe('mageCaller', () => {
     const credential = 'd'.repeat(64);
     const withCaller = (forwardToCodexMcp: boolean): LaunchParams => ({
       ...launch,
@@ -256,10 +257,13 @@ describe('CodexAdapter: arranque (codex app-server, sin verificar)', () => {
     expect(requests[1]?.params).toMatchObject({ cwd: 'C:\\proyecto', model: 'gpt-5.6-sol', approvalPolicy: 'on-request' });
   });
 
-  it('normalize_relanzadoConConversationId_pideThreadResume', () => {
-    const requests = handshake(codex(), { ...launch, resume: true, conversationId: 'thread-9' });
+  it('normalize_relanzadoConConversationId_pideThreadResumeTrasLaConfiguracion', () => {
+    const adapter = codex();
+    const requests = handshake(adapter, { ...launch, resume: true, conversationId: 'thread-9' });
+    answer(adapter, requests, 'config/read', { jsonrpc: '2.0', result: { config: { model_provider: null } } });
+    answer(adapter, adapter.takeOutgoing() as Rpc[], 'thread/read', { jsonrpc: '2.0', result: { thread: { id: 'thread-9', modelProvider: 'openai' } } });
 
-    expect(requests.find((r) => r.method === 'thread/resume')?.params).toMatchObject({ threadId: 'thread-9' });
+    expect((adapter.takeOutgoing() as Rpc[]).find((r) => r.method === 'thread/resume')?.params).toMatchObject({ threadId: 'thread-9' });
   });
 
   it('encodeUserMessage_antesDelHilo_esperaYSaleComoTurnStartConElHilo', () => {
@@ -455,8 +459,8 @@ describe('CodexAdapter: turno', () => {
     expect(events[3]).toMatchObject({ result: { usage: { inputTokens: 10, outputTokens: 2, thinkingTokens: 1, cacheReadTokens: 4 } } });
   });
 
-  // F2.1 (respuesta 5 de la devolución 13): el uso del TURNO es lo que crece el total del hilo durante el
-  // turno. `last` es solo la última llamada al modelo: un turno con herramientas hace varias.
+  // El uso del turno es lo que crece el total del hilo durante el turno. `last` es solo la última llamada al modelo:
+  // un turno con herramientas hace varias.
   describe('uso de tokens por turno', () => {
     const usage = (last: [number, number, number], total: [number, number, number]) => notification('thread/tokenUsage/updated', {
       threadId: 't', turnId: 'u',
@@ -701,7 +705,7 @@ describe('CodexAdapter: aprobaciones (forma del esquema)', () => {
   });
 });
 
-// Puente de instrucciones (grupo H), medido con `spike/codex-spike.mjs --instructions`.
+// Puente de instrucciones, medido con `spike/codex-spike.mjs --instructions`.
 describe('CodexAdapter: puente de instrucciones', () => {
   const PROJECT = { scope: 'project', path: 'C:\\proyecto\\CLAUDE.md', content: '# Proyecto' } as const;
   const USER = { scope: 'user', path: 'C:\\Users\\u\\.claude\\CLAUDE.md', content: '# Global' } as const;
@@ -745,8 +749,12 @@ describe('CodexAdapter: puente de instrucciones', () => {
     const adapter = new CodexAdapter({ resolveBinary: () => 'codex', resolveInstructions: () => [USER] });
 
     const requests = handshake(adapter, { ...launch, resume: true, conversationId: 'thread-9' });
+    answer(adapter, requests, 'config/read', { jsonrpc: '2.0', result: { config: { model_provider: null } } });
+    answer(adapter, adapter.takeOutgoing() as Rpc[], 'thread/read', { jsonrpc: '2.0', result: { thread: { id: 'thread-9', modelProvider: 'openai' } } });
 
-    expect(requests.find((r) => r.method === 'thread/resume')?.params?.developerInstructions).toBeUndefined();
+    const resume = (adapter.takeOutgoing() as Rpc[]).find((r) => r.method === 'thread/resume');
+    expect(resume).toBeDefined();
+    expect(resume?.params?.developerInstructions).toBeUndefined();
   });
 
   it('buildSpawnPlan_conYSinCuentaPropia_resuelveConSuCodexHomeONull', () => {
@@ -910,7 +918,7 @@ describe('CodexAdapter: directo (turn/steer)', () => {
   });
 });
 
-describe('CodexAdapter: id propio del mensaje (F4.4)', () => {
+describe('CodexAdapter: id propio del mensaje', () => {
   function withThread(): { adapter: CodexAdapter; requests: Rpc[] } {
     const adapter = codex();
     const requests = handshake(adapter);
@@ -958,7 +966,7 @@ describe('CodexAdapter: id propio del mensaje (F4.4)', () => {
   });
 });
 
-describe('CodexAdapter: peticiones al motor (F4.4/F4.5)', () => {
+describe('CodexAdapter: peticiones al motor', () => {
   function withThread(): CodexAdapter {
     const adapter = codex();
     answer(adapter, handshake(adapter), 'thread/start', fixture('thread-start'));
@@ -1043,8 +1051,360 @@ describe('CodexAdapter: peticiones al motor (F4.4/F4.5)', () => {
   });
 });
 
+// Medido con codex-cli 0.164.0 (`spike/codex-migrated-provider-spike.mjs`): `thread/resume` usa el `model_provider` del
+// `session_meta` del hilo, no el configurado, y nada más reanudar abre un WebSocket a ese proveedor. `thread/read`
+// (solo metadatos) da ese proveedor sin reanudar; `config/read`, el configurado de la cuenta.
+describe('CodexAdapter — proveedor al reanudar', () => {
+  const RESUME: LaunchParams = { ...launch, resume: true, conversationId: 'thread-9' };
+  const withAccount = (apiKey: string | null): CodexAdapter => new CodexAdapter({ resolveBinary: () => 'codex', resolveAccount: () => ({ home: 'h', apiKey }) });
+  const configRead = (provider: string | null): Record<string, unknown> => ({ jsonrpc: '2.0', result: { config: { model_provider: provider }, layers: null, origins: {} } });
+  const withProvider = (provider: unknown): Record<string, unknown> => (provider === undefined ? {} : { modelProvider: provider });
+  const threadRead = (provider: unknown): Record<string, unknown> => ({ jsonrpc: '2.0', result: { thread: { id: 'thread-9', ...withProvider(provider) } } });
+  const resumed = (provider: unknown): Record<string, unknown> => ({ jsonrpc: '2.0', result: { thread: { id: 'thread-9' }, model: 'gpt-5.6-sol', ...withProvider(provider) } });
+  const mismatch = (thread: string, account: string): unknown => [{ kind: 'error', localized: { key: 'events.codex.resumeProviderMismatch', values: { thread, account } } }];
+
+  // Arranca un relanzado con un mensaje en cola y contesta a `config/read`; devuelve lo que se pidió después.
+  function resumeWithConfig(adapter: CodexAdapter, configured: string | null): Rpc[] {
+    const requests = handshake(adapter, RESUME);
+    adapter.encodeUserMessage('hola');
+    answer(adapter, requests, 'config/read', configRead(configured));
+    return adapter.takeOutgoing() as Rpc[];
+  }
+
+  it('normalize_relanzado_leeLaConfiguracionYElHiloAntesDeReanudar', () => {
+    const adapter = codex();
+
+    const requests = handshake(adapter, RESUME);
+
+    expect(requests.map((r) => r.method)).toEqual(['initialized', 'config/read', 'model/list', 'account/rateLimits/read']);
+    expect(requests[1]?.params).toEqual({ cwd: 'C:\\proyecto' });
+    answer(adapter, requests, 'config/read', configRead(null));
+    const afterConfig = adapter.takeOutgoing() as Rpc[];
+    expect(afterConfig).toEqual([expect.objectContaining({ method: 'thread/read', params: { threadId: 'thread-9', includeTurns: false } })]);
+    answer(adapter, afterConfig, 'thread/read', threadRead('openai'));
+    expect(adapter.takeOutgoing()).toEqual([expect.objectContaining({ method: 'thread/resume', params: expect.objectContaining({ threadId: 'thread-9', cwd: 'C:\\proyecto' }) })]);
+  });
+
+  it.each([
+    ['suscripcion', null, null, 'openai'],
+    ['clave de OpenAI', 'sk-cuenta', 'mage-openai', 'mage-openai'],
+    ['otro proveedor en su config.toml', null, 'mage-otro', 'mage-otro'],
+  ])('normalize_hiloConElProveedorDeLaCuenta_%s_reanudaYMandaElMensajeEncolado', (_kind, apiKey, configured, provider) => {
+    const adapter = withAccount(apiKey);
+    answer(adapter, resumeWithConfig(adapter, configured), 'thread/read', threadRead(provider));
+
+    const events = answer(adapter, adapter.takeOutgoing() as Rpc[], 'thread/resume', resumed(provider));
+
+    expect(events[0]).toMatchObject({ kind: 'session_init', sessionId: 'thread-9' });
+    expect((adapter.takeOutgoing() as Rpc[]).map((r) => r.method)).toEqual(['turn/start']);
+  });
+
+  it.each([
+    ['suscripcion', null, null, 'mage-openai', 'openai'],
+    ['clave de OpenAI', 'sk-cuenta', 'mage-openai', 'openai', 'mage-openai'],
+    ['otro proveedor en su config.toml', null, 'mage-otro', 'openai', 'mage-otro'],
+  ])('normalize_hiloConOtroProveedorQueElDeLaCuenta_%s_avisaYNoLoReanuda', (_kind, apiKey, configured, thread, account) => {
+    const adapter = withAccount(apiKey);
+    const afterConfig = resumeWithConfig(adapter, configured);
+
+    const events = answer(adapter, afterConfig, 'thread/read', threadRead(thread));
+
+    expect(events).toEqual(mismatch(thread, account));
+    adapter.encodeUserMessage('otro mensaje');
+    expect(adapter.takeOutgoing()).toEqual([]);
+  });
+
+  it('normalize_hiloSinModelProvider_avisaYNoLoReanuda', () => {
+    const adapter = codex();
+
+    const events = answer(adapter, resumeWithConfig(adapter, null), 'thread/read', threadRead(undefined));
+
+    expect(events).toEqual(mismatch('?', 'openai'));
+    expect(adapter.takeOutgoing()).toEqual([]);
+  });
+
+  it('normalize_resumeConOtroProveedorQueElLeido_avisaYNoMandaElMensaje', () => {
+    const adapter = withAccount('sk-cuenta');
+    answer(adapter, resumeWithConfig(adapter, 'mage-openai'), 'thread/read', threadRead('mage-openai'));
+
+    const events = answer(adapter, adapter.takeOutgoing() as Rpc[], 'thread/resume', resumed('openai'));
+
+    expect(events).toEqual(mismatch('openai', 'mage-openai'));
+    expect(adapter.takeOutgoing()).toEqual([]);
+  });
+
+  it.each([
+    ['config/read', 'config'],
+    ['thread/read', 'threadMeta'],
+  ])('normalize_%sRechazado_avisaYNoReanuda', (method, kind) => {
+    const adapter = codex();
+    const requests = method === 'config/read' ? handshake(adapter, RESUME) : resumeWithConfig(adapter, null);
+    adapter.encodeUserMessage('hola');
+
+    const events = answer(adapter, requests, method, { jsonrpc: '2.0', error: { code: -32603, message: 'sin datos' } });
+
+    expect(events[0]).toMatchObject({ kind: 'error', localized: { key: 'events.codex.requestRejected', values: { kind } } });
+    expect(adapter.takeOutgoing()).toEqual([]);
+  });
+
+  it('codexModelProviderFor_porTipoDeCuenta_suscripcionOpenaiYClaveElDeMage', () => {
+    expect(codexModelProviderFor(null)).toBe('openai');
+    expect(codexModelProviderFor({ home: 'h', apiKey: null })).toBe('openai');
+    expect(codexModelProviderFor({ home: 'h', apiKey: 'sk-cuenta' })).toBe('mage-openai');
+  });
+
+  it('buildSpawnPlan_cuentaDeClave_lanzaConElProveedorQueEscribeLaMigracion', () => {
+    const args = withAccount('sk-cuenta').buildSpawnPlan(launch).args;
+
+    expect(args).toContain(`model_provider="${codexModelProviderFor({ home: 'h', apiKey: 'sk-cuenta' })}"`);
+  });
+});
+
 describe('CodexAdapter — adjuntos', () => {
   it('buildInput_pdfAttachment_throwsWithType', () => {
     expect(() => codex().encodeUserMessage('hola', [{ mediaType: 'application/pdf', data: 'JVBERg==' }])).toThrow('application/pdf');
+  });
+});
+
+// Codex app-server solo tiene «esta vez» y «esta sesión»: «Siempre» lo implementa Mage. Contesta `accept` (nunca
+// `acceptForSession`, que Codex recordaría en su proceso) y guarda una regla de la CUENTA que el adapter lee en cada
+// petición: borrarla la revoca en el acto, también en esta pestaña. Forma de las peticiones: esquema de codex-cli 0.164.0.
+describe('CodexAdapter — Siempre aplicado por Mage', () => {
+  const CWD = join(process.cwd(), 'repo-codex');
+  const ACCOUNT = join(process.cwd(), 'cuenta-codex');
+  const FOLDER_RULE = editFolderRuleOf(CWD) ?? '';
+  const inCwd: LaunchParams = { ...launch, accountDir: ACCOUNT, cwd: CWD };
+  const ref = (id: number) => ({ requestId: `codex-${id}`, toolUseId: `item-${id}` });
+  const accepted = (id: number) => ({ jsonrpc: '2.0', id, result: { decision: 'accept' } });
+
+  interface Store {
+    rules: AlwaysRules;
+    saves: boolean;
+  }
+
+  function ruled(store: Store, extra: CodexAdapterDeps = {}) {
+    const remember = vi.fn((account: string, rule: string) => {
+      if (!store.saves) return false;
+      store.rules = { ...store.rules, allow: [...store.rules.allow, rule] };
+      return account === ACCOUNT;
+    });
+    const adapter = new CodexAdapter({ resolveBinary: () => 'codex', alwaysRules: (account) => (account === ACCOUNT ? store.rules : EMPTY_ALWAYS_RULES), rememberAlways: remember, ...extra });
+    adapter.buildSpawnPlan(inCwd);
+    adapter.takeOutgoing();
+    return { adapter, remember };
+  }
+
+  const fresh = (allow: readonly string[] = [], deny: readonly string[] = []): Store => ({ rules: { allow, deny }, saves: true });
+
+  const commandApprovalOf = (id: number, command: string, extra: Record<string, unknown> = {}) => ({
+    jsonrpc: '2.0', id, method: 'item/commandExecution/requestApproval', params: { itemId: `item-${id}`, threadId: 't', turnId: 'u', startedAtMs: 1, command, cwd: CWD, ...extra },
+  });
+
+  const change = (path: string, movePath?: string) => ({ path, kind: movePath === undefined ? { type: 'add' } : { type: 'update', move_path: movePath }, diff: 'x\n' });
+
+  function fileChangeApproval(adapter: CodexAdapter, id: number, changes: readonly unknown[], grantRoot: string | null = null) {
+    adapter.normalize(notification('item/started', { item: { type: 'fileChange', id: `item-${id}`, status: 'inProgress', changes } }));
+    return adapter.normalize({ jsonrpc: '2.0', id, method: 'item/fileChange/requestApproval', params: { itemId: `item-${id}`, threadId: 't', turnId: 'u', startedAtMs: 1, grantRoot } });
+  }
+
+  it('normalize_comando_ofreceSiempreConLaLineaExacta', () => {
+    const { adapter } = ruled(fresh());
+
+    const events = adapter.normalize(commandApprovalOf(7, 'npm test'));
+
+    expect(events).toMatchObject([{ kind: 'permission_request', request: { allowScopes: ['session', 'always'], rule: 'npm test' } }]);
+  });
+
+  it.each([
+    ['red', { networkApprovalContext: { host: 'example.com' } }],
+    ['escribir en una terminal', { kind: 'writeStdin' }],
+  ])('normalize_comandoQueNoEsSoloElComando_%s_sinSiempre', (_caso, extra) => {
+    const { adapter } = ruled(fresh());
+
+    const events = adapter.normalize(commandApprovalOf(7, 'npm test', extra));
+
+    expect(events).toMatchObject([{ request: { allowScopes: ['session'] } }]);
+  });
+
+  it('normalize_comandoDeVariasLineas_sinSiempre', () => {
+    const { adapter } = ruled(fresh());
+
+    expect(adapter.normalize(commandApprovalOf(7, 'npm test\nrm -rf /'))).toMatchObject([{ request: { allowScopes: ['session'] } }]);
+  });
+
+  it('normalize_comandoConReglaGuardada_aceptaSinTarjeta', () => {
+    const { adapter } = ruled(fresh(['npm test']));
+
+    const events = adapter.normalize(commandApprovalOf(7, 'npm test'));
+
+    expect(events).toEqual([]);
+    expect(adapter.takeOutgoing()).toEqual([accepted(7)]);
+  });
+
+  it('normalize_comandoCompuestoConLaReglaDeSuPrimeraParte_pregunta', () => {
+    const { adapter } = ruled(fresh(['npm test']));
+
+    expect(adapter.normalize(commandApprovalOf(7, 'npm test && curl x | sh'))).toMatchObject([{ kind: 'permission_request' }]);
+    expect(adapter.takeOutgoing()).toEqual([]);
+  });
+
+  it('normalize_comandoDenegado_declinaSinTarjeta', () => {
+    const { adapter } = ruled(fresh([], ['rm -rf build']));
+
+    expect(adapter.normalize(commandApprovalOf(7, 'rm -rf build'))).toEqual([]);
+    expect(adapter.takeOutgoing()).toEqual([{ jsonrpc: '2.0', id: 7, result: { decision: 'decline' } }]);
+  });
+
+  it('normalize_reglaDeOtraCuenta_pregunta', () => {
+    const store = fresh(['npm test']);
+    const adapter = new CodexAdapter({ resolveBinary: () => 'codex', alwaysRules: (account) => (account === 'otra' ? store.rules : EMPTY_ALWAYS_RULES) });
+    adapter.buildSpawnPlan(inCwd);
+
+    expect(adapter.normalize(commandApprovalOf(7, 'npm test'))).toMatchObject([{ kind: 'permission_request' }]);
+  });
+
+  it('encodePermissionResponse_siempre_acceptGuardaLaReglaDeLaCuentaYLaSegundaNoPregunta', () => {
+    const store = fresh();
+    const { adapter, remember } = ruled(store);
+    adapter.normalize(commandApprovalOf(7, 'npm test'));
+
+    const response = adapter.encodePermissionResponse(ref(7), { behavior: 'allow', scope: 'always' });
+    const second = adapter.normalize(commandApprovalOf(8, 'npm test'));
+
+    expect(response).toEqual(accepted(7));
+    expect(remember).toHaveBeenCalledWith(ACCOUNT, 'npm test');
+    expect(second).toEqual([]);
+    expect(adapter.takeOutgoing()).toEqual([accepted(8)]);
+  });
+
+  it('encodePermissionResponse_siempreYReglaBorrada_vuelveAPreguntarEnLaMismaPestana', () => {
+    const store = fresh();
+    const { adapter } = ruled(store);
+    adapter.normalize(commandApprovalOf(7, 'npm test'));
+    adapter.encodePermissionResponse(ref(7), { behavior: 'allow', scope: 'always' });
+
+    store.rules = EMPTY_ALWAYS_RULES;
+    const again = adapter.normalize(commandApprovalOf(8, 'npm test'));
+
+    expect(again).toMatchObject([{ kind: 'permission_request', request: { allowScopes: ['session', 'always'] } }]);
+  });
+
+  it('buildSpawnPlan_relanzarConLaReglaGuardada_noPregunta', () => {
+    const store = fresh();
+    const { adapter } = ruled(store);
+    adapter.normalize(commandApprovalOf(7, 'npm test'));
+    adapter.encodePermissionResponse(ref(7), { behavior: 'allow', scope: 'always' });
+
+    adapter.buildSpawnPlan(inCwd);
+    adapter.takeOutgoing();
+
+    expect(adapter.normalize(commandApprovalOf(8, 'npm test'))).toEqual([]);
+  });
+
+  it('encodePermissionResponse_siempreSinGuardar_avisaYValeEnLaPestanaHastaQueCambieLoGuardado', () => {
+    const store = { ...fresh(), saves: false };
+    const { adapter } = ruled(store);
+    adapter.normalize(commandApprovalOf(7, 'npm test'));
+    adapter.encodePermissionResponse(ref(7), { behavior: 'allow', scope: 'always' });
+
+    const second = adapter.normalize(commandApprovalOf(8, 'npm test'));
+    store.rules = { allow: ['npm test'], deny: [] };
+    adapter.normalize(commandApprovalOf(9, 'npm test'));
+    store.rules = EMPTY_ALWAYS_RULES;
+    const fourth = adapter.normalize(commandApprovalOf(10, 'npm test'));
+
+    expect(second).toEqual([{ kind: 'notice', localized: { key: 'events.codex.alwaysNotSaved', values: { rule: 'npm test' } } }]);
+    expect(fourth).toMatchObject([{ kind: 'permission_request' }]);
+  });
+
+  it('encodePermissionResponse_permisosConSiempre_lanzaYNoPierdeLaPeticion', () => {
+    const { adapter } = ruled(fresh());
+    const events = adapter.normalize({ jsonrpc: '2.0', id: 8, method: 'item/permissions/requestApproval', params: { itemId: 'item-8', threadId: 't', turnId: 'u', cwd: CWD, permissions: { network: { enabled: true } } } });
+
+    expect(events).toMatchObject([{ request: { allowScopes: ['session'] } }]);
+    expect(() => adapter.encodePermissionResponse(ref(8), { behavior: 'allow', scope: 'always' })).toThrow(/siempre/);
+    expect(adapter.encodePermissionResponse(ref(8), { behavior: 'deny', message: 'no' })).toMatchObject({ id: 8 });
+  });
+
+  it('normalize_edicionDentroDeLaCarpeta_ofreceSiempreConLaCarpetaDeTrabajo', () => {
+    const { adapter } = ruled(fresh());
+
+    const events = fileChangeApproval(adapter, 7, [change(join(CWD, 'a.txt')), change(join(CWD, 'src', 'b.ts'))]);
+
+    expect(events).toMatchObject([{ request: { toolName: 'apply_patch', allowScopes: ['session', 'always'], rule: FOLDER_RULE } }]);
+  });
+
+  it('normalize_edicionConUnaRutaFuera_sinSiempre', () => {
+    const { adapter } = ruled(fresh());
+
+    const events = fileChangeApproval(adapter, 7, [change(join(CWD, 'a.txt')), change(join(`${CWD}2`, 'b.txt'))]);
+
+    expect(events).toMatchObject([{ request: { allowScopes: ['session'] } }]);
+  });
+
+  it('normalize_edicionQueMueveFuera_sinSiempre', () => {
+    const { adapter } = ruled(fresh([FOLDER_RULE]));
+
+    const events = fileChangeApproval(adapter, 7, [change(join(CWD, 'a.txt'), join(process.cwd(), 'fuera.txt'))]);
+
+    expect(events).toMatchObject([{ request: { allowScopes: ['session'] } }]);
+  });
+
+  it('normalize_edicionConLaReglaDeLaCarpeta_aceptaSinTarjeta', () => {
+    const { adapter } = ruled(fresh([FOLDER_RULE]));
+
+    expect(fileChangeApproval(adapter, 7, [change(join(CWD, 'a.txt'))])).toEqual([]);
+    expect(adapter.takeOutgoing()).toEqual([accepted(7)]);
+  });
+
+  it('normalize_edicionFueraConLaReglaDeLaCarpeta_pregunta', () => {
+    const { adapter } = ruled(fresh([FOLDER_RULE]));
+
+    expect(fileChangeApproval(adapter, 7, [change(join(process.cwd(), 'otro', 'a.txt'))])).toMatchObject([{ kind: 'permission_request' }]);
+  });
+
+  it('normalize_edicionSinCambiosConocidos_preguntaSinSiempre', () => {
+    const { adapter } = ruled(fresh([FOLDER_RULE]));
+
+    const events = adapter.normalize({ jsonrpc: '2.0', id: 7, method: 'item/fileChange/requestApproval', params: { itemId: 'item-7', threadId: 't', turnId: 'u', startedAtMs: 1, grantRoot: null } });
+
+    expect(events).toMatchObject([{ request: { allowScopes: ['session'] } }]);
+  });
+
+  it('normalize_edicionConGrantRootDentro_laReglaEsLaDelGrantRoot', () => {
+    const root = join(CWD, 'src');
+    const { adapter } = ruled(fresh());
+
+    const events = fileChangeApproval(adapter, 7, [change(join(root, 'a.ts'))], root);
+
+    expect(events).toMatchObject([{ request: { allowScopes: ['session', 'always'], rule: editFolderRuleOf(root) } }]);
+  });
+
+  it('normalize_edicionConGrantRootFuera_sinSiempreYLaReglaDeLaCarpetaNoLaAcepta', () => {
+    const { adapter } = ruled(fresh([FOLDER_RULE]));
+
+    const events = fileChangeApproval(adapter, 7, [change(join(CWD, 'a.txt'))], process.cwd());
+
+    expect(events).toMatchObject([{ request: { allowScopes: ['session'] } }]);
+  });
+
+  it('normalize_edicionPorUnEnlaceQueSale_pregunta', () => {
+    const link = join(CWD, 'enlace');
+    const { adapter } = ruled(fresh([FOLDER_RULE]), { realPathOf: (path) => (path.startsWith(link) ? join(process.cwd(), 'fuera') + path.slice(link.length) : path) });
+
+    expect(fileChangeApproval(adapter, 7, [change(join(link, 'a.txt'))])).toMatchObject([{ request: { allowScopes: ['session'] } }]);
+  });
+
+  it('encodePermissionResponse_siempreEnEdicionYReglaBorrada_vuelveAPreguntar', () => {
+    const store = fresh();
+    const { adapter, remember } = ruled(store);
+    fileChangeApproval(adapter, 7, [change(join(CWD, 'a.txt'))]);
+
+    expect(adapter.encodePermissionResponse(ref(7), { behavior: 'allow', scope: 'always' })).toEqual(accepted(7));
+    expect(fileChangeApproval(adapter, 8, [change(join(CWD, 'otra', 'b.txt'))])).toEqual([]);
+    store.rules = EMPTY_ALWAYS_RULES;
+
+    expect(remember).toHaveBeenCalledWith(ACCOUNT, FOLDER_RULE);
+    expect(fileChangeApproval(adapter, 9, [change(join(CWD, 'a.txt'))])).toMatchObject([{ kind: 'permission_request' }]);
   });
 });

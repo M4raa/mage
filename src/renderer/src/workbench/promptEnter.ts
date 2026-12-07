@@ -1,18 +1,17 @@
 import type { TextState } from './promptEditing';
 
-// Que hace `Enter` en el prompt (2.7), como funcion PURA y fuera del componente.
+// Qué hace `Enter` en el prompt, como función PURA y fuera del componente.
 //
-// Vive aparte por una razon concreta: es el UNICO sitio de todo el plan donde equivocarse cuesta un
-// TURNO REAL — si `Enter` envia cuando el usuario estaba escribiendo una lista, el mensaje se va a
-// medias y gasta suscripcion. Por eso la decision no puede vivir dentro de un handler de teclado
-// (donde no se puede testear) y por eso el harness NO la mide pulsando Enter: los 10 casos de aqui son
-// su red de seguridad.
+// Vive aparte por una razón concreta: es el ÚNICO sitio donde equivocarse cuesta un TURNO REAL (si `Enter` envía
+// cuando el usuario estaba escribiendo una lista, el mensaje se va a medias y gasta suscripción). Por eso la decisión
+// no puede vivir dentro de un manejador de teclado (donde no se puede probar) y por eso la comprobación de GUI NO la
+// mide pulsando Enter: sus casos de test son la red de seguridad.
 //
-// Reglas (decision del usuario en 2.7):
-//   - Item de lista CON contenido -> continua la lista.
-//   - Item de lista VACIO         -> envia (y `continueListOnNewline` ya sabe borrar el marcador).
-//   - Cualquier otra linea        -> envia.
-//   - DENTRO de una valla de codigo -> no es una lista aunque lo parezca: se inserta salto de linea.
+// Reglas:
+//   - Ítem de lista CON contenido   → continúa la lista.
+//   - Ítem de lista VACÍO           → envía (y `continueListOnNewline` ya sabe borrar el marcador).
+//   - Cualquier otra línea          → envía.
+//   - DENTRO de una valla de código → no es una lista aunque lo parezca: se inserta salto de línea.
 
 export type EnterAction = 'send' | 'continue-list' | 'newline';
 

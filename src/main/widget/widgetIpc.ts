@@ -9,7 +9,7 @@ import type { SessionCoordinator } from '../coordination/sessionCoordinator';
 import { decideWidgetAnswer } from './widgetAnswer';
 import { WIDGET_PREFS_PATCH_SCHEMA, type WidgetPrefsStore } from './widgetPrefsStore';
 
-// IPC del widget acompañante (F9): sale de `index.ts` con sus dependencias inyectadas para probarlo sin Electron.
+// IPC del widget acompañante, con sus dependencias inyectadas para probarlo sin Electron.
 // El widget habla con las sesiones A TRAVÉS de main: aquí se valida la entrada, se comprueba que quien llama es
 // la ventana del widget y se delega en el coordinador, que garantiza la respuesta única.
 

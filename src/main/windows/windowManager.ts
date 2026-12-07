@@ -48,7 +48,7 @@ export interface WindowManagerDeps<W extends ManagedWindow> {
   readonly createWindow: (windowId: string, placement?: WindowPlacement) => W;
   // Borra el estado persistido de ese id (pestañas, paneles). `openWith` lo llama ANTES de crear: los ids
   // se reasignan, y sin esto la ventana nueva restauraba lo que tenia la anterior con ese id y ADEMAS
-  // adoptaba la pestaña movida (P-028 26: «se abre con mas cosas que la conversacion arrastrada»).
+  // adoptaba la pestaña movida.
   readonly discardState?: (windowId: string) => void;
 }
 
@@ -74,10 +74,9 @@ export class WindowManager<W extends ManagedWindow, P = unknown> {
   // Insercion ordenada: `list()` devuelve las ventanas en el orden en que se abrieron, que es el que
   // el usuario reconoce en un selector de "mover a la ventana...".
   private readonly windows = new Map<string, W>();
-  // Lo que espera a una ventana RECIEN abierta hasta que su renderer lo pida (P-028, 36). Empujarlo
-  // con `send` nada mas crearla lo perdia: su renderer aun no habia registrado el listener, y la
-  // pestaña movida desaparecia de las dos ventanas. Ahora el renderer nuevo lo RECOGE (`takePending`)
-  // cuando ya ha cargado sus cuentas.
+  // Lo que espera a una ventana RECIEN abierta hasta que su renderer lo pida. Empujarlo
+  // con `send` nada más crearla lo perdería: su renderer aún no ha registrado el listener, y la pestaña movida
+  // desaparecería de las dos ventanas. El renderer nuevo lo RECOGE (`takePending`) cuando ya ha cargado sus cuentas.
   private readonly pending = new Map<string, P[]>();
 
   constructor(private readonly deps: WindowManagerDeps<W>) {}

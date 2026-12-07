@@ -6,11 +6,11 @@ import { HostConnection, type HostConnectionDeps } from './hostConnection';
 import type { HostEndpoint } from './hostEndpoint';
 import { TOKEN_FILE_MODE } from './hostToken';
 
-// Servidor del host local (F2.6): el pegamento entre `net` y las conexiones. Transporte privado: named pipe en
+// Servidor del host local: el pegamento entre `net` y las conexiones. Transporte privado: named pipe en
 // Windows, socket Unix en 0600 dentro de un directorio 0700 en Linux y macOS. La autenticación de verdad es el
 // token (rotado en cada arranque, en un fichero que solo lee el usuario); el transporte solo reduce quién llega.
 //
-// LÍMITE DECLARADO (Windows, H6 de la devolución 13): Node no deja fijar el DACL de un named pipe. El de libuv es
+// LÍMITE DECLARADO (Windows): Node no deja fijar el DACL de un named pipe. El de libuv es
 // el predeterminado del proceso (SYSTEM, administradores y el usuario con control total; lectura para el resto),
 // así que otro usuario local podría ABRIR el pipe. No puede hacer nada sin el token, que es obligatorio en el
 // primer mensaje. No se ha probado con un segundo usuario de Windows (esta máquina solo tiene uno); no se añade
@@ -63,7 +63,7 @@ export async function startHostServer(deps: HostServerDeps): Promise<HostServerH
     await listen(server, deps.endpoint);
     if (deps.endpoint.kind === 'unix') deps.fs.chmodSync(deps.endpoint.address, SOCKET_MODE);
   } catch (err) {
-    // Un host que no escucha no deja token, dirección ni modo en disco (H2 de la devolución 16).
+    // Un host que no escucha no deja token, dirección ni modo en disco.
     server.close();
     removeFilesKeepingCause(deps, err);
     throw err;

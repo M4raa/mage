@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { isRegularFile } from './fileProbes';
 import { ProjectFileService } from './projectFileService';
 
 const temporaryDirs: string[] = [];
@@ -16,6 +17,9 @@ afterEach(() => {
   for (const dir of temporaryDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
+// Estas pruebas no sirven medios ni miran si un fichero es binario: dependencias neutras.
+const mediaDeps = { isBinary: () => false, issueMediaUrl: () => 'mage-file://v/x', countPages: () => null, readBytes: () => new Uint8Array() };
+
 function linkedFixture() {
   const base = temporaryDir();
   const cwd = join(base, 'project');
@@ -25,17 +29,19 @@ function linkedFixture() {
   symlinkSync(outside, join(cwd, 'linked'), process.platform === 'win32' ? 'junction' : 'dir');
   return { cwd, outside };
 }
-describe('A04 — frontera del panel de archivos', () => {
-  it('A04_panelDeArchivos_junctionExterno_exigeAprobacion', () => {
+describe('frontera del panel de archivos', () => {
+  it('panelDeArchivos_junctionExterno_exigeAprobacion', () => {
     const { cwd, outside } = linkedFixture();
     const service = new ProjectFileService({
-      exists: existsSync,
+      isRegularFile,
       readFile: (path) => readFileSync(path, 'utf8'),
       writeFile: (path, content) => writeFileSync(path, content),
       mtimeMs: (path) => existsSync(path) ? statSync(path).mtimeMs : null,
       byteLength: (path) => statSync(path).size,
       isAllowedOutsideCwd: () => false,
       isApprovedOutside: () => false,
+      isTouchedByConversation: () => false,
+      ...mediaDeps,
     });
     const target = { cwd, path: 'linked/note.txt' };
     const result = service.read(target);
@@ -48,11 +54,11 @@ describe('A04 — frontera del panel de archivos', () => {
 });
 
 function diskService(approved: (path: string) => boolean = () => false) {
-  return new ProjectFileService({ exists: existsSync, readFile: (p) => readFileSync(p, 'utf8'),
+  return new ProjectFileService({ isRegularFile, readFile: (p) => readFileSync(p, 'utf8'),
     writeFile: (p, content) => writeFileSync(p, content), mtimeMs: (p) => existsSync(p) ? statSync(p).mtimeMs : null,
-    byteLength: (p) => statSync(p).size, isAllowedOutsideCwd: () => false, isApprovedOutside: approved });
+    byteLength: (p) => statSync(p).size, isAllowedOutsideCwd: () => false, isApprovedOutside: approved, isTouchedByConversation: () => false, ...mediaDeps });
 }
-describe('A04 — regresiones con sistema de archivos real', () => {
+describe('regresiones con sistema de archivos real', () => {
   it('enlaceInterno_conservaLecturaYCompareAndSwap', () => {
     const { cwd } = linkedFixture();
     mkdirSync(join(cwd, 'inside')); writeFileSync(join(cwd, 'inside', 'note.txt'), 'interno');

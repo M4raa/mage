@@ -5,8 +5,8 @@ import { resolvedPath } from './resolvedPath';
 import { isTrusted } from './workspaceTrust';
 
 export interface WorkspacePaths { readonly platform: NodeJS.Platform; readonly home: string; readonly userData: string; readonly temp: string; readonly env: NodeJS.ProcessEnv; }
-// Raíz local (no itinerante) de Mage, COMPARTIDA por todos sus perfiles: Windows %LOCALAPPDATA%/mage, Linux y macOS
-// XDG_DATA_HOME/mage. De aquí cuelgan los borradores de cada perfil (R32) y los locks de conversación (#55).
+// Raíz local (no itinerante) de Mage, compartida por todos sus perfiles: Windows %LOCALAPPDATA%/mage, Linux y macOS
+// XDG_DATA_HOME/mage. De aquí cuelgan los borradores de cada perfil y los locks de conversación.
 export function localMageRoot(paths: Pick<WorkspacePaths, 'platform' | 'home' | 'env'>): string {
   const local = paths.platform === 'win32' ? paths.env.LOCALAPPDATA || join(paths.home, 'AppData', 'Local') : paths.env.XDG_DATA_HOME || join(paths.home, '.local', 'share');
   return join(local, 'mage');

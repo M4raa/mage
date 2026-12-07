@@ -32,7 +32,7 @@ function VisibilityLine({ url, publisher, onError }: { readonly url: string; rea
   if (visibility === null) return null;
   const label = audienceLabel(t, visibility.audience);
   return (
-    <span data-artifact-visibility={visibility.audience} className="flex items-center gap-[6px] text-[10.5px] text-mg-sec2">
+    <span data-artifact-visibility={visibility.audience} className="flex items-center gap-[6px] text-ui-sm text-mg-sec2">
       <Icon name="eye" size={11} />
       <span aria-label={t('chat.artifact.visibilityAria', { audience: label })}>{label}</span>
       {visibility.openUrl.length > 0 && (
@@ -48,13 +48,10 @@ function VisibilityLine({ url, publisher, onError }: { readonly url: string; rea
   );
 }
 
-// Tarjeta de un artifact publicado (2.4). Lo que resuelve, y que un navegador no puede: abrirlo con la
-// MISMA cuenta que lo publico, aunque la conversacion se este mirando con otra.
-//
-// Por eso el boton principal solo dice "Abrir" cuando se SABE quien lo publico (esta en el indice de
-// Mage). Si no consta —publicado fuera de Mage, o antes de esta version— se ofrece "Abrir con…" y lo
-// elige el usuario: abrirlo con una cuenta arbitraria es justo el fallo que este punto viene a
-// arreglar.
+// Abre el artifact con la misma cuenta que lo publicó, aunque la conversación se esté mirando con otra. Por eso el
+// botón principal solo dice «Abrir» cuando se sabe quién lo publicó (está en el índice de Mage); si no consta
+// (publicado fuera de Mage) se ofrece «Abrir con…» y lo elige el usuario: abrirlo con una cuenta arbitraria es
+// justo lo que hay que evitar.
 export function ArtifactCard({ card }: { readonly card: ArtifactCardModel }): React.JSX.Element {
   const accounts = useWorkbenchStore((s) => s.accounts);
   const [publisher, setPublisher] = useState<string | null | undefined>(undefined); // undefined = aun no se sabe
@@ -98,31 +95,31 @@ export function ArtifactCard({ card }: { readonly card: ArtifactCardModel }): Re
 
   return (
     <div className="flex justify-start">
-      <div className="flex min-w-0 max-w-[92%] flex-col gap-[8px] rounded-[10px] border border-mg-border-emph bg-mg-block p-[11px_13px]">
+      <div className="flex min-w-0 max-w-[92%] flex-col gap-[8px] rounded-mg-card border border-mg-border bg-mg-block p-[11px_13px]">
         <div className="flex items-start gap-[9px]">
-          <span data-artifact-favicon aria-hidden="true" className="text-[16px] leading-none">{card.favicon.length > 0 ? card.favicon : <Icon name="file" size={15} />}</span>
+          <span data-artifact-favicon aria-hidden="true" className="text-ui-title leading-none">{card.favicon.length > 0 ? card.favicon : <Icon name="file" size={15} />}</span>
           <div className="flex min-w-0 flex-col gap-[2px]">
-            <span className="truncate text-[12px] font-bold text-mg-text">{card.title}</span>
+            <span className="truncate text-ui-base font-bold text-mg-text">{card.title}</span>
             {card.description.length > 0 && (
               // `break-words`: la descripcion la escribe el modelo y puede venir sin un solo espacio
               // (una ruta larga, una URL). Sin esto, esa palabra unica ensancha la tarjeta y saca
               // scroll horizontal al hilo — cazado midiendo `scrollWidth` con una de 300 caracteres.
-              <span className="break-words text-[11px] leading-[1.45] text-mg-sec2">{card.description}</span>
+              <span className="break-words text-ui-md leading-[1.45] text-mg-sec2">{card.description}</span>
             )}
-            <span className="truncate font-mono text-[10px] text-mg-muted" title={card.url}>
+            <span className="truncate font-mono text-ui-xs text-mg-muted" title={card.url}>
               {card.url}
             </span>
             {typeof publisher === 'string' && publisher.length > 0 && <VisibilityLine url={card.url} publisher={publisher} onError={setError} />}
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-[6px] text-[11px]">
+        <div className="flex flex-wrap items-center gap-[6px] text-ui-md">
           {knownPublisher ? (
             <button
               onClick={() => open()}
               data-tip={t('chat.artifact.openWithTip', { alias: publisherAlias })}
               aria-label={t('chat.artifact.openAria', { title: card.title })}
-              className="rounded-[6px] border border-mg-border-ctrl px-[9px] py-[3px] text-mg-body2 hover:bg-mg-hover"
+              className="rounded-mg-ctl border border-mg-border-ctrl px-[9px] py-[3px] text-mg-body2 hover:bg-mg-hover"
             >
               {t('chat.artifact.openWith', { alias: publisherAlias })}
             </button>
@@ -131,18 +128,18 @@ export function ArtifactCard({ card }: { readonly card: ArtifactCardModel }): Re
               onClick={() => setPickerOpen((v) => !v)}
               aria-expanded={pickerOpen}
               aria-label={t('chat.artifact.openWithPickerAria', { title: card.title })}
-              className="rounded-[6px] border border-mg-border-ctrl px-[9px] py-[3px] text-mg-body2 hover:bg-mg-hover"
+              className="rounded-mg-ctl border border-mg-border-ctrl px-[9px] py-[3px] text-mg-body2 hover:bg-mg-hover"
             >
               {t('chat.artifact.openWithPicker')}
             </button>
           )}
-          <button onClick={copy} className="rounded-[6px] border border-mg-border-ctrl px-[9px] py-[3px] text-mg-body2 hover:bg-mg-hover">
+          <button onClick={copy} className="rounded-mg-ctl border border-mg-border-ctrl px-[9px] py-[3px] text-mg-body2 hover:bg-mg-hover">
             {copied ? t('chat.artifact.copied') : t('chat.artifact.copyLink')}
           </button>
           {card.localPath.length > 0 && (
             <button
               onClick={() => void window.mage.openPath(card.localPath).catch(() => setError(t('chat.artifact.openLocalFailed')))}
-              className="rounded-[6px] border border-mg-border-ctrl px-[9px] py-[3px] text-mg-body2 hover:bg-mg-hover"
+              className="rounded-mg-ctl border border-mg-border-ctrl px-[9px] py-[3px] text-mg-body2 hover:bg-mg-hover"
             >
               {t('chat.artifact.openLocal')}
             </button>
@@ -155,7 +152,7 @@ export function ArtifactCard({ card }: { readonly card: ArtifactCardModel }): Re
               <button
                 key={account.id}
                 onClick={() => open(account.id)}
-                className="rounded-[6px] border border-mg-border-ctrl px-[8px] py-[3px] text-[10.5px] text-mg-body2 hover:bg-mg-hover"
+                className="rounded-mg-ctl border border-mg-border-ctrl px-[8px] py-[3px] text-ui-sm text-mg-body2 hover:bg-mg-hover"
                 style={{ borderColor: account.accent.borderInactive }}
               >
                 {account.alias}
@@ -165,7 +162,7 @@ export function ArtifactCard({ card }: { readonly card: ArtifactCardModel }): Re
         )}
 
         {error !== null && (
-          <div role="alert" className="text-[10.5px] text-mg-danger">
+          <div role="alert" className="text-ui-sm text-mg-danger">
             {error}
           </div>
         )}

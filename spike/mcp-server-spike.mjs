@@ -1,4 +1,4 @@
-// cp/E-01: registro de los CLI y seis herramientas con fixtures, SIN turnos de modelo.
+// Registro de los CLI y seis herramientas con fixtures, SIN turnos de modelo.
 // Requiere Node con registerHooks (comprobado localmente: v24.16.0); no hace build ni bundle.
 // node spike/mcp-server-spike.mjs [--claude-bin <ruta>] [--codex-bin <ruta>]
 import assert from 'node:assert/strict';
@@ -122,14 +122,15 @@ async function measure() {
   const registered = [];
   const cleanupErrors = [];
   try {
-    const { resolveClaudeBinary } = await loadRepo('src/main/os/claudeBinaryResolver.ts');
-    const { resolveCodexBinary } = await loadRepo('src/main/os/codexBinaryResolver.ts');
-    const claude = option('--claude-bin') ?? resolveClaudeBinary();
-    const codex = option('--codex-bin') ?? resolveCodexBinary();
+    const { claudeResolverDeps, resolveClaudeBinary } = await loadRepo('src/main/os/claudeBinaryResolver.ts');
+    const { codexResolverDeps, resolveCodexBinary } = await loadRepo('src/main/os/codexBinaryResolver.ts');
+    // Un spike corre sin empaquetar: valen MAGE_CLAUDE_BIN y MAGE_CODEX_BIN.
+    const claude = option('--claude-bin') ?? resolveClaudeBinary(claudeResolverDeps(false));
+    const codex = option('--codex-bin') ?? resolveCodexBinary(codexResolverDeps(false));
     for (const [name, binary] of [['claude', claude], ['codex', codex]]) {
       console.log(`VERSION ${name}: ${(await run(binary, ['--version'], environment)).trim()}`);
     }
-    // Flags exactos medidos en H4, no deducidos de --help.
+    // Flags exactos medidos, no deducidos de --help.
     const removeClaude = ['mcp', 'remove', NAME, '--scope', 'user'];
     const removeCodex = ['mcp', 'remove', NAME];
     registered.push([claude, removeClaude]);

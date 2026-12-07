@@ -1,12 +1,12 @@
-import type { ImageAttachment } from '@shared/ipc';
+import type { DocumentRef, ImageAttachment } from '@shared/ipc';
 import type { MentionResolution, MentionResolveParams } from '@shared/mentions';
 import { scheduledTaskMessage } from '@shared/systemWrappers';
 import type { TaskDraft, TaskRecord } from '@shared/tasks';
 import { t } from '../../i18n/uiLanguage';
-import { applyResolution, failedMentions } from '../mentionDraft';
+import { applyResolution, failedMentions, type OutgoingMessage } from '../mentionDraft';
 import { taskDisplayName } from './taskView';
 
-// Arranque de una tarea (R3): crea el registro, abre la conversación en la carpeta de trabajo, pasa a main el id
+// Arranque de una tarea: crea el registro, abre la conversación en la carpeta de trabajo, pasa a main el id
 // de la tarea con la sesión y manda el objetivo con los documentos autorizados como menciones.
 export interface StartTaskDeps {
   readonly createTask: (draft: TaskDraft) => Promise<TaskRecord>;
@@ -21,7 +21,7 @@ export interface StartTaskDeps {
   readonly ensureSession: (tabId: string) => Promise<string>;
   readonly tabMentionContext: (tabId: string) => { readonly accountDir: string; readonly provider: string };
   readonly resolveMentions: (params: MentionResolveParams) => Promise<MentionResolution>;
-  readonly sendMessageToTab: (tabId: string, text: string, attachments: readonly ImageAttachment[]) => Promise<void>;
+  readonly sendMessageToTab: (tabId: string, text: string, attachments: readonly ImageAttachment[], options: { readonly documents: readonly DocumentRef[] }) => Promise<void>;
 }
 
 // Separador deducido de la propia ruta (corre en el renderer, sin `node:path`), como `splitPath` de createdFilesView.
@@ -75,12 +75,9 @@ export async function launchTask(task: TaskRecord, deps: StartTaskDeps): Promise
   await deps.ensureSession(tabId);
   await deps.reloadTasks();
   const resolutions = await resolveDocuments(task.documents, tabId, deps);
-  const merged = resolutions.reduce(
-    (acc, resolution) => applyResolution(acc.text, acc.attachments, resolution),
-    { text: task.goal.trim(), attachments: [] as readonly ImageAttachment[] },
-  );
+  const merged = resolutions.reduce<OutgoingMessage>(applyResolution, { text: task.goal.trim(), attachments: [], documents: [] });
   const text = task.schedule === null ? merged.text : scheduledTaskMessage({ name: taskDisplayName(task), text: merged.text });
-  await deps.sendMessageToTab(tabId, text, merged.attachments);
+  await deps.sendMessageToTab(tabId, text, merged.attachments, { documents: merged.documents });
   return tabId;
 }
 

@@ -6,9 +6,9 @@ import { DEFAULT_CHOICE, effortAfterModelChange, effortOptionsOf, modelOptionsOf
 import type { LaunchCardState } from '../launchCards';
 import { useT } from '../../i18n/uiLanguage';
 
-const CARD = 'flex max-w-[380px] min-w-0 flex-col gap-[8px] rounded-[8px] border border-mg-border-subtle bg-mg-block px-[11px] py-[9px] text-[12px]';
-const BUTTON = 'rounded-[6px] border border-mg-border-emph px-[11px] py-[4px] text-[11px] text-mg-body2 hover:bg-mg-hover disabled:opacity-50';
-const PRIMARY = 'rounded-[6px] bg-mg-primary px-[12px] py-[4px] text-[11px] font-semibold text-mg-primary-ink disabled:opacity-50';
+const CARD = 'flex max-w-[380px] min-w-0 flex-col gap-[8px] rounded-mg-card border border-mg-border-subtle bg-mg-block px-[11px] py-[9px] text-ui-base';
+const BUTTON = 'rounded-mg-ctl border border-mg-border-emph px-[11px] py-[4px] text-ui-md text-mg-body2 hover:bg-mg-hover disabled:opacity-50';
+const PRIMARY = 'rounded-mg-ctl bg-mg-primary px-[12px] py-[4px] text-ui-md font-semibold text-mg-primary-ink disabled:opacity-50';
 
 // Tarjeta «Lanzar» en la conversación que pidió la sesión: lo heredado ya puesto, y «Lanzar» o «Cancelar». Contestada,
 // queda en una línea.
@@ -34,14 +34,14 @@ function LaunchCardForm({ card, defaultLabel }: { readonly card: LaunchCardState
       <div data-launch-card={card.childId} className={CARD}>
         <div className="min-w-0">
           <div className="truncate font-semibold text-mg-body" title={card.title}>{card.title}</div>
-          <div className="truncate text-[11px] text-mg-muted">{providerLabel(card.provider)} · {account}</div>
-          <div className="text-[11px] text-mg-muted">{t('chat.launchCard.heading')}</div>
+          <div className="truncate text-ui-md text-mg-muted">{providerLabel(card.provider)} · {account}</div>
+          <div className="text-ui-md text-mg-muted">{t('chat.launchCard.heading')}</div>
         </div>
         <div className="flex flex-wrap items-center gap-[8px]">
           <Dropdown value={model} options={modelOptionsOf(card, defaultLabel)} onChange={changeModel} ariaLabel={t('chat.launchCard.model')} triggerData={{ 'data-launch-model': model }} />
           <Dropdown value={effort} options={effortOptionsOf(card, model, defaultLabel)} onChange={setEffort} ariaLabel={t('chat.launchCard.effort')} triggerData={{ 'data-launch-effort': effort }} />
         </div>
-        {card.error !== null && <div role="alert" className="text-[11px] text-mg-danger">{card.error}</div>}
+        {card.error !== null && <div role="alert" className="text-ui-md text-mg-danger">{card.error}</div>}
         <div className="flex justify-end gap-[6px]">
           <button type="button" data-launch-cancel disabled={card.busy} onClick={() => void cancel(card.childId)} className={BUTTON}>{t('chat.launchCard.cancel')}</button>
           <button type="button" data-launch-go disabled={card.busy} onClick={() => void launch(card.childId, { model, effort })} className={PRIMARY}>{t('chat.launchCard.launch')}</button>
@@ -60,7 +60,7 @@ function LaunchCardLine({ card }: { readonly card: LaunchCardState }): React.JSX
     : t('chat.launchCard.notLaunched');
   return (
     <div className="flex justify-start">
-      <div data-launch-card={card.childId} data-launch-outcome={launched ? 'launched' : 'cancelled'} className="truncate text-[11.5px] text-mg-muted" title={card.title}>
+      <div data-launch-card={card.childId} data-launch-outcome={launched ? 'launched' : 'cancelled'} className="truncate text-ui-lg text-mg-muted" title={card.title}>
         {card.title} · {text}
       </div>
     </div>

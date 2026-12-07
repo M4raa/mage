@@ -1,11 +1,10 @@
 import type { ProviderModel } from '@shared/providers';
 import { normalizeRawEvent } from './normalize';
 
-// Sondeo del catalogo de modelos de una cuenta SIN gastar un turno (P-026 2.4, D7): se lanza el CLI con
-// los argumentos de siempre, se le pide SOLO `initialize` y se cierra. Es el patron de
-// `spike/init-spike.mjs`, que midio en 2.1.283 que la respuesta trae `models` en headless y tarda
-// 0,6–1,6 s. Se usa al arrancar Mage y al añadir una cuenta, para que el selector tenga los modelos
-// reales antes de la primera conversacion (el `initialize` de cada sesion los refresca despues).
+// Sondeo del catalogo de modelos de una cuenta sin gastar un turno: se lanza el CLI con los argumentos de sesion, se
+// le pide solo `initialize` y se cierra (patron de `spike/init-spike.mjs`: la respuesta trae `models` en headless y
+// tarda 0,6–1,6 s en 2.1.283). Se usa al arrancar Mage y al añadir una cuenta, para que el selector tenga los modelos
+// reales antes de la primera conversacion; el `initialize` de cada sesion los refresca.
 //
 // Nunca se manda un mensaje de usuario. Al acabar se cierra la entrada (el CLI sale solo, y con el sus
 // servidores MCP); solo si no sale en `exitGraceMs` se mata el arbol.

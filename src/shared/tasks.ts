@@ -1,4 +1,4 @@
-// Modo de tareas (F8): tipos compartidos y análisis puro de los bloques que el modelo escribe al terminar.
+// Modo de tareas: tipos compartidos y análisis puro de los bloques que el modelo escribe al terminar.
 // Sin dependencias de Node: lo importan main y el renderer.
 import { z } from 'zod';
 import type { TaskSchedule } from './taskSchedule';

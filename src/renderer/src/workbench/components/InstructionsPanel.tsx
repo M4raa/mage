@@ -8,21 +8,17 @@ import type { InstructionsFile } from '@shared/ipc';
 import { AGY_PROVIDER_ID } from '@shared/providers';
 import { describeError } from '../describeError';
 
-// Panel "Instrucciones" (2.9.b): el `CLAUDE.md` del PROYECTO y el del USUARIO, que son las
-// instrucciones que el CLI aplica de verdad a esta conversacion.
-//
-// Es un PANEL y no una seccion de Configuracion porque es **por proyecto y por cuenta** (cambia al
-// cambiar de pestaña), igual que Memoria y MCP; una seccion de Configuracion es global y modal.
-//
-// Ojo con una afirmacion que circulaba: Mage NO leia `CLAUDE.md` en ningun sitio — lo lee el CLI. Esta
-// vista es fontaneria nueva (servicio + IPC + panel), no exponer algo que ya existiera.
-//
-// En una pestaña de codex o agy (grupo H) son los CLAUDE.md que Mage le PUENTEA como su AGENTS.md o
-// GEMINI.md, y cada uno dice si se le pasa o si el CLI usa el suyo.
+// El `CLAUDE.md` del usuario y el del proyecto (en el orden en que los carga el CLI, que decide main), que son las
+// instrucciones que el CLI aplica a esta conversación. Es
+// un panel y no una sección de Ajustes porque es por proyecto y por cuenta (cambia con la pestaña); una sección de
+// Ajustes es global y modal. El `CLAUDE.md` lo lee el CLI, no Mage. En una pestaña de codex o agy son los que Mage
+// le puentea como su `AGENTS.md` o `GEMINI.md`, y cada uno dice si se le pasa o si el CLI usa el suyo. En una de
+// Claude con una cuenta alternativa se suma el global de la cuenta principal, que Mage añade al prompt de sistema.
 // Etiqueta de cada ámbito: guarda la CLAVE y se traduce al pintar.
 const SCOPE_LABEL_KEY = {
   project: 'chat.instructions.scopeProject',
   user: 'chat.instructions.scopeUser',
+  global: 'chat.instructions.scopeGlobal',
 } as const satisfies Readonly<Record<InstructionsFile['scope'], string>>;
 
 export function InstructionsPanel(): React.JSX.Element {
@@ -56,7 +52,7 @@ export function InstructionsPanel(): React.JSX.Element {
   if (tab === undefined) return <Hint text={t('chat.instructions.noConversation')} />;
   if (error !== null) {
     return (
-      <div role="alert" className="p-[14px] text-[11.5px] text-mg-danger">
+      <div role="alert" className="p-[14px] text-ui-lg text-mg-danger">
         {error}
       </div>
     );
@@ -68,27 +64,28 @@ export function InstructionsPanel(): React.JSX.Element {
       {files.map((file) => (
         <section key={file.scope} data-instructions-scope={file.scope} className="flex flex-col gap-[6px]">
           <header className="flex items-baseline gap-[8px]">
-            <span className="text-[9.5px] font-bold uppercase tracking-[.07em] text-mg-ter">{t(SCOPE_LABEL_KEY[file.scope])}</span>
-            <span className="truncate font-mono text-[10px] text-mg-muted" title={file.path}>
+            <span className="text-ui-2xs font-medium text-mg-ter">{t(SCOPE_LABEL_KEY[file.scope])}</span>
+            <span className="truncate font-mono text-ui-xs text-mg-muted" title={file.path}>
               {file.path}
             </span>
             {file.content !== null && (
               <button
                 onClick={() => void window.mage.openPath(file.path).catch(() => undefined)}
-                className="ml-auto flex-none rounded-[5px] border border-mg-border-ctrl px-[7px] py-[1px] text-[10px] text-mg-body2 hover:bg-mg-hover"
+                className="ml-auto flex-none rounded-[5px] border border-mg-border-ctrl px-[7px] py-[1px] text-ui-xs text-mg-body2 hover:bg-mg-hover"
               >
                 {t('chat.instructions.open')}
               </button>
             )}
           </header>
           {file.bridge !== undefined && file.content !== null && <BridgeNote bridge={file.bridge} provider={provider ?? ''} />}
+          {file.scope === 'global' && <div data-instructions-global-added className="text-ui-sm text-mg-sec">{t('chat.instructions.globalAdded')}</div>}
           {file.content === null ? (
             // Ausente NO es un error: la mayoria de los proyectos no tienen CLAUDE.md.
-            <div className="text-[11px] text-mg-muted">{t('chat.instructions.noFile')}</div>
+            <div className="text-ui-md text-mg-muted">{t('chat.instructions.noFile')}</div>
           ) : file.content.trim().length === 0 ? (
-            <div className="text-[11px] text-mg-muted">{t('chat.instructions.emptyFile')}</div>
+            <div className="text-ui-md text-mg-muted">{t('chat.instructions.emptyFile')}</div>
           ) : (
-            <div className="text-[11.5px] leading-[1.55] text-mg-body">
+            <div className="text-ui-lg leading-[1.55] text-mg-body">
               <Markdown text={file.content} />
             </div>
           )}
@@ -104,13 +101,13 @@ function BridgeNote({ bridge, provider }: { readonly bridge: NonNullable<Instruc
   const cli = provider === AGY_PROVIDER_ID ? 'agy' : 'Codex';
   if (bridge.ownFile !== null) {
     return (
-      <div className="text-[10.5px] text-mg-muted" title={bridge.ownFile}>
+      <div className="text-ui-sm text-mg-muted" title={bridge.ownFile}>
         {t('chat.instructions.bridgeOwnFile', { cli })}
       </div>
     );
   }
   return (
-    <div data-instructions-bridge={bridge.target} className="text-[10.5px] text-mg-sec">
+    <div data-instructions-bridge={bridge.target} className="text-ui-sm text-mg-sec">
       {t('chat.instructions.bridgeUsed', { cli, target: bridge.target })}
     </div>
   );

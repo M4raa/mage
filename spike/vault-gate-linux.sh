@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# F2.7 (D1): la comprobación de la bóveda en Linux sin escritorio, en cuatro estados del llavero. Ejecutar como root
+# La comprobación de la bóveda en Linux sin escritorio, en cuatro estados del llavero. Ejecutar como root
 # solo para preparar y cambiar de UID: Electron corre siempre sin privilegios, sin --no-sandbox y sin DISPLAY.
 # Bus, HOME, XDG, perfil y llavero son desechables, con contraseña y texto sintéticos.
 #

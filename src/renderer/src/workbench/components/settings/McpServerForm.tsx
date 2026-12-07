@@ -9,8 +9,6 @@ import { MetaChip } from './McpRow';
 import { scopeTargets, toggleTarget, type ScopeAccount, type ScopeDraft, type ScopeTarget, type ServerFormDraft } from './mcpServerFormModel';
 import { AREA_CLASS, FormField, Note, SegmentedField, TextField, type SegmentedOption } from './SettingsKit';
 
-// El detalle de un servidor en la lista de Servidores: lo común de Mage se edita (con Guardar/Cancelar); lo de otro
-// origen se ve con su estado y su autenticación. «Dónde se carga» elige a qué proveedores y cuentas llega un común.
 
 const TRANSPORT_LABELS = {
   stdio: 'mcp.serverDialog.transport.stdio',
@@ -128,19 +126,19 @@ interface ScopeFieldProps<D extends ScopeDraft> {
 }
 
 // «Dónde se carga»: por defecto en todos los compatibles; si no, solo en los destinos marcados (cada proveedor y, bajo
-// Claude, cada cuenta). A agy le llega una copia al sincronizar. Lo usan los comunes y las extensiones.
+// Claude, cada cuenta). A agy le llega por sesión, al abrir cada conversación. Lo usan los comunes y las extensiones.
 export function ScopeField<D extends ScopeDraft>({ draft, setDraft, accounts }: ScopeFieldProps<D>): React.JSX.Element {
   const t = useT();
   const targets = scopeTargets(accounts);
   return (
     <FormField labelKey="settings.mcp.field.where" hint={t('mcp.scope.note')}>
-      <label className="flex items-center gap-[8px] text-[12px] text-mg-body">
+      <label className="flex items-center gap-[8px] text-ui-base text-mg-body">
         <input type="checkbox" checked={draft.scopeAll} onChange={(e) => setDraft({ ...draft, scopeAll: e.target.checked })} />
         {t('mcp.scope.all')}
       </label>
       <fieldset data-mcp-where="true" disabled={draft.scopeAll} className="flex flex-col gap-[6px] disabled:opacity-50">
         {targets.map((target) => (
-          <label key={target.key} className={`flex items-center gap-[8px] text-[12px] text-mg-body2 ${target.indent ? 'pl-[22px]' : ''}`}>
+          <label key={target.key} className={`flex items-center gap-[8px] text-ui-base text-mg-body2 ${target.indent ? 'pl-[22px]' : ''}`}>
             <input
               type="checkbox"
               checked={draft.scopePicked.includes(target.key)}
@@ -148,7 +146,6 @@ export function ScopeField<D extends ScopeDraft>({ draft, setDraft, accounts }: 
               aria-label={t('mcp.scope.targetAria', { target: targetLabel(t, target) })}
             />
             {targetLabel(t, target)}
-            {target.family === 'agy' && <span className="text-[11px] text-mg-ter">{t('settings.mcp.agyCopyMark')}</span>}
           </label>
         ))}
       </fieldset>
@@ -164,10 +161,10 @@ export function McpForeignDetail({ row }: { readonly row: McpTableRow }): React.
     <>
       <McpServerStatusBlock row={row} />
       <FormField labelKey="mcp.serverDialog.name">
-        <p className="font-mono text-[12px] text-mg-body">{row.name}</p>
+        <p className="font-mono text-ui-base text-mg-body">{row.name}</p>
       </FormField>
       <FormField labelKey="settings.mcp.field.type">
-        <p className="text-[12px] text-mg-body">{row.typeLabel}</p>
+        <p className="text-ui-base text-mg-body">{row.typeLabel}</p>
       </FormField>
       {row.providers.length > 0 && (
         <FormField labelKey="settings.mcp.field.where">
@@ -176,7 +173,7 @@ export function McpForeignDetail({ row }: { readonly row: McpTableRow }): React.
               <MetaChip key={family}>{MCP_FAMILY_LABELS[family]}</MetaChip>
             ))}
           </span>
-          {row.ownedBy !== null && <p className="text-[11px] text-mg-ter">{t('mcp.scope.ownedBy', { provider: MCP_FAMILY_LABELS[row.ownedBy] })}</p>}
+          {row.ownedBy !== null && <p className="text-ui-md text-mg-ter">{t('mcp.scope.ownedBy', { provider: MCP_FAMILY_LABELS[row.ownedBy] })}</p>}
         </FormField>
       )}
     </>

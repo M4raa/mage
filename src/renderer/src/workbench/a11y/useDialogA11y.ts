@@ -12,13 +12,12 @@ const FOCUSABLE_SELECTOR = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(',');
 
-// Hook de accesibilidad para modales (M3) y, desde F6 Fase 4, para paneles acoplables no modales
-// (PLAN-F6-PANELES.md §6: mismo contrato de Escape+restauracion de foco, pero SIN robar el foco al
-// montar cuando el panel se abrio por hidratacion, y SIN atrapar Tab — un panel de dock no es modal,
-// el usuario debe poder tabular fuera de el hacia el resto de la app). Devuelve un ref que se pone en
-// el PANEL. Mientras esta abierto: Escape -> onClose; Tab/Shift+Tab atrapados SOLO si `trapTab`
-// (resolveTrapTarget, logica pura). Al desmontar: restaura SIEMPRE el foco previo (el contrato de
-// "Escape devuelve el foco a quien abrio esto" no depende de si se robo el foco al abrir).
+// Hook de accesibilidad para modales y para paneles acoplables no modales (mismo contrato de Escape y restauración de
+// foco, pero SIN robar el foco al montar cuando el panel se abrió por hidratación y SIN atrapar Tab: un panel de dock
+// no es modal y el usuario debe poder tabular fuera de él hacia el resto de la app). Devuelve un ref que se pone en el
+// PANEL. Mientras está abierto: Escape → onClose; Tab y Shift+Tab atrapados SOLO si `trapTab` (`resolveTrapTarget`,
+// lógica pura). Al desmontar: restaura SIEMPRE el foco previo (el contrato «Escape devuelve el foco a quien abrió
+// esto» no depende de si se robó el foco al abrir).
 export function useDialogA11y({
   onClose,
   stealFocusOnMount = true,
@@ -47,7 +46,7 @@ export function useDialogA11y({
     // "Cancelar" en un formulario, borrar una fila de una lista…) Chromium manda el foco a <body> SIN
     // emitir blur, asi que un listener colgado del panel deja de recibir teclas y el modal se queda sin
     // Escape y sin trampa de Tab. Medido con verify:gui: tras "Cancelar" en el formulario de
-    // Proveedores, Escape no cerraba Configuracion. `appliesToPanel` acota que teclas son suyas.
+    // Proveedores, Escape no cerraba Ajustes. `appliesToPanel` acota que teclas son suyas.
     doc.addEventListener('keydown', keys.capture, true);
     doc.addEventListener('keydown', keys.bubble);
     return () => {
@@ -103,11 +102,10 @@ function panelKeyHandlers(
   };
 }
 
-// Enfoca el primer focusable de `panel`; si no hay ninguno, el propio panel (con tabIndex=-1) para que
-// el foco no quede fuera de el. Exportada (F6 Fase 4): ZonePane.tsx la reutiliza para robar el foco
-// cuando un panel se activa por una accion explicita SIN que el componente vuelva a montar (mover un
-// panel a una zona que ya estaba abierta con otro panel activo — no hay "mount" en ese caso, solo
-// cambia `activePanelId`, asi que el hook de arriba, atado al ciclo de montaje, no lo cubriria).
+// Enfoca el primer focusable de `panel`; si no hay ninguno, el propio panel (con tabIndex=-1) para que el foco no
+// quede fuera de él. Exportada: ZonePane.tsx la reutiliza para robar el foco cuando un panel se activa por una acción
+// explícita SIN que el componente vuelva a montar (mover un panel a una zona ya abierta con otro panel activo: solo
+// cambia `activePanelId` y el hook de arriba, atado al montaje, no lo cubriría).
 export function focusFirst(panel: HTMLElement): void {
   const focusables = focusablesOf(panel);
   if (focusables.length > 0) {

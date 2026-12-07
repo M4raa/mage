@@ -9,6 +9,11 @@ import { useTaskStore } from './taskStore';
 import type { ScheduledRunsDeps } from './taskRunner';
 import { taskOfTab } from './taskView';
 
+// Cierra la ventana de «Tareas programadas», también antes de abrir una conversación desde ella.
+export function closeScheduledTasksView(): void {
+  useWorkbenchStore.getState().closeToolDialog();
+}
+
 // Dependencias reales de `startTask`: el store de tareas y el del workbench, leídos en cada llamada.
 export function realStartTaskDeps(): StartTaskDeps {
   const store = (): ReturnType<typeof useWorkbenchStore.getState> => useWorkbenchStore.getState();
@@ -29,7 +34,7 @@ export function realStartTaskDeps(): StartTaskDeps {
       return { accountDir: tab.resolvedConfigDir ?? tab.accountId, provider: tab.provider };
     },
     resolveMentions: (params) => window.mage.resolveMentions(params),
-    sendMessageToTab: (tabId, text, attachments) => store().sendMessageToTab(tabId, text, attachments),
+    sendMessageToTab: (tabId, text, attachments, options) => store().sendMessageToTab(tabId, text, attachments, options),
   };
 }
 

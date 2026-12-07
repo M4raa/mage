@@ -2,7 +2,7 @@ import { localized, UserFacingError } from '@shared/i18n/localizedText';
 import { toServerObject, type McpCommonMutation, type McpScope } from '@shared/mcp';
 import { DISABLED_SERVERS_KEY, ONLY_IN_SERVERS_KEY, parseCommonRoot } from './mcpInventory';
 
-// Edicion de mcp-common.json desde el editor por servidor (P-028 punto 5). PURO: texto de entrada ->
+// Edicion de mcp-common.json desde el editor por servidor. Puro: texto de entrada ->
 // texto de salida. Aqui, en main, es donde un valor enmascarado del renderer (`null`) se resuelve
 // contra lo guardado (el valor o su referencia a la boveda): el renderer nunca ha tenido ese valor.
 // Llevar los valores nuevos a la boveda es el paso siguiente, al escribir (`storeCommonValues`).

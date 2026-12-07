@@ -1,5 +1,5 @@
-// Compara dos volcados de `verify:gui --dump-dom-text` (criterio de F3.2): el texto del DOM en
-// «es» tiene que ser idéntico antes y después de extraer las claves.
+// Compara dos volcados de `verify:gui --dump-dom-text`: el texto del DOM en
+// «es» tiene que ser idéntico antes y después de una refactorización de textos.
 //   node scripts/compare-dom-text.mjs antes.jsonl despues.jsonl [--ref2=segunda-referencia.jsonl] [--ignore=ruido.json] [--json]
 // Por caso compara el TEXTO UNIDO (sin espacios: el reparto en nodos no cuenta) y los atributos aparte.
 // `--ref2`: una segunda tanda del MISMO commit que `antes`; los casos que ya difieren entre antes y ref2 son ruido

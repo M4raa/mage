@@ -1,6 +1,6 @@
 import { t } from '../i18n/uiLanguage';
 
-// La matriz de «Añadir cuenta» (grupo E, respuestas 3, 6 y 10): FABRICANTE × FORMA DE PAGO, con un
+// La matriz de «Añadir cuenta»: FABRICANTE × FORMA DE PAGO, con un
 // adaptador por CLI. Datos PUROS: el dialogo los pinta y decide el formulario por `flow`.
 //   - cli-oauth: login de Claude Code por su CLI (el de siempre).
 //   - codex-login: login de ChatGPT por `codex app-server` (sin verificar).

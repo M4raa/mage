@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import type { TaskDraft, TaskRecord } from '@shared/tasks';
 
-// Lista de tareas del renderer (R3). Main es la fuente de verdad: cada acción devuelve la tarea ya actualizada
+// Lista de tareas del renderer. Main es la fuente de verdad: cada acción devuelve la tarea ya actualizada
 // (se reemplaza por id) o se recarga la lista entera.
 export interface TaskApi {
   readonly listTasks: () => Promise<readonly TaskRecord[]>;

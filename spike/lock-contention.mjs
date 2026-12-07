@@ -1,4 +1,4 @@
-// H1 de la devolución 17: sonda de contención del latido de los locks (#55) en Windows. Un proceso sustituye el lock
+// Sonda de contención del latido de los bloqueos de conversación en Windows. Un proceso sustituye el lock
 // en bucle (temporal + rename, como el latido) y otro lo lee en bucle (como `peek`/`describeOther` de la otra
 // instancia), durante varias tandas. Tres modos de escritor:
 //   - raw: `renameSync` sin reintento (el código de 62f0e71) → cuenta los EPERM/EBUSY;

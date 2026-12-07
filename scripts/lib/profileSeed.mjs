@@ -4,7 +4,7 @@ import { UI_LANGUAGES } from './uiText.mjs';
 
 // Ajustes iniciales del perfil AISLADO de verify:gui (nunca el del usuario). `trustedFolders` solo lo usa la medición de
 // rendimiento: su conversación larga vive en una carpeta del perfil que, sin confianza, abre TrustFolderDialog encima
-// de la medición (V7, `--prod`). `uiLanguage` ('es' | 'en') fija el idioma de la interfaz de la tanda (`--lang`); ausente, el del sistema.
+// de la medición (`--prod`). `uiLanguage` ('es' | 'en') fija el idioma de la interfaz de la tanda (`--lang`); ausente, el del sistema.
 // Un número alto y no ONBOARDING_VERSION (vive en un .ts que un script no importa): subir la versión del asistente no vuelve a tapar la tanda.
 const ONBOARDING_DONE_VERSION = 9999;
 

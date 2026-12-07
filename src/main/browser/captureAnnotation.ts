@@ -1,4 +1,4 @@
-// Dibujo de la captura anotada (I2) sobre el mapa de bits de Chromium. Puro: sin Electron. Los colores tienen
+// Dibujo de la captura anotada sobre el mapa de bits de Chromium. Puro: sin Electron. Los colores tienen
 // R = B a propósito: el orden de canales de `toBitmap` (BGRA) no se ha medido y así da igual.
 import { z } from 'zod';
 import type { DomElement } from './elementRegistry';

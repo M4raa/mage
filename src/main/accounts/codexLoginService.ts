@@ -1,19 +1,19 @@
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import type { CodexLoginOutcome } from '@shared/accounts';
 import { z } from 'zod';
+import type { LogFn } from '../debug/logBus';
+import { logStdinErrors } from '../os/childStdin';
 
 // Inicio de sesion de una cuenta de Codex (suscripcion de ChatGPT) por su propio CLI: Mage lanza
 // `codex app-server` con el CODEX_HOME de la cuenta, pide `account/login/start {type:"chatgpt"}`, abre
 // la `authUrl` en el navegador y espera `account/login/completed`. El token lo escribe codex en su
-// `auth.json`; Mage nunca lo ve.
-//
-// Login oficial completado con codex-cli 0.160.0 en CODEX_HOME temporal: authUrl de auth.openai.com,
-// account/login/completed success=true y account/read tipo chatgpt. Mage no lee auth.json.
+// `auth.json`; Mage no lo lee (medido con codex-cli 0.160.0).
 
 export interface CodexLoginDeps {
   readonly spawnAppServer: (codexHome: string) => ChildProcessWithoutNullStreams;
   readonly openUrl: (url: string) => Promise<void>;
   readonly killTree: (child: ChildProcessWithoutNullStreams) => void;
+  readonly log: LogFn;
   readonly timeoutMs: number;
 }
 
@@ -46,6 +46,7 @@ export class CodexLoginService {
       };
       this.current = { child, finish };
       this.wire(child, finish);
+      logStdinErrors(child, this.deps.log, 'codex-login');
       child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: INITIALIZE_ID, method: 'initialize', params: { clientInfo: { name: 'mage', version: '0.1.2' } } })}\n`);
     });
   }

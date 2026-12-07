@@ -1,5 +1,6 @@
-// Capturas de diseño de `verify:gui --design-shots`: 20 pantallas de Mage con datos REALISTAS pero INVENTADOS,
-// para que una herramienta de diseño proponga un rediseño. No es una comprobación (no mide ni da verde/rojo): siembra
+// Capturas de diseño de `verify:gui --design-shots`: 29 pantallas de Mage con datos REALISTAS pero INVENTADOS,
+// para que una herramienta de diseño proponga un rediseño y para la documentación de usuario (las nueve últimas). No es
+// una comprobación (no mide ni da verde/rojo): siembra
 // el perfil aislado, lleva la app a cada pantalla y guarda un PNG por pantalla en `<outDir>/NN-<nombre>.png`.
 //
 // Nada de lo que sale es del usuario: las cuentas y las carpetas viven en el HOME de prueba del perfil aislado, los
@@ -13,12 +14,15 @@ import { TEST_ACCOUNT_EXPIRES_AT, TEST_ACCOUNT_TOKEN } from './profileSeed.mjs';
 
 export const DESIGN_VIEWPORT = Object.freeze({ width: 1440, height: 900 });
 
-// Las 20 capturas, en el orden de sus números de fichero.
+// Las capturas, en el orden de sus números de fichero.
 export const DESIGN_SHOT_NAMES = Object.freeze([
   'principal-chat', 'principal-dividida', 'chat-herramientas', 'prompt-menu-barra', 'permiso',
   'lateral-conversaciones', 'panel-actividad', 'panel-contexto', 'panel-ficheros', 'panel-navegador',
   'artifacts', 'cuentas-consumo', 'tareas', 'ajustes-apariencia', 'ajustes-proveedores',
   'ajustes-permisos', 'ajustes-capacidades', 'nueva-conversacion', 'principal-tema-claro', 'widget',
+  // Las de la documentación de usuario.
+  'asistente-motor', 'anadir-cuenta', 'factura-api', 'buscar-contenido', 'puente-instrucciones',
+  'permitir-siempre', 'plugins', 'conflicto-atajos', 'nuevo-chat-recientes',
 ]);
 
 // La dividida va la ÚLTIMA al ejecutar: partir el espacio de trabajo no tiene vuelta atrás dentro de la tanda.
@@ -47,6 +51,18 @@ export function designExecutionOrder(numbers) {
   return [...new Set(numbers)].sort((a, b) => a - b).filter((n) => n !== lastNumber).concat(numbers.includes(lastNumber) ? [lastNumber] : []);
 }
 
+// La marca medida en la ventana con `--production-brand`: null si es la de la app empaquetada, o el motivo con lo medido.
+// La barra de título no pinta el nombre en producción: «Mage» lo lleva el nombre accesible del logo.
+const DEVELOPMENT_MARK = '(dev)';
+const APP_NAME = 'Mage';
+export function productionBrandIssue({ titleBarText, documentTitle, logoLabel }) {
+  if (typeof titleBarText !== 'string') return `no hay barra de título (texto: ${JSON.stringify(titleBarText)})`;
+  if (titleBarText.includes(DEVELOPMENT_MARK)) return `la barra de título dice ${JSON.stringify(titleBarText)}`;
+  if (documentTitle !== APP_NAME) return `el título de la ventana es ${JSON.stringify(documentTitle)}, no ${JSON.stringify(APP_NAME)}`;
+  if (typeof logoLabel !== 'string' || !logoLabel.includes(APP_NAME)) return `el logo no se llama ${APP_NAME} (nombre: ${JSON.stringify(logoLabel)})`;
+  return null;
+}
+
 // --- Datos de prueba -----------------------------------------------------------------------------
 
 export const DESIGN_ACCOUNTS = Object.freeze({
@@ -68,6 +84,106 @@ export function seedDesignHome(home, fsApi = fs) {
     // La principal guarda su estado en la RAÍZ del HOME; las demás, dentro de su carpeta.
     fsApi.writeFileSync(path.join(account.dir === '.claude' ? home : accountDir, '.claude.json'), state, 'utf-8');
   }
+}
+
+// Dónde dejan los instaladores cada CLI, relativo al HOME (las rutas que buscan los resolutores de main).
+const DESIGN_BINARIES = Object.freeze({
+  win32: { MAGE_CLAUDE_BIN: ['.local', 'bin', 'claude.exe'], MAGE_CODEX_BIN: ['AppData', 'Local', 'Programs', 'OpenAI', 'Codex', 'bin', 'codex.exe'], MAGE_AGY_BIN: ['AppData', 'Local', 'agy', 'bin', 'agy.exe'] },
+  posix: { MAGE_CLAUDE_BIN: ['.local', 'bin', 'claude'], MAGE_CODEX_BIN: ['.local', 'bin', 'codex'], MAGE_AGY_BIN: ['.local', 'bin', 'agy'] },
+});
+
+// Los CLI que enseñan el asistente y Ajustes › Proveedores salen de ficheros vacíos dentro del HOME de prueba, por las
+// variables MAGE_<CLI>_BIN (solo sin empaquetar): ninguna pantalla enseña la ruta de un CLI real ni la tanda lanza uno.
+// Devuelve esas variables.
+export function seedDesignBinaries(home, platform, fsApi = fs) {
+  if (typeof home !== 'string' || !path.isAbsolute(home)) throw new Error(`HOME de prueba no válido: ${JSON.stringify(home)}`);
+  const layout = DESIGN_BINARIES[platform === 'win32' ? 'win32' : 'posix'];
+  return Object.fromEntries(Object.entries(layout).map(([name, parts]) => {
+    const file = path.join(home, ...parts);
+    fsApi.mkdirSync(path.dirname(file), { recursive: true });
+    fsApi.writeFileSync(file, '', 'utf-8');
+    return [name, file];
+  }));
+}
+
+// Dos plugins de Claude instalados y activos en la cuenta principal, con el formato medido de `installed_plugins.json` y
+// lo que trae cada uno (skills, comandos y agentes) en su carpeta. Devuelve sus ids.
+const DESIGN_PLUGINS = Object.freeze([
+  {
+    name: 'revision-de-codigo', marketplace: 'herramientas-equipo', version: '1.4.0', description: 'Revisa cambios antes de abrir una pull request y resume los riesgos.',
+    files: {
+      'skills/revisar-cambios/SKILL.md': '---\nname: revisar-cambios\ndescription: Revisa el diff y lista los riesgos por orden de impacto.\n---\n\nRevisa el diff actual.\n',
+      'skills/checklist-pr/SKILL.md': '---\nname: checklist-pr\ndescription: Comprueba la lista del equipo antes de abrir una PR.\n---\n\nRepasa la lista.\n',
+      'commands/revisar.md': '---\ndescription: Revisa los cambios sin confirmar\n---\n\nRevisa los cambios.\n',
+      'agents/revisor.md': '---\nname: revisor\ndescription: Revisor que solo lee y comenta.\n---\n\nEres un revisor.\n',
+    },
+  },
+  {
+    name: 'notas-de-version', marketplace: 'herramientas-equipo', version: '0.9.2', description: 'Redacta las notas de versión a partir de los commits.',
+    files: { 'commands/notas.md': '---\ndescription: Redacta las notas de la versión\n---\n\nRedacta las notas.\n' },
+  },
+]);
+
+export function seedDesignPlugins(home, fsApi = fs) {
+  if (typeof home !== 'string' || !path.isAbsolute(home)) throw new Error(`HOME de prueba no válido: ${JSON.stringify(home)}`);
+  const accountDir = path.join(home, DESIGN_ACCOUNTS.personal.dir);
+  const at = '2026-11-20T09:30:00.000Z';
+  const installed = { version: 2, plugins: {} };
+  const enabledPlugins = {};
+  for (const plugin of DESIGN_PLUGINS) {
+    const id = `${plugin.name}@${plugin.marketplace}`;
+    const installPath = path.join(accountDir, 'plugins', 'cache', plugin.marketplace, plugin.name, plugin.version);
+    const manifest = JSON.stringify({ name: plugin.name, version: plugin.version, description: plugin.description, author: { name: 'Taller Norte' } }, null, 2);
+    for (const [relative, content] of Object.entries({ '.claude-plugin/plugin.json': manifest, ...plugin.files })) {
+      fsApi.mkdirSync(path.dirname(path.join(installPath, relative)), { recursive: true });
+      fsApi.writeFileSync(path.join(installPath, relative), content, 'utf-8');
+    }
+    installed.plugins[id] = [{ scope: 'user', installPath, version: plugin.version, installedAt: at, lastUpdated: at, gitCommitSha: '3f9c2e1a7b4d5c6e8f0a1b2c3d4e5f6a7b8c9d0e' }];
+    enabledPlugins[id] = true;
+  }
+  fsApi.mkdirSync(path.join(accountDir, 'plugins'), { recursive: true });
+  fsApi.writeFileSync(path.join(accountDir, 'plugins', 'installed_plugins.json'), JSON.stringify(installed, null, 2), 'utf-8');
+  fsApi.writeFileSync(path.join(accountDir, 'settings.json'), JSON.stringify({ enabledPlugins }, null, 2), 'utf-8');
+  return Object.keys(installed.plugins);
+}
+
+// La cuenta de Codex de la tanda, registrada en el perfil (`provider-accounts.json`) como suscripción sin `auth.json`:
+// main la conoce (sus skills se leen sin error) y nunca la sondea con el CLI. Devuelve su carpeta.
+export function seedDesignProviderAccounts({ userDataDir, home }, fsApi = fs) {
+  const codexHome = path.join(home, DESIGN_CODEX.dir);
+  fsApi.mkdirSync(codexHome, { recursive: true });
+  const registry = { version: 1, accounts: [{ providerId: 'codex', authKind: 'subscription', name: DESIGN_CODEX.alias, home: codexHome }] };
+  fsApi.writeFileSync(path.join(userDataDir, 'provider-accounts.json'), JSON.stringify(registry), 'utf-8');
+  return codexHome;
+}
+
+// Búsqueda por contenido (captura 24): la palabra sale en el TEXTO de dos conversaciones de api-pagos, no en su título.
+export const SEARCH_WORD = 'idempotencia';
+const SEARCH_CONVERSATIONS = Object.freeze([
+  { sessionId: 'ds-busca-1', title: 'Cobros duplicados en el webhook', user: 'Algunos cobros llegan dos veces cuando el banco reintenta.', assistant: 'Idempotencia en el webhook: guardo el id del evento y descarto el repetido.' },
+  { sessionId: 'ds-busca-2', title: 'Diseño de la API de reembolsos', user: 'Idempotencia de los reembolsos: ¿cómo la garantizamos?', assistant: 'Con una clave por petición que el cliente envía en la cabecera.' },
+]);
+
+// Escribe esas conversaciones como transcripciones del runtime propio en el perfil de la tanda. Devuelve la carpeta y las
+// filas del historial (sin `configDir`, que pone quien las siembra).
+export function writeSearchTranscripts({ userDataDir, cwd, nowMs }, fsApi = fs) {
+  const dir = path.join(userDataDir, 'runtime', 'projects', encodeProjectFolderName(cwd));
+  fsApi.mkdirSync(dir, { recursive: true });
+  const line = (role, uuid, content) => JSON.stringify({ type: role, uuid, parentUuid: null, isSidechain: false, timestamp: new Date(nowMs).toISOString(), message: { role, content } });
+  const rows = SEARCH_CONVERSATIONS.map((conversation, index) => {
+    const lines = [line('user', `${conversation.sessionId}-u`, conversation.user), line('assistant', `${conversation.sessionId}-a`, [{ type: 'text', text: conversation.assistant }])];
+    fsApi.writeFileSync(path.join(dir, `${conversation.sessionId}.jsonl`), `${lines.join('\n')}\n`, 'utf-8');
+    return { sessionId: conversation.sessionId, cwd, title: conversation.title, updatedAtMs: nowMs - (index + 1) * 3_600_000, sizeBytes: 900, isScheduled: false };
+  });
+  return { dir, rows };
+}
+
+// El CLAUDE.md del proyecto docs-internas (captura 25), que Mage le pasa a Codex como su AGENTS.md.
+export const INSTRUCTIONS_TEXT = '# Documentación interna\n\n- Escribe en castellano, con frases cortas.\n- Cada guía empieza por un resumen de tres líneas.\n- Enlaza siempre la guía relacionada.\n';
+
+// Cómo se pinta el HOME de prueba en una captura: el de un usuario inventado.
+export function designHomeLabel(platform) {
+  return platform === 'win32' ? 'C:\\Users\\ana' : '/home/ana';
 }
 
 const PROJECT_FILES = Object.freeze({
@@ -113,7 +229,7 @@ export function seedDesignCommandCatalog({ userDataDir, home }, fsApi = fs) {
   const accounts = Object.values(DESIGN_ACCOUNTS).map((account) => path.join(home, account.dir));
   const commands = [
     ...CURATED_COMMANDS.map((name) => ({ name, description: '', argumentHint: null, aliases: [] })),
-    // El CLI marca el origen de cada skill con un sufijo en la descripción; de él sale «Tuyas» en Configuración.
+    // El CLI marca el origen de cada skill con un sufijo en la descripción; de él sale «Tuyas» en Ajustes.
     ...DESIGN_SKILLS.map((skill) => ({ name: skill.name, description: `${skill.description} (user)`, argumentHint: null, aliases: [] })),
   ];
   for (const account of accounts) {
@@ -240,7 +356,7 @@ export function toolsConversationBlocks(projectDir) {
     user('t-u1', 'Los webhooks del banco a veces llegan tarde y perdemos cobros. Plantea los reintentos y déjame un plan.'),
     toolBlock('t-read', 'Read', 'read', { command: reintentos, filePath: reintentos, output: [{ code: false, text: 'export const MAX_REINTENTOS = 5;' }] }),
     toolBlock('t-edit', 'Edit', 'edit', { command: reintentos, filePath: reintentos, diff: [HUNK] }),
-    toolBlock('t-write', 'Write', 'edit', { command: planPath, filePath: planPath, writtenContent: PLAN_FILE_TEXT }),
+    toolBlock('t-write', 'Write', 'edit', { command: planPath, filePath: planPath, writtenContent: PLAN_FILE_TEXT.split('\n') }),
     toolBlock('t-bash', 'Bash', 'command', { command: 'pnpm test --run webhooks', meta: 'ok · 2,4 s', output: [{ code: false, text: 'Test Files  3 passed (3)\n     Tests  14 passed (14)' }] }),
     toolBlock('t-artifact', 'Artifact', 'other', {
       command: path.join(projectDir, 'informe-reintentos.html'),
@@ -271,9 +387,10 @@ export function browserConversationBlocks() {
 
 // Filas del lateral: proyectos con varias conversaciones, fijadas y sin proyecto (cwd = carpeta temporal).
 export function sidebarRows({ accountIds, projects, scratchDir, nowMs }) {
-  const [personal, work] = accountIds;
+  const [personal, work, codex = work] = accountIds;
   const minutes = (n) => nowMs - n * 60_000;
-  const row = (accountId, sessionId, title, cwd, ago, over = {}) => ({ accountId, item: { sessionId, title, cwd, configDir: '', sizeBytes: 480_000, isScheduled: false, updatedAtMs: minutes(ago), ...over } });
+  // `configDir` es la carpeta de la cuenta, como en el historial real: la búsqueda por contenido rechaza una vacía.
+  const row = (accountId, sessionId, title, cwd, ago, over = {}) => ({ accountId, item: { sessionId, title, cwd, configDir: accountId, sizeBytes: 480_000, isScheduled: false, updatedAtMs: minutes(ago), ...over } });
   return [
     row(personal, 'ds-1', 'Descuento en el carrito', projects['tienda-web'], 4),
     row(personal, 'ds-2', 'Página de producto más rápida', projects['tienda-web'], 95),
@@ -283,7 +400,7 @@ export function sidebarRows({ accountIds, projects, scratchDir, nowMs }) {
     row(personal, 'ds-6', 'Checklist de altas y bajas', projects['docs-internas'], 2900),
     row(personal, 'ds-7', 'Glosario del equipo', projects['docs-internas'], 4400),
     row(personal, 'ds-8', 'Ideas para el blog', `${scratchDir}/ideas`, 35),
-    row(work, 'ds-9', 'Dudas de regex', `${scratchDir}/regex`, 720, { providerId: 'codex' }),
+    row(codex, 'ds-9', 'Dudas de regex', `${scratchDir}/regex`, 720, { providerId: 'codex' }),
   ];
 }
 
@@ -301,7 +418,7 @@ export function usageHistory({ accountIds, nowMs }) {
   };
   const personal = [6, 5, 3, 2, 1, 0].map((ago, i) => detail(ago, { 'claude-sonnet-5-5': usage(40_000 + i * 9000, 12_000 + i * 2500, 220_000, 30_000, 8 + i) }, 9 + (i % 5), 8 + i, 'tienda-web', 300_000 + i * 40_000));
   const work = [5, 4, 2, 1, 0].map((ago, i) => detail(ago, { 'claude-opus-5-5': usage(25_000 + i * 6000, 9000 + i * 1500, 150_000, 20_000, 5 + i), 'claude-haiku-5-5': usage(8000, 3000, 20_000, 0, 3) }, 11 + (i % 4), 8 + i, 'api-pagos', 210_000 + i * 30_000));
-  return { generatedAt: nowMs, fromDay: day(29), unattributed: [], accounts: [
+  return { generatedAt: nowMs, fromDay: day(29), unattributed: [], unattributedDetail: [], accounts: [
     { accountId: accountIds[0], days: personal.map(totals), detail: personal, windows: [] },
     { accountId: accountIds[1], days: work.map(totals), detail: work, windows: [] },
   ] };
@@ -309,7 +426,7 @@ export function usageHistory({ accountIds, nowMs }) {
 
 // Dos artifacts de la cuenta que publica y uno compartido en la otra, para la pantalla «Artifacts».
 export function artifactListing(accountIds, nowMs) {
-  const item = (accountId, id, rel, title, audience, agoDays) => ({ accountId, id, kind: 'page', rel, title, openUrl: `https://claude.ai/artifact/${id}`, audience, sortTime: nowMs - agoDays * 86_400_000, external: false });
+  const item = (accountId, id, rel, title, audience, agoDays) => ({ accountId, id, kind: 'page', rel, title, openUrl: `https://claude.ai/artifact/${id}`, audience, sortTime: nowMs - agoDays * 86_400_000, external: false, typeTitle: null, viewCount: null, hasThumbnail: false });
   const pageOf = (accountId, rel, items) => ({ ok: true, page: { accountId, rel, items, nextPageToken: null } });
   return [
     { accountId: accountIds[0], mine: pageOf(accountIds[0], 'mine', [item(accountIds[0], 'dsA1', 'mine', 'Resumen de ventas de octubre', 'owner', 1), item(accountIds[0], 'dsA2', 'mine', 'Mapa de la migración del catálogo', 'users', 6)]), shared: pageOf(accountIds[0], 'shared', []) },

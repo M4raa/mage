@@ -1,17 +1,20 @@
 import { useLocalPopover } from '../localPopovers';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Icon } from './Icon';
 import { createPortal } from 'react-dom';
 import { motion } from 'motion/react';
 import type { Account } from '../types';
 import type { ChatProject } from '@shared/settings';
-import { menuDirectionFor, menuVariantsFor } from '../motionPresets';
+import { menuVariantsFor } from '../motionPresets';
+import { usePointMenuPlacement } from '../menuPlacement';
+import { MENU_ITEM_CLASS, MENU_ITEM_DANGER_CLASS, MENU_ITEM_DISABLED_CLASS, MENU_PANEL_CLASS } from './menuSkin';
 import { useT } from '../../i18n/uiLanguage';
 import { CODEX_PROVIDER_ID } from '@shared/providers';
 import { useWorkbenchStore } from '../workbenchStore';
 import { conversationIdOfTab } from '../conversationId';
 import { describeError } from '../describeError';
 import { notify, reportActionError } from '../notificationStore';
+import { DIALOG_DANGER_TONE_CLASS } from './dialogSkin';
 
 // Descriptor de la conversacion sobre la que se abrio el menu (clic derecho). sessionId puede faltar
 // si la pestana aun no ha arrancado sesion (no hay nada en disco -> eliminar/mover deshabilitados).
@@ -23,9 +26,9 @@ export interface ConversationTarget {
   readonly accountId: string;
 }
 
-// Menu contextual de una conversacion (#2 de AJUSTES): eliminar y mover (a
-// otra cuenta). Portal a body con posicion fija (no lo recorta el overflow del sidebar). Se cierra al
-// hacer clic fuera o con Escape. La eliminacion pide confirmacion EN EL MENU (no dialogo nativo).
+// Menú contextual de una conversación: eliminar y mover (a otra cuenta). Portal a body con posición fija (no lo
+// recorta el overflow del sidebar). Se cierra con clic fuera o con Escape. La eliminación pide confirmación en el
+// propio menú (no un diálogo nativo).
 export function ConversationContextMenu({
   target,
   x,
@@ -57,7 +60,7 @@ export function ConversationContextMenu({
   // pestaña abierta no se puede "abrir en una nueva" (dos procesos del CLI sobre la misma transcripcion
   // la corromperian), asi que ahi la opcion no existe en vez de existir deshabilitada.
   readonly onOpenInNewTab?: (() => void) | undefined;
-  // Reanudarla en una ventana NUEVA (P-028, 36). Tambien solo desde el historial.
+  // Reanudarla en una ventana nueva. También solo desde el historial.
   readonly onOpenInNewWindow?: (() => void) | undefined;
   // Sigue trabajando en segundo plano: el item se desactiva con este motivo.
   readonly newWindowBlockedReason?: string | null;
@@ -71,6 +74,7 @@ export function ConversationContextMenu({
 }): React.JSX.Element {
   const t = useT();
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
   useLocalPopover(true); // el menu existe solo abierto
   const [confirmingUpdate, setConfirmingUpdate] = useState(false);
   const legacy = useLegacyCodexUpdate(target.sessionId, activeAccountId);
@@ -85,11 +89,8 @@ export function ConversationContextMenu({
 
   const hasSession = target.sessionId !== undefined && target.sessionId.length > 0;
   const otherAccounts = accounts.filter((a) => a.id !== activeAccountId);
-
-  // Clamp para no salir de la ventana (el menu mide ~200x?; se aproxima con un margen).
-  const left = Math.min(x, window.innerWidth - 220);
-  const top = Math.min(y, window.innerHeight - 260);
-  const direction = menuDirectionFor(y, top);
+  // Medido, no estimado: crece al confirmar y con la entrada de Codex que llega tarde.
+  const { left, top, maxHeight, direction } = usePointMenuPlacement(menuRef, x, y);
 
   return createPortal(
     <>
@@ -100,11 +101,12 @@ export function ConversationContextMenu({
         initial="initial"
         animate="animate"
         exit="exit"
+        ref={menuRef}
         role="menu"
-        style={{ position: 'fixed', left, top, zIndex: 9999 }}
-        className="w-[210px] overflow-hidden rounded-[8px] border border-mg-border-pop bg-mg-popover py-[4px] text-[11.5px] text-mg-body mg-shadow-pop"
+        style={{ position: 'fixed', left, top, maxHeight, zIndex: 9999 }}
+        className={`w-[210px] overflow-y-auto ${MENU_PANEL_CLASS}`}
       >
-        <div className="truncate px-[10px] py-[5px] text-[10px] text-mg-muted">{target.title}</div>
+        <div className="truncate px-[10px] py-[5px] text-ui-xs text-mg-muted">{target.title}</div>
         <div className="my-[3px] h-px bg-mg-border-subtle" />
 
         {/* Abrir (reanudar) ESTA conversacion en una pestaña nueva. */}
@@ -136,7 +138,7 @@ export function ConversationContextMenu({
 
         {onAssignProject !== undefined && (
           <>
-            <div className="px-[10px] pt-[5px] text-[9.5px] font-bold tracking-[.06em] text-mg-ter">{t('sidebar.contextMenu.projectHeader')}</div>
+            <div className="px-[10px] pt-[5px] text-ui-2xs font-medium text-mg-ter">{t('sidebar.contextMenu.projectHeader')}</div>
             {projects.map((project) => <MenuItem key={project.id} onClick={() => onAssignProject(project.id)}>{project.name}</MenuItem>)}
             <MenuItem onClick={() => onAssignProject(null)}>{t('sidebar.contextMenu.removeFromProject')}</MenuItem>
             <div className="my-[3px] h-px bg-mg-border-subtle" />
@@ -145,7 +147,7 @@ export function ConversationContextMenu({
         {/* Mover a otra cuenta. */}
         {otherAccounts.length > 0 && (
           <>
-            <div className="px-[10px] pt-[5px] text-[9.5px] font-bold tracking-[.06em] text-mg-ter">{t('sidebar.contextMenu.moveToAccountHeader')}</div>
+            <div className="px-[10px] pt-[5px] text-ui-2xs font-medium text-mg-ter">{t('sidebar.contextMenu.moveToAccountHeader')}</div>
             {otherAccounts.map((account) => (
               <MenuItem key={account.id} disabled={!hasSession} onClick={() => onMove(account.id)}>
                 <span className="inline-flex items-center gap-[7px]">
@@ -157,7 +159,7 @@ export function ConversationContextMenu({
           </>
         )}
 
-        {/* Actualizar una conversacion de Codex de una version anterior (K07), con su confirmacion aqui mismo. */}
+        {/* Actualizar una conversación de Codex de una versión anterior, con su confirmación aquí mismo. */}
         {legacy.isLegacy && (
           <>
             <div className="my-[3px] h-px bg-mg-border-subtle" />
@@ -165,14 +167,14 @@ export function ConversationContextMenu({
               <MenuItem onClick={() => setConfirmingUpdate(true)}>{t('history.legacyCodex.update')}</MenuItem>
             ) : (
               <div data-legacy-update-confirm="true" className="px-[10px] py-[6px]">
-                <div className="mb-[6px] text-[10.5px] text-mg-body">{t('history.legacyCodex.confirm')}</div>
+                <div className="mb-[6px] text-ui-sm text-mg-body">{t('history.legacyCodex.confirm')}</div>
                 <div className="flex justify-end gap-[6px]">
-                  <button onClick={onClose} className="rounded-[5px] border border-mg-border-emph px-[8px] py-[3px] text-[10.5px] text-mg-body2 hover:bg-mg-hover">
+                  <button onClick={onClose} className="rounded-[5px] border border-mg-border-emph px-[8px] py-[3px] text-ui-sm text-mg-body2 hover:bg-mg-hover">
                     {t('chat.rewind.cancel')}
                   </button>
                   <button
                     onClick={() => { onClose(); legacy.update(); }}
-                    className="rounded-[5px] bg-mg-sel px-[8px] py-[3px] text-[10.5px] font-semibold text-mg-sel-ink hover:bg-mg-hover"
+                    className="rounded-[5px] bg-mg-sel px-[8px] py-[3px] text-ui-sm font-semibold text-mg-sel-ink hover:bg-mg-hover"
                   >
                     {t('history.legacyCodex.update')}
                   </button>
@@ -191,17 +193,17 @@ export function ConversationContextMenu({
           </MenuItem>
         ) : (
           <div className="px-[10px] py-[6px]">
-            <div className="mb-[6px] text-[10.5px] text-mg-danger">{t('sidebar.contextMenu.deleteConfirm')}</div>
+            <div className="mb-[6px] text-ui-sm text-mg-danger">{t('sidebar.contextMenu.deleteConfirm')}</div>
             <div className="flex justify-end gap-[6px]">
               <button
                 onClick={onClose}
-                className="rounded-[5px] border border-mg-border-emph px-[8px] py-[3px] text-[10.5px] text-mg-body2 hover:bg-mg-hover"
+                className="rounded-[5px] border border-mg-border-emph px-[8px] py-[3px] text-ui-sm text-mg-body2 hover:bg-mg-hover"
               >
                 {t('sidebar.contextMenu.deleteCancel')}
               </button>
               <button
                 onClick={onDelete}
-                className="rounded-[5px] bg-mg-danger-strong px-[8px] py-[3px] text-[10.5px] font-semibold text-mg-danger-ink hover:bg-mg-danger-strong-hover"
+                className={`rounded-[5px] px-[8px] py-[3px] text-ui-sm font-semibold ${DIALOG_DANGER_TONE_CLASS}`}
               >
                 {t('sidebar.contextMenu.deleteAccept')}
               </button>
@@ -214,7 +216,7 @@ export function ConversationContextMenu({
   );
 }
 
-// «Actualizar esta conversación» (K07): solo para una conversación de Codex de una versión anterior. El menú
+// «Actualizar esta conversación»: solo para una conversación de Codex de una versión anterior. El menú
 // pregunta a main al abrirse; la entrada sale solo si la respuesta es «legacy».
 function useLegacyCodexUpdate(sessionId: string | undefined, accountDir: string): { readonly isLegacy: boolean; readonly update: () => void } {
   const t = useT();
@@ -263,9 +265,7 @@ function MenuItem({
       disabled={disabled}
       onClick={onClick}
       data-tip={tip ?? undefined}
-      className={`block w-full px-[10px] py-[5px] text-left transition-colors duration-90 ease-out disabled:opacity-40 ${
-        danger ? 'text-mg-danger hover:bg-mg-danger-bg' : 'hover:bg-mg-hover'
-      }`}
+      className={`${danger ? MENU_ITEM_DANGER_CLASS : MENU_ITEM_CLASS} ${MENU_ITEM_DISABLED_CLASS}`}
     >
       {children}
     </button>

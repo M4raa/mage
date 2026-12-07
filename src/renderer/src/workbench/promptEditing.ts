@@ -1,6 +1,5 @@
-// Edicion "rica" del prompt (M3): continuacion de listas e indentado. Logica PURA sobre un estado de
-// texto plano (valor + seleccion), sin tocar el DOM: el PromptBar la cablea en onKeyDown y aplica el
-// resultado al textarea controlado. Testeable de forma aislada (patron de toolView/contextView/…).
+// Edición «rica» del prompt: continuación de listas e indentado. Lógica PURA sobre un estado de texto plano (valor y
+// selección), sin tocar el DOM: el PromptBar la cablea en onKeyDown y aplica el resultado al campo.
 
 // Estado de un textarea reducido a lo que necesita la edicion: el texto y el rango de seleccion.
 export interface TextState {

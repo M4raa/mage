@@ -1,11 +1,11 @@
-// F11b.2 (carril S, S05): mide las herramientas `mage_browser_*` con Electron REAL y SIN modelo: el servidor MCP de Mage
+// Mide las herramientas `mage_browser_*` con Electron REAL y SIN modelo: el servidor MCP de Mage
 // (SDK en memoria) delante de `BrowserRegistry` + `IsolatedBrowser` + `ViewPlacement` + `PenSessions` reales. Sin red pública:
 // un servidor local en 127.0.0.1 que sirve `spike/__fixtures__/browser-test-page.html` y perfiles desechables.
 //
 //   node spike/browser-tools-spike.cjs [--scale=1|1.25|1.5]     (desde la raíz del worktree; abre una ventana de 900x600)
 //
 // Qué mide (cada comprobación sale como { ok, detalle } en la salida): t1_navegar, t2_aislamiento, t3_leer_dom, t4_clic,
-// t5_escribir, t6_captura_anotada, t7_captura_oculta (mide D-S3: si sale vacía, ok:false y esa es la limitación),
+// t5_escribir, t6_captura_anotada, t7_captura_oculta (mide si sale vacía, ok:false y esa es la limitación),
 // t8_mapa_de_bits (toBitmap = ancho*alto*4), t9_pluma (trazo verde en el PNG compuesto), t10_detener (Detener suelta el CDP y
 // el agente recibe browser_user_in_control), t11_otra_sesion (browser_not_open desde la sesión B), t12_file (esquema file:
 // denegado), t13_atras y t14_cerrar (partición vacía y la de por defecto intacta).

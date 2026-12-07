@@ -51,7 +51,6 @@ const locations = (patch: Partial<McpSourceLocations> = {}): McpSourceLocations 
   projectDirs: [PROJECT],
   desktopDirs: [DESKTOP],
   agyConfigPath: AGY,
-  agyExported: [],
   codex: [],
   ...patch,
 });
@@ -128,39 +127,51 @@ describe('readMcpSources + buildInventory', () => {
     expect(inventoryOf(fullMachine()).rows.map((row) => row.name)).not.toContain('db');
   });
 
-  it('buildInventory_proveedores_comunEnTodosMenosAgyYLoDeUnaCuentaSoloClaude', () => {
+  it('buildInventory_proveedores_comunEnTodosYLoDeUnaCuentaSoloClaude', () => {
     const byName = Object.fromEntries(inventoryOf(fullMachine()).rows.map((row) => [row.name, row]));
 
-    expect(byName.comun).toMatchObject({ providers: ['claude', 'codex', 'local'], ownedBy: null, onlyIn: null, exportedToAgy: false });
+    expect(byName.comun).toMatchObject({ providers: ['claude', 'codex', 'agy', 'local'], ownedBy: null, onlyIn: null });
+    expect(byName.comun).not.toHaveProperty('exportedToAgy');
     expect(byName.solo).toMatchObject({ providers: ['claude'], ownedBy: 'claude' });
     expect(byName.escritorio).toMatchObject({ providers: [], ownedBy: null });
     expect(byName.apagado!.providers).toEqual([]);
   });
 
-  it('buildInventory_comunConSoloEnYExportadoAAgy_pastillasDeEseAlcance', () => {
+  it('buildInventory_comunConSoloEn_pastillasDeEseAlcanceConAgyPorSesion', () => {
     const files = { [COMMON]: JSON.stringify({ mcpServers: { a: LOCAL }, mageOnlyIn: { a: ['agy', 'claude|' + MAIN_DIR] } }) };
 
-    const [row] = buildInventory(readMcpSources(memoryFs(files), locations()), [MAIN_DIR], null, ['a']).rows;
+    const [row] = buildInventory(readMcpSources(memoryFs(files), locations()), [MAIN_DIR], null).rows;
 
-    expect(row).toMatchObject({ providers: ['claude', 'agy'], onlyIn: ['agy', 'claude|' + MAIN_DIR], exportedToAgy: true });
+    expect(row).toMatchObject({ providers: ['claude', 'agy'], onlyIn: ['agy', 'claude|' + MAIN_DIR] });
   });
 
-  it('buildInventory_comunSse_noLlegaACodexNiAgy', () => {
+  it('buildInventory_comunSse_noLlegaACodex', () => {
     const files = { [COMMON]: JSON.stringify({ mcpServers: { s: { type: 'sse', url: 'https://s.dev' } } }) };
 
-    expect(inventoryOf(files).rows[0]!.providers).toEqual(['claude', 'local']);
+    expect(inventoryOf(files).rows[0]!.providers).toEqual(['claude', 'agy', 'local']);
   });
 
-  it('buildInventory_mcpConfigDeAgy_filaSoloAgySinLoQueExportoMage', () => {
+  it('buildInventory_mcpConfigDeAgy_filaSoloAgyConTodasSusEntradas', () => {
     const files = {
       [AGY]: JSON.stringify({ mcpServers: { suyo: { serverUrl: 'https://a.dev', headers: { K: 'secreto-agy' } }, mio: { command: 'x' } } }),
     };
 
-    const rows = inventoryOf(files, { agyExported: ['mio'] }).rows;
+    const rows = inventoryOf(files).rows;
 
-    expect(rows.map((row) => row.name)).toEqual(['suyo']);
+    expect(rows.map((row) => row.name)).toEqual(['suyo', 'mio']);
     expect(rows[0]).toMatchObject({ transport: 'http', ownedBy: 'agy', headerKeys: ['K'] });
     expect(JSON.stringify(rows)).not.toContain('secreto');
+  });
+
+  it.each(['', '  \n', '﻿'])('readMcpSources_mcpConfigDeAgyVacio_sinServidoresNiAviso_%j', (text) => {
+    const inventory = inventoryOf({ [AGY]: text });
+
+    expect(inventory.rows).toEqual([]);
+    expect(inventory.warnings).toEqual([]);
+  });
+
+  it('readMcpSources_mcpConfigDeAgyNoJson_avisa', () => {
+    expect(inventoryOf({ [AGY]: '{roto' }).warnings).toHaveLength(1);
   });
 
   it('buildInventory_codex_filaSoloCodexConSuCuenta', () => {

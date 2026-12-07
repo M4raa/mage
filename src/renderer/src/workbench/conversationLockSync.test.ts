@@ -138,7 +138,7 @@ describe('startConversationLockSync', () => {
     expect(h.reportError).toHaveBeenCalledTimes(1);
   });
 
-  // Respuesta 4 de la devolución 17: la otra instancia SOLTÓ la conversación → esta pasa a ser la dueña sin botón y la
+  // La otra instancia SOLTÓ la conversación → esta pasa a ser la dueña sin botón y la
   // pestaña lo dice un momento; la revisión se hace también al enfocar la pestaña o la ventana.
   const READ_ONLY: ConversationLockStatus = { owner: false, profile: foreignText('mage') };
 

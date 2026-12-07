@@ -1,8 +1,7 @@
-// Contrato de la tool `AskUserQuestion` del CLI (2.3). Vive en `shared` y no en el renderer porque el
-// input es PROTOCOLO, no presentacion: lo usan el renderer (para pintar la tarjeta y construir la
-// respuesta) y `main` (para el log). PURO: datos -> datos, sin FS ni DOM.
+// Contrato de la tool `AskUserQuestion` del CLI. Vive en `shared` porque el input es PROTOCOLO, no presentación:
+// lo usan el renderer (para pintar la tarjeta y construir la respuesta) y `main` (para el log).
 //
-// Forma MEDIDA del control_request (no deducida del fuente):
+// Forma medida del control_request (no deducida del fuente):
 //   {"subtype":"can_use_tool","tool_name":"AskUserQuestion","display_name":"AskUserQuestion",
 //    "input":{"questions":[{"question":"¿Rojo o azul?","header":"Color",
 //      "options":[{"label":"Rojo","description":"…"},{"label":"Azul","description":"…"}],
@@ -12,13 +11,11 @@
 // La RESPUESTA viaja en el propio input: `answers: Record<textoDeLaPregunta, respuesta>` (el esquema de
 // la tool lo describe como "User answers collected by the permission component"; en multi-seleccion,
 // las etiquetas separadas por comas). Se contesta `behavior:'allow'` con
-// `updatedInput = {...input, answers}` — un `allow` a secas manda `{}` y el modelo recibe "no me han
-// contestado", que es justo el sintoma que 2.3 viene a arreglar.
+// `updatedInput = {...input, answers}`: un `allow` a secas manda `{}` y el modelo recibe «no me han contestado».
 //
-// POR QUE NO ZOD, siendo dato de la frontera: este modulo lo importa el RENDERER en runtime, y Zod no
-// esta en su bundle (invariante medido en la Fase A: `grep zod out/renderer/assets` = 0). El dato ya
-// paso ademas por `CanUseToolSchema` en main. Lo que queda aqui es una comprobacion de FORMA con guard
-// clauses — que valida igual de estricto y no arrastra 100 KB al renderer.
+// Sin Zod, siendo dato de frontera: el RENDERER importa este módulo en ejecución y Zod no está en su bundle
+// (medido: `grep zod out/renderer/assets` = 0). El dato ya pasó por `CanUseToolSchema` en main; aquí solo se
+// comprueba la FORMA con guard clauses, igual de estricto y sin arrastrar 100 KB al renderer.
 import { localized, UserFacingError } from './i18n/localizedText';
 
 export interface AskQuestionOption {

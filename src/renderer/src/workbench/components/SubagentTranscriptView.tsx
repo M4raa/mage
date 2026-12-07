@@ -16,10 +16,8 @@ export interface SubagentTranscriptViewProps {
   readonly onClose: () => void;
 }
 
-// Overlay de drill-down (M2.2.3b): abre el transcript del subagente `agent-<agentId>.jsonl` en un
-// store DEDICADO (no pisa el principal) y lo muestra con la MISMA lista virtualizada que Logs. El
-// contenido de la fila (tool calls, diffs, JSON crudo) se reutiliza tal cual: el formato de linea del
-// subagente es identico al del transcript principal.
+// Abre el transcript del subagente `agent-<agentId>.jsonl` en un store dedicado (no pisa el principal) y lo muestra
+// con la misma lista virtualizada que Logs; el formato de línea del subagente es idéntico al del transcript principal.
 export function SubagentTranscriptView({ accountDir, cwd, sessionId, subagent, onClose }: SubagentTranscriptViewProps): React.JSX.Element {
   const open = useSubagentTranscriptStore((s) => s.open);
   const cancel = useSubagentTranscriptStore((s) => s.cancel);
@@ -40,7 +38,7 @@ export function SubagentTranscriptView({ accountDir, cwd, sessionId, subagent, o
     // Reabre solo si cambia el subagente a mostrar (o su sesion/cuenta de origen).
   }, [accountDir, cwd, sessionId, agentId, open, cancel]);
 
-  // Accesibilidad (M3): Escape vuelve a la conversacion principal (no es un modal, no atrapa el foco).
+  // Escape vuelve a la conversación principal (no es un modal, no atrapa el foco).
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => {
       if (e.key === 'Escape') onClose();
@@ -52,17 +50,17 @@ export function SubagentTranscriptView({ accountDir, cwd, sessionId, subagent, o
   return (
     <div data-subagent-transcript="true" className="absolute inset-0 z-20 flex flex-col overflow-hidden bg-mg-panel">
       <div className="flex shrink-0 items-center gap-[8px] border-b border-mg-border-subtle px-[10px] py-[6px]">
-        <button onClick={onClose} className="shrink-0 rounded-[4px] px-[6px] py-[2px] text-[11px] text-mg-body2 hover:bg-mg-hover" data-tip={t('chat.subagent.backTip')}>
+        <button onClick={onClose} className="shrink-0 rounded-[4px] px-[6px] py-[2px] text-ui-md text-mg-body2 hover:bg-mg-hover" data-tip={t('chat.subagent.backTip')}>
           {t('chat.subagent.back')}
         </button>
-        <span className="shrink-0 rounded-[4px] bg-mg-sel px-[5px] py-[1px] text-[9px] text-mg-sel-ink">{subagent.agentType ?? t('chat.subagent.defaultType')}</span>
-        <span className="truncate text-[10.5px] text-mg-sec">{subagent.description ?? t('chat.subagent.noDescription')}</span>
+        <span className="shrink-0 rounded-[4px] bg-mg-sel px-[5px] py-[1px] text-ui-3xs text-mg-sel-ink">{subagent.agentType ?? t('chat.subagent.defaultType')}</span>
+        <span className="truncate text-ui-sm text-mg-sec">{subagent.description ?? t('chat.subagent.noDescription')}</span>
       </div>
-      {/* `min-h-0`: sin el, la lista (height:100%) crece al total de filas y se sale de la capa (punto 39). */}
+      {/* `min-h-0`: sin él, la lista (height:100%) crece al total de filas y se sale de la capa. */}
       <div className="min-h-0 flex-1">
         <Body entries={entries} errorMessage={errorMessage} isFinal={isFinal} onRetry={refresh} />
       </div>
-      <div className="flex shrink-0 items-center justify-between border-t border-mg-border-subtle px-[10px] py-[5px] text-[10px] text-mg-ter">
+      <div className="flex shrink-0 items-center justify-between border-t border-mg-border-subtle px-[10px] py-[5px] text-ui-xs text-mg-ter">
         <span>
           {isFinal ? t('chat.subagent.lines', { count: totalLinesSoFar }) : t('chat.subagent.linesLoading', { count: totalLinesSoFar })}
         </span>
@@ -105,7 +103,7 @@ function Body({
         />
       </div>
       {selected !== undefined && (
-        <div className="min-h-0 shrink-0 basis-1/2 overflow-auto border-t border-mg-border bg-mg-code p-[8px] text-[10px]">
+        <div className="min-h-0 shrink-0 basis-1/2 overflow-auto border-t border-mg-border bg-mg-code p-[8px] text-ui-xs">
           <pre className="whitespace-pre-wrap break-all font-mono text-mg-sec">{JSON.stringify(selected.raw, null, 2)}</pre>
         </div>
       )}

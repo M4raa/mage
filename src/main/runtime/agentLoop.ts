@@ -6,8 +6,7 @@ import { parseTextToolCalls } from './textToolCalls';
 
 // El bucle de UN turno del runtime propio: peticion -> stream -> llamadas -> validar -> permiso ->
 // ejecutar -> siguiente vuelta, hasta que el modelo para, se pasa de vueltas o se aborta. No conoce
-// `MageEvent` ni la sesion: emite `LoopEvent` y deja el historial al dia. Exportado aparte de la sesion
-// a proposito: un «turno sin sesion» (prompt, sin herramientas) es la pieza de P-031.
+// `MageEvent` ni la sesion: emite `LoopEvent` y deja el historial al dia.
 
 // Tope de vueltas de herramientas por turno. Un modelo pequeño puede entrar en bucle llamando lo mismo.
 export const MAX_TOOL_ROUNDS = 25;
@@ -56,7 +55,7 @@ export type LoopEvent =
   | { readonly kind: 'notice'; readonly localized: LocalizedText }
   // Una vuelta terminada: lo que el modelo devolvio, para la transcripcion y el presupuesto de contexto.
   // `textual` = las llamadas de la vuelta las escribio el modelo en su texto (sin herramientas nativas):
-  // quien reanude tiene que rehacer el historial igual que en memoria (M3 de la revision).
+  // quien reanude tiene que rehacer el historial igual que en memoria.
   | { readonly kind: 'round_done'; readonly usage: RoundUsage | null; readonly requestMessages: number; readonly textual?: boolean };
 
 export interface RoundUsage {
@@ -68,7 +67,7 @@ export interface LoopDeps {
   readonly client: ChatClient;
   readonly tools: LoopTools;
   readonly authorize: (call: PreparedCall, signal: AbortSignal) => Promise<Authorization>;
-  // Ajusta los mensajes a la ventana del modelo antes de cada peticion (R5; R9 puede resumir, por eso
+  // Ajusta los mensajes a la ventana del modelo antes de cada peticion (puede resumir, por eso
   // puede ser asincrono). Lanza si no caben.
   readonly fit: (messages: readonly ChatMessage[]) => readonly ChatMessage[] | Promise<readonly ChatMessage[]>;
   readonly emit: (event: LoopEvent) => void;
@@ -107,7 +106,9 @@ interface RoundResult {
 }
 
 export async function runTurn(input: TurnInput, deps: LoopDeps): Promise<TurnOutcome> {
-  const historyStart = input.history.length;
+  // El inicio del turno se marca por IDENTIDAD, no por índice: una compactación a mitad de turno reescribe
+  // el principio del historial en sitio y un índice guardado dejaría de apuntar a este turno.
+  const turnAnchor = input.history.at(-1);
   const state = { rounds: 0, usage: null as RoundUsage | null, toolsEnabled: input.toolsEnabled };
   const finish = (status: TurnStatus, error: LocalizedText | null = null): TurnOutcome => ({
     status,
@@ -141,7 +142,7 @@ export async function runTurn(input: TurnInput, deps: LoopDeps): Promise<TurnOut
       }
     }
   } catch (err) {
-    closeFailedCalls(input.history, historyStart, deps, describeError(err));
+    closeFailedCalls(input.history, turnAnchor, deps, describeError(err));
     if (input.signal.aborted) return finish('interrupted');
     return finish('error', localizedFromError(err));
   }
@@ -173,8 +174,8 @@ async function streamRound(input: TurnInput, deps: LoopDeps, state: { toolsEnabl
   return round;
 }
 
-// Las llamadas de una vuelta: las nativas o, SOLO si el modelo no tiene herramientas nativas (§8.1 D7),
-// las que escribio en el texto y nombran una herramienta registrada (A1 de la revision). `textual` =
+// Las llamadas de una vuelta: las nativas o, solo si el modelo no tiene herramientas nativas, las que escribio en el
+// texto y nombran una herramienta registrada. `textual` =
 // sus resultados vuelven como un mensaje de usuario, que es lo unico que su plantilla sabe leer.
 function callsOf(round: RoundResult, deps: LoopDeps, toolsEnabled: boolean): { calls: readonly AssembledToolCall[]; textual: boolean } {
   if (round.reason === 'tool_calls') return { calls: round.calls, textual: false };
@@ -184,7 +185,7 @@ function callsOf(round: RoundResult, deps: LoopDeps, toolsEnabled: boolean): { c
   return { calls: written, textual: written.length > 0 };
 }
 
-// Ejecuta las llamadas EN ORDEN; las lecturas seguidas van en paralelo (D9b). Devuelve cuantas
+// Ejecuta las llamadas en orden; las lecturas seguidas van en paralelo. Devuelve cuantas
 // terminaron: menos que `calls.length` = se aborto a mitad.
 async function runCalls(prepared: readonly CallPlan[], input: TurnInput, deps: LoopDeps, textual: boolean): Promise<number> {
   let done = 0;
@@ -210,7 +211,7 @@ async function runCalls(prepared: readonly CallPlan[], input: TurnInput, deps: L
   return done;
 }
 
-// El resultado de una llamada ESCRITA, como lo lee un modelo sin herramientas nativas (desviacion R9).
+// El resultado de una llamada escrita, como lo lee un modelo sin herramientas nativas.
 // Lo comparten el bucle y la reanudacion (`transcriptToMessages`).
 export function textualToolResult(name: string, output: string): string {
   return `<tool_result name="${name}">\n${output}\n</tool_result>`;
@@ -257,8 +258,11 @@ async function executeAuthorizedCall(plan: CallPlan, signal: AbortSignal, deps: 
   return report(await deps.tools.run(plan.name, finalInput.input, signal));
 }
 
-// Cerrar solo las llamadas de ESTE turno aún sin respuesta, incluidas las que no llegaron a ejecutarse.
-function closeFailedCalls(history: ChatMessage[], start: number, deps: LoopDeps, message: string): void {
+// Cerrar las llamadas de ESTE turno aún sin respuesta, incluidas las que no llegaron a ejecutarse. El turno
+// empieza justo después de `anchor` (el último mensaje al entrar); si una compactación ya no lo conserva,
+// se mira todo el historial, que también es correcto: toda llamada abierta necesita su respuesta.
+function closeFailedCalls(history: ChatMessage[], anchor: ChatMessage | undefined, deps: LoopDeps, message: string): void {
+  const start = anchor === undefined ? 0 : history.lastIndexOf(anchor) + 1;
   const pending = new Set<string>();
   for (const entry of history.slice(start)) {
     if (entry.role === 'assistant') for (const call of entry.tool_calls ?? []) pending.add(call.id);

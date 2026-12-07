@@ -1,16 +1,15 @@
 import { join } from 'node:path';
-import type { ConversationSummary } from '@shared/conversations';
+import type { ConversationSummary, LightCopyOrigin } from '@shared/conversations';
 import { deriveConversationMeta, type ConversationMeta } from './conversationMeta';
 
-// Lista las conversaciones EN DISCO de una cuenta para el sidebar-historial (M2.6): `<cuenta>/projects`. Solo FS con DI
-// -> testable. Lectura TOLERANTE por fichero (un .jsonl corrupto/desaparecido no aborta la lista; es
-// una vista de historial, no un dato critico). No lee el contenido completo: un prefijo basta para
-// cwd/titulo.
+// Lista las conversaciones en disco de una cuenta para el historial del lateral (`<cuenta>/projects`), con FS inyectado.
+// Lectura tolerante por fichero (un .jsonl corrupto o desaparecido no aborta la lista) y sin leer el contenido completo:
+// un prefijo basta para cwd y titulo.
 
 const JSONL_EXT = '.jsonl';
 const PREFIX_BYTES = 64 * 1024; // prefijo por fichero para derivar cwd/titulo (cwd y 1er prompt van arriba)
-// Cola por fichero: el CLI re-añade `custom-title`/`ai-title` al final, y el que vale es el ULTIMO
-// (medido: en 60 de 267 transcripciones el `custom-title` estaba mas alla de la cabeza).
+// Cola por fichero: el CLI re-añade `custom-title` y `ai-title` al final y vale el ultimo (medido: en 60 de 267
+// transcripciones el `custom-title` estaba mas alla de la cabeza).
 const SUFFIX_BYTES = 64 * 1024;
 const MAX_CONVERSATIONS = 300; // tope del payload: las mas recientes (evita listas gigantes)
 
@@ -60,17 +59,27 @@ export function withScheduledTaskRun(
   });
 }
 
+// Copia ligera de otra conversación, según el índice de Mage. Sin dato, el objeto queda igual.
+export function withLightCopy(
+  items: readonly ConversationSummary[],
+  originOf: (sessionId: string) => LightCopyOrigin | undefined,
+): ConversationSummary[] {
+  return items.map((item) => {
+    const lightCopyOf = originOf(item.sessionId);
+    return lightCopyOf === undefined ? item : { ...item, lightCopyOf };
+  });
+}
+
 export interface ConversationsDeps {
   readonly exists: (path: string) => boolean;
   readonly listDir: (path: string) => string[];
   readonly isDirectory: (path: string) => boolean;
-  // UN solo stat para mtime y tamaño: eran dos llamadas al FS por cada conversacion del historial.
+  // Un solo stat para mtime y tamaño.
   readonly statFile: (path: string) => { readonly mtimeMs: number; readonly sizeBytes: number };
   readonly readPrefix: (path: string, maxBytes: number) => string;
   // Los ULTIMOS `maxBytes` del fichero (todo el fichero si es mas pequeño).
   readonly readSuffix: (path: string, maxBytes: number) => string;
-  // `projects/` del runtime propio de Mage (P-032, ficha D3), que no es de ninguna cuenta. Sus
-  // conversaciones salen en el historial de TODAS, como las compartidas.
+  // `projects/` del runtime propio de Mage, que no es de ninguna cuenta: sus conversaciones salen en el historial de todas, como las compartidas.
   readonly runtimeProjectsDir?: () => string;
 }
 
@@ -87,10 +96,9 @@ interface Root {
 }
 
 export class ConversationsService {
-  // Cache por ruta: el sondeo del historial (cada 30 s) releia 64+64 KB de CADA transcripcion en el
-  // hilo de main (160–190 ms con ~300 ficheros, medido). Con ella, un fichero que no cambio cuesta un
-  // `stat` (~10 ms la lista entera, medido). ponytail: no se purgan las rutas borradas; son unos
-  // cientos de bytes por conversacion y solo crece con transcripciones nuevas.
+  // Cache por ruta: el sondeo del historial (cada 30 s) releia 64+64 KB de cada transcripcion en main (160–190 ms con
+  // ~300 ficheros, medido); con ella un fichero sin cambios cuesta un `stat` (~10 ms la lista entera). No se purgan las
+  // rutas borradas: son unos cientos de bytes por conversacion.
   private readonly metaCache = new Map<string, CachedMeta>();
 
   constructor(private readonly deps: ConversationsDeps) {}
@@ -135,7 +143,7 @@ export class ConversationsService {
       // UN solo `stat` para las dos cosas que se leen del fichero: cuando se modifico y cuanto pesa.
       const stat = this.deps.statFile(path);
       const meta = this.readMeta(path, stat);
-      // D4: sin ningun mensaje real del usuario, la conversacion no existe para el historial. Solo se
+      // Sin ningun mensaje real del usuario, la conversacion no existe para el historial. Solo se
       // decide si cabeza y cola cubren el fichero ENTERO: en uno mayor, el primer mensaje podria estar
       // en medio y esconderlo borraria del historial una conversacion de verdad.
       if (!meta.hasUserMessage && stat.sizeBytes <= PREFIX_BYTES + SUFFIX_BYTES) return null;

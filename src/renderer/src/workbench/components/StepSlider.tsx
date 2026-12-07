@@ -1,5 +1,5 @@
 import { useLocalPopover } from '../localPopovers';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { menuVariantsFor } from '../motionPresets';
@@ -13,9 +13,9 @@ import {
   type StepSliderPlacement,
 } from '../stepSliderModel';
 
-// Selector de pasos (P-028 32/33): un chip con la etiqueta actual que abre un popover con un deslizador
-// de pasos —titulo, extremos y un punto por paso—. UN componente para modo de permiso y esfuerzo (en el
-// chat y en Ajustes). Misma estructura de popover que `Dropdown`: portal a body, Escape/clic fuera.
+// Selector de pasos: un chip con la etiqueta actual que abre un popover con un deslizador de pasos (título,
+// extremos y un punto por paso). Un componente para modo de permiso y esfuerzo, en el chat y en Ajustes. Misma
+// estructura de popover que `Dropdown`: portal a body, Escape o clic fuera.
 
 export interface StepSliderProps {
   readonly steps: readonly SliderStep[];
@@ -30,12 +30,15 @@ export interface StepSliderProps {
   readonly chipSizers?: readonly string[];
   // Titulo del popover: «Esfuerzo Alto», «Modo Manual».
   readonly heading: string;
-  // Etiquetas de los dos extremos de la escala.
-  readonly endLabels: readonly [string, string];
+  // Etiquetas de los dos extremos de la escala (el esfuerzo); sin ellas, solo los pasos.
+  readonly endLabels?: readonly [string, string];
   readonly tip?: string;
+  // Lo que hace el paso elegido, encima del deslizador: cambia al moverlo y solo se ve la del elegido.
+  readonly description?: string;
   // Una linea corta fija bajo el deslizador (p. ej. «se aplica al reabrir»).
   readonly note?: string;
   readonly triggerClassName?: string;
+  readonly triggerData?: Readonly<Record<`data-${string}`, string>>;
   readonly leading?: React.ReactNode;
 }
 
@@ -49,10 +52,13 @@ export function StepSlider({
   heading,
   endLabels,
   tip,
+  description,
   note,
   triggerClassName = '',
+  triggerData,
   leading,
 }: StepSliderProps): React.JSX.Element {
+  const descriptionId = useId();
   // Posicion del popover, fijada al abrir (null = cerrado): ver `stepSliderPlacement`.
   const [placement, setPlacement] = useState<StepSliderPlacement | null>(null);
   const open = placement !== null;
@@ -109,7 +115,8 @@ export function StepSlider({
         aria-expanded={open}
         aria-label={ariaLabel}
         data-tip={tip}
-        className={`shrink-0 cursor-pointer self-center rounded-full border border-mg-border-ctrl bg-transparent px-[8px] py-[2px] text-[10.5px] text-mg-sec outline-none transition-colors duration-90 ease-out hover:text-mg-body ${triggerClassName}`}
+        {...triggerData}
+        className={`shrink-0 cursor-pointer self-center rounded-full border border-mg-border-ctrl bg-transparent px-[8px] py-[2px] text-ui-sm text-mg-sec outline-none transition-colors duration-90 ease-out hover:text-mg-body ${triggerClassName}`}
       >
         {leading === undefined ? (
           label
@@ -137,9 +144,14 @@ export function StepSlider({
                 aria-label={heading}
                 data-step-slider-popover="true"
                 style={{ position: 'fixed', left: placement.left, ...placement.anchor, zIndex: 9999, width: STEP_SLIDER_POPOVER.widthPx }}
-                className="rounded-[8px] border border-mg-border-pop bg-mg-popover p-[12px_14px] text-[11.5px] text-mg-body mg-shadow-pop"
+                className="rounded-mg-card border border-mg-border-pop bg-mg-popover p-[12px_14px] text-ui-lg text-mg-body mg-shadow-pop"
               >
-                <div className="mb-[10px] text-[12px] font-semibold">{heading}</div>
+                <div className="mb-[10px] text-ui-base font-semibold">{heading}</div>
+                {description !== undefined && (
+                  <p id={descriptionId} data-step-slider-description="true" className="mb-[10px] text-ui-sm leading-[1.4] text-mg-sec">
+                    {description}
+                  </p>
+                )}
                 <div className="relative">
                   <input
                     ref={rangeRef}
@@ -151,6 +163,7 @@ export function StepSlider({
                     data-unset={known ? undefined : 'true'}
                     aria-label={ariaLabel}
                     aria-valuetext={current?.label ?? chipLabel}
+                    aria-describedby={description === undefined ? undefined : descriptionId}
                     onChange={(e) => onChange(stepValueAt(steps, Number(e.target.value)))}
                     className="mg-step-slider"
                   />
@@ -165,15 +178,17 @@ export function StepSlider({
                   {/* Un punto por paso, alineado con el recorrido del pulgar (su mitad de ancho de margen). */}
                   <div aria-hidden="true" className="pointer-events-none flex justify-between px-[7px] pt-[2px]">
                     {steps.map((step, i) => (
-                      <span key={step.value} className={`h-[4px] w-[4px] rounded-full ${i === index ? 'bg-mg-focus' : 'bg-mg-border-emph'}`} />
+                      <span key={step.value} data-step-slider-stop="true" className={`h-[4px] w-[4px] rounded-full ${i === index ? 'bg-mg-focus' : 'bg-mg-border-emph'}`} />
                     ))}
                   </div>
                 </div>
-                <div className="mt-[6px] flex justify-between text-[10.5px] text-mg-muted">
-                  <span>{endLabels[0]}</span>
-                  <span>{endLabels[1]}</span>
-                </div>
-                {note !== undefined && <div className="mt-[8px] text-[10.5px] leading-[1.4] text-mg-ter">{note}</div>}
+                {endLabels !== undefined && (
+                  <div className="mt-[6px] flex justify-between text-ui-sm text-mg-muted">
+                    <span>{endLabels[0]}</span>
+                    <span>{endLabels[1]}</span>
+                  </div>
+                )}
+                {note !== undefined && <div data-step-slider-note="true" className="mt-[8px] text-ui-sm leading-[1.4] text-mg-ter">{note}</div>}
               </motion.div>
             </>
           )}

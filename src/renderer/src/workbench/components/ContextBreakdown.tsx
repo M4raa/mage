@@ -3,8 +3,8 @@ import { useT } from '../../i18n/uiLanguage';
 import type { ContextUsage } from '@shared/events';
 import type { ContextInfo } from '../types';
 
-// Uso / ventana, barra y categorias ocupadas (P-028, punto 7): lo pinta el panel de Contexto (antes solo enseñaba lo
-// facturado y no la ocupacion). Nombres de categoria TAL CUAL los da el CLI, sin traducir: coinciden con `/context`.
+// Uso / ventana, barra y categorías ocupadas: lo pinta el panel de Contexto. Los nombres de categoría son tal cual
+// los da el CLI, sin traducir: coinciden con `/context`.
 export function ContextBreakdown({
   usage,
   context,
@@ -21,13 +21,14 @@ export function ContextBreakdown({
   const categories = usage === undefined ? [] : occupiedCategories(usage);
   return (
     <div data-context-breakdown={estimated ? 'estimado' : 'cli'} className="flex flex-col gap-2">
-      <div className="flex justify-between text-mg-body2">
+      <div className="flex items-baseline justify-between gap-[8px] text-mg-body2">
         <span>
           {t('chat.context.used')}
           {estimated && <span className="pl-[6px] text-mg-muted">{t('chat.context.estimatedTag')}</span>}
         </span>
-        <span className="text-mg-body" style={{ fontVariantNumeric: 'tabular-nums' }}>
-          {context.usedTokens} / {context.maxTokens} · {context.usedPct}%
+        <span className="text-mg-ter" style={{ fontVariantNumeric: 'tabular-nums' }}>
+          <span data-context-figure className="text-ui-hero font-semibold leading-none tracking-[-.02em] text-mg-text">{context.usedTokens}</span>
+          {` / ${context.maxTokens} · ${context.usedPct}%`}
         </span>
       </div>
       <div className="h-[3px] rounded-[2px] bg-mg-track">

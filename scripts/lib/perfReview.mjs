@@ -1,7 +1,7 @@
 // Revisión de rendimiento: SOLO mide, no cambia nada de la app. La usa `verify-gui.mjs --perf-review` con el perfil
 // aislado, el HOME de prueba y el servidor OpenAI falso local (ningún turno real). Mide:
 // - el arranque: del lanzamiento a la marca `mage:workbench-mounted` (reloj de pared en los dos lados);
-// - el bloqueo de main: la sonda de 0.3 (idas y vueltas de IPC al handler más barato) durante cada operación y el perfil
+// - el bloqueo de main: la sonda de IPC (idas y vueltas de IPC al handler más barato) durante cada operación y el perfil
 //   de CPU de main por su inspector (`--inspect` en 127.0.0.1, solo en la app sin empaquetar que lanza el harness);
 // - el renderer: tareas largas (Long Tasks API) e intervalos entre frames (rAF) durante cada operación;
 // - la memoria: heap de main y del renderer tras un GC, y la de los procesos de la tanda (solo Windows);
@@ -30,7 +30,7 @@ const IPC_REPEATS = 5;
 // Más que HISTORY_POLL_MS (App.tsx) y TASK_SCHEDULER_TICK_MS (main), los dos de 30 s: caza dos pasadas de cada uno.
 const IDLE_WINDOW_MS = 65_000;
 const PROBE_GAP_MS = 10;
-// Umbral de la Long Tasks API y presupuesto de ida y vuelta de 0.3 (IPC_BLOCK_BUDGET_MS de verify-gui.mjs).
+// Umbral de la Long Tasks API y presupuesto de ida y vuelta de la sonda de IPC (IPC_BLOCK_BUDGET_MS de verify-gui.mjs).
 const LONG_TASK_MS = 50;
 const IPC_BLOCK_BUDGET_MS = 120;
 const MAIN_PROFILE_INTERVAL_US = 1000;
@@ -113,7 +113,7 @@ export function seedPerfConversationIndex(indexFile, accountDir, files) {
 
 // --- Resúmenes (puros) ---
 
-// Idas y vueltas de la sonda de main: resumen y cuántas pasaron del umbral de tarea larga y del presupuesto de 0.3.
+// Idas y vueltas de la sonda de main: resumen y cuántas pasaron del umbral de tarea larga y del presupuesto.
 export function summarizeLag(samples) {
   if (samples.length === 0) return null;
   return { ...summarize(samples), sobre50Ms: samples.filter((ms) => ms > LONG_TASK_MS).length, sobre120Ms: samples.filter((ms) => ms > IPC_BLOCK_BUDGET_MS).length };
@@ -349,7 +349,7 @@ async function measureHistoryList(page, ctx) {
 async function closeUsage(page) {
   const view = page.locator(USAGE_VIEW);
   if ((await view.count()) === 0) return;
-  await view.getByRole('button', { name: ui('accountsUsage.close'), exact: true }).click();
+  await page.locator('[data-tab-id="mage:consumo"]').getByRole('button', { name: ui('tabs.accountsUsage.closeLabel'), exact: true }).click();
   await view.waitFor({ state: 'detached', timeout: CLOSE_TIMEOUT_MS });
 }
 

@@ -93,7 +93,7 @@ function assertUserInstalled(deps: CapabilitiesIpcDeps, accountDir: string, sele
   throw new Error(`El plugin no está instalado por el usuario en la cuenta: ${JSON.stringify(selector)}`);
 }
 
-// D-4: instalar solo desde un marketplace que la cuenta ya conoce (no se añade ninguno); quitar, activar o desactivar solo
+// Instalar solo desde un marketplace que la cuenta ya conoce (no se añade ninguno); quitar, activar o desactivar solo
 // lo instalado en el ámbito de usuario de esa cuenta.
 export async function runPluginAction(deps: CapabilitiesIpcDeps, params: PluginActionParams): Promise<void> {
   const { accountDir, action, plugin, marketplace } = params;

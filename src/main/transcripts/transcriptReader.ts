@@ -1,4 +1,6 @@
 import { createInterface } from 'node:readline';
+import { Transform } from 'node:stream';
+import { StringDecoder } from 'node:string_decoder';
 import type { TranscriptBatch, TranscriptEntry, TranscriptParseError } from '@shared/transcripts';
 import { parseTranscriptLine, type ParsedLineResult } from './normalize';
 
@@ -7,35 +9,50 @@ import { parseTranscriptLine, type ParsedLineResult } from './normalize';
 export type LineAdapter = (parsed: unknown) => unknown;
 const IDENTITY_ADAPTER: LineAdapter = (parsed) => parsed;
 
-// Tamano de lote por numero de lineas: ~2000-2500 lineas (caso real del DoD, ~7-9MB) producen
-// 10-13 lotes.
+// Tamaño de lote por numero de lineas: ~2000-2500 lineas (un caso real de 7-9 MB) producen 10-13 lotes.
 export const BATCH_SIZE = 200;
-// Tamano de lote por tiempo (~1 frame): una linea `attachment` gigante no debe retener el lote
-// esperando alcanzar BATCH_SIZE.
+// Tamaño de lote por tiempo (~1 frame): una linea `attachment` gigante no debe retener el lote esperando BATCH_SIZE.
 export const BATCH_FLUSH_MS = 16;
 
-// Cede el control al event loop entre lotes (ademas de la cesion natural de I/O de readline), para
-// que un archivo con muchas lineas cortas no sature el loop del main process antes del siguiente
-// flush.
+// Cede el control al event loop entre lotes, para que un archivo con muchas lineas cortas no sature main antes del siguiente flush.
 function yieldToEventLoop(): Promise<void> {
   return new Promise((resolve) => setImmediate(resolve));
 }
 
-// Numero de linea FISICA (1-based) de un resultado ya parseado: directo en los que fallaron, derivado
-// de `index` en los que no (nunca se guarda dos veces el mismo dato).
+// readline corta también en U+2028 y U+2029, y el CLI los escribe sin escapar dentro de las cadenas JSON: la línea
+// salía partida en dos trozos ilegibles y la cuenta de líneas dejaba de casar con la de LF. Fuera de una cadena no son
+// JSON válido, así que cambiarlos por su secuencia de escape da el mismo valor al parsear.
+const LINE_SEPARATOR = String.fromCharCode(0x2028);
+const PARAGRAPH_SEPARATOR = String.fromCharCode(0x2029);
+const UNICODE_LINE_SEPARATORS = new RegExp(`[${LINE_SEPARATOR}${PARAGRAPH_SEPARATOR}]`, 'g');
+const escapeSeparator = (char: string): string => (char === LINE_SEPARATOR ? '\\u2028' : '\\u2029');
+
+function escapingUnicodeLineSeparators(input: NodeJS.ReadableStream): NodeJS.ReadableStream {
+  const decoder = new StringDecoder('utf8');
+  const escape = new Transform({
+    decodeStrings: false,
+    transform(chunk: Buffer | string, _encoding, done) {
+      const text = typeof chunk === 'string' ? chunk : decoder.write(chunk);
+      done(null, text.replace(UNICODE_LINE_SEPARATORS, escapeSeparator));
+    },
+    flush(done) {
+      done(null, decoder.end().replace(UNICODE_LINE_SEPARATORS, escapeSeparator));
+    },
+  });
+  // `pipe` no reenvía errores: sin esto readline esperaría para siempre a un fichero que ya falló.
+  input.once('error', (err: Error) => escape.destroy(err));
+  return input.pipe(escape);
+}
+
+// Numero de linea fisica (desde 1) de un resultado parseado: directo en los que fallaron, derivado de `index` en los demas.
 function lineNumberOf(line: ParsedLineResult): number {
   return line.ok ? line.entry.index + 1 : line.lineNumber;
 }
 
-// Trocea un flujo de lineas ya parseadas en TranscriptBatch, por tamano o por tiempo (lo que
-// ocurra antes). Funcion PURA respecto a la fuente de lineas (recibe un AsyncIterable, no abre
-// ningun fichero) -> testeable con un iterable en memoria sin tocar disco.
-// `startingTotalLines`/`startingLineNumber` (I5): para una reanudacion (tail), los dos recuentos
-// acumulados siguen desde ahi en vez de reiniciar a 0 — sin `startingTotalLines`, un refresco a
-// mitad de conversacion mostraria menos lineas de las que de verdad tiene el fichero; sin
-// `startingLineNumber`, `rawLineNumber` (la posicion que la SIGUIENTE reanudacion necesita) quedaria
-// mal si esta pasada no procesa ninguna linea (fichero sin cambios desde el ultimo refresco).
-// `bytesReadSoFar` lo rellena el caller (TranscriptService): este modulo no abre el stream.
+// Trocea un flujo de lineas ya parseadas en TranscriptBatch, por tamaño o por tiempo (lo que ocurra antes). Es pura
+// respecto a la fuente (recibe un AsyncIterable). En una reanudacion (tail), `startingTotalLines` y `startingLineNumber`
+// hacen que los recuentos sigan desde ahi: sin ellos un refresco mostraria menos lineas de las que tiene el fichero y
+// `rawLineNumber` quedaria mal si la pasada no procesa ninguna linea. `bytesReadSoFar` lo rellena TranscriptService.
 export async function* groupIntoBatches(
   lines: AsyncIterable<ParsedLineResult>,
   batchSize: number,
@@ -68,15 +85,12 @@ export async function* groupIntoBatches(
   yield { entries, errors, isFinal: true, totalLinesSoFar, rawLineNumber };
 }
 
-// Lee un archivo NDJSON de transcripcion linea a linea (nunca readFileSync: evita cargar el
-// archivo entero en memoria y bloquear el event loop con un JSON.parse monolitico). `readStream`
-// es inyectable para tests (fs.createReadStream real en produccion). `signal`, si se aborta,
-// cierra la interfaz de readline DIRECTAMENTE (rl.close()): destruir solo el stream de entrada no
-// basta, porque el async-iterator de readline puede quedar esperando un 'end' que nunca llega.
-// `startingLineNumber` (I5): al reanudar una lectura por bytes (tail), la PRIMERA linea nueva no es
-// la 1 sino la siguiente a la ultima ya consumida — de eso depende `TranscriptEntry.index` (clave
-// estable de la virtualizacion): sin este offset, las entradas nuevas reusarian indices ya usados por
-// las que el renderer ya tiene acumuladas.
+// Lee un archivo NDJSON de transcripcion linea a linea (nunca `readFileSync`: no se carga el archivo entero ni se
+// bloquea el event loop con un JSON.parse monolitico). `readStream` es inyectable. Si `signal` se aborta se cierra
+// readline directamente (`rl.close()`): destruir solo el stream no basta, el iterador puede quedar esperando un 'end'.
+// Al reanudar por bytes (tail), la primera linea nueva no es la 1 sino la siguiente a la ultima consumida, de lo que
+// depende `TranscriptEntry.index` (clave estable de la virtualizacion): sin `startingLineNumber` las entradas nuevas
+// reusarian indices ya ocupados en el renderer.
 export async function* readTranscriptLines(
   readStream: NodeJS.ReadableStream,
   signal?: AbortSignal,
@@ -84,7 +98,7 @@ export async function* readTranscriptLines(
   adapt: LineAdapter = IDENTITY_ADAPTER,
   onPhysicalLine?: () => boolean | void | Promise<boolean | void>,
 ): AsyncGenerator<ParsedLineResult> {
-  const rl = createInterface({ input: readStream, crlfDelay: Infinity });
+  const rl = createInterface({ input: escapingUnicodeLineSeparators(readStream), crlfDelay: Infinity });
   const onAbort = (): void => rl.close();
   signal?.addEventListener('abort', onAbort);
   try {
@@ -112,9 +126,8 @@ function parseJsonLine(rawLine: string, lineNumber: number, adapt: LineAdapter):
   return parseTranscriptLine(adapt(parsedJson), lineNumber);
 }
 
-// Orquesta lectura + troceo para un stream ya abierto. Punto de entrada usado por
-// TranscriptService. `signal` permite cancelar una lectura en curso (ver readTranscriptLines).
-// `startingLineNumber`/`startingTotalLines` (I5): posicion desde la que continuar en una reanudacion.
+// Orquesta lectura y troceo para un stream ya abierto (punto de entrada de TranscriptService). `signal` cancela una
+// lectura en curso; `startingLineNumber` y `startingTotalLines` son la posicion desde la que continuar en una reanudacion.
 export function readTranscriptBatches(
   readStream: NodeJS.ReadableStream,
   signal?: AbortSignal,

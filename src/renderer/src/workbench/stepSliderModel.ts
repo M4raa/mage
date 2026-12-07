@@ -1,26 +1,36 @@
 import { EFFORT_LEVELS, isPermissionMode, PERMISSION_MODES, type PermissionMode } from '@shared/ipc';
-import { AGY_PERMISSION_MODES, AGY_PROVIDER_ID, RUNTIME_PERMISSION_MODES, runsOnMageRuntime } from '@shared/providers';
+import { AGY_PERMISSION_MODES, AGY_PROVIDER_ID, CLAUDE_PROVIDER_ID, CODEX_PROVIDER_ID, RUNTIME_PERMISSION_MODES, runsOnMageRuntime } from '@shared/providers';
 import { codexPermissionPreset } from '@shared/codexPermissions';
 import { t } from '../i18n/uiLanguage';
 
-// Datos PUROS de los selectores de pasos (P-028 32/33): modo de permiso y esfuerzo se eligen con un
-// deslizador de pasos (`StepSlider`); aqui viven sus pasos, etiquetas y el mapeo posicion <-> valor, sin
-// nada de React, para probarlos aparte.
+// Datos PUROS de los selectores de pasos: modo de permiso y esfuerzo se eligen con un deslizador de pasos
+// (`StepSlider`); aquí viven sus pasos, etiquetas y el mapeo posición ↔ valor, sin nada de React.
 
 export interface SliderStep {
   readonly value: string;
   readonly label: string;
+  // Lo que hace el paso, con las palabras de su proveedor (los modos de permiso); sin ella, solo la etiqueta.
+  readonly description?: string;
 }
+
 
 // Paso cuya etiqueta se traduce al LEERLA: hay pasos que son constantes del módulo (o que PromptBar memoiza) y su
 // etiqueta tiene que seguir al idioma activo, no al del momento en que se crearon.
-function translatedStep(value: string, label: () => string): SliderStep {
+function translatedStep(value: string, label: () => string, description?: () => string | null): SliderStep {
   return {
     value,
     get label() {
       return label();
     },
+    get description() {
+      return description?.() ?? undefined;
+    },
   };
+}
+
+// Los pasos como opciones de un desplegable, con la explicación de cada uno si la tiene.
+export function stepOptions(steps: readonly SliderStep[]): readonly { readonly value: string; readonly label: string; readonly description?: string }[] {
+  return steps.map((step) => (step.description === undefined ? { value: step.value, label: step.label } : { value: step.value, label: step.label, description: step.description }));
 }
 
 // Posicion de un valor en los pasos, o -1 si no esta (un modo desconocido que reporta el CLI).
@@ -70,16 +80,61 @@ export function effortSteps(levels: readonly string[] = EFFORT_LEVELS): readonly
 
 // --- Modo de permiso ------------------------------------------------------------------------------
 
-// Etiqueta corta de cada modo (chip, slider y Ajustes). Guarda la CLAVE: se traduce al pintar.
-const PERMISSION_MODE_LABEL_KEY: Readonly<
-  Record<PermissionMode, 'prompt.permission.mode.default' | 'prompt.permission.mode.acceptEdits' | 'prompt.permission.mode.plan' | 'prompt.permission.mode.auto' | 'prompt.permission.mode.bypassPermissions'>
-> = {
-  default: 'prompt.permission.mode.default',
-  acceptEdits: 'prompt.permission.mode.acceptEdits',
-  plan: 'prompt.permission.mode.plan',
-  auto: 'prompt.permission.mode.auto',
-  bypassPermissions: 'prompt.permission.mode.bypassPermissions',
-};
+// Cada modo con el NOMBRE y la EXPLICACIÓN de su proveedor: el mismo id (`auto`) significa cosas distintas en cada uno.
+// Guarda las CLAVES: se traducen al pintar. Medido:
+//   - Claude 2.1.333: los nombres de su tabla de modos (Manual, Plan, Accept edits, Auto, Bypass Permissions); el CLI no
+//     trae explicación por modo, así que la explicación es la de lo que hace cada uno. El runtime propio usa estos.
+//   - agy 1.5.24: `session/new.modes.availableModes` (nombre y descripción de cada uno; agy los da en inglés).
+//   - Codex 0.164.0: `permissionProfile/list` da solo los ids (`description: null`); el nombre y la explicación son los
+//     de sus tres presets (Read Only, Default y Full Access), que van en su binario. Full Access es acceso total y
+//     nunca pide aprobación (`:danger-full-access|never`).
+const CLAUDE_MODE_TEXT = {
+  default: { label: 'prompt.permission.mode.default', description: 'prompt.permission.claude.default' },
+  acceptEdits: { label: 'prompt.permission.mode.acceptEdits', description: 'prompt.permission.claude.acceptEdits' },
+  plan: { label: 'prompt.permission.mode.plan', description: 'prompt.permission.claude.plan' },
+  auto: { label: 'prompt.permission.mode.auto', description: 'prompt.permission.claude.auto' },
+  bypassPermissions: { label: 'prompt.permission.mode.bypassPermissions', description: 'prompt.permission.claude.bypassPermissions' },
+} as const;
+const AGY_MODE_TEXT = {
+  default: { label: 'prompt.permission.agy.default.label', description: 'prompt.permission.agy.default.description' },
+  acceptEdits: { label: 'prompt.permission.agy.acceptEdits.label', description: 'prompt.permission.agy.acceptEdits.description' },
+  auto: { label: 'prompt.permission.agy.auto.label', description: 'prompt.permission.agy.auto.description' },
+  plan: { label: 'prompt.permission.agy.plan.label', description: 'prompt.permission.agy.plan.description' },
+} as const;
+const CODEX_FULL_ACCESS = codexPermissionPreset(':danger-full-access', 'never');
+const CODEX_MODE_TEXT = {
+  ':read-only': { label: 'prompt.permission.codex.readOnly', description: 'prompt.permission.codex.readOnlyDescription' },
+  ':workspace': { label: 'prompt.permission.codex.workspace', description: 'prompt.permission.codex.workspaceDescription' },
+  [CODEX_FULL_ACCESS]: { label: 'prompt.permission.codex.dangerFullAccess', description: 'prompt.permission.codex.dangerFullAccessDescription' },
+} as const;
+type ModeText = (typeof CLAUDE_MODE_TEXT)[keyof typeof CLAUDE_MODE_TEXT] | (typeof AGY_MODE_TEXT)[keyof typeof AGY_MODE_TEXT] | (typeof CODEX_MODE_TEXT)[keyof typeof CODEX_MODE_TEXT];
+
+function modeTextTable(provider: string): Readonly<Record<string, ModeText>> {
+  if (provider === AGY_PROVIDER_ID) return AGY_MODE_TEXT;
+  if (provider === CODEX_PROVIDER_ID) return CODEX_MODE_TEXT;
+  return CLAUDE_MODE_TEXT;
+}
+
+function modeText(provider: string, mode: string): ModeText | null {
+  const table = modeTextTable(provider);
+  return Object.hasOwn(table, mode) ? (table[mode] ?? null) : null;
+}
+
+// Nombre de un modo en su proveedor (Claude y el runtime propio, agy o Codex); uno que no conoce, con su nombre crudo.
+export function permissionModeLabelFor(provider: string, mode: string): string {
+  const text = modeText(provider, mode);
+  return text === null ? mode : t(text.label);
+}
+
+// Explicación de un modo en su proveedor, o null si Mage no lo conoce.
+export function permissionModeDescriptionFor(provider: string, mode: string): string | null {
+  const text = modeText(provider, mode);
+  return text === null ? null : t(text.description);
+}
+
+function providerModeStep(provider: string, mode: string): SliderStep {
+  return translatedStep(mode, () => permissionModeLabelFor(provider, mode), () => permissionModeDescriptionFor(provider, mode));
+}
 
 // De «mas control» a «mas autonomia». NO es el orden del ciclo de Shift+Tab (`PERMISSION_MODES`): ahi el
 // orden es historico; en el deslizador tiene que leerse como una escala.
@@ -90,7 +145,7 @@ if (PERMISSION_SLIDER_ORDER.length !== PERMISSION_MODES.length) {
   throw new Error(`PERMISSION_SLIDER_ORDER (${PERMISSION_SLIDER_ORDER.length}) no casa con PERMISSION_MODES (${PERMISSION_MODES.length})`);
 }
 
-export const permissionSteps: readonly SliderStep[] = PERMISSION_SLIDER_ORDER.map((mode) => translatedStep(mode, () => permissionModeLabel(mode)));
+export const permissionSteps: readonly SliderStep[] = PERMISSION_SLIDER_ORDER.map((mode) => providerModeStep(CLAUDE_PROVIDER_ID, mode));
 
 // Etiqueta del modo por defecto de Ajustes: '' = el de la cuenta, y despues los cinco modos del chat.
 export function defaultPermissionModeAccountLabel(): string {
@@ -98,14 +153,11 @@ export function defaultPermissionModeAccountLabel(): string {
 }
 export const defaultPermissionSteps: readonly SliderStep[] = [translatedStep('', defaultPermissionModeAccountLabel), ...permissionSteps];
 
-// Un modo que Mage no ofrece (el CLI puede estar en `dontAsk`) se enseña con su nombre crudo.
+// Nombre de un modo sin saber el proveedor (los avisos del hilo): el de Claude, o el de Codex para sus perfiles. Un
+// modo que Mage no ofrece (el CLI puede estar en `dontAsk`) se enseña con su nombre crudo.
 export function permissionModeLabel(mode: string): string {
-  if (isPermissionMode(mode)) return t(PERMISSION_MODE_LABEL_KEY[mode]);
-  if (mode === codexPermissionPreset(':workspace', 'never')) return t('prompt.permission.codex.autoApprove');
-  if (mode === codexPermissionPreset(':danger-full-access', 'never')) return t('prompt.permission.codex.fullAccess');
-  if (mode === ':workspace') return t('prompt.permission.codex.requestApproval');
-  const key = CODEX_PROFILE_LABEL_KEY[mode];
-  return key === undefined ? mode : t(key);
+  if (isPermissionMode(mode)) return permissionModeLabelFor(CLAUDE_PROVIDER_ID, mode);
+  return permissionModeLabelFor(CODEX_PROVIDER_ID, mode);
 }
 
 // --- Modos leidos del CLI (respuesta 18) ----------------------------------------------------------
@@ -129,8 +181,8 @@ export function defaultModeOf(_providerId: string): string {
 }
 
 // Codex sin modo elegido: Mage no le manda `permissions` y el hilo arranca en `:read-only` (medido en
-// `spike/codex-sandbox-spike.mjs`, codex-cli 0.164.0). Respuesta 1 de la devolución 16: se queda así por defecto,
-// como Claude, que también pregunta antes de editar, y la pestaña lo enseña con un clic para pasar a `:workspace`.
+// `spike/codex-sandbox-spike.mjs`, codex-cli 0.164.0). Se queda así por defecto, como Claude, que también pregunta
+// antes de editar, y la pestaña lo enseña con un clic para pasar a `:workspace`.
 export const CODEX_DEFAULT_PROFILE = ':read-only';
 export const CODEX_WRITE_PROFILE = ':workspace';
 
@@ -138,18 +190,16 @@ export function effectiveCodexMode(mode: string | undefined): string {
   return mode === undefined || mode === '' ? CODEX_DEFAULT_PROFILE : mode;
 }
 
-// Pasos de agy: los cuatro modos de ACP (`plan`, `default`, `accept-edits` y `auto`), sin `bypassPermissions`.
-export const agyPermissionSteps: readonly SliderStep[] = AGY_PERMISSION_MODES.map((mode) => translatedStep(mode, () => permissionModeLabel(mode)));
+// Pasos de agy: los modos que ofrece (los de su `session/new`, sin `auto` donde no funciona su sandbox de terminal), en
+// la escala de siempre; sin saberlos aún, los cuatro de ACP (`bypassPermissions` no existe en agy).
+export function agyPermissionStepsFor(modes: readonly string[] | null): readonly SliderStep[] {
+  const offered = modes === null ? AGY_PERMISSION_MODES : AGY_PERMISSION_MODES.filter((mode) => modes.includes(mode));
+  return offered.map((mode) => providerModeStep(AGY_PROVIDER_ID, mode));
+}
 
-// Perfiles integrados de `codex app-server` (`permissionProfile/list`, medido en 0.144.4).
-const CODEX_PROFILE_LABEL_KEY: Readonly<Record<string, 'prompt.permission.codex.readOnly' | 'prompt.permission.codex.workspace' | 'prompt.permission.codex.dangerFullAccess'>> = {
-  ':read-only': 'prompt.permission.codex.readOnly',
-  ':workspace': 'prompt.permission.codex.workspace',
-  ':danger-full-access': 'prompt.permission.codex.dangerFullAccess',
-};
-
-// Los tres perfiles de serie de Codex: los de Ajustes antes de que Codex se haya sondeado (P-038).
-export const CODEX_BUILTIN_PROFILES: readonly string[] = Object.keys(CODEX_PROFILE_LABEL_KEY);
+// Los tres perfiles de serie de `codex app-server` (`permissionProfile/list`, medido en 0.164.0): los de Ajustes antes de
+// que Codex se haya sondeado.
+export const CODEX_BUILTIN_PROFILES: readonly string[] = [':read-only', ':workspace', ':danger-full-access'];
 
 // Pasos del deslizador con los modos QUE EXPONE el CLI: los conocidos en su escala de siempre y los
 // nuevos detras, con su nombre crudo. null (el CLI no contesto) = la lista fija de Mage.
@@ -157,7 +207,7 @@ export function permissionStepsFor(cliModes: readonly string[] | null): readonly
   if (cliModes === null) return permissionSteps;
   const known = PERMISSION_SLIDER_ORDER.filter((mode) => cliModes.includes(mode));
   const unknown = cliModes.filter((mode) => !isPermissionMode(mode));
-  return [...known, ...unknown].map((mode) => translatedStep(mode, () => permissionModeLabel(mode)));
+  return [...known, ...unknown].map((mode) => providerModeStep(CLAUDE_PROVIDER_ID, mode));
 }
 
 // Orden del ciclo de Shift+Tab con los modos del CLI (el historico, y los nuevos al final).
@@ -166,14 +216,10 @@ export function permissionCycleFor(cliModes: readonly string[] | null): readonly
   return [...PERMISSION_MODES.filter((mode) => cliModes.includes(mode)), ...cliModes.filter((mode) => !isPermissionMode(mode))];
 }
 
-// Pasos de Codex: sus perfiles, en el orden que los da (de menos a mas acceso). Sin sondeo, ninguno.
+// Pasos de Codex: sus perfiles, en el orden que los da (de menos a mas acceso), como sus presets: el de acceso total va
+// sin aprobaciones (Full Access). Un perfil propio del usuario sale con su id. Sin sondeo, ninguno.
 export function codexPermissionSteps(profiles: readonly string[] | null): readonly SliderStep[] {
-  return (profiles ?? []).flatMap((profile) => {
-    const step = translatedStep(profile, () => permissionModeLabel(profile));
-    if (profile !== ':workspace' && profile !== ':danger-full-access') return [step];
-    const value = codexPermissionPreset(profile, 'never');
-    return [step, translatedStep(value, () => permissionModeLabel(value))];
-  });
+  return (profiles ?? []).map((profile) => providerModeStep(CODEX_PROVIDER_ID, profile === ':danger-full-access' ? CODEX_FULL_ACCESS : profile));
 }
 
 // Donde nace el popover respecto a su chip. El alto real no se conoce hasta montarlo (depende de si

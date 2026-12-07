@@ -3,24 +3,9 @@ export const MAGE_MCP_SERVER_NAME = 'mage';
 
 const CODEX_MAGE_TABLES: readonly string[] = [`[mcp_servers.${MAGE_MCP_SERVER_NAME}]`, `[mcp_servers."${MAGE_MCP_SERVER_NAME}"]`];
 
-// Es la tabla que escribe `codex mcp add mage` (H4). Una linea comentada no cuenta.
+// Es la tabla que escribe `codex mcp add mage`. Una línea comentada no cuenta.
 export function codexConfigHasMageServer(configToml: string): boolean {
   return configToml.split(/\r?\n/).some((line) => CODEX_MAGE_TABLES.includes(line.trim()));
-}
-
-// Excepcion documentada a «nada de catch silencioso»: el fichero es del CLI y Mage solo informa; un JSON
-// invalido da `false` y NO lanza (el llamante lo loguea si le importa).
-export function claudeConfigHasMageServer(claudeJson: string): boolean {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(claudeJson);
-  } catch {
-    return false;
-  }
-  const servers = (parsed as { mcpServers?: unknown } | null)?.mcpServers;
-  if (typeof servers !== 'object' || servers === null) return false;
-  const mage = (servers as Record<string, unknown>)[MAGE_MCP_SERVER_NAME];
-  return typeof mage === 'object' && mage !== null;
 }
 
 export interface CodexHomeReader {

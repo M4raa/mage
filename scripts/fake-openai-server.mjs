@@ -1,4 +1,4 @@
-// Servidor FALSO compatible con la API de OpenAI, para verificar el runtime propio (P-032) de punta a
+// Servidor FALSO compatible con la API de OpenAI, para verificar el runtime propio de punta a
 // punta sin gastar cuota: lo usan `verify:gui` (turno «local»), los tests y la verificacion a mano.
 // Sale del servidor de `spike/runtime-spike.mjs`: cada ESCENARIO es un guion que, dada la conversacion
 // recibida, decide que trozos manda. Reproduce las formas documentadas por OpenAI, Ollama y LM Studio.
@@ -97,9 +97,9 @@ const SCENARIOS = {
   },
   // Trozos lentos para probar el abortar.
   abortar: { reply: () => round(text('uno dos tres cuatro cinco seis siete ocho nueve diez'), 'stop'), usage: false, delay: SLOW_CHUNK_DELAY_MS },
-  // Turno que dura ~4 s: da tiempo a encolar, quitar y editar mensajes con el turno en marcha (cola de F2.2).
+  // Turno que dura ~4 s: da tiempo a encolar, quitar y editar mensajes con el turno en marcha (cola de main).
   cola: { reply: () => round(text('uno dos tres cuatro cinco seis siete ocho nueve diez'), 'stop'), usage: false, delay: QUEUE_CHUNK_DELAY_MS },
-  // Turno en segundo plano (F2.4): un `mkdir` que pregunta (el usuario pulsa «Permitir siempre Bash» y se crea la
+  // Turno en segundo plano: un `mkdir` que pregunta (el usuario pulsa «Permitir siempre Bash» y se crea la
   // regla) y, con la pestaña ya cerrada tras un texto lento, un segundo `mkdir` que contesta la regla desde main.
   'regla-en-main': {
     reply: (body) => {
@@ -139,7 +139,7 @@ const SCENARIOS = {
     usage: true,
   },
   // Ventana pequeña que se llena: cuando el runtime pide un RESUMEN (su prompt de compactacion) contesta
-  // uno corto; si no, una respuesta larga (P-032 R9).
+  // uno corto; si no, una respuesta larga.
   resumen: {
     reply: (body) =>
       String(body.messages[0]?.content ?? '').startsWith('You compress')
@@ -162,13 +162,14 @@ function scenarioFor(model, fallback) {
   return scenario;
 }
 
-// `options.scenario`: el escenario por defecto. Devuelve { port, baseUrl, stats, close }.
+// `options.scenario`: el escenario por defecto. `options.models`: los ids que anuncia `GET /models` (por defecto, el
+// modelo falso y un `fake:<escenario>` por escenario). Devuelve { port, baseUrl, stats, close }.
 export function startFakeOpenAiServer(options = {}) {
   const fallback = options.scenario ?? 'eco';
   scenarioFor(null, fallback); // falla pronto con un escenario mal escrito
   const stats = { models: 0, completions: 0, streamed: 0, requests: [] };
   const server = http.createServer((req, res) => {
-    route(req, res, stats, fallback).catch((err) => sendJson(res, 500, { error: { message: String(err?.message ?? err) } }));
+    route(req, res, stats, { fallback, modelIds: options.models }).catch((err) => sendJson(res, 500, { error: { message: String(err?.message ?? err) } }));
   });
   const served = (port) => ({ port, baseUrl: `http://127.0.0.1:${port}/v1`, stats, close: () => new Promise((done) => server.close(done)) });
   // Sin puerto dado (o 0, el del CLI sin `--port`), uno efímero que `fetch` no bloquee («bad port»); un puerto
@@ -180,19 +181,16 @@ export function startFakeOpenAiServer(options = {}) {
   });
 }
 
-async function route(req, res, stats, fallback) {
+async function route(req, res, stats, { fallback, modelIds }) {
   const path = (req.url ?? '').split('?')[0];
   if (req.method === 'GET' && path === '/__stats') return sendJson(res, 200, { ...stats, requests: stats.requests.length });
   if (req.method === 'GET' && path.endsWith('/api/v1/models')) return sendJson(res, 200, lmStudioCatalog());
   if (req.method === 'GET' && path.endsWith('/models')) {
     stats.models += 1;
-    const data = [FAKE_OPENAI_MODEL, ...FAKE_SCENARIOS.map((name) => `${SCENARIO_MODEL_PREFIX}${name}`)].map((id) => ({ id, object: 'model' }));
+    const data = (modelIds ?? [FAKE_OPENAI_MODEL, ...FAKE_SCENARIOS.map((name) => `${SCENARIO_MODEL_PREFIX}${name}`)]).map((id) => ({ id, object: 'model' }));
     return sendJson(res, 200, { object: 'list', data });
   }
-  if (req.method === 'POST' && path.endsWith('/chat/completions')) {
-    stats.completions += 1;
-    return answerCompletion(req, res, await readBody(req), stats, fallback);
-  }
+  if (req.method === 'POST' && path.endsWith('/chat/completions')) return answerCompletion(req, res, await readBody(req), stats, fallback);
   return sendJson(res, 404, { error: { message: `ruta no simulada: ${req.method} ${req.url}` } });
 }
 
@@ -230,6 +228,9 @@ async function answerCompletion(req, res, rawBody, stats, fallback) {
   } catch {
     return sendJson(res, 400, { error: { message: `JSON malformado (${rawBody.length} caracteres)` } });
   }
+  // Como uno real: sin `messages` no hay turno, y no cuenta (así es la sonda de «¿ofrece chat?» de Mage).
+  if (!Array.isArray(payload?.messages)) return sendJson(res, 400, { error: { message: 'messages is required' } });
+  stats.completions += 1;
   stats.requests.push(payload);
   const scenario = scenarioFor(payload.model, fallback);
   const rejection = scenario.reject?.(payload) ?? null;

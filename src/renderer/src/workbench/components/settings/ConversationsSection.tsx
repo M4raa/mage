@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import type { KeepAliveStats } from '@shared/ipc';
 import {
   IDLE_CLOSE_LIMITS,
-  IMPORTED_CONTEXT_LIMITS,
   KEEP_ALIVE_MAX_PAUSE_MAX,
   KEEP_ALIVE_MAX_PAUSE_MIN,
   KEEP_ALIVE_MIN_CONTEXT_MAX,
@@ -13,12 +12,11 @@ import {
 } from '@shared/settings';
 import { formatMicroUsd } from '@shared/usage';
 import { useT } from '../../../i18n/uiLanguage';
-import { activeFormatLocale, formatInteger } from '../../../i18n/format';
+import { activeFormatLocale } from '../../../i18n/format';
 import { formatTokensShort } from '../../contextView';
 import { useWorkbenchStore } from '../../workbenchStore';
 import {
   NumberField,
-  RangeField,
   SegmentedField,
   SettingsField,
   SettingsGroup,
@@ -27,8 +25,6 @@ import {
   toSegmentedOptions,
   type OptionDef,
 } from './SettingsKit';
-
-const IMPORTED_CONTEXT_STEP = 1_000;
 
 const NEW_FOLDER_OPTIONS = [
   { value: 'scratch', label: 'settings.storage.newFolder.scratch', hint: 'settings.storage.newFolder.scratchHint' },
@@ -48,8 +44,6 @@ const RUNNING_TAB_CLOSE_OPTIONS = [
   { value: 'stop', label: 'settings.storage.runningTabClose.stop', hint: 'settings.storage.runningTabClose.stopHint' },
 ] as const satisfies readonly OptionDef<RunningTabCloseBehavior>[];
 
-// Dónde trabaja un chat nuevo, cuánto viven sus carpetas temporales y cómo se cierran los agentes. Todo se aplica
-// al momento: no hay Guardar.
 export function ConversationsSection(): React.JSX.Element {
   return (
     <SettingsPage>
@@ -67,8 +61,6 @@ function StartGroup(): React.JSX.Element {
   const setFolder = useWorkbenchStore((s) => s.setNewConversationFolder);
   const retention = useWorkbenchStore((s) => s.settings.scratchRetention);
   const setRetention = useWorkbenchStore((s) => s.setScratchRetention);
-  const chars = useWorkbenchStore((s) => s.settings.importedContextMaxChars);
-  const setChars = useWorkbenchStore((s) => s.setImportedContextMaxChars);
   return (
     <SettingsGroup labelKey="settings.conversations.group.start">
       <SettingsField labelKey="settings.storage.newFolder.label" setting="new-conversation-folder">
@@ -85,24 +77,6 @@ function StartGroup(): React.JSX.Element {
           options={toSegmentedOptions(SCRATCH_RETENTION_OPTIONS, t)}
           onChange={setRetention}
           ariaLabel={t('settings.storage.retention.label')}
-        />
-      </SettingsField>
-      <SettingsField
-        labelKey="settings.storage.importedContext.label"
-        setting="imported-context"
-        hint={t('settings.storage.importedContext.hint', {
-          min: formatInteger(IMPORTED_CONTEXT_LIMITS.min),
-          max: formatInteger(IMPORTED_CONTEXT_LIMITS.max),
-        })}
-      >
-        <RangeField
-          value={chars}
-          min={IMPORTED_CONTEXT_LIMITS.min}
-          max={IMPORTED_CONTEXT_LIMITS.max}
-          step={IMPORTED_CONTEXT_STEP}
-          format={(value) => `${formatInteger(value)} ${t('settings.storage.importedContext.unit')}`}
-          onChange={setChars}
-          ariaLabel={t('settings.storage.importedContext.aria')}
         />
       </SettingsField>
     </SettingsGroup>
@@ -188,7 +162,7 @@ function KeepAliveGroup(): React.JSX.Element {
 
 type StatsState = { readonly kind: 'loading' } | { readonly kind: 'failed' } | { readonly kind: 'ready'; readonly stats: KeepAliveStats };
 
-// Línea de estadística al pie del grupo: lo que se lleva gastado en mantenimientos. Se lee una vez al montar.
+// Lo gastado en mantenimientos; se lee una vez al montar.
 function KeepAliveLog(): React.JSX.Element | null {
   const t = useT();
   const [state, setState] = useState<StatsState>({ kind: 'loading' });

@@ -3,7 +3,8 @@
 // spikes de rewind y keep-alive (spike/steer-claude.mjs). Sirve para medir el protocolo del CLI real.
 // Guion por el último texto de usuario:
 //   «WRITE <fichero> <contenido>» → tool_use Write; «SHELLWRITE <fichero> <contenido>» → tool_use Bash que
-//   escribe; «SLEEP» → tool_use Bash `sleep 6`; «SLOW» → texto lento (4 s); «ECO <texto>» → «ECO: <texto>»;
+//   escribe; «SLEEP» → tool_use Bash `sleep 6`; «SLOW» → texto lento (4 s); «HOLD» → como SLOW pero tras 3 s de
+//   silencio con la petición ya recibida (el modelo «aún no ha dicho nada»); «ECO <texto>» → «ECO: <texto>»;
 //   tras un tool_result → «HECHO». Registra cada petición (roles y textos) en `requests`.
 // `cacheTtl` ('1h' | '5m' | null) decide en qué cubeta de `cache_creation` caen los 10 tokens de caché;
 // con null el campo no se envía.
@@ -12,9 +13,14 @@ import path from 'node:path';
 import { listenLoopback } from './lib/loopbackListen.mjs';
 
 const CACHE_TOKENS = 10;
+const HOLD_SILENCE_MS = 3000;
 
-export function startFakeAnthropic({ cwd, cacheTtl = '1h' }) {
+// `captureBodies` guarda en cada registro el cuerpo entero de la petición (`body`): el system prompt y los
+// mensajes tal como los manda el CLI. Apagado por defecto, porque `requests` crece con cada turno; `setCaptureBodies`
+// lo enciende o apaga a mitad (una comprobación de verify:gui que necesita leer lo que llegó, sin cargar a las demás).
+export function startFakeAnthropic({ cwd, cacheTtl = '1h', captureBodies = false }) {
   const requests = [];
+  const capture = { on: captureBodies };
   const usage = usageOf(cacheTtl);
   let n = 0;
   const server = http.createServer(async (req, res) => {
@@ -24,7 +30,7 @@ export function startFakeAnthropic({ cwd, cacheTtl = '1h' }) {
     if (req.url.includes('count_tokens')) { res.writeHead(200, { 'content-type': 'application/json' }).end('{"input_tokens":10}'); return; }
     const json = JSON.parse(body);
     const msgs = json.messages ?? [];
-    const record = { i: ++n, at: Date.now(), stream: json.stream === true, messages: msgs.map(summ), rawTail: JSON.stringify(msgs.slice(-3)).slice(0, 4000) };
+    const record = { i: ++n, at: Date.now(), stream: json.stream === true, messages: msgs.map(summ), rawTail: JSON.stringify(msgs.slice(-3)).slice(0, 4000), ...(capture.on ? { body: json } : {}) };
     requests.push(record);
     const plan = decide(msgs, cwd);
     record.reply = plan.kind === 'text' ? `text:${plan.text}` : `tool:${plan.name}`;
@@ -33,7 +39,7 @@ export function startFakeAnthropic({ cwd, cacheTtl = '1h' }) {
     await stream(res, plan, usage);
     res.end();
   });
-  return listenLoopback(server).then((port) => ({ url: `http://127.0.0.1:${port}`, requests, close: () => new Promise((r) => { server.closeAllConnections?.(); server.close(r); }) }));
+  return listenLoopback(server).then((port) => ({ url: `http://127.0.0.1:${port}`, requests, setCaptureBodies: (on) => { capture.on = on; }, close: () => new Promise((r) => { server.closeAllConnections?.(); server.close(r); }) }));
 }
 
 // `usage` de message_start; con cacheTtl null, sin el campo `cache_creation`.
@@ -65,20 +71,22 @@ function decide(msgs, cwd) {
   const last = [...msgs].reverse().find((m) => m.role === "user");
   const blocks = typeof last.content === 'string' ? [] : last.content;
   const texts = userTexts(last).map((t) => t.trim());
-  const cmd = texts.find((t) => /^(WRITE|SHELLWRITE|SLEEP|SLOW|ECO)\b/.test(t)) ?? texts.at(-1) ?? '';
-  if (blocks.some((b) => b.type === 'tool_result') && !/^(WRITE|SHELLWRITE|SLEEP|SLOW)\b/.test(cmd)) return { kind: 'text', text: `HECHO${texts.length ? ' + ' + texts.join(' / ').slice(0, 60) : ''}` };
+  const cmd = texts.find((t) => /^(WRITE|SHELLWRITE|SLEEP|SLOW|HOLD|ECO)\b/.test(t)) ?? texts.at(-1) ?? '';
+  if (blocks.some((b) => b.type === 'tool_result') && !/^(WRITE|SHELLWRITE|SLEEP|SLOW|HOLD)\b/.test(cmd)) return { kind: 'text', text: `HECHO${texts.length ? ' + ' + texts.join(' / ').slice(0, 60) : ''}` };
   const sw = /^SHELLWRITE (\S+) (\S+)/.exec(cmd);
   if (sw) return { kind: 'tool', name: 'Bash', input: { command: `printf ${sw[2]} > ${sw[1]}`, description: 'escribe' } };
   const w = /^WRITE (\S+) (\S+)/.exec(cmd);
   if (w) return { kind: 'tool', name: 'Write', input: { file_path: path.join(cwd, w[1]), content: w[2] } };
   if (/^SLEEP\b/.test(cmd)) return { kind: 'tool', name: 'Bash', input: { command: 'sleep 6', description: 'espera' } };
   if (/^SLOW\b/.test(cmd)) return { kind: 'text', text: 'LENTO '.repeat(20), slow: true };
+  if (/^HOLD\b/.test(cmd)) return { kind: 'text', text: 'LENTO '.repeat(20), slow: true, holdMs: HOLD_SILENCE_MS };
   return { kind: 'text', text: `ECO: ${cmd.slice(0, 60)}` };
 }
 
 const sse = (res, type, data) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
 
 async function stream(res, plan, usage) {
+  if (plan.holdMs !== undefined) await new Promise((r) => setTimeout(r, plan.holdMs));
   sse(res, 'message_start', { message: { id: `msg_${Date.now()}`, type: 'message', role: 'assistant', model: 'claude-haiku-fake', content: [], stop_reason: null, stop_sequence: null, usage } });
   if (plan.kind === 'text') {
     sse(res, 'content_block_start', { index: 0, content_block: { type: 'text', text: '' } });

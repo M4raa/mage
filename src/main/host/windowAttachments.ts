@@ -1,7 +1,7 @@
 import type { CloseReceipt, ConversationSnapshot } from '@shared/coordination';
 import type { SessionCoordinator } from '../coordination/sessionCoordinator';
 
-// Qué ventanas siguen qué sesiones del host (U17). Una ventana que adopta una sesión se suscribe al coordinador
+// Qué ventanas siguen qué sesiones del host. Una ventana que adopta una sesión se suscribe al coordinador
 // y recibe sus eventos por el canal de siempre; esta clase recuerda la suscripción para no duplicarla (una
 // recarga de la ventana vuelve a pedirla) y la suelta cuando la ventana se destruye o la sesión termina.
 // Soltar una ventana NUNCA para la sesión: la sigue la terminal o el MCP.
@@ -96,7 +96,7 @@ export interface CloseFromWindowDeps {
   readonly coordinator: { subscriberCount(sessionId: string): number; close(sessionId: string): CloseReceipt };
 }
 
-// Cerrar en la ventana la pestaña de una sesión del host (U17) no la corta si otro cliente (terminal o MCP) la sigue
+// Cerrar en la ventana la pestaña de una sesión del host no la corta si otro cliente (terminal o MCP) la sigue
 // usando: solo se suelta la ventana. Sin nadie más, la política de siempre.
 export function closeFromWindow({ attachments, coordinator }: CloseFromWindowDeps, webContentsId: number, sessionId: string): CloseReceipt {
   const adopted = attachments.detach(webContentsId, sessionId);

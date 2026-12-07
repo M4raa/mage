@@ -1,4 +1,4 @@
-// Frontera IPC del navegador: valida con Zod lo que manda el panel y delega. Solo atiende a una ventana de trabajo de Mage (D-S8).
+// Frontera IPC del navegador: valida con Zod lo que manda el panel y delega. Solo atiende a una ventana de trabajo de Mage.
 import { z } from 'zod';
 import { IpcChannel } from '@shared/ipc';
 import { localized, UserFacingError } from '@shared/i18n/localizedText';
@@ -49,7 +49,7 @@ const zoomSchema = z
   .strict();
 // El título de la conversación, solo para el de la ventana propia.
 const popOutSchema = z.object({ sessionId: sessionIdSchema, title: z.string().max(MAX_TITLE_CHARS) }).strict();
-// Los trazos se validan aparte con `parseStrokes` (S01), que ya conoce sus límites.
+// Los trazos se validan aparte con `parseStrokes`, que ya conoce sus límites.
 const composeSchema = z
   .object({ sessionId: sessionIdSchema, captureId: z.string().min(1).max(MAX_CAPTURE_ID_CHARS), strokes: z.unknown() })
   .strict();

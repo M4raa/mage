@@ -2,9 +2,8 @@ import { z } from 'zod';
 import { IpcChannel } from '@shared/ipc';
 import { localized, wrapError, type LocalizedText } from '@shared/i18n/localizedText';
 import type {
-  McpAgySyncPreview,
-  McpAgySyncResult,
-  McpAgySyncState,
+  McpAgyCleanup,
+  McpAgyCleanupResult,
   McpAuthParams,
   McpAuthResult,
   McpCommonMutateParams,
@@ -18,10 +17,9 @@ import type {
   McpStatusCache,
   McpWriteResult,
 } from '@shared/mcp';
-import type { AgySyncService } from './mcpAgySync';
+import type { AgyExportCleanup } from './agyExportCleanup';
 import { applyMcpCommonMutation } from './mcpCommonEdit';
 import {
-  activeCommonsWithVaultValues,
   countPlainCommonValues,
   forgetSecrets,
   missingValueKeys,
@@ -48,7 +46,7 @@ import {
 } from './mcpInventory';
 import type { SharedConfigService } from './sharedConfigService';
 
-// Canales IPC de «MCP y conectores» (P-028 puntos 5 y 34; 0.1.2 grupo C). Aqui solo hay cableado y
+// Canales IPC de «MCP y conectores». Aqui solo hay cableado y
 // validacion de la frontera: la logica vive en los modulos puros y el FS/Electron llegan inyectados.
 
 export interface McpIpcDeps {
@@ -64,20 +62,17 @@ export interface McpIpcDeps {
   readonly probeStatuses: () => Promise<McpStatusByAccount>;
   readonly authenticate: (accountDir: string, serverName: string) => Promise<McpAuthResult>;
   readonly extensions: McpExtensionService;
-  readonly agySync: AgySyncService;
+  readonly agyCleanup: Pick<AgyExportCleanup, 'pending' | 'answer'>;
   readonly loadStatusCache: () => McpStatusCache;
   readonly saveStatuses: (fresh: McpStatusByAccount) => McpStatusCache;
   // Dialogos nativos de main (null = cancelado).
   readonly pickArchive: () => Promise<string | null>;
   readonly pickFile: () => Promise<string | null>;
-  // Tras cualquier cambio de lo que Mage comparte (comunes, extensiones): la sincronizacion automatica
-  // con agy, si esta activada.
-  readonly onSharedChanged: () => void;
   readonly commonSecrets: McpCommonSecretsDeps;
 }
 
 // La boveda donde van los valores de los comunes. `usable` es lo que se decidio al arrancar: sin boveda,
-// los valores se quedan en claro en mcp-common.json (como antes) y la seccion lo avisa.
+// los valores se quedan en claro en mcp-common.json y la seccion lo avisa.
 export interface McpCommonSecretsDeps {
   readonly vault: CommonSecretVault;
   readonly usable: () => boolean;
@@ -93,7 +88,7 @@ export function registerMcpIpc(deps: McpIpcDeps): void {
   registerInventory(deps);
   registerStatus(deps);
   registerExtensions(deps);
-  registerAgySync(deps);
+  registerAgyCleanup(deps);
 }
 
 function sourceLocations(deps: McpIpcDeps, projectDirs: readonly string[], withLegacy: boolean): McpSourceLocations {
@@ -104,8 +99,7 @@ function sourceLocations(deps: McpIpcDeps, projectDirs: readonly string[], withL
     projectDirs,
     desktopDirs: deps.desktopDirs(),
     agyConfigPath: deps.agyConfigPath(),
-    agyExported: deps.agySync.state().exported,
-    // Codex: lo rellena su adapter (grupo E) con `codex mcp list --json` por cuenta.
+    // Codex: lo rellena su adapter con `codex mcp list --json` por cuenta.
     codex: [],
   };
 }
@@ -123,16 +117,15 @@ function registerInventory(deps: McpIpcDeps): void {
   deps.handle(IpcChannel.McpInventoryLoad, (_e, params: McpInventoryParams): McpInventory => {
     const accountDirs = deps.accounts().map((account) => account.configDir);
     const baseline = deps.service.readBaseline(deps.commonPath());
-    const agy = deps.agySync.state();
-    const inventory = buildInventory(readMcpSources(deps.fs, sourceLocations(deps, params.projectDirs, false)), accountDirs, mcpCommonVersion(baseline), agy.exported);
+    const inventory = buildInventory(readMcpSources(deps.fs, sourceLocations(deps, params.projectDirs, false)), accountDirs, mcpCommonVersion(baseline));
     const missing = missingValueKeys(baseline, readableSecrets(deps.commonSecrets));
     const rows = inventory.rows.map((row) => (row.common === null ? row : { ...row, missingValues: missing.get(row.name) ?? [] }));
-    const warnings = [...inventory.warnings, ...plainValuesWarning(deps.commonSecrets, baseline), ...agyWithoutValuesWarning(baseline, agy)];
+    const warnings = [...inventory.warnings, ...plainValuesWarning(deps.commonSecrets, baseline)];
     return { ...inventory, rows, warnings };
   });
 
   deps.handle(IpcChannel.McpCommonMutate, (_e, params: McpCommonMutateParams): McpWriteResult =>
-    afterWrite(deps, writeCommon(deps, params.expected, (text) => ({ text: applyMcpCommonMutation(text, params.mutation), notes: [] }))),
+    writeCommon(deps, params.expected, (text) => ({ text: applyMcpCommonMutation(text, params.mutation), notes: [] })),
   );
 
   // Un comun con sus valores en la boveda se compara con su origen con los valores leidos, en main: si no, uno
@@ -147,7 +140,7 @@ function registerInventory(deps: McpIpcDeps): void {
   // El renderer solo manda ids: main RELEE las fuentes y escribe con el mismo CAS que el editor.
   deps.handle(IpcChannel.McpImportApply, (_e, params: McpImportApplyParams): McpWriteResult => {
     const read = readMcpSources(deps.fs, sourceLocations(deps, importDirs(params.projectDirs), true));
-    return afterWrite(deps, writeCommon(deps, params.expected, (text) => applyImportPicks(text, read.entries, params.picks)));
+    return writeCommon(deps, params.expected, (text) => applyImportPicks(text, read.entries, params.picks));
   });
 }
 
@@ -171,58 +164,40 @@ function registerStatus(deps: McpIpcDeps): void {
 
 function registerExtensions(deps: McpIpcDeps): void {
   const ext = deps.extensions;
-  const changed = (action: () => void): void => {
-    action();
-    deps.onSharedChanged();
-  };
   deps.handle(IpcChannel.McpExtensionsList, (): McpExtensionList => {
     const common = new Set(Object.keys(deps.service.loadMcpCommon(deps.commonPath())?.mcpServers ?? {}));
-    return ext.list(common, new Set(deps.agySync.state().exported));
+    return ext.list(common);
   });
   deps.handle(IpcChannel.McpExtensionPick, async (): Promise<McpExtensionInstallPreview | null> => {
     const path = await deps.pickArchive();
     return path === null ? null : ext.previewInstall(path);
   });
-  deps.handle(IpcChannel.McpExtensionInstall, (_e, token: unknown) => changed(() => void ext.install(parseWith(ID, token, 'token'))));
-  deps.handle(IpcChannel.McpExtensionImportDesktop, (_e, dirName: unknown) => changed(() => void ext.importFromDesktop(parseWith(ID, dirName, 'dirName'))));
+  deps.handle(IpcChannel.McpExtensionInstall, (_e, token: unknown) => void ext.install(parseWith(ID, token, 'token')));
+  deps.handle(IpcChannel.McpExtensionImportDesktop, (_e, dirName: unknown) => void ext.importFromDesktop(parseWith(ID, dirName, 'dirName')));
   deps.handle(IpcChannel.McpExtensionSetEnabled, (_e, raw: unknown) => {
     const { id, enabled } = parseWith(z.object({ id: ID, enabled: z.boolean() }), raw, 'setEnabled');
-    changed(() => ext.setEnabled(id, enabled));
+    ext.setEnabled(id, enabled);
   });
   deps.handle(IpcChannel.McpExtensionSetOnlyIn, (_e, raw: unknown) => {
     const { id, onlyIn } = parseWith(z.object({ id: ID, onlyIn: SCOPE }), raw, 'setOnlyIn');
-    changed(() => ext.setOnlyIn(id, onlyIn));
+    ext.setOnlyIn(id, onlyIn);
   });
   deps.handle(IpcChannel.McpExtensionSaveConfig, (_e, raw: unknown) => {
     // El mensaje de error nunca cita los valores: pueden ser la propia clave.
     const result = z.object({ id: ID, values: z.record(z.string(), USER_VALUE) }).safeParse(raw);
     if (!result.success) throw new Error(`Ajustes de extensión inválidos: ${result.error.issues.map((issue) => issue.path.join('.')).join(', ')}`);
-    changed(() => ext.saveConfig(result.data.id, result.data.values));
+    ext.saveConfig(result.data.id, result.data.values);
   });
-  deps.handle(IpcChannel.McpExtensionRemove, (_e, id: unknown) => changed(() => ext.remove(parseWith(ID, id, 'id'))));
+  deps.handle(IpcChannel.McpExtensionRemove, (_e, id: unknown) => ext.remove(parseWith(ID, id, 'id')));
   deps.handle(IpcChannel.McpPickFile, (): Promise<string | null> => deps.pickFile());
 }
 
-function registerAgySync(deps: McpIpcDeps): void {
-  deps.handle(IpcChannel.McpAgySyncState, (): McpAgySyncState => deps.agySync.state());
-  const confirmed = z.array(z.string().min(1)).optional();
-  deps.handle(IpcChannel.McpAgySyncPreview, (_e, secretsConfirmed: unknown): McpAgySyncPreview =>
-    deps.agySync.preview(parseWith(confirmed, secretsConfirmed, 'secretsConfirmed')),
+// Lo que exportó «Sincronizar con agy»: se ofrece quitarlo y solo se toca el fichero con la respuesta del usuario.
+function registerAgyCleanup(deps: McpIpcDeps): void {
+  deps.handle(IpcChannel.McpAgyCleanupLoad, (): McpAgyCleanup | null => deps.agyCleanup.pending());
+  deps.handle(IpcChannel.McpAgyCleanupAnswer, (_e, raw: unknown): McpAgyCleanupResult =>
+    deps.agyCleanup.answer(parseWith(z.object({ remove: z.boolean(), expected: z.string().nullable() }), raw, 'agyCleanup')),
   );
-  deps.handle(IpcChannel.McpAgySyncApply, (_e, raw: unknown): McpAgySyncResult => {
-    const params = parseWith(z.object({ expected: z.string().nullable(), secretsConfirmed: z.array(z.string().min(1)) }), raw, 'apply');
-    return deps.agySync.apply(params.expected, params.secretsConfirmed);
-  });
-  deps.handle(IpcChannel.McpAgySyncSetAuto, (_e, auto: unknown): McpAgySyncState => {
-    const state = deps.agySync.setAuto(parseWith(z.boolean(), auto, 'auto'));
-    if (state.auto) deps.onSharedChanged();
-    return deps.agySync.state();
-  });
-}
-
-function afterWrite(deps: McpIpcDeps, result: McpWriteResult): McpWriteResult {
-  if (result.status === 'saved') deps.onSharedChanged();
-  return result;
 }
 
 function parseWith<T>(schema: z.ZodType<T>, raw: unknown, what: string): T {
@@ -241,15 +216,6 @@ function plainValuesWarning(secrets: McpCommonSecretsDeps, baseline: string | nu
 // Lectura de la boveda para lo que solo informa: sin boveda usable, o si un valor no se lee, cuenta como ausente.
 function readableSecrets(secrets: McpCommonSecretsDeps): SecretLookup {
   return (id) => (secrets.usable() ? readSecretOrNull(secrets.vault, id) : null);
-}
-
-// Comunes que la sincronizacion copio a agy SIN sus valores de la boveda (falta la confirmacion): se dice
-// en la seccion, con sus nombres, para que el usuario decida en «Sincronizar con agy».
-function agyWithoutValuesWarning(baseline: string | null, agy: McpAgySyncState): readonly LocalizedText[] {
-  const withVault = new Set(activeCommonsWithVaultValues(baseline));
-  const confirmed = new Set(agy.secretsConfirmed);
-  const names = agy.exported.filter((name) => withVault.has(name) && !confirmed.has(name));
-  return names.length === 0 ? [] : [localized('mcp.main.agyVaultValuesPending', { names: names.map((name) => `«${name}»`).join(', ') })];
 }
 
 // Escritura de mcp-common.json con compare-and-swap en dos niveles: la huella que tenia el renderer

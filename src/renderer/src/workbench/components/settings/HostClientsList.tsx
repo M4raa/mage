@@ -9,9 +9,8 @@ import { useWorkbenchStore } from '../../workbenchStore';
 import { RecordList, type RecordListSpec, type RecordListState } from './RecordList';
 import { SettingsField, SettingsGroup, SwitchField } from './SettingsKit';
 
-// «Programas emparejados» de Permisos y hooks: los programas de esta máquina (la terminal) autorizados a controlar Mage,
-// con «Revocar», y el interruptor que deja a `mage chat` contestar permisos. Main es la fuente: la lista se relee al
-// montar, tras revocar y cada vez que cambian las peticiones de emparejar (una autorizada añade un cliente).
+// `main` es la fuente: la lista se relee al montar, tras revocar y cada vez que cambian las peticiones de emparejar
+// (una autorizada añade un cliente).
 
 export interface HostClientsData {
   readonly clients: readonly HostClientView[];
@@ -55,7 +54,7 @@ function ClientDetail({ client }: { readonly client: HostClientView }): React.JS
     { id: 'lastUsed', label: t('settings.permissions.clients.field.lastUsed'), value: lastUsedText(t, client), mono: false },
   ];
   return (
-    <dl className="grid grid-cols-[120px_minmax(0,1fr)] gap-x-[12px] gap-y-[8px] text-[11px]">
+    <dl className="grid grid-cols-[120px_minmax(0,1fr)] gap-x-[12px] gap-y-[8px] text-ui-md">
       {rows.map((row) => (
         <div key={row.id} className="contents">
           <dt className="text-mg-ter">{row.label}</dt>
@@ -96,7 +95,7 @@ export function hostClientsSpec(t: Translate, data: HostClientsData): RecordList
   };
 }
 
-// D3 (13-11): `mage chat` solo contesta permisos si el usuario lo enciende aquí.
+// `mage chat` solo contesta permisos si el usuario lo enciende aquí.
 function HostPermissionAnswers(): React.JSX.Element {
   const t = useT();
   const checked = useWorkbenchStore((s) => s.settings.hostPermissionAnswers);
@@ -115,7 +114,7 @@ export function HostClientsTab({ data }: { readonly data: HostClientsData }): Re
   return (
     <div data-host-clients="true" className="flex flex-col gap-[12px]">
       <HostPermissionAnswers />
-      <p className="text-[11px] leading-[1.5] text-mg-ter">{t('settings.hooks.hostClients.hint')}</p>
+      <p className="text-ui-md leading-[1.5] text-mg-ter">{t('settings.hooks.hostClients.hint')}</p>
       <RecordList spec={hostClientsSpec(t, data)} />
     </div>
   );

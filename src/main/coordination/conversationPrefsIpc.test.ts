@@ -69,10 +69,10 @@ describe('cambio de dueña de una conversación del host', () => {
   });
 });
 
-describe('preferencias por conversación con identidades separadas (F2.1)', () => {
+describe('preferencias por conversación con identidades separadas', () => {
   it('save_conIdDeSesionDeMage_seLeeAlReabrirPorElHilo', () => {
     // El renderer guarda con el id de la sesión viva (para Codex, el de Mage) y reabre del historial con el
-    // id del hilo: antes eran dos claves distintas y las preferencias no se recuperaban.
+    // id del hilo: con dos claves distintas las preferencias no se recuperaban.
     const { invoke } = setup();
 
     invoke(IpcChannel.ConversationPrefsSave, { sessionId: 's-mage', prefs: { model: 'gpt-6-luna', effort: 'low' } });

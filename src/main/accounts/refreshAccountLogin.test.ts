@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi, type Mock } from 'vitest';
 import type { LoginStatus } from '@shared/accounts';
 import { REFRESH_SKIP_MARGIN_MS, refreshAccountLogin, type RefreshAccountLoginDeps } from './refreshAccountLogin';
 
@@ -11,13 +11,13 @@ type DiskState = { readonly status: LoginStatus; readonly expiresAt: number | nu
 const state = (status: LoginStatus, expiresAt: number | null = null): DiskState => ({ status, expiresAt });
 
 // Estado del disco que va devolviendo la lectura, en orden (el último se repite).
-function deps(states: readonly DiskState[], probeModels: RefreshAccountLoginDeps['probeModels']): RefreshAccountLoginDeps & { log: ReturnType<typeof vi.fn> } {
+function deps(states: readonly DiskState[], probeModels: RefreshAccountLoginDeps['probeModels']): RefreshAccountLoginDeps & { log: Mock<RefreshAccountLoginDeps['log']> } {
   let read = 0;
   return {
     readLoginState: () => states[Math.min(read++, states.length - 1)] ?? state('logged_out'),
     now: () => NOW,
     probeModels,
-    log: vi.fn(),
+    log: vi.fn<RefreshAccountLoginDeps['log']>(),
   };
 }
 
@@ -105,14 +105,14 @@ describe('refreshAccountLogin', () => {
 
   it('refresh_estadoPosteriorIlegibleConMensajeAjeno_soloNombreDelError', async () => {
     let reads = 0;
-    const d: RefreshAccountLoginDeps & { log: ReturnType<typeof vi.fn> } = {
+    const d: RefreshAccountLoginDeps & { log: Mock<RefreshAccountLoginDeps['log']> } = {
       readLoginState: () => {
         if (reads++ > 0) throw new Error('Cuenta desconocida: "/ruta/secreta"');
         return state('expired');
       },
       now: () => NOW,
       probeModels: async () => null,
-      log: vi.fn(),
+      log: vi.fn<RefreshAccountLoginDeps['log']>(),
     };
 
     await refreshAccountLogin(d, DIR);

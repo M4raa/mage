@@ -6,7 +6,7 @@ import { resolvedPath } from '../../os/resolvedPath';
 // directorio añadido) o fuera. El modulo de rutas se elige por plataforma, asi se prueba win32 desde
 // cualquier SO. En win32 se compara sin distinguir mayusculas (el FS tampoco lo hace).
 //
-// Con `realpath` (A3 de la revision), la clasificacion sigue enlaces simbolicos y junctions: un
+// Con `realpath`, la clasificacion sigue enlaces simbolicos y junctions: un
 // `proj/h -> ~` deja de contar como dentro. Sin ella es puramente lexica (tests).
 
 export type PathClass = 'inside' | 'outside';

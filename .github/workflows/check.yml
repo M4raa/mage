@@ -16,8 +16,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       # Limitar workers por timeouts bajo carga con la concurrencia por defecto. No ampliar timeouts.
-      VITEST_MAX_THREADS: 2
-      VITEST_MIN_THREADS: 1
+      VITEST_MAX_WORKERS: 2
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -30,7 +29,7 @@ jobs:
       - if: runner.os == 'Linux'
         run: pnpm audit --prod --audit-level high
       # `check` = typecheck (node + web) + tests + avisos de terceros al dia (B.2/B.3: publicar
-      # binarios con THIRD-PARTY-NOTICES.txt desfasado incumple las licencias de las dependencias).
+      # binarios con THIRD-PARTY-NOTICES.md desfasado incumple las licencias de las dependencias).
       # `build` ademas atrapa fallos de bundle, que el typecheck no ve: es como se descubrio que zod
       # externalizado rompia el .exe empaquetado.
       - run: pnpm check

@@ -8,8 +8,7 @@ import { replaceRow, type HookDraft } from './sharedConfigModel';
 import { AREA_CLASS, FormField, TextField } from './SettingsKit';
 import { writeCommonSettings } from './useCommonSettings';
 
-// La lista «Hooks» de Permisos y hooks: los hooks de las cuatro fuentes agrupados por evento. Solo los comunes de Mage
-// se editan (con Guardar/Cancelar); cada Guardar reescribe `settings-common.json`.
+// Solo los hooks comunes de Mage se editan; cada Guardar reescribe `settings-common.json`.
 
 // Eventos del CLI, para las sugerencias y para el orden de los grupos. NO es una lista cerrada: si el CLI añade uno,
 // escribirlo a mano tiene que seguir funcionando (y sale al final).
@@ -30,7 +29,7 @@ const ISSUE_LABEL = {
   eventMissing: 'settings.permissions.issue.eventMissing',
   commandMissing: 'settings.permissions.issue.commandMissing',
 } as const satisfies Readonly<Record<HookDraftIssue, MessageKey>>;
-const VALUE_CLASS = 'break-all font-mono text-[12px] text-mg-body';
+const VALUE_CLASS = 'break-all font-mono text-ui-base text-mg-body';
 
 function hookRow(t: Translate, hook: HookRecord): RecordRowView {
   return {

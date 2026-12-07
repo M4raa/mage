@@ -14,8 +14,9 @@ import { notify } from '../notificationStore';
 import { unavailableText } from '../rewindActions';
 import { useT } from '../../i18n/uiLanguage';
 import { DialogButton } from './CloseMageDialog';
+import { DIALOG_PANEL_CLASS, DIALOG_SCRIM_CLASS, DIALOG_TITLE_CLASS } from './dialogSkin';
 
-// Diálogo de Rebobinar, Reintentar y Divergir (K07). Pide el plan a main por el store (`getRewindPlan`, nunca a
+// Diálogo de Rebobinar, Reintentar y Divergir. Pide el plan a main por el store (`getRewindPlan`, nunca a
 // `mage` directamente: verify:gui lo sustituye por uno sintético) y pinta solo lo que ese plan dice que se
 // puede hacer. Se monta con un portal desde la burbuja: no toca ni `App` ni `ChatPane`.
 
@@ -56,8 +57,8 @@ export function RewindDialog({ tabId, blockId, action, onClose }: {
   const { plan, loadError } = useRewindPlan(tabId, blockId, action);
   const rewindTo = useWorkbenchStore((s) => s.rewindTo);
   const divergeFrom = useWorkbenchStore((s) => s.divergeFrom);
-  const [restoreFiles, setRestoreFiles] = useState(false); // apagada por defecto (K-U2 y U4)
-  const [saveCopy, setSaveCopy] = useState(false); // apagada por defecto (U3)
+  const [restoreFiles, setRestoreFiles] = useState(false); // apagada por defecto
+  const [saveCopy, setSaveCopy] = useState(false); // apagada por defecto
   const [applying, setApplying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const dialogRef = useDialogA11y({ onClose });
@@ -83,7 +84,7 @@ export function RewindDialog({ tabId, blockId, action, onClose }: {
   };
 
   return createPortal(
-    <motion.div variants={MODAL_SCRIM_VARIANTS} initial="initial" animate="animate" exit="exit" className="fixed inset-0 z-[70] flex items-center justify-center bg-mg-scrim" onClick={(e) => { e.stopPropagation(); onClose(); }}>
+    <motion.div variants={MODAL_SCRIM_VARIANTS} initial="initial" animate="animate" exit="exit" className={`${DIALOG_SCRIM_CLASS} z-[70] flex items-center justify-center`} onClick={(e) => { e.stopPropagation(); onClose(); }}>
       <motion.div
         variants={MODAL_PANEL_VARIANTS}
         ref={dialogRef}
@@ -99,29 +100,23 @@ export function RewindDialog({ tabId, blockId, action, onClose }: {
           e.stopPropagation();
           onClose();
         }}
-        className="flex w-[460px] max-w-[92vw] flex-col gap-[12px] rounded-[11px] border border-mg-border-pop bg-mg-panel p-[18px] text-[12px] mg-shadow-modal"
+        className={`flex w-[460px] max-w-[92vw] flex-col gap-[12px] p-[18px] ${DIALOG_PANEL_CLASS}`}
       >
-        <div id="rewind-dialog-title" className="text-[13px] font-bold text-mg-text">{t(TITLE_KEY[action])}</div>
+        <div id="rewind-dialog-title" className={DIALOG_TITLE_CLASS}>{t(TITLE_KEY[action])}</div>
         <div className="flex flex-col gap-[8px] leading-[1.55] text-mg-body2">
           <PlanBody
             plan={plan} loadError={loadError} action={action}
             options={{ restoreFiles, saveCopy, setRestoreFiles, setSaveCopy }}
             legacy={{ tabId, onDone: onClose }}
           />
-          {error !== null && <p role="alert" data-rewind-error="true" className="rounded-[7px] border border-mg-danger-border bg-mg-danger-bg p-[7px_10px] text-mg-danger">{error}</p>}
+          {error !== null && <p role="alert" data-rewind-error="true" className="rounded-mg-ctl border border-mg-danger-border bg-mg-danger-bg p-[7px_10px] text-mg-danger">{error}</p>}
         </div>
         <div className="mt-[2px] flex justify-end gap-[8px]">
           <DialogButton buttonRef={cancelRef} onClick={onClose}>{unavailable ? t('chat.rewind.close') : t('chat.rewind.cancel')}</DialogButton>
           {plan !== null && !unavailable && (
-            <button
-              type="button"
-              data-rewind-confirm="true"
-              disabled={!canApply}
-              onClick={() => void confirm()}
-              className="rounded-[7px] border border-mg-border-emph bg-mg-sel px-[12px] py-[6px] font-bold text-mg-sel-ink transition-colors duration-90 ease-out hover:bg-mg-hover disabled:opacity-50"
-            >
+            <DialogButton primary dataAttrs={{ 'data-rewind-confirm': 'true' }} disabled={!canApply} onClick={() => void confirm()}>
               {applying ? t('chat.rewind.applying') : confirmLabel(t, action)}
-            </button>
+            </DialogButton>
           )}
         </div>
       </motion.div>
@@ -195,7 +190,7 @@ function ClaudeFiles({ files, checked, onChange }: {
       </Checkbox>
       {!files.available && <p className="text-mg-muted">{t('chat.rewind.filesUnavailable')}</p>}
       {files.available && <ChangedFiles files={files} />}
-      <p className="text-[11px] text-mg-muted">{t('chat.rewind.filesScope')}</p>
+      <p className="text-ui-md text-mg-muted">{t('chat.rewind.filesScope')}</p>
     </div>
   );
 }
@@ -207,10 +202,10 @@ function ChangedFiles({ files }: { readonly files: NonNullable<RewindPlan['files
   const [only] = files.changed;
   if (only === undefined) return null;
   if (files.changed.length === 1) {
-    return <p data-rewind-files-list="true" className="font-mono text-[11px] text-mg-sec">{t('chat.rewind.filesSummary', { path: only, insertions: files.insertions, deletions: files.deletions })}</p>;
+    return <p data-rewind-files-list="true" className="font-mono text-ui-md text-mg-sec">{t('chat.rewind.filesSummary', { path: only, insertions: files.insertions, deletions: files.deletions })}</p>;
   }
   return (
-    <ul data-rewind-files-list="true" className="max-h-[110px] overflow-y-auto font-mono text-[11px] text-mg-sec">
+    <ul data-rewind-files-list="true" className="max-h-[110px] overflow-y-auto font-mono text-ui-md text-mg-sec">
       {files.changed.map((path) => <li key={path} className="truncate">{path}</li>)}
       <li className="pt-[2px] text-mg-muted">+{files.insertions} −{files.deletions}</li>
     </ul>
@@ -229,7 +224,7 @@ function CodexNotes({ canSaveCopy, checked, onChange }: {
       {canSaveCopy && (
         <>
           <Checkbox dataAttr="data-rewind-save-copy" checked={checked} onChange={onChange}>{t('chat.rewind.saveCopy')}</Checkbox>
-          <p className="text-[11px] text-mg-muted">{t('chat.rewind.saveCopyNote')}</p>
+          <p className="text-ui-md text-mg-muted">{t('chat.rewind.saveCopyNote')}</p>
         </>
       )}
       <p className="text-mg-muted">{t('chat.rewind.codexNotRecoverable')}</p>

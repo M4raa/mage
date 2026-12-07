@@ -1,4 +1,4 @@
-// Prueba de la actualizacion de punta a punta SIN publicar nada (grupo B de la 0.1.2): una «0.1.2» y una
+// Prueba de la actualizacion de punta a punta SIN publicar nada: una «0.1.2» y una
 // «0.1.3» falsa construidas en local, y un servidor `generic` en 127.0.0.1 que sirve la segunda.
 //
 // POR QUE: el dialogo de «lista para instalar» solo lo pinta el codigo de la version INSTALADA, asi que

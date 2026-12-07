@@ -3,13 +3,11 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { motion } from 'motion/react';
 import { useWorkbenchStore } from '../workbenchStore';
-import { useDialogA11y } from '../a11y/useDialogA11y';
-import { MODAL_PANEL_VARIANTS, MODAL_SCRIM_VARIANTS, menuDirectionFor, menuVariantsFor } from '../motionPresets';
+import { menuDirectionFor, menuVariantsFor } from '../motionPresets';
+import { MENU_PANEL_CLASS } from './menuSkin';
 import type { Account } from '../types';
 import { MenuItem } from './TabContextMenu';
 import { useT } from '../../i18n/uiLanguage';
-import type { Translate } from '@shared/i18n/translator';
-import { describeError } from '../describeError';
 
 // Menu contextual del avatar de una cuenta en la cabecera: «Gestionar cuentas» abre Ajustes › Cuentas con esa cuenta
 // elegida (el color, el nombre y eliminarla se hacen allí). Mismo patron que TabContextMenu (portal, clamp,
@@ -62,7 +60,7 @@ export function AccountMenu({
         aria-label={t('accounts.menu.aria', { alias: account.alias })}
         data-account-menu="true"
         style={{ position: 'fixed', left, top, zIndex: 9999, width: MENU_WIDTH_PX }}
-        className="overflow-hidden rounded-[8px] border border-mg-border-pop bg-mg-popover py-[4px] text-[11.5px] text-mg-body mg-shadow-pop"
+        className={`overflow-hidden ${MENU_PANEL_CLASS}`}
       >
         <MenuItem onClick={() => { openSettings('accounts', { kind: 'account', accountId: account.id }); onClose(); }}>
           {t('accounts.menu.manage')}
@@ -75,82 +73,3 @@ export function AccountMenu({
 
 const MENU_WIDTH_PX = 220;
 const MENU_MARGIN_PX = 10;
-
-// Confirmacion del borrado (punto 30). Dice QUE se borra —login y carpeta— y que lo compartido no se toca.
-export function DeleteAccountDialog({
-  account,
-  onClose,
-}: {
-  readonly account: Account;
-  readonly onClose: () => void;
-}): React.JSX.Element {
-  const deleteAccount = useWorkbenchStore((s) => s.deleteAccount);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const dialogRef = useDialogA11y({ onClose });
-  const t = useT();
-
-  const confirm = (): void => {
-    setBusy(true);
-    setError(null);
-    deleteAccount(account.id)
-      .then(onClose)
-      .catch((err: unknown) => setError(err instanceof Error ? describeError(err) : String(err)))
-      .finally(() => setBusy(false));
-  };
-
-  return createPortal(
-    <motion.div
-      variants={MODAL_SCRIM_VARIANTS}
-      initial="initial"
-      animate="animate"
-      exit="exit"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-mg-scrim"
-      onClick={onClose}
-    >
-      <motion.div
-        variants={MODAL_PANEL_VARIANTS}
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="delete-account-title"
-        data-delete-account-dialog="true"
-        onClick={(e) => e.stopPropagation()}
-        className="flex w-[440px] flex-col gap-[12px] rounded-[11px] border border-mg-border-pop bg-mg-panel p-[18px] text-[12px] mg-shadow-modal"
-      >
-        <div id="delete-account-title" className="text-[13px] font-bold text-mg-text">
-          {t('accounts.delete.title', { alias: account.alias })}
-        </div>
-        <div className="leading-[1.5] text-mg-body2">
-          {t('accounts.delete.folder')}{' '}<code className="break-all text-mg-body">{account.id}</code>:
-          <ul className="mt-[4px] list-disc pl-[18px]">
-            <li>{t('accounts.delete.loginAndSettings')}</li>
-          </ul>
-          <p className="mt-[6px]">{t('accounts.delete.sharedUntouched')}</p>
-        </div>
-        {error !== null && (
-          <div role="alert" className="text-[11px] text-mg-danger">
-            {t('accounts.delete.error', { error })}
-          </div>
-        )}
-        <div className="mt-[2px] flex justify-end gap-[8px]">
-          <button
-            onClick={onClose}
-            disabled={busy}
-            className="rounded-[7px] border border-mg-border-emph px-[12px] py-[6px] text-mg-body2 hover:bg-mg-hover disabled:opacity-50"
-          >
-            {t('accounts.delete.cancel')}
-          </button>
-          <button
-            onClick={confirm}
-            disabled={busy}
-            className="rounded-[7px] bg-mg-danger-strong px-[12px] py-[6px] font-semibold text-mg-danger-ink hover:bg-mg-danger-strong-hover disabled:opacity-50"
-          >
-            {busy ? t('accounts.delete.deleting') : t('accounts.delete.confirm')}
-          </button>
-        </div>
-      </motion.div>
-    </motion.div>,
-    document.body,
-  );
-}

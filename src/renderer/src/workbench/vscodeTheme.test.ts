@@ -4,7 +4,7 @@ import type { FetchedVscodeTheme } from '@shared/themeMarket';
 import themes from '../theme/__fixtures__/vscodeThemes.json';
 
 function theme(overrides: Partial<FetchedVscodeTheme> = {}): FetchedVscodeTheme {
-  return { label: 'T', uiTheme: 'vs-dark', type: null, colors: {}, tokenColors: [], ...overrides };
+  return { label: 'T', path: './t.json', uiTheme: 'vs-dark', type: null, colors: {}, tokenColors: [], ...overrides };
 }
 
 describe('normalizeColor', () => {
@@ -55,6 +55,26 @@ describe('mapVscodeTheme', () => {
   it('mapVscodeTheme_editorInfo_mapeaWait', () => {
     const result = mapVscodeTheme(theme({ colors: { 'editor.background': '#101114', 'editorInfo.foreground': '#3794ff' } }));
     expect(result.tokens['--color-mg-wait']).toBe('#3794ff');
+  });
+
+  it('mapVscodeTheme_testingIconPassed_mapsOk', () => {
+    const result = mapVscodeTheme(theme({ colors: { 'editor.background': '#101114', 'testing.iconPassed': '#73c991' } }));
+    expect(result.tokens['--color-mg-ok']).toBe('#73c991');
+  });
+
+  it('mapVscodeTheme_noGreenKeys_noEmiteOk', () => {
+    const result = mapVscodeTheme(theme({ colors: { 'editor.background': '#101114' } }));
+    expect(result.tokens['--color-mg-ok']).toBeUndefined();
+  });
+
+  it('mapVscodeTheme_panelAndForeground_emitsAccentText', () => {
+    const result = mapVscodeTheme(theme({ colors: { 'sideBar.background': '#2e3440', foreground: '#d8dee9', 'textLink.foreground': '#88c0d0' } }));
+    expect(result.tokens['--color-mg-accent-text']).toBe('#88c0d0');
+  });
+
+  it('mapVscodeTheme_sinPanelNiPrimerPlano_noEmiteAccentText', () => {
+    const result = mapVscodeTheme(theme({ colors: { 'textLink.foreground': '#88c0d0' } }));
+    expect(result.tokens['--color-mg-accent-text']).toBeUndefined();
   });
 
   it('mapVscodeTheme_sinAzulInformativo_noEmiteWait', () => {

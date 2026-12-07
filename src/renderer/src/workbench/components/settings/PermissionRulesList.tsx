@@ -25,8 +25,6 @@ import { parseRulePattern, replaceRow } from './sharedConfigModel';
 import { AREA_CLASS, FormField, SegmentedField, TextField, type SegmentedOption } from './SettingsKit';
 import { writeCommonSettings } from './useCommonSettings';
 
-// La lista «Reglas» de Permisos y hooks: las reglas efectivas de la conversación elegida, las `ask` fijas de Mage y las
-// comunes de Mage (las únicas que se editan, con Guardar/Cancelar), agrupadas por efecto.
 
 export const SOURCE_LABEL = {
   account: 'settings.hooks.origin.account',
@@ -63,7 +61,7 @@ const FILTER_LABEL = {
 // Sugerencias del campo «Herramienta»; no es una lista cerrada (un MCP trae las suyas).
 const TOOL_SUGGESTIONS: readonly string[] = ['Bash', 'PowerShell', 'Read', 'Edit', 'Write', 'WebFetch', 'WebSearch', 'Artifact'];
 const TOOL_LIST_ID = 'permission-rule-tools';
-const VALUE_CLASS = 'break-all font-mono text-[12px] text-mg-body';
+const VALUE_CLASS = 'break-all font-mono text-ui-base text-mg-body';
 
 export function sourceFilters<T extends { readonly source: RuleSource }>(t: Translate): RecordFilter<T>[] {
   return SOURCE_FILTER_IDS.map((id) => ({ id, label: t(FILTER_LABEL[id]), test: (item) => matchesSourceFilter(item.source, id) }));
@@ -74,7 +72,7 @@ function ruleRow(t: Translate, item: RuleItem): RecordRowView {
   const data = { 'data-rule-row': item.kind, 'data-rule-effect': item.effect, 'data-rule-source': item.source, 'data-rule-pattern': item.kind === 'rule' ? item.pattern : item.prefix } as const;
   if (item.kind === 'family') {
     const summary = familySummary(item);
-    const lead = <span className="shrink-0 rounded-[5px] border border-mg-border-ctrl px-[6px] py-[1px] font-mono text-[10.5px] text-mg-body2">×{item.rules.length}</span>;
+    const lead = <span className="shrink-0 rounded-[5px] border border-mg-border-ctrl px-[6px] py-[1px] font-mono text-ui-sm text-mg-body2">×{item.rules.length}</span>;
     return { title: item.prefix, mono: true, lead, sub: `${summary.tools.join(', ')} · ${summary.variants.join(', ')}`, side, data };
   }
   const { tool, args } = parseRulePattern(item.pattern);
@@ -93,7 +91,7 @@ function ReadOnlyRule({ rule }: { readonly rule: RuleRecord }): React.JSX.Elemen
   const { tool, args } = parseRulePattern(rule.pattern);
   return (
     <>
-      <FormField labelKey="settings.permissions.field.effect"><div className="text-[12px] text-mg-body">{t(EFFECT_LABEL[rule.effect])}</div></FormField>
+      <FormField labelKey="settings.permissions.field.effect"><div className="text-ui-base text-mg-body">{t(EFFECT_LABEL[rule.effect])}</div></FormField>
       <FormField labelKey="settings.permissions.field.tool"><div className={VALUE_CLASS}>{tool}</div></FormField>
       <FormField labelKey="settings.permissions.field.pattern"><div className={VALUE_CLASS}>{args ?? t('settings.permissions.anyUse')}</div></FormField>
     </>
@@ -104,7 +102,7 @@ function FamilyMembers({ family }: { readonly family: FamilyRecord }): React.JSX
   const t = useT();
   return (
     <FormField label={t('settings.permissions.familyMembers', { count: family.rules.length })}>
-      <ul data-rule-family-members={family.rules.length} className="flex flex-col gap-[3px] rounded-[7px] border border-mg-border-subtle bg-mg-code p-[8px]">
+      <ul data-rule-family-members={family.rules.length} className="flex flex-col gap-[3px] rounded-mg-ctl border border-mg-border-subtle bg-mg-code p-[8px]">
         {family.rules.map((rule) => (
           <li key={rule.id} className={VALUE_CLASS}>{rule.pattern}</li>
         ))}

@@ -1,4 +1,3 @@
-// --- Popovers de `@` y `/` anclados al carácter (P-038) ------------------------------------------------------
 // Popovers de `@` y `/`: en la columna del propio carácter y siempre ENCIMA de la caja del input (no de la línea del carácter), para no tapar el texto. PURO.
 
 export interface Box {

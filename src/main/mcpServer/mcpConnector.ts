@@ -2,39 +2,41 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { McpConnector } from '../host/hostConnection';
 import { ExternalSessionsPort } from './hostSessionsPort';
 import type { IdempotencyStore } from './idempotencyStore';
-import type { ConnectionScope } from './scope';
-import { startMageMcpServer } from './server';
+import { startMageMcpServer, type SessionBinding } from './server';
 import type { BrowserToolsPort } from './browserTools';
 import type { MageSessionsPort } from './sessionsPort';
 import { TunnelTransport } from './tunnelTransport';
 
-// El servidor MCP de Mage de UNA conexión `mcp` del host (D-M5): con la sesión que la lanzó (credencial MCP_CALLER)
-// trabaja sobre sus delegadas; sin ella (M-U2), sus herramientas se rechazan.
+// El servidor MCP de Mage de UNA conexión `mcp` del host: con la sesión que la lanzó (credencial MCP_CALLER)
+// trabaja sobre sus delegadas; sin ella, sus herramientas se rechazan. La sesión se ata en la primera llamada en que ya
+// tiene conversación, no al abrir: agy abre sus MCP antes de que Mage la conozca.
 export interface McpConnectorDeps {
   readonly resolveCaller: (credential: string | null) => string | null;
   readonly createPort: (callerSessionId: string) => { readonly port: MageSessionsPort; readonly conversationId: string } | null;
-  // El navegador de la sesión que llama (F11b.2); sin él, las `mage_browser_*` no se registran.
+  // El navegador de la sesión que llama; sin él, las `mage_browser_*` no se registran.
   readonly browserFor?: (callerSessionId: string) => BrowserToolsPort;
   readonly creatorChainOf: (conversationId: string) => readonly string[];
   readonly accountIds: () => readonly string[];
   readonly maxDepth: () => number;
-  // UNO de main (D-M11): la idempotencia vale entre conexiones.
+  // UNO de main: la idempotencia vale entre conexiones.
   readonly store: IdempotencyStore;
   readonly now: () => string;
   readonly log: (level: 'info' | 'warn', message: string, data?: unknown) => void;
 }
 
 
-interface Binding { readonly port: MageSessionsPort; readonly scope: ConnectionScope; readonly browser: BrowserToolsPort | undefined }
-
 export function createMcpConnector(deps: McpConnectorDeps): McpConnector {
   return {
     open({ callerCredential, send }) {
       const transport = new TunnelTransport(send);
-      const { port, scope, browser } = bindingFor(deps, callerCredential);
+      const callerSessionId = deps.resolveCaller(callerCredential);
+      if (callerSessionId === null) deps.log('info', 'Cliente MCP sin sesión de Mage: sus herramientas se rechazan');
+      const binding = callerSessionId === null ? undefined : () => sessionBinding(deps, callerSessionId);
+      const browser = callerSessionId === null ? undefined : deps.browserFor?.(callerSessionId);
       let server: McpServer | null = null;
       let closed = false;
-      startMageMcpServer({ port, scope, store: deps.store, now: deps.now, maxDepth: deps.maxDepth(), transport, browser })
+      const unbound = { port: new ExternalSessionsPort(), scope: { accountIds: deps.accountIds() } };
+      startMageMcpServer({ ...unbound, binding, store: deps.store, now: deps.now, maxDepth: deps.maxDepth(), transport, browser })
         .then((started) => {
           server = started;
           if (closed) void started.close();
@@ -52,13 +54,10 @@ export function createMcpConnector(deps: McpConnectorDeps): McpConnector {
   };
 }
 
-function bindingFor(deps: McpConnectorDeps, credential: string | null): Binding {
-  const accountIds = deps.accountIds();
-  const callerSessionId = deps.resolveCaller(credential);
-  const created = callerSessionId === null ? null : deps.createPort(callerSessionId);
-  if (callerSessionId === null || created === null) {
-    deps.log('info', 'Cliente MCP sin sesión de Mage: sus herramientas se rechazan');
-    return { port: new ExternalSessionsPort(), scope: { accountIds }, browser: undefined };
-  }
-  return { port: created.port, scope: { accountIds, caller: { conversationId: created.conversationId, creatorChain: deps.creatorChainOf(created.conversationId) } }, browser: deps.browserFor?.(callerSessionId) };
+// null mientras la sesión no tenga conversación: sus herramientas se rechazan hasta entonces.
+function sessionBinding(deps: McpConnectorDeps, callerSessionId: string): SessionBinding | null {
+  const created = deps.createPort(callerSessionId);
+  if (created === null) return null;
+  const caller = { conversationId: created.conversationId, creatorChain: deps.creatorChainOf(created.conversationId) };
+  return { port: created.port, scope: { accountIds: deps.accountIds(), caller } };
 }

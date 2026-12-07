@@ -11,7 +11,7 @@ import { pathEquals } from '../os/pathUtils';
 import { AGY_PROVIDER_ID, CLAUDE_PROVIDER_ID, CODEX_PROVIDER_ID, ownsConversation } from '@shared/providers';
 import { isUuid } from '@shared/sessionInput';
 
-// Divergir (A2): solo Claude, sin `resumeSessionId` y con dos UUID. Es una frontera IPC: se valida aqui.
+// Divergir: solo Claude, sin `resumeSessionId` y con dos UUID. Es una frontera IPC: se valida aqui.
 function validateForkFrom(params: CreateSessionParams, resumeId: string | null): NonNullable<CreateSessionParams['forkFrom']> {
   const fork = params.forkFrom;
   const received = JSON.stringify({ provider: params.provider, resumeSessionId: params.resumeSessionId, forkFrom: fork });
@@ -24,8 +24,7 @@ function validateForkFrom(params: CreateSessionParams, resumeId: string | null):
 // Sumidero de eventos hacia el consumidor (en produccion, webContents.send del renderer).
 export type EventSink = (payload: SessionEventPayload) => void;
 
-// Subconjunto de AgentSession que el manager usa. Explicito para poder inyectar un doble en tests sin
-// arrancar procesos de verdad; AgentSession lo satisface estructuralmente.
+// Subconjunto de AgentSession que usa el manager, para inyectar un doble en los tests sin arrancar procesos.
 export interface ManagedSession {
   start(): void;
   sendUserMessage(text: string, attachments?: readonly ImageAttachment[], messageId?: string): void;
@@ -41,21 +40,16 @@ export interface ManagedSession {
   stop(): void;
 }
 
-// Fabrica de sesiones inyectable: dado el PROVEEDOR, decide el runtime (su CLI o el runtime propio,
-// `sessionFactory.ts`). Sin esto, el manager instanciaba AgentSession dentro de `create` y cualquier
-// test suyo spawneaba el CLI de verdad.
+// Fabrica de sesiones inyectable: dado el proveedor, decide el runtime (su CLI o el propio, `sessionFactory.ts`).
 export type SessionFactory = (provider: string, base: Pick<AgentSessionDeps, 'params' | 'emit' | 'log'>) => ManagedSession;
 
-// Gestiona el ciclo de vida de multiples sesiones (una por pestana). Acceso O(1) por id.
+// Gestiona el ciclo de vida de las sesiones (una por pestaña), con acceso O(1) por id.
 export class SessionManager {
   private readonly sessions = new Map<string, ManagedSession>();
-  // Dueño de cada sesion: el id del webContents que la creo. Las sesiones viven en main, no en la
-  // ventana, asi que sin esto cerrar una ventana dejaba sus CLI corriendo sin nadie que recibiera sus
-  // eventos (P-028, raiz de los puntos 17 y 36): un permiso pendiente se quedaba colgado para siempre
-  // y reabrir la pestaña chocaba con "esa conversacion ya esta abierta".
+  // Dueño de cada sesion: el id del webContents que la creo. Las sesiones viven en main: sin esto, cerrar una ventana
+  // dejaria CLI corriendo sin nadie que recibiera sus eventos y un permiso pendiente colgado.
   private readonly owners = new Map<string, number>();
-  // Config dir de la cuenta de cada sesion. Hace falta para parar
-  // las sesiones de una cuenta que se va a borrar, esten en la ventana que esten (P-028, punto 30).
+  // Config dir de la cuenta de cada sesion: hace falta para parar las de una cuenta que se va a borrar, en la ventana que sea.
   private readonly accountDirs = new Map<string, string>();
 
   constructor(
@@ -64,11 +58,9 @@ export class SessionManager {
     private readonly log?: SessionLogFn,
   ) {}
 
-  // Crea y arranca una sesion; devuelve su id. Los eventos van al sink proporcionado. `ownerId` (el
-  // webContents que la pide) permite pararlas todas juntas cuando ese dueño desaparece.
-  // Reanudar (M2.5) aplica a quien deja una transcripcion que Mage sabe releer (Claude y el runtime
-  // propio, P-032 R4): se reutiliza el sessionId pasado y se marca `resume`. El resto ignora
-  // resumeSessionId y arranca una sesion fresca con id nuevo.
+  // Crea y arranca una sesion; devuelve su id. Los eventos van al sink dado y `ownerId` (el webContents que la pide)
+  // permite pararlas juntas cuando ese dueño desaparece. Solo Claude y el runtime propio reanudan con el id de Mage
+  // (`resume`); el resto ignora `resumeSessionId` y arranca una sesion nueva.
   create(params: CreateSessionParams, sink: EventSink, ownerId?: number): string {
     const resumeId = typeof params.resumeSessionId === 'string' && params.resumeSessionId.length > 0 ? params.resumeSessionId : null;
     // Codex y agy llevan su propia conversacion: `resumeSessionId` es ese id y la sesion de Mage es nueva.
@@ -76,22 +68,18 @@ export class SessionManager {
     const providerOwnsConversation = ownsConversation(params.provider);
     const isResume = resumeId !== null && !providerOwnsConversation;
     const sessionId = isResume ? resumeId : randomUUID();
-    // Una conversacion NO puede estar viva dos veces: serian dos procesos del CLI escribiendo la misma
-    // transcripcion, que acabaria corrupta. Hoy el renderer ya evita llegar aqui (openConversation
-    // activa la pestana existente en vez de abrir otra), pero esto es una FRONTERA IPC y el estado
-    // persistido puede traer dos pestanas con el mismo resumeSessionId — p.ej. un workspace-state.json
-    // escrito por dos instancias de Mage antes de que existiera el lock de instancia unica. Sin esta
-    // guarda, el segundo `create` pisaba el registro del primero y los mensajes de la pestana vieja
-    // acababan yendo a la sesion nueva.
+    // Una conversacion no puede estar viva dos veces (dos procesos escribiendo la misma transcripcion la corromperian).
+    // El renderer ya lo evita, pero esto es una frontera IPC y el estado persistido puede traer dos pestañas con el
+    // mismo `resumeSessionId`; sin la guarda, el segundo `create` pisaria el registro del primero.
     if (this.sessions.has(sessionId)) {
       throw new UserFacingError(localized('errors.engine.conversationAlreadyOpen', { sessionId }));
     }
     const resolved = resolveLaunchParams(sessionId, params, this.defaults, isResume);
     const withConversation = resumeId !== null && providerOwnsConversation && (params.provider === CODEX_PROVIDER_ID || params.provider === AGY_PROVIDER_ID) ? { ...resolved, conversationId: resumeId } : resolved;
     const launch = fork === null ? withConversation : { ...withConversation, forkFrom: fork };
-    // `/clear` (P-028) abre OTRA conversacion en el mismo proceso: a partir de su `conversation_reset`
-    // la sesion se etiqueta con el id nuevo, que es el que usan la transcripcion, la persistencia y el
-    // `--resume`. El evento del reset aun sale con el id viejo, para que el renderer sepa de que pestaña es.
+    // `/clear` abre otra conversacion en el mismo proceso: tras su `conversation_reset` la sesion se etiqueta con el id
+    // nuevo (el de la transcripcion, la persistencia y `--resume`); el evento del reset aun sale con el viejo para que el
+    // renderer sepa de que pestaña es.
     let key = sessionId;
     const session = this.createSession(params.provider, {
       params: launch,
@@ -101,9 +89,8 @@ export class SessionManager {
       },
       ...(this.log === undefined ? {} : { log: this.log }),
     });
-    // El registro se DESHACE si el arranque falla. Antes se registraba y luego se llamaba a
-    // `start()`: si el spawn reventaba, el id quedaba en el mapa para siempre y la guarda de
-    // "esa conversacion ya esta abierta" impedia reabrirla hasta reiniciar Mage.
+    // El registro se deshace si el arranque falla: si no, el id quedaria en el mapa y la guarda anterior impediria
+    // reabrir la conversacion hasta reiniciar Mage.
     this.sessions.set(sessionId, session);
     this.accountDirs.set(sessionId, params.accountDir);
     try {
@@ -119,19 +106,19 @@ export class SessionManager {
 
   sendMessage(sessionId: string, text: string, attachments: readonly ImageAttachment[] = [], messageId?: string): void {
     const session = this.require(sessionId);
-    // Sin id, la llamada es la de siempre (un doble o un RuntimeSession no ven un argumento de mas).
+    // Sin id, la llamada no lleva el argumento extra (un doble o un RuntimeSession no lo esperan).
     if (messageId === undefined) session.sendUserMessage(text, attachments);
     else session.sendUserMessage(text, attachments, messageId);
   }
 
-  // Directo (F4.1). Lanza si la sesion no lo admite (agy, runtime propio): la coordinacion no lo pide ahi.
+  // Directo. Lanza si la sesion no lo admite (agy, runtime propio): la coordinacion no lo pide ahi.
   steerMessage(sessionId: string, messageId: string, text: string, attachments: readonly ImageAttachment[] = []): void {
     const session = this.require(sessionId);
     if (session.steerUserMessage === undefined) throw new Error(`La sesion no admite mensajes directos: ${sessionId}`);
     session.steerUserMessage(messageId, text, attachments);
   }
 
-  // Peticion al motor con respuesta (rewind/fork, F4.4/F4.5). Lanza si la sesion no la admite (runtime propio, agy).
+  // Peticion al motor con respuesta (rewind, fork). Lanza si la sesion no la admite (runtime propio).
   engineRequest(sessionId: string, requestId: string, request: EngineRequest): void {
     const session = this.require(sessionId);
     if (session.engineRequest === undefined) throw new Error(`La sesion no admite peticiones al motor: ${sessionId}`);
@@ -152,7 +139,7 @@ export class SessionManager {
     this.require(sessionId).interrupt();
   }
 
-  // Cambio de modelo en caliente (M2.4); aplica al siguiente turno de la sesion.
+  // Cambio de modelo en caliente; aplica al siguiente turno.
   setModel(sessionId: string, model: string): void {
     this.require(sessionId).setModel(model);
   }
@@ -163,12 +150,12 @@ export class SessionManager {
     session.setEffort(effort);
   }
 
-  // Cambio de modo de permiso en caliente (M2.6).
+  // Cambio de modo de permiso en caliente.
   setPermissionMode(sessionId: string, mode: string): void {
     this.require(sessionId).setPermissionMode(mode);
   }
 
-  // Para un subagente de la sesion (0.1.1 R2, punto 29).
+  // Para un subagente de la sesion.
   stopTask(sessionId: string, taskId: string): void {
     this.require(sessionId).stopTask(taskId);
   }
@@ -180,16 +167,14 @@ export class SessionManager {
     this.accountDirs.delete(sessionId);
   }
 
-  // Para las sesiones de un dueño (la ventana que se destruye). Devuelve los ids que paro (la coordinacion
-  // cierra su seguimiento con ellos).
+  // Para las sesiones de un dueño (la ventana que se destruye) y devuelve los ids parados, con los que la coordinacion cierra su seguimiento.
   stopOwnedBy(ownerId: number): readonly string[] {
     const owned = [...this.owners].filter(([, owner]) => owner === ownerId).map(([sessionId]) => sessionId);
     for (const sessionId of owned) this.stop(sessionId);
     return owned;
   }
 
-  // Para todas las sesiones que corren bajo `configDir`.
-  // Devuelve los ids que paro. Antes de borrar una cuenta: un CLI vivo sobre un dir borrado lo recrearia.
+  // Para todas las sesiones bajo `configDir` y devuelve los ids. Antes de borrar una cuenta: un CLI vivo sobre un dir borrado lo recrearia.
   stopByConfigDir(configDir: string): readonly string[] {
     const ids = [...this.accountDirs]
       .filter(([, dir]) => pathEquals(dir, configDir))
@@ -198,8 +183,8 @@ export class SessionManager {
     return ids;
   }
 
-  // Mueve la sesion `from` al id `to`. Devuelve el id con el que queda: `from` si `to` no sirve (vacio,
-  // el mismo, o ya ocupado por otra pestaña, que seria mezclar dos conversaciones).
+  // Mueve la sesion `from` al id `to` y devuelve el id con el que queda: `from` si `to` no sirve (vacio, el mismo, o
+  // ya ocupado por otra pestaña, que mezclaria dos conversaciones).
   private rekey(from: string, to: string): string {
     const session = this.sessions.get(from);
     if (session === undefined || to.length === 0 || to === from || this.sessions.has(to)) {

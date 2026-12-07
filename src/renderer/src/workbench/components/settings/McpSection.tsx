@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useWorkbenchStore } from '../../workbenchStore';
 import { useSharedConfigStore } from '../../sharedConfigStore';
 import { useMcpStore } from '../../mcpStore';
@@ -8,18 +8,14 @@ import { McpExtensionsTab } from './McpExtensionsTab';
 import { McpServersTab } from './McpServersTab';
 import { McpMageGroup } from './McpMageGroup';
 import { MetaChip } from './McpRow';
+import { NothingForProvider, useProviderFilter } from './ProviderFilterBar';
+import { mcpRowMatchesFilter, showsProvider } from './providerFilterModel';
 import { useMcpRows } from './useMcpRows';
 import { useT } from '../../../i18n/uiLanguage';
 
-// Seccion «MCP y conectores»: el inventario de TODO lo que carga una sesion —comunes de Mage, cuenta, proyecto,
-// plugins, conectores de claude.ai— y de lo que hay en Claude Desktop, con el estado de cada uno.
-//
-// Mage solo escribe sus comunes. De lo demas ofrece «Copiar a comunes» y «Ver ubicación».
-//
-// Tres pestañas como Claude Desktop — Servidores (los MCP, con quien los carga), Conectores (lo de cada proveedor y
-// cuenta) y Extensiones (.mcpb de Mage) —, cada una con su recuento.
+// Mage solo escribe sus comunes. De lo demás ofrece «Copiar a comunes» y «Ver ubicación».
 
-// La etiqueta es la CLAVE del catalogo: se traduce al pintar.
+// La etiqueta es la clave del catálogo: se traduce al pintar.
 const TABS = [
   { id: 'servers', label: 'mcp.tabs.servers' },
   { id: 'connectors', label: 'mcp.tabs.connectors' },
@@ -34,8 +30,12 @@ export function McpSection(): React.JSX.Element {
   const loadExtensions = useMcpStore((s) => s.loadExtensions);
   const loadShared = useSharedConfigStore((s) => s.load);
   const extensionCount = useMcpStore((s) => s.extensions?.extensions.length ?? 0);
-  const { statuses, table, servers } = useMcpRows();
-  const counts = mcpTabCounts(table, extensionCount);
+  const { statuses, table: allRows, servers: allServers } = useMcpRows();
+  const filter = useProviderFilter();
+  const table = useMemo(() => allRows.filter((row) => mcpRowMatchesFilter(filter, row)), [allRows, filter]);
+  const servers = useMemo(() => allServers.filter((row) => mcpRowMatchesFilter(filter, row)), [allServers, filter]);
+  const claudeShown = showsProvider(filter, 'claude');
+  const counts = mcpTabCounts(table, claudeShown ? extensionCount : 0);
   const [tab, setTab] = useState<TabId>('servers');
   const t = useT();
   const activeTab = TABS.find((item) => item.id === tab);
@@ -62,23 +62,23 @@ export function McpSection(): React.JSX.Element {
             data-mcp-tab={item.id}
             data-setting-label={item.label}
             onClick={() => setTab(item.id)}
-            className={`-mb-px border-b-2 px-[10px] py-[5px] text-[11px] ${tab === item.id ? 'border-mg-focus font-semibold text-mg-body' : 'border-transparent text-mg-sec hover:text-mg-body'}`}
+            className={`-mb-px border-b-2 px-[10px] py-[5px] text-ui-md ${tab === item.id ? 'border-mg-focus font-semibold text-mg-body' : 'border-transparent text-mg-sec hover:text-mg-body'}`}
           >
-            {t(item.label)} <span className="font-mono text-[10.5px] text-mg-muted">{counts[item.id]}</span>
+            {t(item.label)} <span className="font-mono text-ui-sm text-mg-muted">{counts[item.id]}</span>
           </button>
         ))}
       </div>
       <div role="tabpanel" aria-label={activeTab === undefined ? undefined : t(activeTab.label)} className="flex flex-col gap-[12px]">
-        {tab === 'servers' && <McpServersTab rows={servers} />}
-        {tab === 'connectors' && <McpConnectorsTab statuses={statuses} />}
-        {tab === 'extensions' && <McpExtensionsTab />}
+        {tab === 'servers' && <McpServersTab rows={servers} filter={filter} />}
+        {tab === 'connectors' && <McpConnectorsTab statuses={statuses} filter={filter} />}
+        {tab === 'extensions' && (claudeShown ? <McpExtensionsTab /> : <NothingForProvider filter={filter} />)}
       </div>
     </div>
   );
 }
 
 // Flechas izquierda/derecha entre pestañas (patron de tablist con roving tabindex). Se para el evento:
-// el tablist de Configuracion, que envuelve a este, tambien escucha flechas.
+// el tablist de Ajustes, que envuelve a este, tambien escucha flechas.
 const ARROW_STEPS: Readonly<Record<string, number>> = { ArrowRight: 1, ArrowLeft: -1 };
 
 function moveTab(e: React.KeyboardEvent<HTMLDivElement>, current: TabId, setTab: (id: TabId) => void): void {

@@ -8,7 +8,7 @@
 y el control de lo que cada uno toca antes de que lo toque.
 
 [![check](https://github.com/M4raa/mage/actions/workflows/check.yml/badge.svg)](https://github.com/M4raa/mage/actions/workflows/check.yml)
-[![versión](https://img.shields.io/badge/versión-0.1.2--beta-blue)](https://github.com/M4raa/mage/releases)
+[![versión](https://img.shields.io/github/v/release/M4raa/mage?include_prereleases&label=versión)](https://github.com/M4raa/mage/releases)
 [![licencia](https://img.shields.io/badge/licencia-MIT-green)](LICENSE)
 [![plataforma](https://img.shields.io/badge/instalador-Windows%20x64-0078D4)](https://github.com/M4raa/mage/releases)
 [![linux y macos](https://img.shields.io/badge/Linux%20y%20macOS-pr%C3%B3ximamente-lightgrey)](#macos-y-linux--pr%C3%B3ximamente)
@@ -27,10 +27,10 @@ y el control de lo que cada uno toca antes de que lo toque.
 
 ## TL;DR
 
-Instalas el CLI de tu agente (Claude Code, Codex o Antigravity `agy`), inicias sesión con tu
-suscripción, y Mage te da una ventana decente para usarlo: varias conversaciones abiertas en paneles
-divisibles, varias cuentas con su consumo a la vista, y un diálogo que te enseña cada comando o edición
-**antes** de que ocurra para que decidas.
+Instalas el CLI de tu agente (Claude Code, Codex o Gemini con `agy`, el CLI de Antigravity), inicias
+sesión con tu suscripción o das de alta una clave de API, y Mage te da una ventana decente para usarlo:
+varias conversaciones abiertas en paneles divisibles, varias cuentas con su consumo a la vista, y un
+diálogo que te enseña cada comando o edición **antes** de que ocurra para que decidas.
 
 Mage **no** es un agente y **no** tiene modelo propio: lanza el binario real del CLI que ya tienes
 instalado, en modo headless, y le pone cara. Cada cuenta consume tu suscripción, igual que si lo
@@ -39,6 +39,8 @@ no tienen CLI (un endpoint compatible con OpenAI, como Ollama o LM Studio) Mage 
 agente propio.
 
 Windows x64 hoy. El instalador no está firmado todavía. MIT.
+
+![Una conversación de Mage: la barra lateral con las conversaciones, el mensaje del usuario, la respuesta del agente con un bloque de código y el cuadro de instrucciones debajo](docs/readme/conversacion.png)
 
 ---
 
@@ -56,9 +58,9 @@ Mage no sustituye nada de eso: lo envuelve.
 | `y/n` a ciegas | El comando, el fichero o el diff completo delante, y tú decides |
 | ¿Cuánto llevo gastado? | Uso y límites de cada cuenta, con su ventana de renovación |
 | Una cuenta por máquina | Varias cuentas, de suscripción o de API, cambiando entre ellas sin volver a loguearte |
-| Cada CLI guarda su historial a su manera | El de Claude, Codex y agy en la misma barra lateral, buscable y reabrible, y una conversación se puede **migrar** a otro proveedor |
-| El historial es *scrollback* | Transcripciones indexadas, buscables y reabribles |
-| — | Panel de ficheros, temas importables de Open VSX, atajos reasignables |
+| Cada CLI guarda su historial a su manera | El de Claude, Codex y agy en la misma barra lateral, por proyectos, y una conversación se puede **migrar** a otro proveedor o a otra cuenta |
+| El historial es *scrollback* | Transcripciones indexadas, buscables también por su contenido y reabribles |
+| — | Paneles de ficheros y de Git, dictado por voz, temas importables de Open VSX, atajos reasignables |
 
 ---
 
@@ -72,8 +74,8 @@ Mage no sustituye nada de eso: lo envuelve.
 1. Descarga `mage-<versión>.exe` de la sección de **[releases](https://github.com/M4raa/mage/releases)**. Hay también un `.msi`, para desplegar
    por política de grupo o con `msiexec /qn`; para instalarlo tú, el que quieres es el `.exe`.
 2. Ejecútalo. Se instala **por usuario**, sin permisos de administrador.
-3. Al primer arranque sale un asistente de tres pasos: comprueba el motor, eliges tema y escala, y te
-   enseña los atajos.
+3. Al primer arranque sale un asistente de tres pasos: eliges el proveedor por defecto y comprueba que
+   su CLI está instalado, eliges tema y escala, y te enseña los atajos.
 
 > [!WARNING]
 > **El instalador no está firmado todavía.** Windows enseñará la pantalla azul de SmartScreen:
@@ -108,16 +110,22 @@ falta para activar esos dos instaladores.
 
 Mage es la interfaz; el agente es un proceso aparte que lanza por ti.
 
-- **El CLI de al menos un agente**, instalado y con sesión iniciada. El de Claude Code:
+- **El CLI de al menos un agente**, instalado y con sesión iniciada. Claude Code y Codex se instalan con
+  npm (son los comandos que te enseña el asistente si no los encuentra):
 
   ```bash
-  npm i -g @anthropic-ai/claude-code
+  npm install -g @anthropic-ai/claude-code
   claude auth login      # elige la opción de suscripción, no la de API
+  npm install -g @openai/codex
   ```
 
-  Codex y `agy` se instalan con sus propias instrucciones. Mage localiza cada binario solo (y si no lo
+  `agy` (Gemini) se instala con el instalador de Antigravity. Mage localiza cada binario solo (y si no lo
   encuentra, te lo dice). No los instala por ti; las cuentas de cada uno se dan de alta desde Mage, que
   abre el inicio de sesión del propio CLI y nunca ve tu contraseña ni tu token.
+
+- **Para los modelos sin CLI** (Ollama, LM Studio o cualquier endpoint compatible con OpenAI), solo su
+  URL y, si la pide, su clave: los das de alta en Ajustes › Proveedores y modelos y los ejecuta el
+  runtime propio de Mage.
 
 - **Tu propia suscripción** (o clave de API) de cada proveedor. El uso se factura a tu cuenta, bajo tus
   términos con el fabricante. Mage no revende acceso ni incluye ninguno.
@@ -138,31 +146,56 @@ Cada CLI lee su propio fichero: Claude Code, `CLAUDE.md`; Codex, `AGENTS.md`; `a
 Si tu proyecto solo tiene `CLAUDE.md`, Mage hace de puente: en cada conversación se lo da a Codex como
 su `AGENTS.md` y a `agy` como su `GEMINI.md`, junto con tu `~/.claude/CLAUDE.md` global, **sin escribir
 nada en tu repositorio**. Si el proyecto ya tiene el fichero propio de ese CLI, se usa el suyo y Mage
-no añade nada. El Inspector › Instrucciones de la conversación dice qué está recibiendo.
+no le pasa el `CLAUDE.md` del proyecto. Tu `CLAUDE.md` global llega también a las cuentas de Claude que no
+son la principal. El Inspector › Instrucciones de la conversación dice qué está recibiendo.
 
 ---
 
 ## Qué trae
 
+![Dos conversaciones a la vez en paneles divididos, cada una con su cuadro de instrucciones](docs/readme/split.png)
+
 - **Varias conversaciones a la vez.** Pestañas por panel, y paneles que se dividen en horizontal y
   vertical. Cada conversación en su directorio de trabajo. Un selector (Todas, Abiertas, Te necesitan),
   una bandeja y Ctrl+J te llevan a la que espera por ti.
+- **Proyectos y búsqueda.** Los proyectos los creas tú y cada conversación es del proyecto donde nació.
+  El buscador del lateral encuentra también por el contenido y abre la conversación en la coincidencia;
+  Ctrl+F busca dentro de la que tienes abierta.
 - **Permisos delante.** Cuando el agente quiere ejecutar algo o escribir un fichero, lo ves antes:
-  el comando entero, el diff, la ruta. Apruebas, rechazas o lo dejas recordado.
+  el comando entero, el diff, la ruta. Apruebas, rechazas o eliges «Siempre», también en Codex y
+  Gemini, donde lo guarda y lo aplica Mage; la lista se edita en Ajustes.
+- **Multi-proveedor.** El núcleo es agnóstico: el CLI real de Claude Code, el de Codex y el de Gemini
+  (`agy`), y un runtime propio para endpoints compatibles con OpenAI (Ollama, LM Studio…).
+- **Migrar una conversación** a otro proveedor o a otra cuenta sin empezar de cero: completa (la misma
+  conversación, traducida a su formato) o ligera (una copia que arranca con un resumen y deja la
+  original como estaba).
 - **Multicuenta.** Varias cuentas de Claude, Codex y `agy` conviviendo, cada una por suscripción o por
   clave de API (la pestaña dice «Factura API»), con su uso, sus límites y su ventana de renovación a la
   vista.
-- **Análisis de uso y transcripciones.** Qué se ha gastado, en qué, y el historial completo indexado
-  y reabrible, con los mismos tokens y el mismo panel de contexto en los tres proveedores.
-- **Multi-proveedor.** El núcleo es agnóstico: el CLI real de Claude Code, el de Codex y el de `agy`, y
-  un runtime propio para endpoints compatibles con OpenAI (Ollama, LM Studio…). Una conversación se
-  puede **migrar** de un proveedor a otro sin empezar de cero.
+- **Cuentas y consumo.** Tokens y coste equivalente a precio de lista de la API, por cuenta y en total,
+  por periodos hasta «Todo» (lo que sigue en disco); lo que no se puede atribuir a una cuenta (Claude
+  Desktop, un CLI antiguo) se ve aparte y entra en el total. Los tokens no coinciden con el `/stats` del
+  CLI de Claude: Mage cuenta cada respuesta una vez, como se factura, y `/stats` cuenta cada bloque y
+  suma las cuentas que comparten carpeta.
+- **Transcripciones.** El historial completo, indexado y reabrible, con los mismos tokens y el mismo
+  panel de contexto en los tres proveedores.
+- **MCP de Mage y subsesiones.** Un agente de cualquiera de los tres CLI puede abrir y llevar otras
+  conversaciones (subsesiones) con las herramientas MCP de Mage; cada una es una pestaña más.
 - **MCP compartidos.** Los servidores MCP, los conectores por cuenta y las extensiones `.mcpb` se
   gestionan en un sitio y los cargan los proveedores que elijas.
+- **Artifacts y Tareas programadas.** La galería de artifacts de tus cuentas de Claude por suscripción,
+  con su visor; y tareas, con horario si quieres, que Mage lanza como conversación de Claude o Codex y
+  cuyos entregables comprueba al terminar.
+- **Dictado por voz** en el prompt, con las cuentas de Claude por suscripción.
+- **Adjuntos.** Imágenes, PDF, documentos de Office y texto, también de fuera de la carpeta de la
+  conversación.
+- **Ficheros y Git.** Un panel con los ficheros que tocó la conversación, con su visor (texto editable,
+  imagen, PDF y hojas de cálculo); otro con la rama, el diff de cada fichero, los últimos commits y Fetch,
+  Pull y Publicar.
 - **Avisos.** Notificaciones propias (campana en la cabecera) de lo que pasa en las conversaciones que
   no estás viendo, y una pestaña de novedades al actualizar.
-- **Tuyo.** Temas importables de Open VSX, escala de interfaz del 80 % al 150 %, atajos reasignables,
-  paneles acoplables y unos Ajustes con buscador.
+- **Tuyo.** Temas claro y oscuro de serie e importables de Open VSX, escala de interfaz del 80 % al
+  150 %, atajos reasignables, paneles acoplables y unos Ajustes con buscador.
 
 ---
 
@@ -198,8 +231,8 @@ corren en el runtime propio de Mage, que habla Chat Completions y emite los mism
 del hijo se limpia de toda variable de credencial antes de lanzarlo.
 
 > [!NOTE]
-> Mage **no** usa el Agent SDK. El SDK factura contra la API; el CLI consume tu suscripción por OAuth.
-> Esa decisión es un invariante del proyecto, no una preferencia.
+> Mage **no** usa el Agent SDK: lanza el CLI real de cada fabricante, que consume tu suscripción por su inicio
+> de sesión (o la clave de API de esa cuenta, si la das de alta; las dos formas conviven). Esa decisión es un invariante del proyecto, no una preferencia.
 
 Dos abstracciones no se saltan nunca: **`ProviderAdapter`** (cada proveedor detrás del mismo modelo de
 eventos) y la capa de SO (`LinkService`, `OpenWithService`, los resolutores de binario). Ninguna ruta
@@ -226,7 +259,7 @@ para usarla.
 | Comando | Qué hace |
 |---|---|
 | `pnpm dev` | Arranca en desarrollo. HMR en el renderer; **`main` necesita reinicio completo** |
-| `pnpm check` | Typecheck (main + renderer) y tests. La puerta mínima antes de commitear |
+| `pnpm check` | Textos de la interfaz, typecheck (main + renderer), lint, tests y avisos de terceros al día. La puerta mínima antes de commitear |
 | `pnpm build` | Compila los tres targets. Atrapa fallos de bundle que el typecheck no ve |
 | `pnpm test` · `pnpm test:coverage` | Tests (Vitest) y su informe de cobertura |
 | `pnpm verify:gui` | Arranca la app real con perfil aislado y mide el DOM por CDP. Informe y capturas en `.verify-out/` |
@@ -253,6 +286,8 @@ para usarla.
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | Cómo levantar el proyecto y qué se espera de un PR |
 | [`SECURITY.md`](SECURITY.md) | Qué toca Mage de tu máquina, y cómo avisar de un fallo en privado |
 | [`docs/guia.md`](docs/guia.md) | Instalar, cuentas, suscripción o API, el comando `mage` y dónde quedan tus datos |
+| [`docs/arquitectura/`](docs/arquitectura/README.md) | Cómo funciona cada área del código y por qué está hecha así |
+| [`CHANGELOG.md`](CHANGELOG.md) | Qué cambia en cada versión |
 | [`.claude/skills/`](.claude/skills/) | Tres trampas que este proyecto ya pagó: el protocolo real del CLI, qué hace falta al tocar `main`, y cómo se verifica la interfaz |
 
 ---
@@ -281,8 +316,8 @@ cuentas. «Claude» y «Claude Code» son marcas de Anthropic; «Codex» y «Ope
 permisos van delante y no detrás. Lee [`SECURITY.md`](SECURITY.md) para saber qué toca exactamente.
 
 **Mage hace algunas peticiones por su cuenta**: el uso de tus cuentas de Claude (presentándose como Claude
-Code, que es lo que exige ese endpoint), la renovación de su sesión, el estado del servicio, los temas y las
-actualizaciones. Están todas, con lo que envía cada una, en [`SECURITY.md`](SECURITY.md#conexiones-que-hace-mage-por-su-cuenta).
+Code, que es lo que exige ese endpoint), la renovación de su sesión, la lista de sus artifacts, el dictado
+mientras dictas, el estado del servicio, los temas y las actualizaciones. Están todas, con lo que envía cada una, en [`SECURITY.md`](SECURITY.md#conexiones-que-hace-mage-por-su-cuenta).
 
 ---
 
@@ -295,5 +330,5 @@ El **nombre «Mage» y el arte de marca** (`resources/brand/`, `design/`) **no**
 una licencia de software no cede marcas. Haz el fork que quieras; ponle otro nombre y otro icono.
 
 Las dependencias son también software libre y conservan las suyas. El texto completo, con el aviso de
-copyright de cada paquete, viaja en [`THIRD-PARTY-NOTICES.txt`](THIRD-PARTY-NOTICES.txt) —generado con
-`pnpm notices`— y se consulta desde la propia app en **Ajustes → Acerca de Mage**.
+copyright de cada paquete, viaja en [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) —generado con
+`pnpm notices`—, y **Ajustes › Acerca de › Ver licencias** lo abre en GitHub, el de tu versión.

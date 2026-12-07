@@ -28,7 +28,7 @@ export interface SecretCipher {
 export interface SecretStoreDeps extends AtomicWriteDeps {
   readonly filePath: string;
   readonly cipher: SecretCipher;
-  // Lo que se decidió al arrancar (D1, `assessVault`). Sin bóveda usable, todo uso lanza ESE mensaje, antes de tocar
+  // Lo que se decidió al arrancar (`assessVault`). Sin bóveda usable, todo uso lanza ese mensaje, antes de tocar
   // `safeStorage`: es el borde donde un fallo del llavero se convierte en el texto que ve el usuario.
   readonly status?: () => VaultStatus;
 }

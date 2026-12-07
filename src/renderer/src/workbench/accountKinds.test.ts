@@ -6,7 +6,7 @@ describe('accountKinds (matriz fabricante × forma de pago)', () => {
     for (const vendor of ACCOUNT_VENDORS) expect(accountKindsFor(vendor.id).length).toBeGreaterThan(0);
   });
 
-  // Respuesta 3: Anthropic, OpenAI y Google por suscripcion y por API, y local.
+  // Anthropic, OpenAI y Google por suscripcion y por API, y local.
   it('ACCOUNT_KINDS_matriz_lasSieteCeldas', () => {
     expect(ACCOUNT_KINDS.map((k) => `${k.vendor}:${k.payment}`)).toEqual([
       'anthropic:subscription',

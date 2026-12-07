@@ -1,8 +1,7 @@
-// Reconocimiento de una publicacion de artifact (2.4). UN SOLO SITIO decide que es un artifact: lo usan
-// el renderer (para pintar la tarjeta y registrar el indice) y `main` (para validar la URL antes de
-// abrir una ventana). PURO: datos -> datos.
+// Reconocimiento de una publicación de artifact. UN SOLO SITIO decide qué es un artifact: lo usan el renderer
+// (para pintar la tarjeta y registrar el índice) y `main` (para validar la URL antes de abrir una ventana).
 //
-// MEDIDO en transcripciones reales del usuario (no deducido del fuente):
+// Medido en transcripciones reales (no deducido del fuente):
 //   tool_use    -> {"name":"Artifact","input":{"file_path":"…\\informe.html","favicon":"📦",
 //                   "title":"Packaging — informe previo","description":"Análisis previo…"}}
 //   tool_result -> "Published C:\\…\\informe.html at https://claude.ai/code/artifact/477497ff-…\n\n

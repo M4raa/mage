@@ -1,4 +1,4 @@
-// Spike de F4.1: el directo de Claude con el código REAL de Mage (ClaudeAdapter) contra el CLI real y un servidor Anthropic
+// Spike: el directo de Claude con el código REAL de Mage (ClaudeAdapter) contra el CLI real y un servidor Anthropic
 // FALSO (sin cuota, clave falsa). Lo empaqueta y lo lanza `steer-claude.mjs`. La salida solo lleva outcomes y recuentos.
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -7,7 +7,10 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { randomUUID } from 'node:crypto';
 import { ClaudeAdapter, BASE_ARGS } from '../src/main/engine/claudeAdapter';
-import { resolveClaudeBinary } from '../src/main/os/claudeBinaryResolver';
+import { claudeResolverDeps, resolveClaudeBinary as resolveClaudeBinaryWith } from '../src/main/os/claudeBinaryResolver';
+
+// Un spike corre sin empaquetar: vale MAGE_CLAUDE_BIN.
+const resolveClaudeBinary = (): string => resolveClaudeBinaryWith(claudeResolverDeps(false));
 import { scrubAgentEnv } from '../src/main/os/agentEnv';
 import type { MageEvent } from '@shared/events';
 // @ts-expect-error servidor falso en JS, sin tipos

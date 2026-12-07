@@ -1,19 +1,16 @@
 import { execFileSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { resolveClaudeBinary } from './claudeBinaryResolver';
 import { scrubAgentEnv } from './agentEnv';
 
-// Version del CLI usada en el User-Agent del endpoint de uso cuando no se puede resolver la real.
-// (El endpoint exige un User-Agent "claude-code/<version>" o responde 429.)
+// Version del CLI para el User-Agent del endpoint de uso si no se puede resolver la real
+// (el endpoint exige un User-Agent "claude-code/<version>" o responde 429).
 export const DEFAULT_CLI_VERSION = '2.1.205';
 
-// Dir de config de la cuenta principal (mismo valor que AccountService.MAIN_DIR_NAME; duplicado a
-// proposito para no acoplar este modulo de SO a la logica de cuentas).
+// Dir de config de la cuenta principal (mismo valor que AccountService.MAIN_DIR_NAME, duplicado para no acoplar este modulo).
 const MAIN_CONFIG_DIR_NAME = '.claude';
 
-// Extrae la version semver del stdout de `claude --version` (p.ej. "2.1.205 (Claude Code)").
-// Parser PURO (testeable). Devuelve null si no encuentra un patron de version reconocible.
+// Version semver del stdout de `claude --version` (p.ej. "2.1.205 (Claude Code)"), o null.
 export function parseClaudeVersion(stdout: string): string | null {
   if (typeof stdout !== 'string') return null;
   // major.minor.patch con posible sufijo (p.ej. "-beta.1" o "[1m]").
@@ -23,35 +20,33 @@ export function parseClaudeVersion(stdout: string): string | null {
 
 let resolved: { readonly version: string | null } | null = null;
 
-// Version REAL del CLI, resuelta una sola vez (cacheada): `claude --version` de forma sincrona y
-// best-effort; null si el binario no responde o su salida no trae una version. La pinta Ajustes.
-export function findClaudeVersion(): string | null {
-  if (resolved === null) resolved = { version: tryResolve() };
+// Version real del CLI, resuelta una vez y cacheada (`claude --version` sincrono); null si no responde.
+// `binary` da la ruta del CLI (main: con la guarda de `app.isPackaged`).
+export function findClaudeVersion(binary: () => string): string | null {
+  if (resolved === null) resolved = { version: tryResolve(binary) };
   return resolved.version;
 }
 
 // La misma, o DEFAULT_CLI_VERSION si no se pudo resolver. No lanza: el User-Agent debe existir siempre.
-export function resolveClaudeVersion(): string {
-  return findClaudeVersion() ?? DEFAULT_CLI_VERSION;
+export function resolveClaudeVersion(binary: () => string): string {
+  return findClaudeVersion(binary) ?? DEFAULT_CLI_VERSION;
 }
 
 // User-Agent completo para el endpoint de uso.
-export function claudeUserAgent(): string {
-  return `claude-code/${resolveClaudeVersion()}`;
+export function claudeUserAgent(binary: () => string): string {
+  return `claude-code/${resolveClaudeVersion(binary)}`;
 }
 
-// Env con el que se lanza `claude --version`. Era el UNICO punto de arranque del CLI que heredaba el
-// entorno tal cual: fija el config dir de la cuenta PRINCIPAL (no el CLAUDE_CONFIG_DIR heredado, que
-// puede apuntar a cualquier cuenta o al perfil privado) y BORRA ANTHROPIC_API_KEY, igual que
-// claudeAdapter (invariante de facturacion: ningun hijo `claude` la ve). PURA.
+// Env con el que se lanza `claude --version`: pasa por `scrubAgentEnv` y fija el config dir de la cuenta
+// principal (el CLAUDE_CONFIG_DIR heredado puede apuntar a cualquier cuenta).
 export function buildVersionEnv(baseEnv: NodeJS.ProcessEnv, homeDir: string): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...scrubAgentEnv(baseEnv), CLAUDE_CONFIG_DIR: join(homeDir, MAIN_CONFIG_DIR_NAME) };
   return env;
 }
 
-function tryResolve(): string | null {
+function tryResolve(binary: () => string): string | null {
   try {
-    const stdout = execFileSync(resolveClaudeBinary(), ['--version'], {
+    const stdout = execFileSync(binary(), ['--version'], {
       encoding: 'utf8',
       timeout: 5000,
       env: buildVersionEnv(process.env, homedir()),

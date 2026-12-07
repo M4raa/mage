@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ClaudeAdapter } from './claudeAdapter';
 import { normalizeRawEvent } from './normalize';
+import { MAX_ATTACHMENT_BYTES, MAX_PDF_BYTES } from '@shared/attachments';
 import { localized } from '@shared/i18n/localizedText';
 import { EXTERNAL_ACTION_ASK_RULES } from '@shared/externalActionAsk';
 
@@ -14,7 +15,7 @@ describe('ClaudeAdapter', () => {
     expect(plan.args.slice(plan.args.indexOf('--append-system-prompt'))).toContain('Eres experto en Python');
   });
 
-  // P-038: con el MCP de Mage apagado, el aviso va al prompt de sistema junto a las reglas del proyecto, en UN solo flag.
+  // Con el MCP de Mage apagado, el aviso va al prompt de sistema junto a las reglas del proyecto, en UN solo flag.
   it('buildSpawnPlan_avisoDeMageYReglasDelProyecto_unSoloAppendSystemPromptConLosDos', () => {
     const shared = { mcpServers: [], settingsFragment: null, claudeAiConnectors: true, systemNotice: 'MCP de Mage apagado' };
 
@@ -26,6 +27,37 @@ describe('ClaudeAdapter', () => {
 
   it('buildSpawnPlan_sinInstruccionesNiAviso_sinAppendSystemPrompt', () => {
     expect(adapter.buildSpawnPlan(launch).args).not.toContain('--append-system-prompt');
+  });
+
+  describe('instrucciones globales de la cuenta principal', () => {
+    const withGlobal = (text: string | null, seen: string[] = []): ClaudeAdapter =>
+      new ClaudeAdapter({ resolveBinary: () => 'claude', resolveGlobalInstructions: (accountDir) => { seen.push(accountDir); return text; } });
+    const appendedOf = (args: readonly string[]): string => args[args.indexOf('--append-system-prompt') + 1] ?? '';
+
+    it('buildSpawnPlan_conGlobal_vaAntesDeLasDelProyectoYDelAvisoEnUnSoloFlag', () => {
+      const shared = { mcpServers: [], settingsFragment: null, claudeAiConnectors: true, systemNotice: 'AVISO' };
+
+      const { args } = withGlobal('GLOBAL').buildSpawnPlan({ ...launch, projectInstructions: 'PROYECTO', shared });
+
+      expect(args.filter((arg) => arg === '--append-system-prompt')).toHaveLength(1);
+      expect(appendedOf(args)).toBe('GLOBAL\n\nPROYECTO\n\nAVISO');
+    });
+
+    it('buildSpawnPlan_soloGlobal_loAñadeSinMasTexto', () => {
+      expect(appendedOf(withGlobal('GLOBAL').buildSpawnPlan(launch).args)).toBe('GLOBAL');
+    });
+
+    it('buildSpawnPlan_globalNull_sinAppendSystemPrompt', () => {
+      expect(withGlobal(null).buildSpawnPlan(launch).args).not.toContain('--append-system-prompt');
+    });
+
+    it('buildSpawnPlan_pideElGlobalDeLaCuentaDeLaSesion', () => {
+      const seen: string[] = [];
+
+      withGlobal('GLOBAL', seen).buildSpawnPlan(launch);
+
+      expect(seen).toEqual([launch.accountDir]);
+    });
   });
 
   it('encodeUserMessage_text_returnsMinimalUserEnvelope', () => {
@@ -72,7 +104,7 @@ describe('ClaudeAdapter', () => {
   });
 
   it('encodeUserMessage_intercalado_cadaImagenDetrasDeSuToken', () => {
-    // P-026 3.2, medido en S3: el CLI respeta [texto, img, texto, img] y el modelo sabe cual es cual.
+    // Medido: el CLI respeta [texto, img, texto, img] y el modelo sabe cual es cual.
     const result = adapter.encodeUserMessage('compara [Imagen 1] con [Imagen 2]', [
       { mediaType: 'image/png', data: 'AAAA' },
       { mediaType: 'image/png', data: 'BBBB' },
@@ -434,7 +466,7 @@ describe('ClaudeAdapter', () => {
   });
 });
 
-describe('ClaudeAdapter: directo (F4.1)', () => {
+describe('ClaudeAdapter: directo', () => {
   const U = '0b1c2d3e-4f50-4612-8a7b-9c0d1e2f3a4b';
   const RESULT = { type: 'result', subtype: 'success', num_turns: 1 };
   const lifecycle = (state: string, uuid = U) => ({ type: 'command_lifecycle', command_uuid: uuid, state });
@@ -605,7 +637,7 @@ describe('ClaudeAdapter: directo (F4.1)', () => {
   });
 });
 
-describe('ClaudeAdapter: id propio del mensaje (F4.4)', () => {
+describe('ClaudeAdapter: id propio del mensaje', () => {
   const U = '0b1c2d3e-4f50-4612-8a7b-9c0d1e2f3a4b';
   const fresh = () => new ClaudeAdapter({ resolveBinary: () => 'claude' });
 
@@ -626,7 +658,7 @@ describe('ClaudeAdapter: id propio del mensaje (F4.4)', () => {
   });
 });
 
-describe('ClaudeAdapter: peticiones al motor (F4.4/F4.5)', () => {
+describe('ClaudeAdapter: peticiones al motor', () => {
   const U1 = '0b1c2d3e-4f50-4612-8a7b-9c0d1e2f3a4b';
   const U2 = '1c2d3e4f-5061-4723-9b8c-0d1e2f3a4b5c';
   const fresh = () => new ClaudeAdapter({ resolveBinary: () => 'claude' });
@@ -716,7 +748,7 @@ describe('ClaudeAdapter: peticiones al motor (F4.4/F4.5)', () => {
   });
 });
 
-describe('ClaudeAdapter: checkpoints de ficheros y fork (T1, A2)', () => {
+describe('ClaudeAdapter: checkpoints de ficheros y fork', () => {
   const ORIGIN = '0b1c2d3e-4f50-4612-8a7b-9c0d1e2f3a4b';
   const AT = '1c2d3e4f-5061-4723-9b8c-0d1e2f3a4b5c';
   const NEW = '2d3e4f50-6172-4834-8c9d-1e2f3a4b5c6d';
@@ -773,6 +805,37 @@ describe('ClaudeAdapter — adjunto PDF', () => {
       { type: 'text', text: 'lee esto' },
       { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data } },
     ]);
+  });
+
+  it('claudeAdapter_pdf20MiB_bloqueDocument', () => {
+    const adapter = new ClaudeAdapter({ resolveBinary: () => 'claude' });
+    const data = Buffer.alloc(MAX_PDF_BYTES).toString('base64');
+
+    const result = adapter.encodeUserMessage('lee esto', [{ mediaType: 'application/pdf', data }]) as { message: { content: { type: string }[] } };
+
+    expect(result.message.content.map((block) => block.type)).toEqual(['text', 'document']);
+  });
+
+  it('claudeAdapter_pdf20MiBMas1_lanza', () => {
+    const adapter = new ClaudeAdapter({ resolveBinary: () => 'claude' });
+    const data = Buffer.alloc(MAX_PDF_BYTES + 1).toString('base64');
+
+    expect(() => adapter.encodeUserMessage('lee esto', [{ mediaType: 'application/pdf', data }])).toThrow(/20,0 MiB/);
+  });
+
+  it('claudeAdapter_imagen5MiBMas1_sigueLanzando', () => {
+    const adapter = new ClaudeAdapter({ resolveBinary: () => 'claude' });
+    const data = Buffer.alloc(MAX_ATTACHMENT_BYTES + 1).toString('base64');
+
+    expect(() => adapter.encodeUserMessage('mira', [{ mediaType: 'image/png', data }])).toThrow(/5,0 MiB/);
+  });
+
+  it('claudeAdapter_pdfYImagenesQueSumanMasDe20MiB_lanza', () => {
+    const adapter = new ClaudeAdapter({ resolveBinary: () => 'claude' });
+    const pdf = { mediaType: 'application/pdf' as const, data: Buffer.alloc(MAX_PDF_BYTES - MAX_ATTACHMENT_BYTES).toString('base64') };
+    const image = { mediaType: 'image/png' as const, data: Buffer.alloc(MAX_ATTACHMENT_BYTES).toString('base64') };
+
+    expect(() => adapter.encodeUserMessage('x', [pdf, image, image])).toThrow(/máximo por mensaje/);
   });
 });
 
@@ -860,5 +923,54 @@ describe('ClaudeAdapter: permisos con alcance', () => {
     a.normalize({ type: 'control_cancel_request', request_id: 'r7' });
 
     expect(() => a.encodePermissionResponse(REF, { behavior: 'allow', scope: 'session' })).toThrow(/r7/);
+  });
+});
+
+describe('ClaudeAdapter: el final de un turno parado', () => {
+  const EXECUTION_ERROR = { type: 'result', subtype: 'error_during_execution', is_error: true, num_turns: 1 };
+  const freshAdapter = (): ClaudeAdapter => new ClaudeAdapter({ resolveBinary: () => 'claude' });
+  const resultOf = (adapter: ClaudeAdapter, raw: unknown) => {
+    const event = adapter.normalize(raw).find((candidate) => candidate.kind === 'result');
+    return event?.kind === 'result' ? event.result : undefined;
+  };
+
+  it('normalize_errorDuranteEjecucionTrasInterrumpir_esParadaNoError', () => {
+    const a = freshAdapter();
+    a.encodeUserMessage('hola');
+    a.encodeInterrupt();
+
+    expect(resultOf(a, EXECUTION_ERROR)).toMatchObject({ isError: false, subtype: 'interrupted' });
+  });
+
+  it('normalize_errorDuranteEjecucionSinInterrupcion_sigueSiendoError', () => {
+    const a = freshAdapter();
+    a.encodeUserMessage('hola');
+
+    expect(resultOf(a, EXECUTION_ERROR)).toMatchObject({ isError: true, subtype: 'error_during_execution' });
+  });
+
+  it('normalize_interrupcionYaConsumidaPorSuResult_noMarcaElErrorSiguiente', () => {
+    const a = freshAdapter();
+    a.encodeInterrupt();
+    a.normalize(EXECUTION_ERROR);
+    a.encodeUserMessage('otra vez');
+
+    expect(resultOf(a, EXECUTION_ERROR)).toMatchObject({ isError: true });
+  });
+
+  it('normalize_interrupcionEnReposoYMensajeNuevo_elErrorDelTurnoSiguienteSigueSiendoError', () => {
+    const a = freshAdapter();
+    a.encodeInterrupt();
+    a.encodeUserMessage('hola');
+
+    expect(resultOf(a, EXECUTION_ERROR)).toMatchObject({ isError: true });
+  });
+
+  it('normalize_interrupcionConOtroErrorDelCLI_noEsParada', () => {
+    const a = freshAdapter();
+    a.encodeUserMessage('hola');
+    a.encodeInterrupt();
+
+    expect(resultOf(a, { type: 'result', subtype: 'error_max_turns', is_error: true })).toMatchObject({ isError: true, subtype: 'error_max_turns' });
   });
 });

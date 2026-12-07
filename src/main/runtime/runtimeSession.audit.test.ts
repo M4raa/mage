@@ -11,7 +11,7 @@ const tools: LoopTools & { names(): readonly string[] } = {
   run: async () => ({ isError: false, output: 'contenido' }),
 };
 
-it('A06_cambiarAModeloConHerramientas_vuelveAEnviarToolsNativas', async () => {
+it('cambiarAModeloConHerramientas_vuelveAEnviarToolsNativas', async () => {
     const requests: ChatRequest[] = [];
     let idle: () => void = () => undefined;
     const nextIdle = () => new Promise<void>((resolve) => { idle = resolve; });

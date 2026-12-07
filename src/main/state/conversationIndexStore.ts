@@ -6,26 +6,20 @@ import {
   type ArtifactRecord,
   type DelegationRecord,
   type ConversationPrefs,
+  type ProviderSegment,
 } from '@shared/conversationIndex';
 import type { ConversationId, NativeSessionRef } from '@shared/coordination';
+import type { LightCopyOrigin } from '@shared/conversations';
 import type { PermissionMode } from '@shared/ipc';
 import { writeAtomic, type AtomicWriteDeps } from '../os/atomicFile';
 
-// Persistencia del indice propio de Mage por conversacion (2.1) y del registro de artifacts (2.4), en
-// userData/conversation-index.json. Los TIPOS y las constantes viven en @shared/conversationIndex
-// porque cruzan el IPC; aqui solo el fichero y sus esquemas.
-//
-// Por que un solo fichero para los dos: comparten lo mismo — son conocimiento PROPIO de Mage sobre algo
-// que el CLI no guarda, se escriben poco, se leen al abrir, y su ciclo de vida es el de la instalacion.
-// El catalogo de comandos, en cambio, es CACHE que se reescribe en cada fin de turno y es dos ordenes
-// de magnitud mas grande: mezclarlo aqui obligaria a reescribir el dato bueno constantemente.
-//
-// Por que no vive en `PersistedTab`: tiene que sobrevivir al CIERRE de la pestaña (se lee al reabrir la
-// conversacion desde el historial, cuando ya no hay pestaña ninguna).
-//
-// v2 (F2.1): la clave de cada conversacion es su `ConversationId` (estable); la entrada guarda ademas su
-// sesion nativa (`nativeRef`) y la ultima secuencia de eventos (`lastSeq`). Las claves de v1 eran el
-// sessionId del CLI y se conservan tal cual como ConversationId; su `nativeRef` se completa al abrirlas.
+// Indice propio de Mage por conversacion y registro de artifacts, en userData/conversation-index.json. Los tipos y
+// constantes viven en @shared/conversationIndex porque cruzan el IPC. Un solo fichero porque es conocimiento propio de
+// Mage que el CLI no guarda, se escribe poco y se lee al abrir (el catalogo de comandos es cache y se reescribe en cada
+// turno). No vive en `PersistedTab` porque debe sobrevivir al cierre de la pestaña.
+// La clave de cada conversacion es su `ConversationId`; la entrada guarda su sesion nativa (`nativeRef`) y la ultima
+// secuencia de eventos (`lastSeq`). Las claves de v1 eran el sessionId del CLI y se conservan; su `nativeRef` se completa al abrirlas.
+// ver docs/arquitectura/conversaciones.md
 export interface ConversationEntry extends ConversationPrefs {
   readonly nativeRef?: NativeSessionRef;
   readonly lastSeq?: number;
@@ -33,6 +27,9 @@ export interface ConversationEntry extends ConversationPrefs {
   readonly creatorChain?: readonly string[];
   // Tarea de Mage que creó la conversación (la escribe solo main al lanzarla).
   readonly createdByTaskId?: string;
+  readonly lightCopyOf?: LightCopyOrigin;
+  // Carpeta del puente de instrucciones de agy (la escribe solo main).
+  readonly agyBridge?: string;
 }
 
 // Cómo se lanzó una sesión del host: su cuenta (la dueña), su CLI y lo que la ventana necesita para reabrirla igual.
@@ -52,11 +49,11 @@ export interface ConversationIndexFile {
 
 // Version anterior que se sabe migrar: misma forma, sin `nativeRef` ni `lastSeq`.
 const LEGACY_INDEX_VERSION = 1;
-// Respaldo del fichero v1 antes de la primera escritura en v2: Mage 0.1.2 lee un v2 como indice vacio
-// (comprueba la version), asi que volver atras pierde las preferencias si no hay copia.
+// Respaldo del fichero v1 antes de la primera escritura en v2: una version anterior lee un v2 como indice vacio y volver
+// atras perderia las preferencias sin copia.
 const LEGACY_BACKUP_SUFFIX = '.v1.bak';
 
-const PREF_KEYS = ['model', 'effort', 'ultracode', 'permissionMode', 'provider', 'accountId', 'alwaysAllowTools', 'hostOwnerAccountId'] as const;
+const PREF_KEYS = ['model', 'effort', 'ultracode', 'permissionMode', 'provider', 'accountId', 'alwaysAllowTools', 'hostOwnerAccountId', 'answeredBy'] as const;
 
 const PREFS_SCHEMA = z.object({
   model: z.string().min(1).optional(),
@@ -68,8 +65,10 @@ const PREFS_SCHEMA = z.object({
   accountId: z.string().min(1).optional().catch(undefined),
   // Cuenta dueña de una conversación creada por el host (la escribe solo `recordHostSession`).
   hostOwnerAccountId: z.string().min(1).optional().catch(undefined),
-  // "Permitir siempre <tool> aqui" (2.3b).
+  // «Permitir siempre <tool> aquí».
   alwaysAllowTools: z.array(z.string().min(1)).optional(),
+  // Tramos de una conversación migrada de proveedor (los escribe solo `recordMigration`).
+  answeredBy: z.array(z.object({ provider: z.string().min(1), untilMs: z.number().int().nonnegative() })).optional().catch(undefined),
 });
 
 const NATIVE_REF_SCHEMA = z.object({ provider: z.string().min(1), accountDir: z.string().min(1), nativeId: z.string().min(1) });
@@ -80,6 +79,14 @@ const ENTRY_SCHEMA = PREFS_SCHEMA.extend({
   createdBy: z.object({ conversationId: z.string().min(1), requestId: z.string().min(1), at: z.string().datetime() }).optional().catch(undefined),
   creatorChain: z.array(z.string().min(1)).max(MAX_CREATOR_CHAIN).optional().catch(undefined),
   createdByTaskId: z.string().min(1).optional().catch(undefined),
+  lightCopyOf: z.object({
+    sessionId: z.string().min(1),
+    accountDir: z.string().min(1),
+    provider: z.enum(['claude', 'codex', 'agy']),
+    title: z.string(),
+    transcriptPath: z.string().min(1),
+  }).optional().catch(undefined),
+  agyBridge: z.string().min(1).optional().catch(undefined),
 });
 
 const ARTIFACT_SCHEMA = z.object({
@@ -101,12 +108,10 @@ export interface ConversationIndexStoreDeps extends AtomicWriteDeps {
   readonly filePath: string;
 }
 
-// El índice ya leído y validado, con su mapa «id nativo -> conversación» (P-038, lag). MEDIDO en la máquina del
-// usuario (perfil de CPU de main, 120 s): cada `loadPrefs` leía el fichero entero (57 KB), lo parseaba, lo validaba con
-// Zod y recorría todas las entradas en `keyFor`; el historial del lateral lo llama dos veces por conversación (hasta
-// 300 por cuenta, 5 cuentas, cada 30 s) y main se pasaba ~12 s de cada 120 haciendo solo eso, sin atender a la
-// ventana. Solo esta clase escribe el fichero (main es único y el host vive dentro), así que basta con leerlo una vez
-// y actualizar la copia en cada escritura.
+// El índice ya leído y validado, con su mapa «id nativo -> conversación». Medido (perfil de CPU de main, 120 s): cada
+// `loadPrefs` leía el fichero entero, lo parseaba, lo validaba con Zod y recorría todas las entradas, y el historial del
+// lateral lo llama dos veces por conversación (hasta 300 por cuenta, cada 30 s): main pasaba ~12 s de cada 120 en eso.
+// Solo esta clase escribe el fichero, así que basta leerlo una vez y actualizar la copia en cada escritura.
 interface LoadedIndex {
   readonly index: ConversationIndexFile;
   readonly byNative: ReadonlyMap<string, ConversationId>;
@@ -128,17 +133,15 @@ export class ConversationIndexStore {
 
   constructor(private readonly deps: ConversationIndexStoreDeps) {}
 
-  // Preferencias de una conversacion, o null si no hay ninguna guardada (que es lo que devuelve una
-  // instalacion sin fichero: entonces la pestaña se abre con los defaults de siempre). `id` es su
-  // ConversationId o el id de su sesion nativa (el renderer conoce el nativo).
+  // Preferencias de una conversacion, o null si no hay ninguna guardada. `id` es su ConversationId o el id de su
+  // sesion nativa (el renderer conoce el nativo).
   loadPrefs(id: string): ConversationPrefs | null {
     const index = this.read();
     const entry = index.conversations[this.keyFor(index, id)];
     return entry === undefined ? null : prefsOf(entry);
   }
 
-  // Fusion PARCIAL: lo que no venga en `prefs` se conserva. Un campo con cadena vacia se BORRA (paridad
-  // con `setActiveEffort`, que trata '' como "sin esfuerzo"), porque guardar '' haria que la
+  // Fusion parcial: lo que no venga en `prefs` se conserva. Un campo con cadena vacia se borra: guardar '' haria que la
   // conversacion arrancara con un `--effort ` vacio.
   savePrefs(id: string, prefs: ConversationPrefs): void {
     if (id.length === 0) {
@@ -168,6 +171,22 @@ export class ConversationIndexStore {
     this.write({ ...index, conversations: { ...index.conversations, [key]: merged } });
   }
 
+  // Conversación migrada: la del destino hereda los tramos del origen y, si cambió de proveedor, suma el del anterior.
+  // Se llama ANTES de olvidar el origen. Solo escribe si hay algún tramo que guardar.
+  // Una copia ligera migrada sigue siendo copia: hereda también esa marca.
+  recordMigration(sourceId: string, destId: string, segment: ProviderSegment | null): void {
+    if (sourceId.length === 0 || destId.length === 0) throw new Error(`id vacio al guardar los tramos de una migracion: ${JSON.stringify({ sourceId, destId })}`);
+    const index = this.read();
+    const source = index.conversations[this.keyFor(index, sourceId)];
+    const inherited = source?.answeredBy ?? [];
+    const answeredBy = segment === null ? inherited : [...inherited, segment];
+    const lightCopyOf = source?.lightCopyOf;
+    if (answeredBy.length === 0 && lightCopyOf === undefined) return;
+    const key = this.keyFor(index, destId);
+    const entry: ConversationEntry = { ...index.conversations[key], ...(answeredBy.length === 0 ? {} : { answeredBy }), ...(lightCopyOf === undefined ? {} : { lightCopyOf }) };
+    this.write({ ...index, conversations: { ...index.conversations, [key]: entry } });
+  }
+
   // El usuario se lleva una conversación del host a otra cuenta: la destino pasa a ser su dueña (y su última cuenta), para
   // que la ventana la reabra con ella. Una conversación sin dueña no se toca. Devuelve la clave de la entrada (su
   // ConversationId), o null si no era del host. `id` es el ConversationId o el nativo.
@@ -192,6 +211,41 @@ export class ConversationIndexStore {
     this.write({ ...index, conversations: { ...index.conversations, [key]: { ...entry, createdByTaskId: taskId } } });
   }
 
+  // La conversación `id` es una copia ligera de `origin` (la escribe solo main al crearla). `id` es el ConversationId o el nativo.
+  recordLightCopy(id: string, origin: LightCopyOrigin): void {
+    if (id.length === 0) throw new Error(`id vacio al marcar una copia ligera: ${JSON.stringify(id)}`);
+    const index = this.read();
+    const key = this.keyFor(index, id);
+    this.write({ ...index, conversations: { ...index.conversations, [key]: { ...index.conversations[key], lightCopyOf: origin } } });
+  }
+
+  lightCopyOf(id: string): LightCopyOrigin | undefined {
+    const index = this.read();
+    return index.conversations[this.keyFor(index, id)]?.lightCopyOf;
+  }
+
+  // Clave de la carpeta del puente de instrucciones de una conversación de agy (ver agyBridgeFolder.ts). `id` es el
+  // ConversationId o el nativo. Solo escribe si cambia.
+  recordAgyBridge(id: string, key: string): void {
+    if (id.length === 0 || key.length === 0) throw new Error(`id o clave vacios al apuntar el puente de agy: ${JSON.stringify({ id, key })}`);
+    const index = this.read();
+    const entryKey = this.keyFor(index, id);
+    const entry = index.conversations[entryKey];
+    if (entry?.agyBridge === key) return;
+    this.write({ ...index, conversations: { ...index.conversations, [entryKey]: { ...entry, agyBridge: key } } });
+  }
+
+  agyBridgeOf(id: string): string | null {
+    const index = this.read();
+    return index.conversations[this.keyFor(index, id)]?.agyBridge ?? null;
+  }
+
+  // Las conversaciones con carpeta del puente, por su id nativo (el del fichero de agy) si lo tienen.
+  agyBridgeEntries(): readonly { readonly conversationId: string; readonly key: string }[] {
+    return Object.entries(this.read().conversations).flatMap(([id, entry]) =>
+      entry.agyBridge === undefined ? [] : [{ conversationId: entry.nativeRef?.nativeId ?? id, key: entry.agyBridge }]);
+  }
+
   // La tarea de Mage que creó la conversación, o undefined.
   taskRunOf(id: string): string | undefined {
     const index = this.read();
@@ -208,7 +262,7 @@ export class ConversationIndexStore {
     this.write({ ...index, conversations });
   }
 
-  // ConversationId de una sesion nativa (F2.1): la entrada que ya la tenga, la de v1 cuya clave es su id
+  // ConversationId de una sesion nativa: la entrada que ya la tenga, la de v1 cuya clave es su id
   // nativo (y entonces se completa su `nativeRef`), o una nueva con el id nativo como clave. Solo escribe si
   // algo cambia: abrir la misma conversacion dos veces no toca el disco.
   resolveConversation(ref: NativeSessionRef): { readonly conversationId: ConversationId; readonly lastSeq: number } {
@@ -234,7 +288,7 @@ export class ConversationIndexStore {
     return this.read().conversations[conversationId]?.nativeRef ?? null;
   }
 
-  // Quien creo esta conversacion por delegacion (H3). Escribe los dos campos en la entrada, que crea si no
+  // Quien creo esta conversacion por delegacion. Escribe los dos campos en la entrada, que crea si no
   // existe; las preferencias de la entrada siguen.
   recordDelegation(conversationId: ConversationId, record: DelegationRecord): void {
     if (record.creatorChain.length > MAX_CREATOR_CHAIN) {
@@ -264,16 +318,15 @@ export class ConversationIndexStore {
     return this.read().artifacts[url] ?? null;
   }
 
-  // Lectura TOLERANTE: fichero ausente, corrupto o de una version desconocida -> indice vacio
-  // (comportamiento de antes del indice). La v1 se migra en memoria. Nunca lanza por el contenido:
-  // perder estas preferencias no puede impedir abrir una conversacion.
+  // Lectura tolerante: fichero ausente, corrupto o de una version desconocida da un indice vacio; la v1 se migra en
+  // memoria. Nunca lanza por el contenido: perder estas preferencias no puede impedir abrir una conversacion.
   private read(): ConversationIndexFile {
     this.loaded ??= withNativeIndex(this.readFromDisk());
     return this.loaded.index;
   }
 
   // Clave de la entrada de `id`: la suya si es un ConversationId (el caso común), la de la entrada cuya sesión nativa
-  // es `id`, o `id` si no hay ninguna (conversación nueva o anterior a F2.1). O(1) con el mapa de nativos.
+  // es `id`, o `id` si no hay ninguna (conversación nueva o anterior al índice v2). O(1) con el mapa de nativos.
   private keyFor(index: ConversationIndexFile, id: string): ConversationId {
     if (index.conversations[id] !== undefined) return id;
     return this.loaded?.byNative.get(id) ?? id;
@@ -286,7 +339,7 @@ export class ConversationIndexStore {
     try {
       parsed = JSON.parse(content);
     } catch (err) {
-      if (err instanceof SyntaxError) return EMPTY_INDEX; // solo un JSON MAL FORMADO cae a defaults (B9)
+      if (err instanceof SyntaxError) return EMPTY_INDEX; // solo un JSON mal formado cae a valores por defecto
       throw err;
     }
     const result = INDEX_FILE_SCHEMA.safeParse(parsed);
@@ -298,9 +351,8 @@ export class ConversationIndexStore {
     return result.data.version === CONVERSATION_INDEX_VERSION ? result.data : EMPTY_INDEX;
   }
 
-  // Un EACCES/EBUSY —antivirus o agente de backup reteniendo el fichero, cosa habitual en Windows— era
-  // indistinguible del JSON corrupto: se cargaban defaults y el siguiente `save()` SOBRESCRIBIA los datos
-  // reales del usuario (B9). Un fallo de lectura tiene que doler, no borrar.
+  // Un EACCES o EBUSY (antivirus o backup reteniendo el fichero, habitual en Windows) no se trata como JSON corrupto:
+  // el siguiente `save()` sobrescribiria los datos reales.
   private readContent(): string {
     try {
       return this.deps.readFile(this.deps.filePath);
@@ -309,10 +361,9 @@ export class ConversationIndexStore {
     }
   }
 
-  // Se valida al CARGAR, no al escribir (P10): un segundo `safeParse` del documento entero aqui hacia
-  // O(n²) cada `recordArtifact`. `next` lo acaba de construir esta clase con tipos, y la lectura tolerante
-  // sigue siendo la red si el fichero se corrompe por fuera. Antes de la primera escritura sobre un v1, su
-  // copia: Mage 0.1.2 no sabe leer el v2.
+  // Se valida al cargar, no al escribir: un segundo `safeParse` del documento entero hacia O(n²) cada `recordArtifact`;
+  // `next` lo construye esta clase con tipos y la lectura tolerante es la red si el fichero se corrompe por fuera. Antes
+  // de la primera escritura sobre un v1 se guarda su copia.
   private write(next: ConversationIndexFile): void {
     this.backupLegacy();
     writeAtomic(this.deps, this.deps.filePath, JSON.stringify(next, null, 2));
@@ -347,14 +398,13 @@ function mergePrefs(current: ConversationEntry | undefined, incoming: Conversati
     if (value.length === 0) delete merged[key];
     else merged[key] = value;
   }
-  // Ultracode es un booleano: `true` lo guarda y `false` BORRA la clave (no deja un `false` de ruido).
+  // Ultracode es un booleano: `true` lo guarda y `false` borra la clave.
   if (incoming.ultracode !== undefined) {
     if (incoming.ultracode) merged.ultracode = true;
     else delete merged.ultracode;
   }
-  // Las reglas de permiso son una LISTA, no una cadena: se reemplaza entera cuando viene (el renderer
-  // manda siempre el estado completo de la conversacion) y se BORRA la clave si llega vacia, para no
-  // dejar un `[]` de ruido en el fichero. Ausente = no se toca, igual que los tres campos de arriba.
+  // Las reglas de permiso son una lista: se reemplaza entera cuando viene (el renderer manda siempre el estado completo)
+  // y la clave se borra si llega vacia. Ausente = no se toca.
   if (incoming.alwaysAllowTools !== undefined) {
     if (incoming.alwaysAllowTools.length === 0) delete merged.alwaysAllowTools;
     else merged.alwaysAllowTools = [...incoming.alwaysAllowTools];
@@ -362,9 +412,8 @@ function mergePrefs(current: ConversationEntry | undefined, incoming: Conversati
   return merged as ConversationEntry;
 }
 
-// Desaloja los artifacts mas antiguos hasta caber en `max`. Ordenar por `publishedAtMs` (y no confiar
-// en el orden de insercion del objeto) es lo que hace que el desalojo sea el esperado tras releer el
-// fichero de disco.
+// Desaloja los artifacts mas antiguos hasta caber en `max`. Se ordena por `publishedAtMs` y no por el orden de insercion
+// del objeto, que cambia al releer el fichero.
 function evictOldest(artifacts: Record<string, ArtifactRecord>, max: number): Record<string, ArtifactRecord> {
   const entries = Object.entries(artifacts);
   if (entries.length <= max) return artifacts;

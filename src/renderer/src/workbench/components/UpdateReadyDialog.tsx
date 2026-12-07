@@ -6,9 +6,10 @@ import { MODAL_PANEL_VARIANTS, MODAL_SCRIM_VARIANTS } from '../motionPresets';
 import { countWorkingConversations } from '../backgroundWork';
 import { useT } from '../../i18n/uiLanguage';
 import { DialogButton } from './CloseMageDialog';
+import { DIALOG_PANEL_CLASS, DIALOG_SCRIM_CLASS, DIALOG_TITLE_CLASS } from './dialogSkin';
 import { Markdown } from './Markdown';
 
-// «Mage X está lista para instalarse» (grupo B). Lo pide main a la ventana enfocada cuando la descarga
+// «Mage X está lista para instalarse». Lo pide main a la ventana enfocada cuando la descarga
 // termina, una vez por version; despues queda el indicador de la barra de estado, que lo reabre. Al
 // reves que el de cierre, las dos respuestas son inocuas: `Esc` o clic fuera = «Más tarde», y la
 // actualizacion se instala igual al cerrar Mage.
@@ -43,7 +44,7 @@ function UpdateReadyBody({ version, releaseNotes }: { readonly version: string; 
       initial="initial"
       animate="animate"
       exit="exit"
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-mg-scrim"
+      className={`${DIALOG_SCRIM_CLASS} z-[70] flex items-center justify-center`}
       onClick={dismiss}
     >
       <motion.div
@@ -54,10 +55,10 @@ function UpdateReadyBody({ version, releaseNotes }: { readonly version: string; 
         aria-labelledby="update-ready-title"
         data-update-ready-dialog="true"
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[80vh] w-[520px] flex-col gap-[12px] rounded-[11px] border border-mg-border-pop bg-mg-panel p-[18px] text-[12px] mg-shadow-modal"
+        className={`flex max-h-[80vh] w-[520px] flex-col gap-[12px] p-[18px] ${DIALOG_PANEL_CLASS}`}
       >
         <div>
-          <div id="update-ready-title" className="text-[13px] font-bold text-mg-text">
+          <div id="update-ready-title" className={DIALOG_TITLE_CLASS}>
             {t('dialogs.updateReady.title', { version })}
           </div>
           <p className="mt-[4px] leading-[1.55] text-mg-body2">
@@ -66,7 +67,7 @@ function UpdateReadyBody({ version, releaseNotes }: { readonly version: string; 
         </div>
         <ReleaseNotesPreview releaseNotes={releaseNotes} />
         {working > 0 && (
-          <p data-update-working={working} className="text-[11px] text-mg-muted">
+          <p data-update-working={working} className="text-ui-md text-mg-muted">
             {t('dialogs.updateReady.working', { count: working })}
           </p>
         )}
@@ -91,7 +92,7 @@ function ReleaseNotesPreview({ releaseNotes }: { readonly releaseNotes: string |
   return (
     <div
       data-update-notes="true"
-      className="min-h-0 overflow-y-auto rounded-[7px] border border-mg-border-ctrl bg-mg-window p-[10px_14px] text-[12px] leading-[1.6] text-mg-body"
+      className="min-h-0 overflow-y-auto rounded-mg-ctl border border-mg-border-ctrl bg-mg-window p-[10px_14px] text-ui-base leading-[1.6] text-mg-body"
     >
       <Markdown text={releaseNotes} />
     </div>

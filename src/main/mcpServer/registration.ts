@@ -19,7 +19,7 @@ export interface MageMcpLaunchInput {
   readonly userDataDir: string;
 }
 
-// D-M10. Siempre `--user-data-dir`: así `mage mcp` habla con el host de este perfil (también en desarrollo).
+// Siempre `--user-data-dir`: así `mage mcp` habla con el host de este perfil (también en desarrollo).
 // AppImage: su ejecutable se monta en una ruta temporal distinta en cada arranque, así que se registra el
 // propio .AppImage (que atiende `--cli`) y no `process.execPath`.
 export function mageMcpLaunch(input: MageMcpLaunchInput): MageMcpLaunch {
@@ -32,28 +32,11 @@ export function mageMcpLaunch(input: MageMcpLaunchInput): MageMcpLaunch {
   return { command: input.execPath, args: [script, ...tail], env: { ELECTRON_RUN_AS_NODE: '1' } };
 }
 
-// Una pareja `[flag, 'K=V']` por variable, en orden alfabético de clave (salida estable).
-function envFlags(flag: string, env: Readonly<Record<string, string>>): string[] {
-  return Object.keys(env).sort().flatMap((key) => [flag, `${key}=${env[key]}`]);
-}
-
-// El nombre va ANTES de `-e` a propósito: `-e` admite varios valores y se tragaría el nombre (lo mide cp/M-04).
-export function claudeAddArgs(launch: MageMcpLaunch): readonly string[] {
-  return ['mcp', 'add', '--scope', 'user', '--transport', 'stdio', MAGE_MCP_SERVER_NAME, ...envFlags('-e', launch.env), '--', launch.command, ...launch.args];
-}
-
-export function codexAddArgs(launch: MageMcpLaunch): readonly string[] {
-  return ['mcp', 'add', MAGE_MCP_SERVER_NAME, ...envFlags('--env', launch.env), '--', launch.command, ...launch.args];
-}
-
-export const CLAUDE_REMOVE_ARGS = ['mcp', 'remove', MAGE_MCP_SERVER_NAME, '--scope', 'user'] as const;
-export const CODEX_REMOVE_ARGS = ['mcp', 'remove', MAGE_MCP_SERVER_NAME] as const;
-
-// P-038 V7: con el MCP de Mage ACTIVADO, cada conversación de Claude o Codex lo recibe al lanzarse por el mismo
-// camino que los demás MCP comunes (`--mcp-config` en Claude, `-c mcp_servers.*` en Codex), también las privadas
-// y las de cuentas creadas después, sin tocar el `.claude.json` ni el `config.toml` de nadie. La credencial
-// de la sesión va en su `env`: los traductores la entregan por el entorno, nunca en un fichero ni en la línea
-// de comandos.
+// Con el MCP de Mage ACTIVADO, cada conversación de Claude, Codex o agy lo recibe al lanzarse por el mismo
+// camino que los demás MCP comunes (`--mcp-config` en Claude, `-c mcp_servers.*` en Codex, `session/new` por ACP en
+// agy), también las privadas y las de cuentas creadas después, sin tocar el `.claude.json`, el `config.toml` ni el
+// `mcp_config.json` de nadie. La credencial de la sesión va en su `env`: los traductores la entregan por el entorno
+// o por el stdin de agy, nunca en un fichero ni en la línea de comandos.
 export function mageMcpServer(launch: MageMcpLaunch, credential: string): ResolvedStdioServer {
   if (credential.trim().length === 0) throw new Error(`Credencial vacia para el MCP de Mage: ${JSON.stringify(credential)}`);
   return {
@@ -70,11 +53,19 @@ export function mageMcpServer(launch: MageMcpLaunch, credential: string): Resolv
   };
 }
 
-// P-038 (informe del usuario, 10-11): con el MCP de Mage APAGADO, el modelo no tiene sesiones ni navegador de Mage y,
+// Los proveedores con CLI que reciben el MCP de Mage en cada sesión (Claude y Codex por su config, agy por
+// `session/new`). El runtime propio no: no habla con `mage mcp`.
+const MAGE_MCP_PROVIDERS: ReadonlySet<string> = new Set(['claude', 'codex', 'agy']);
+
+export function speaksMageMcp(provider: string): boolean {
+  return MAGE_MCP_PROVIDERS.has(provider);
+}
+
+// Con el MCP de Mage APAGADO, el modelo no tiene sesiones ni navegador de Mage y,
 // sin saberlo, los sustituía en silencio por subagentes y Playwright. Lo lee el modelo (castellano, como el resto).
 export const MAGE_MCP_OFF_NOTICE = [
   'Esta conversación corre dentro de Mage, pero el MCP de Mage está DESACTIVADO: no tienes herramientas para crear sesiones de Mage (subsesiones o sesiones delegadas) ni el navegador integrado de Mage.',
-  'Si el usuario pide subsesiones, sesiones o conversaciones nuevas de Mage, o usar el navegador de Mage, dile que no puedes porque el MCP de Mage está desactivado y que se activa en Ajustes › MCP y conectores › Servidor MCP de Mage.',
+  'Si el usuario pide subsesiones, sesiones o conversaciones nuevas de Mage, o usar el navegador de Mage, dile que no puedes porque el MCP de Mage está desactivado y que se activa en Ajustes › MCP y conectores › MCP de Mage.',
   'No lo sustituyas por subagentes (Agent/Task), por el CLI desde la consola (claude -p, codex exec) ni por otro navegador (Playwright, Chrome) salvo que el usuario te lo pida expresamente.',
 ].join('\n');
 

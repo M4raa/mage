@@ -2,8 +2,8 @@ import { ALLOWED_IMAGE_TYPES } from '@shared/attachments';
 import type { MentionCandidate } from '@shared/mentions';
 import type { TextState } from './promptEditing';
 
-// Adjuntar un fichero (punto 15 de P-043, D1): las imágenes siguen su camino; el resto es una mención `@ruta` (camino B4)
-// si está dentro de la carpeta y el índice lo conoce. Si no, se deja su ruta para que el agente la lea con su permiso.
+// Adjuntar un fichero: las imágenes siguen su camino; el resto es una mención `@ruta` si está dentro de la carpeta y
+// el índice lo conoce. Si no, se deja su ruta para que el agente la lea con su permiso.
 const WINDOWS_DRIVE = /^[a-zA-Z]:/;
 const TRAILING_SLASHES = /\/+$/;
 const ENDS_WITH_SPACE = /\s$/;

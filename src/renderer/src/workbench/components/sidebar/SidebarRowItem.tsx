@@ -1,3 +1,5 @@
+import type { ContentSnippet } from '@shared/conversationSearch';
+import type { LightCopyOrigin } from '@shared/conversations';
 import { useLocalPopover } from '../../localPopovers';
 import { memo, useEffect, useRef, useState } from 'react';
 import { Icon } from '../Icon';
@@ -7,10 +9,11 @@ import { useWorkbenchStore } from '../../workbenchStore';
 import type { ChatStatus } from '../../types';
 import { backgroundLabel, backgroundMoveBlockedReason, type BackgroundSession } from '../../backgroundWork';
 import { type RowGlyph, type SidebarRow } from '../../sidebarModel';
+import { SIDEBAR_METRICS } from '../../sidebarPages';
 import { displayTitle } from '../../conversationTitle';
 import { useT } from '../../../i18n/uiLanguage';
 
-// La fila de la conversación a la que llevó el clic en una notificación (P-028 40): se trae a la vista y
+// La fila de la conversación a la que llevó el clic en una notificación: se trae a la vista y
 // se resalta un momento. No se reabre: cortaría la sesión viva en segundo plano.
 const HIGHLIGHT_MS = 4000;
 
@@ -23,6 +26,20 @@ function useHighlight(sessionId: string | undefined): { readonly on: boolean; re
     const id = setTimeout(() => useWorkbenchStore.setState({ highlightedSessionId: null }), HIGHLIGHT_MS);
     return () => clearTimeout(id);
   }, [on]);
+  return { on, ref };
+}
+
+// La conversación que el usuario pidió localizar desde el chat: su fila se trae a la vista (se centra) y se marca igual que
+// la seleccionada un momento. Las copias de la bandeja «Te necesitan» no la llevan: la fila buena es la de su tarjeta.
+function useLocated(tabId: string, enabled: boolean): { readonly on: boolean; readonly ref: React.RefObject<HTMLDivElement | null> } {
+  const on = useWorkbenchStore((s) => enabled && s.locatedTabId === tabId);
+  const ref = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!on) return;
+    ref.current?.scrollIntoView({ block: 'center' });
+    const id = setTimeout(() => useWorkbenchStore.setState((s) => (s.locatedTabId === tabId ? { locatedTabId: null } : {})), HIGHLIGHT_MS);
+    return () => clearTimeout(id);
+  }, [on, tabId]);
   return { on, ref };
 }
 
@@ -71,6 +88,8 @@ export interface SidebarRowItemProps {
   // Presente = fila de la bandeja «Te necesitan»: el glifo ya dice por qué está ahí, así que en vez de la pastilla
   // va el nombre de su proyecto (null = «Sin proyecto»).
   readonly trayProject?: string;
+  // Presente = la fila coincide con la búsqueda por su contenido: se enseña el trozo donde coincide.
+  readonly contentSnippet?: ContentSnippet;
   // Un clic en la fila: activa su pestaña o reabre la conversación del historial.
   readonly onOpen: (row: SidebarRow) => void;
   readonly onRename: (tabId: string, title: string) => void;
@@ -86,13 +105,19 @@ export const SidebarRowItem = memo(function SidebarRowItem(props: SidebarRowItem
   return row.kind === 'tab' ? <TabRow {...props} row={row} /> : <HistoryRow {...props} row={row} />;
 });
 
-const ROW_CLASS = 'group relative flex items-center rounded-[6px] transition-colors duration-90 ease-out';
+const ROW_CLASS = 'group relative flex flex-none items-center rounded-mg-ctl transition-colors duration-90 ease-out';
+
+// Alto fijo de la fila (con el trozo de la búsqueda, una línea más): con él se reparte la lista en páginas.
+function rowStyle(withSnippet: boolean): React.CSSProperties {
+  return { height: SIDEBAR_METRICS.rowPx + (withSnippet ? SIDEBAR_METRICS.snippetPx : 0) };
+}
 
 function TabRow(props: SidebarRowItemProps & { readonly row: Extract<SidebarRow, { kind: 'tab' }> }): React.JSX.Element {
   const { row, status, glyph, fold, onOpen, onRename, onMenu } = props;
   const t = useT();
   const { tab } = row;
   const selected = useConversation(tab.id, selectIsActiveTab);
+  const located = useLocated(tab.id, props.trayProject === undefined);
   const [editing, setEditing] = useState(false);
   useLocalPopover(editing); // renombrar en linea: su Escape cancela la edicion, no interrumpe el turno
   const title = displayTitle(tab.title, t);
@@ -102,7 +127,7 @@ function TabRow(props: SidebarRowItemProps & { readonly row: Extract<SidebarRow,
   };
   if (editing) {
     return (
-      <div data-sidebar-row="true" className={`${ROW_CLASS} bg-mg-sel text-mg-sel-ink before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark p-[5px_8px]`}>
+      <div data-sidebar-row="true" style={rowStyle(false)} className={`${ROW_CLASS} bg-mg-sel text-mg-sel-ink before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark px-[8px]`}>
         <input
           autoFocus
           defaultValue={title}
@@ -112,13 +137,20 @@ function TabRow(props: SidebarRowItemProps & { readonly row: Extract<SidebarRow,
           }}
           onBlur={(e) => commit(e.target.value)}
           aria-label={t('sidebar.tab.renameAria')}
-          className="min-w-0 flex-1 bg-transparent text-[12px] font-semibold text-mg-text outline-none"
+          className="min-w-0 flex-1 bg-transparent text-ui-base font-semibold text-mg-text outline-none"
         />
       </div>
     );
   }
   return (
-    <div data-sidebar-row="true" className={`${ROW_CLASS} ${selected ? 'bg-mg-sel text-mg-sel-ink before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark' : 'hover:bg-mg-hover'}`}>
+    <div
+      ref={located.ref}
+      data-sidebar-row="true"
+      data-sidebar-tab={tab.id}
+      style={rowStyle(props.contentSnippet !== undefined)}
+      {...(located.on ? { 'data-sidebar-located': 'true' } : {})}
+      className={`${ROW_CLASS} ${selected || located.on ? 'bg-mg-sel text-mg-sel-ink before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark' : 'hover:bg-mg-hover'}${located.on ? ' ring-1 ring-mg-border-emph' : ''}`}
+    >
       {fold !== undefined && <FoldToggle fold={fold} />}
       <button
         onClick={() => onOpen(row)}
@@ -133,7 +165,13 @@ function TabRow(props: SidebarRowItemProps & { readonly row: Extract<SidebarRow,
         className="flex min-w-0 flex-1 items-center gap-[7px] p-[5px_8px] text-left"
       >
         <RowGlyphView glyph={glyph} />
-        <span className={`block truncate ${selected ? 'font-semibold text-mg-sel-ink' : 'text-mg-body2'}`}>{title}</span>
+        <span className="flex min-w-0 flex-col">
+          <span className="flex min-w-0 items-center gap-[5px]">
+            <span className={`block truncate ${selected ? 'font-semibold text-mg-sel-ink' : 'text-mg-body2'}`}>{title}</span>
+            <LightCopyBadge origin={row.history?.lightCopyOf} />
+          </span>
+          {props.contentSnippet !== undefined && <ContentSnippetLine snippet={props.contentSnippet} />}
+        </span>
       </button>
       <RowTail row={row} glyph={glyph} background={undefined} trayProject={props.trayProject} onMenu={onMenu} />
     </div>
@@ -145,11 +183,11 @@ function HistoryRow(props: SidebarRowItemProps & { readonly row: Extract<Sidebar
   const t = useT();
   const { item } = row;
   const highlighted = useHighlight(item.sessionId);
-  // Arrastrarla fuera de Mage la abre en otra ventana (P-028, 36); trabajando en segundo plano, no.
+  // Arrastrarla fuera de Mage la abre en otra ventana; trabajando en segundo plano, no.
   const draggableOut = backgroundMoveBlockedReason(background) === null;
   const title = displayTitle(item.title, t);
   return (
-    <div data-sidebar-row="true" className={`${ROW_CLASS} hover:bg-mg-hover ${highlighted.on ? 'bg-mg-sel text-mg-sel-ink before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark ring-1 ring-mg-border-emph' : ''}`}>
+    <div data-sidebar-row="true" style={rowStyle(props.contentSnippet !== undefined)} className={`${ROW_CLASS} hover:bg-mg-hover ${highlighted.on ? 'bg-mg-sel text-mg-sel-ink before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark ring-1 ring-mg-border-emph' : ''}`}>
       {fold !== undefined && <FoldToggle fold={fold} />}
       <button
         ref={highlighted.ref}
@@ -174,18 +212,46 @@ function HistoryRow(props: SidebarRowItemProps & { readonly row: Extract<Sidebar
         className="flex min-w-0 flex-1 items-center gap-[7px] p-[5px_8px] text-left"
       >
         <RowGlyphView glyph={glyph} />
-        <span className="flex min-w-0 items-center gap-[5px]">
-          <span className="truncate text-mg-sec">{title}</span>
-          {/* La empezó una tarea programada, no el usuario (P-026, D20). */}
-          {item.isScheduled && (
-            <span data-scheduled-badge="true" className="flex-none rounded-full border border-mg-border-subtle px-[5px] text-[9px] text-mg-muted">
-              {t('sidebar.history.scheduled')}
-            </span>
-          )}
+        <span className="flex min-w-0 flex-col">
+          <span className="flex min-w-0 items-center gap-[5px]">
+            <span className="truncate text-mg-sec">{title}</span>
+            {/* La empezó una tarea programada, no el usuario. */}
+            {item.isScheduled && (
+              <span data-scheduled-badge="true" className="flex-none rounded-full border border-mg-border-subtle px-[5px] text-ui-3xs text-mg-muted">
+                {t('sidebar.history.scheduled')}
+              </span>
+            )}
+            <LightCopyBadge origin={item.lightCopyOf} />
+          </span>
+          {props.contentSnippet !== undefined && <ContentSnippetLine snippet={props.contentSnippet} />}
         </span>
       </button>
       <RowTail row={row} glyph={glyph} background={background} trayProject={props.trayProject} onMenu={onMenu} />
     </div>
+  );
+}
+
+// Copia ligera de otra conversación: la original sigue con el mismo título, y esto las distingue.
+function LightCopyBadge({ origin }: { readonly origin: LightCopyOrigin | undefined }): React.JSX.Element | null {
+  const t = useT();
+  if (origin === undefined) return null;
+  const tip = t('chat.lightCopy.of', { title: displayTitle(origin.title, t) });
+  return (
+    <span data-light-copy-badge="true" data-tip={tip} aria-label={tip} className="flex-none rounded-full border border-mg-border-subtle px-[5px] text-ui-3xs text-mg-muted">
+      {t('sidebar.history.lightCopy')}
+    </span>
+  );
+}
+
+// El trozo del mensaje donde coincide la búsqueda, en una línea y con la coincidencia resaltada. Es texto de la conversación:
+// no se vuelca al informe de las comprobaciones.
+function ContentSnippetLine({ snippet }: { readonly snippet: ContentSnippet }): React.JSX.Element {
+  return (
+    <span data-content-snippet={snippet.role} data-volatile-text="true" className="block truncate text-ui-md text-mg-muted">
+      {snippet.before}
+      <mark className="rounded-[2px] bg-mg-warn-bg px-[1px] text-mg-warn-text">{snippet.match}</mark>
+      {snippet.after}
+    </span>
   );
 }
 
@@ -201,7 +267,7 @@ function RowTail({ row, glyph, background, trayProject, onMenu }: {
     <span className="flex flex-none items-center gap-[4px] pr-[6px]">
       {trayProject === undefined
         ? <RowPill row={row} glyph={glyph} background={background} />
-        : <span data-tray-project={trayProject} className="max-w-[90px] truncate text-[11px] text-mg-muted">{trayProject}</span>}
+        : <span data-tray-project={trayProject} className="max-w-[90px] truncate text-ui-md text-mg-muted">{trayProject}</span>}
       <button
         aria-label={t('sidebar.row.moreActions')}
         onClick={(e) => {
@@ -250,14 +316,14 @@ function RowPill({ row, glyph, background }: {
   const backgroundMark = background === undefined ? {} : { 'data-background-badge': background.state };
   if (glyph === 'turn') {
     return (
-      <span data-row-indicator="turn" {...backgroundMark} className="rounded-full bg-mg-wait/15 px-[7px] py-px text-[10px] font-bold text-mg-wait">
+      <span data-row-indicator="turn" {...backgroundMark} className="rounded-full bg-mg-wait/15 px-[7px] py-px text-ui-xs font-bold text-mg-wait">
         {t('sidebar.row.yourTurn')}
       </span>
     );
   }
   const text = row.kind === 'tab' ? t('sidebar.tab.permissionBadge') : t('sidebar.history.badgeAction');
   return (
-    <span data-row-indicator="attention" {...backgroundMark} className="rounded-full border border-mg-warn-border bg-mg-warn-bg px-[7px] py-px text-[10px] font-bold text-mg-warn-text">
+    <span data-row-indicator="attention" {...backgroundMark} className="rounded-full border border-mg-warn-border bg-mg-warn-bg px-[7px] py-px text-ui-xs font-bold text-mg-warn-text">
       {text}
     </span>
   );

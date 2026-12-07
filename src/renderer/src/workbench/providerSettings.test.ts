@@ -8,7 +8,7 @@ import {
   providerEntries,
 } from './models';
 
-// Seccion unificada "Proveedores y modelos" (D2): los helpers puros que la alimentan.
+// Sección unificada «Proveedores y modelos»: los helpers puros que la alimentan.
 
 const OLLAMA: CustomProvider = {
   id: 'custom:ollama',
@@ -48,7 +48,7 @@ describe('providerEntries', () => {
   });
 
   it('providerEntries_proveedorDelUsuarioSinModelos_tambienSeLista', () => {
-    // A diferencia de `providerOptions` (selectores de conversacion), Configuracion lista TODOS: un
+    // A diferencia de `providerOptions` (selectores de conversacion), Ajustes lista TODOS: un
     // proveedor sin modelos es precisamente el que hay que poder arreglar.
     const entries = providerEntries([{ ...OLLAMA, models: [] }]);
 

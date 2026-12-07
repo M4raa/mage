@@ -4,13 +4,13 @@ import { CUSTOM_PROVIDER_ID_PREFIX } from '@shared/providers';
 import type { Accent, Account, UsageWindow } from './types';
 import { t } from '../i18n/uiLanguage';
 
-// Nº de acentos disponibles. Los VALORES viven en index.css como variables (--mg-accent-<i>-*), asi el
-// acento conmuta con el tema (claro/oscuro) sin recolorear en JS. Por defecto sale del identificador de la
-// cuenta (#46: por posicion cambiaba al añadir otra); desde PERS-3 el usuario puede fijar el suyo (`accentByAccount`).
+// Nº de acentos disponibles. Los VALORES viven en index.css como variables (--mg-accent-<i>-*): así el acento conmuta
+// con el tema (claro u oscuro) sin recolorear en JS. Por defecto sale del identificador de la cuenta (por posición
+// cambiaría al añadir otra); el usuario puede fijar el suyo (`accentByAccount`).
 const ACCENT_COUNT = ACCOUNT_ACCENT_COUNT;
 
-// Uso en placeholder hasta M1.3 (UsageService + /api/oauth/usage). Mantiene la forma que consumen
-// StatusBar/UsagePopover/UsagePanel sin datos reales todavia.
+// Uso de reserva mientras no hay datos reales (UsageService). Mantiene la forma que consumen StatusBar, UsagePopover
+// y UsagePanel.
 const PLACEHOLDER_WINDOW: UsageWindow = { pct: 0, label: '—' };
 const USAGE_PLACEHOLDER = { fiveHour: PLACEHOLDER_WINDOW, weekly: PLACEHOLDER_WINDOW } as const;
 // Modelo por defecto conceptual de la app cuando la cuenta no fija uno en su settings.json.
@@ -32,7 +32,7 @@ export function aliasFromConfigDir(configDir: string): string {
   return aliasFromName(last);
 }
 
-// Alias de una cuenta a partir del nombre de su carpeta (P-038): sin los puntos del principio y sin el prefijo del
+// Alias de una cuenta a partir del nombre de su carpeta: sin los puntos del principio y sin el prefijo del
 // proveedor, que ya se ve al lado («.claude-p» → «p»). La principal no tiene más nombre que el prefijo y se queda así.
 export function aliasFromName(name: string): string {
   const plain = name.replace(/^\.+/, '');
@@ -61,7 +61,7 @@ export function toAccountView(info: AccountInfo, accentOverride?: number, aliasO
   };
 }
 
-// Color y nombre elegidos a mano (PERS-3 y P-038 V16) sobre cuentas ya construidas; sin elección, los de siempre.
+// Color y nombre elegidos a mano sobre cuentas ya construidas; sin elección, los de siempre.
 export function applyAccountOverrides(
   accounts: readonly Account[],
   overrides: { readonly accentByAccount: Readonly<Record<string, number>>; readonly aliasByAccount: Readonly<Record<string, string>> },
@@ -69,7 +69,7 @@ export function applyAccountOverrides(
   return applyAccentOverrides(accounts, overrides.accentByAccount).map((account) => ({ ...account, alias: overrides.aliasByAccount[account.id] ?? account.baseAlias ?? account.alias }));
 }
 
-// Las que se enseñan en la barra de cuentas, el selector y el popover de uso (P-038 V16): todas menos las ocultas, y la
+// Las que se enseñan en la barra de cuentas, el selector y el popover de uso: todas menos las ocultas, y la
 // activa siempre (ocultarla dejaría la ventana sin cuenta a la vista).
 export function visibleAccounts(accounts: readonly Account[], hidden: readonly string[], activeAccountId: string): readonly Account[] {
   if (hidden.length === 0) return accounts;
@@ -77,15 +77,14 @@ export function visibleAccounts(accounts: readonly Account[], hidden: readonly s
   return accounts.filter((account) => account.id === activeAccountId || !hiddenSet.has(account.id));
 }
 
-// Reaplica los colores elegidos por el usuario (PERS-3) sobre cuentas ya construidas; sin eleccion, el estable.
+// Reaplica los colores elegidos por el usuario sobre cuentas ya construidas; sin elección, el estable.
 export function applyAccentOverrides(accounts: readonly Account[], overrides: Readonly<Record<string, number>>): Account[] {
   return accounts.map((account) => ({ ...account, accent: accentForIndex(overrides[account.id] ?? stableAccent(account.id)) }));
 }
 
 // Marca corta del proveedor de una PESTAÑA: el id sin el prefijo de los proveedores del usuario («claude»,
-// «agy», «openai», «ollama»...), recortado para que quepa en la pestaña. Claude TAMBIÉN se marca (decisión del
-// usuario, 2026-10-08): con tres proveedores de primera clase, marcar solo a los demás era una asimetría. Antes
-// (P-028, punto 2) era null para Claude por ser «lo normal».
+// «agy», «openai», «ollama»...), recortado para que quepa en la pestaña. Claude TAMBIÉN se marca: con tres
+// proveedores de primera clase, marcar solo a los demás sería una asimetría.
 const PROVIDER_BADGE_MAX = 8;
 
 export function providerBadge(providerId: string): string | null {
@@ -109,6 +108,7 @@ function accentForIndex(index: number): Accent {
     tint: `var(--mg-accent-${i}-tint)`,
     bgActive: `var(--mg-accent-${i}-bg-active)`,
     borderInactive: `var(--mg-accent-${i}-border-inactive)`,
+    solid: `var(--mg-accent-${i}-solid)`,
   };
 }
 
@@ -133,7 +133,7 @@ function stableAccent(id: string): number {
   return hash % ACCENT_COUNT;
 }
 
-// #46/H3: acento de las cuentas que aún no tienen uno guardado: el MENOS usado entre los ya asignados
+// Acento de las cuentas que aún no tienen uno guardado: el MENOS usado entre los ya asignados
 // (empates, el índice más bajo), en orden de descubrimiento. Las guardadas (elegidas a mano o asignadas
 // antes) no se tocan, así que añadir una cuenta no cambia el color de las demás, y mientras haya colores
 // libres no se repiten. Devuelve la MISMA referencia si no falta ninguna (no hay nada que persistir).

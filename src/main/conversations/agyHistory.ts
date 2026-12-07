@@ -6,8 +6,7 @@ import { collectTexts, messageAt, parseProtobuf, textAt, type WireField } from '
 
 // Historial de agy: cada conversación es una base SQLite `<perfil>/.gemini/antigravity-cli/conversations/<id>.db`
 // con una fila por paso (`steps`: `step_type` + `step_payload`, un mensaje protobuf sin esquema publicado).
-// MEDIDO con agy 1.2.14 y 1.3.1 (`notes/HISTORIAL-PROVEEDORES`, fixtures sintéticos): lo que no está en esta
-// lista de tipos de paso se ignora, nunca se inventa.
+// Medido con agy 1.2.14 y 1.3.1 (fixtures sintéticos): lo que no está en esta lista de tipos de paso se ignora, nunca se inventa.
 //   14  entrada del usuario        → texto en el campo 19.2
 //   15  respuesta del modelo       → texto en el campo 20.1 (los pasos de 15 sin texto solo lanzan herramientas)
 //   *   paso de herramienta        → metadatos 5.4 = {1: id de la llamada, 2: nombre, 3: argumentos JSON}; la
@@ -159,7 +158,7 @@ export class AgyHistoryService {
     private readonly log: LogFn,
   ) {}
 
-  // Conversaciones de un perfil de agy (`USERPROFILE` con el que Mage lo lanza), más recientes primero. `externalDirs`
+  // Conversaciones de un perfil de agy (la carpeta de cuenta con la que Mage lo lanza), más recientes primero. `externalDirs`
   // son otros perfiles de agy (el REAL del usuario, su `~/.gemini`, y el antiguo común de Mage): sus conversaciones
   // también salen; las del perfil de la cuenta primero y sin repetir ids.
   list(profileDir: string, configDir: string, externalDirs: readonly string[] = []): ConversationSummary[] {

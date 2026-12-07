@@ -1,7 +1,7 @@
 import type { UiLanguagePreference } from '@shared/i18n/language';
 import type { SessionLogFn } from '../engine/agentSession';
 
-// Idioma elegido en el instalador de Windows (U3 de F3): el instalador deja `es` o `en` en este fichero de userData y
+// Idioma elegido en el instalador de Windows: el instalador deja `es` o `en` en este fichero de userData y
 // Mage lo usa como preferencia inicial mientras el usuario no elija otro en Ajustes. En Linux y macOS no existe.
 export const INSTALLER_LANGUAGE_FILE = 'installer-language';
 const INSTALLER_LANGUAGES: readonly UiLanguagePreference[] = ['es', 'en'];

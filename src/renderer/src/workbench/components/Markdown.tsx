@@ -16,24 +16,22 @@ import { openInBrowserPanel } from '../browser/openInBrowserPanel';
 import { reportActionError } from '../notificationStore';
 import { LinkContextMenu } from './LinkContextMenu';
 
-// Referencias del chat al plan (F5.6, #31). Sin contexto (todos los Markdown salvo el del chat) el texto
-// se pinta tal cual; con el, cada referencia que resuelve a UN punto de un documento asociado es un boton.
+// Referencias del chat a un documento asociado. Sin contexto (todos los Markdown salvo el del chat) el texto se
+// pinta tal cual; con él, cada referencia que resuelve a un punto de un documento es un botón.
 export interface ReferenceLinks {
   readonly resolve: (key: string) => DocAnchor | null;
   readonly open: (anchor: DocAnchor) => void;
 }
 export const ReferenceContext = createContext<ReferenceLinks | null>(null);
 
-// Render de Markdown a React (bloques + inline). El parseo vive en el modulo PURO markdown.ts; aqui
-// solo se mapea AST -> elementos con los tokens de tema `mg-*`. Todo el texto se rende como texto
-// (nunca dangerouslySetInnerHTML): el HTML crudo del modelo se muestra literal (solo con `html` un
-// subconjunto seguro se convierte antes, en el parser, a bloques y enlaces). Los contenedores de
-// codigo/tablas hacen scroll horizontal propio (no arrastran scroll a toda la ventana).
+// El parseo vive en el módulo puro markdown.ts; aquí solo se mapea el AST a elementos con los tokens `mg-*`. Todo
+// el texto se pinta como texto (nunca `dangerouslySetInnerHTML`): el HTML crudo del modelo sale literal (solo con
+// `html` un subconjunto seguro se convierte antes, en el parser). Los contenedores de código y tablas hacen
+// scroll horizontal propio.
 
-// Mismo numero y misma razon que `HIGHLIGHT_DEBOUNCE_MS` (highlighter.ts): mientras el bloque esta en
-// STREAMING su texto cambia en cada delta, asi que el `useMemo` de abajo —memoizado POR TEXTO— falla
-// siempre y reparsea el mensaje ENTERO por delta: coste cuadratico en la longitud del mensaje, y en el
-// hilo de UI (auditoria B.2.1). Con la pausa, la rafaga se agrupa y solo se parsea el ultimo texto.
+// Mismo valor y razón que `HIGHLIGHT_DEBOUNCE_MS` (highlighter.ts): en streaming el texto cambia en cada delta,
+// el `useMemo` (memoizado por texto) falla siempre y se reparsearía el mensaje entero por delta (coste cuadrático
+// en el hilo de UI). Con la pausa la ráfaga se agrupa y solo se parsea el último texto.
 const STREAM_PARSE_DEBOUNCE_MS = 80;
 
 // Texto agrupado mientras dura el streaming. El primer valor NO espera (se pinta desde el primer
@@ -104,10 +102,9 @@ function BlockNode({ block }: { readonly block: MdBlock }): React.JSX.Element {
   }
 }
 
-// Desplegable con los elementos NATIVOS <details>/<summary>: accesibles sin JS propio.
 function DetailsNode({ block }: { readonly block: Extract<MdBlock, { type: 'details' }> }): React.JSX.Element {
   return (
-    <details open={block.open} className="rounded-[7px] border border-mg-border-subtle px-[10px] py-[6px]">
+    <details open={block.open} className="rounded-mg-ctl border border-mg-border-subtle px-[10px] py-[6px]">
       <summary className="cursor-pointer font-medium text-mg-text">
         <Inlines nodes={block.summary} />
       </summary>
@@ -120,35 +117,32 @@ function DetailsNode({ block }: { readonly block: Extract<MdBlock, { type: 'deta
   );
 }
 
-// Encabezados: tamaño decreciente por nivel. h1/h2 con separador inferior sutil.
 function HeadingNode({ level, children }: { readonly level: number; readonly children: readonly MdInline[] }): React.JSX.Element {
-  const size = HEADING_SIZE[level] ?? 'text-[13px]';
-  const rule = level <= 2 ? 'border-b border-mg-border-subtle pb-[3px]' : '';
+  const size = HEADING_SIZE[level] ?? 'text-ui-base';
   return (
-    <div data-md-heading="true" className={`font-semibold text-mg-text ${size} ${rule} mt-[2px] break-words`}>
+    <div data-md-heading="true" className={`font-semibold tracking-[-.015em] text-mg-text ${size} mt-[2px] break-words`}>
       <Inlines nodes={children} />
     </div>
   );
 }
 
 const HEADING_SIZE: Readonly<Record<number, string>> = {
-  1: 'text-[17px]',
-  2: 'text-[15px]',
-  3: 'text-[14px]',
-  4: 'text-[13px]',
-  5: 'text-[12.5px]',
-  6: 'text-[12px]',
+  1: 'text-ui-hero',
+  2: 'text-ui-display',
+  3: 'text-ui-title',
+  4: 'text-chat',
+  5: 'text-ui-base',
+  6: 'text-ui-base',
 };
 
-// Bloque de codigo: monoespaciado con scroll horizontal propio (no rompe el ancho del chat). El
-// resaltado (F4) es ASINCRONO (shiki carga su gramatica en diferido): hasta que llega se pinta el texto
-// plano, asi el primer pintado nunca espera al resaltador.
+// El resaltado es asíncrono (shiki carga su gramática en diferido): hasta que llega se pinta el texto plano, así
+// el primer pintado nunca espera al resaltador.
 function CodeBlock({ lang, text }: { readonly lang: string | null; readonly text: string }): React.JSX.Element {
   const lines = useHighlightedCode(text, lang);
   const t = useT();
   return (
-    <div className="group/code relative overflow-hidden rounded-[7px] border border-mg-border-subtle bg-mg-code">
-      {/* Con `lang` el boton va en la cabecera; sin ella, flotante en hover/foco (punto 8). */}
+    <div className="group/code relative overflow-hidden rounded-mg-card border border-mg-border bg-mg-code">
+      {/* Con `lang` el botón va en la cabecera; sin ella, flotante en hover o foco. */}
       {lang === null ? (
         <CopyButton
           text={text}
@@ -156,23 +150,21 @@ function CodeBlock({ lang, text }: { readonly lang: string | null; readonly text
           className="absolute right-[6px] top-[6px] bg-mg-code opacity-0 focus-visible:opacity-100 group-hover/code:opacity-100"
         />
       ) : (
-        <div className="flex items-center justify-between border-b border-mg-border-subtle px-[10px] py-[3px] font-mono text-[10px] text-mg-muted">
+        <div className="flex h-[32px] items-center justify-between border-b border-mg-border pl-[12px] pr-[6px] font-mono text-ui-sm text-mg-ter">
           <span>{lang}</span>
           <CopyButton text={text} label={t('chat.code.copy')} />
         </div>
       )}
-      <pre className="overflow-x-auto p-[10px] font-mono text-[11.5px] leading-[1.55] text-mg-body">
+      <pre className="overflow-x-auto p-[10px] font-mono text-ui-lg leading-[1.55] text-mg-body">
         <code>{lines === null ? text : <HighlightedLines lines={lines} />}</code>
       </pre>
     </div>
   );
 }
 
-// Pinta los tokens de shiki como <span> con color inline. NO se usa el HTML de shiki (`codeToHtml`)
-// a proposito: este componente nunca mete HTML crudo en el DOM (misma regla que el resto del render).
-// El fondo lo sigue dando el contenedor (bg-mg-code), no el tema de shiki.
-// Exportado para que lo reutilice el panel de Ficheros: antes tenia su propia copia de ~15 lineas que
-// ademas se dejaba el `fontStyle` (cursiva/negrita) por el camino.
+// Pinta los tokens de shiki como <span> con color inline. No se usa el HTML de shiki (`codeToHtml`) a propósito:
+// este componente nunca mete HTML crudo en el DOM. El fondo lo da el contenedor (bg-mg-code), no el tema de shiki.
+// Exportado para el panel de Ficheros.
 export function HighlightedLines({ lines }: { readonly lines: readonly ThemedToken[][] }): React.JSX.Element {
   return (
     <>
@@ -228,7 +220,6 @@ function ListNode({ block }: { readonly block: Extract<MdBlock, { type: 'list' }
   );
 }
 
-// Tabla GFM con scroll horizontal propio (tablas anchas no arrastran scroll global).
 function TableNode({ block }: { readonly block: Extract<MdBlock, { type: 'table' }> }): React.JSX.Element {
   const cells = useMemo(
     () => ({ header: block.header.map(inlinesToText), rows: block.rows.map((row) => row.map(inlinesToText)) }),
@@ -242,10 +233,10 @@ function TableNode({ block }: { readonly block: Extract<MdBlock, { type: 'table'
   );
 }
 
-// Dos botones pequeños encima de la tabla, a la derecha, visibles con el ratón encima o el foco dentro (#44).
+// Dos botones pequeños encima de la tabla, a la derecha, visibles con el ratón encima o el foco dentro.
 function TableCopyButtons({ header, rows }: { readonly header: readonly string[]; readonly rows: readonly (readonly string[])[] }): React.JSX.Element {
   const t = useT();
-  // En su propia franja, encima de la tabla: un control no puede tapar el contenido al que sirve (V7, Q04). Oculta no recibe el puntero.
+  // En su propia franja, encima de la tabla: un control no puede tapar el contenido al que sirve. Oculta no recibe el puntero.
   return (
     <div className="pointer-events-none flex justify-end gap-[2px] pb-[2px] opacity-0 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100">
       <TableCopyButton kind="markdown" label={t('chat.table.copyMarkdown')} text={() => tableToMarkdown(header, rows)} />
@@ -264,7 +255,7 @@ function TableCopyButton({ kind, label, text }: { readonly kind: 'markdown' | 't
       onClick={() => copy(text())}
       title={error ?? label}
       aria-label={error ?? label}
-      className={`flex cursor-pointer items-center gap-[4px] rounded-[5px] px-[5px] py-[2px] text-[10.5px] hover:bg-mg-hover ${tone}`}
+      className={`flex cursor-pointer items-center gap-[4px] rounded-[5px] px-[5px] py-[2px] text-ui-sm hover:bg-mg-hover ${tone}`}
     >
       <Icon name={copied ? 'check' : 'copy'} size={12} />
       <span>{label}</span>
@@ -274,8 +265,8 @@ function TableCopyButton({ kind, label, text }: { readonly kind: 'markdown' | 't
 
 function TableGrid({ block }: { readonly block: Extract<MdBlock, { type: 'table' }> }): React.JSX.Element {
   return (
-    <div className="overflow-x-auto rounded-[7px] border border-mg-border-subtle">
-      <table className="w-full border-collapse text-[11.5px]">
+    <div className="overflow-x-auto rounded-mg-card border border-mg-border">
+      <table className="w-full border-collapse text-ui-lg">
         <thead>
           <tr className="bg-mg-tool">
             {block.header.map((cell, i) => (
@@ -301,7 +292,6 @@ function TableGrid({ block }: { readonly block: Extract<MdBlock, { type: 'table'
   );
 }
 
-// --- Inline -------------------------------------------------------------------------------------
 
 function Inlines({ nodes }: { readonly nodes: readonly MdInline[] }): React.JSX.Element {
   return (
@@ -366,7 +356,7 @@ function InlineNode({ node }: { readonly node: MdInline }): React.JSX.Element {
         </del>
       );
     case 'code':
-      return <code className="rounded-[4px] bg-mg-sel px-[5px] py-px font-mono text-mg-sel-ink text-[11.5px] break-words">{node.text}</code>;
+      return <code className="rounded-[4px] bg-mg-sel px-[5px] py-px font-mono text-mg-sel-ink text-ui-lg break-words">{node.text}</code>;
     case 'link':
       return (
         <ChatLink href={node.href}>

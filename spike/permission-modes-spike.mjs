@@ -1,4 +1,4 @@
-// Spike: ¿de donde se leen los MODOS DE PERMISO de cada CLI? (respuesta 18 del usuario: los modos
+// Spike: ¿de donde se leen los MODOS DE PERMISO de cada CLI? (los modos
 // tienen que salir del CLI, no de una lista fija de Mage). Es la medicion en la que se apoya
 // `src/main/engine/permissionModes.ts`. Medido el 2026-10-01 contra claude 2.1.286, agy 1.2.14 y
 // codex-cli 0.144.4 (sin cuenta).
@@ -11,6 +11,8 @@
 //     se le da un mensaje SIN contenido, que el CLI rechaza sin turno.
 //   - codex: `permissionProfile/list` de `codex app-server` con un CODEX_HOME temporal.
 // No toca la configuracion real de nadie (directorios temporales que se borran).
+// La parte de codex lleva la guarda de `scripts/lib/codexNetGuard.mjs` (un intento de salida PARA la prueba con codigo 2);
+// las de claude y agy NO la llevan: no se ha medido si esos CLI salen a Internet con un valor invalido.
 //
 // Uso: node spike/permission-modes-spike.mjs
 
@@ -18,6 +20,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { codexBinary, codexOfflineArgs, startEgressGuard, startRefusingServer } from '../scripts/lib/codexNetGuard.mjs';
 
 const ORACLE = '__mage_probe__';
 const TIMEOUT_MS = 30_000;
@@ -70,7 +73,11 @@ function probeAgy() {
 
 async function probeCodex() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'mage-pm-codex-'));
-  const child = spawn('codex', ['app-server'], { env: scrubbedEnv({ CODEX_HOME: home }), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  const guard = await startEgressGuard();
+  guard.cleanOnTrip(home);
+  const sink = await startRefusingServer();
+  const child = spawn(codexBinary(), ['app-server', ...codexOfflineArgs({ openaiBaseUrl: sink.url })], { env: guard.env(scrubbedEnv({ CODEX_HOME: home })), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  guard.watch(child);
   const profiles = await new Promise((resolve) => {
     let buffer = '';
     const timer = setTimeout(() => resolve(null), TIMEOUT_MS);
@@ -94,12 +101,20 @@ async function probeCodex() {
     });
     child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { clientInfo: { name: 'mage-spike', version: '0' } } })}\n`);
   });
+  guard.unwatch(child);
   child.kill();
   await new Promise((resolve) => setTimeout(resolve, 1_000));
   fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
-  console.log(`codex:  ${profiles === null ? 'SIN LISTA' : profiles.map((p) => `${p.id}${p.allowed ? '' : ' (no permitido)'}`).join(', ')}`);
+  guard.close();
+  sink.close();
+  console.log(`codex:  ${profiles === null ? 'SIN LISTA' : profiles.map((p) => `${p.id}${p.allowed ? '' : ' (no permitido)'}`).join(', ')} (intentos de salida fuera de loopback: ${guard.attempts.length})`);
+  // Cada perfil entero: el nombre y la descripción que da Codex son los que enseña Mage.
+  if (profiles !== null) for (const profile of profiles) console.log(`        ${JSON.stringify(profile)}`);
 }
 
-probeClaude();
-probeAgy();
+// `--codex` mide solo Codex (el único que lleva la guarda de red).
+if (!process.argv.includes('--codex')) {
+  probeClaude();
+  probeAgy();
+}
 await probeCodex();

@@ -24,7 +24,7 @@ function claudeAccount(configDir: string): AccountInfo {
 function setup(vaultError: string | null = null): { service: ProviderAccountService; files: Map<string, string>; secrets: Map<string, string>; deps: ProviderAccountDeps } {
   const files = new Map<string, string>();
   const secrets = new Map<string, string>();
-  // Bóveda no usable (D1): todo lo que cifra o descifra lanza su mensaje; has/delete no lo necesitan.
+  // Bóveda no usable: todo lo que cifra o descifra lanza su mensaje; has/delete no lo necesitan.
   const requireUsable = (): void => {
     if (vaultError !== null) throw new Error(vaultError);
   };
@@ -108,7 +108,7 @@ describe('ProviderAccountService', () => {
     expect(() => setup().service.create(params)).toThrow(error);
   });
 
-  it.each(['claude', 'codex', 'agy'] as const)('create_%sPorApiConBovedaNoUsable_lanzaElMensajeD1SinCrearCarpetaNiEntrada', (providerId) => {
+  it.each(['claude', 'codex', 'agy'] as const)('create_%sPorApiConBovedaNoUsable_lanzaElMensajeDeLaBovedaSinCrearCarpetaNiEntrada', (providerId) => {
     const { service, files, deps } = setup('No se puede crear ni usar esta cuenta de API: el llavero seguro de Linux está bloqueado.');
     const createClaudeDir = vi.fn(deps.createClaudeDir);
     const strict = new ProviderAccountService({ ...deps, createClaudeDir });

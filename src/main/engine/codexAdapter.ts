@@ -1,17 +1,29 @@
 import type { ImageAttachment } from '@shared/ipc';
 import { ALLOWED_IMAGE_TYPES } from '@shared/attachments';
-import type { MageEvent, PermissionDecision } from '@shared/events';
+import type { MageEvent, PermissionDecision, PermissionRequest } from '@shared/events';
+import {
+  alwaysRuleMatches,
+  alwaysRuleVerdict,
+  commandRuleOf,
+  editFolderRuleOf,
+  EMPTY_ALWAYS_RULES,
+  isWithinFolder,
+  type AlwaysRequest,
+  type AlwaysRules,
+} from '@shared/alwaysRules';
 import { localized, UserFacingError } from '@shared/i18n/localizedText';
+import { RULE_PATH_PLATFORM, rulePathOf, type RealPathOf } from '../os/pathUtils';
 import { parseElicitationRequest, validateElicitationAnswer, type ElicitationAnswer, type ElicitationRequest } from '@shared/elicitation';
 import { parseCodexPermissionPreset } from '@shared/codexPermissions';
-import { resolveCodexBinary, type CodexSpawnCommand } from '../os/codexBinaryResolver';
+import { codexResolverDeps, resolveCodexBinary, type CodexSpawnCommand } from '../os/codexBinaryResolver';
 import { MAGE_MCP_CALLER_ENV } from '../host/mcpCallers';
 import { scrubAgentEnv } from '../os/agentEnv';
 import { codexShellExcludeArgs, codexUserShellExclude, toCodexOverrides } from '../config/mcpProviderTranslate';
 import { bridgeDocument, type BridgedFile } from '../instructions/instructionsBridge';
 import type { AuthModel, EngineRequest, LaunchParams, PermissionRef, ProviderAdapter, SpawnPlan, SteerEncoding } from './providerAdapter';
-import { describeRpcError, isRecord, redactEventSecrets } from './jsonRpc';
+import { describeRpcError, isRecord, MIN_MASKED_MCP_VALUE_LENGTH, redactEventSecrets } from './jsonRpc';
 import {
+  APPROVAL_METHODS,
   approvalRequest,
   approvalResult,
   modelsEvent,
@@ -25,7 +37,7 @@ import {
 
 // Adapter de Codex (CLI de OpenAI) sobre `codex app-server`: JSON-RPC 2.0 por stdio, una linea por
 // mensaje, proceso PERSISTENTE. Es el unico CLI que pide permiso por protocolo como Claude: las
-// peticiones `item/*/requestApproval` pasan por los dialogos de Mage (decision nº 2).
+// peticiones `item/*/requestApproval` pasan por los dialogos de Mage.
 //
 // Medido con cuenta ChatGPT contra codex-cli 0.160.0 (spike/codex-spike.mjs --verify --real):
 // deltas, items, uso, aprobaciones de comando/edicion, corte y resume tras reiniciar. El handshake
@@ -47,11 +59,17 @@ export interface CodexAdapterDeps {
   readonly spawnCommand?: (args: readonly string[]) => CodexSpawnCommand;
   // La cuenta de Codex cuyo CODEX_HOME es `accountDir`, o null (la sesion por defecto, `~/.codex`).
   readonly resolveAccount?: (accountDir: string) => CodexAccount | null;
-  // Puente de instrucciones (grupo H): los CLAUDE.md que codex no tiene como suyos, para el cwd y el
+  // Puente de instrucciones: los CLAUDE.md que codex no tiene como suyos, para el cwd y el
   // CODEX_HOME (null = el de por defecto). Lo lee main: el adapter no toca el disco.
   readonly resolveInstructions?: (cwd: string, codexHome: string | null) => readonly BridgedFile[];
   // El config.toml de la cuenta, para unir su `shell_environment_policy.exclude` al de Mage. Sin él, solo el de Mage.
   readonly codexConfig?: CodexConfigReader;
+  // Las reglas de «Siempre» de la cuenta (carpeta de la cuenta), leídas en cada petición de aprobación.
+  readonly alwaysRules?: (accountDir: string) => AlwaysRules;
+  // «Siempre»: main guarda la regla en esa cuenta y avisa a las ventanas. false = no se pudo guardar.
+  readonly rememberAlways?: (accountDir: string, rule: string) => boolean;
+  // Enlaces resueltos de las rutas de una edición y de la carpeta de trabajo. Sin él (tests), la ruta tal cual.
+  readonly realPathOf?: RealPathOf;
 }
 
 export interface CodexConfigReader {
@@ -69,12 +87,31 @@ const UNREADABLE_USER_EXCLUDE = 'No se entiende el shell_environment_policy.excl
 // Asi la clave de una cuenta de API va por el entorno y nunca a su `auth.json`. La variable lleva KEY en
 // el nombre: la politica de entorno por defecto de codex no la pasa a los comandos (sin verificar).
 export const CODEX_API_KEY_ENV = 'MAGE_CODEX_API_KEY';
+const CODEX_API_PROVIDER = 'mage-openai';
+// Sin `spawnCommand` ni `resolveBinary` (solo tests) no hay `app.isPackaged` que mirar: el Codex instalado, nunca MAGE_CODEX_BIN.
+const resolveInstalledCodex = (): string => resolveCodexBinary(codexResolverDeps(true));
+// El que usa Codex sin `model_provider` en su configuración (medido: sus hilos lo declaran así).
+const CODEX_DEFAULT_PROVIDER = 'openai';
 const API_PROVIDER_ARGS: readonly string[] = [
   '-c',
-  `model_providers.mage-openai={name="OpenAI",base_url="https://api.openai.com/v1",env_key="${CODEX_API_KEY_ENV}",wire_api="responses"}`,
+  `model_providers.${CODEX_API_PROVIDER}={name="OpenAI",base_url="https://api.openai.com/v1",env_key="${CODEX_API_KEY_ENV}",wire_api="responses"}`,
   '-c',
-  'model_provider="mage-openai"',
+  `model_provider="${CODEX_API_PROVIDER}"`,
 ];
+
+// Proveedor con el que Mage lanza la cuenta y el que la migración declara en lo que escribe para ella: Codex reanuda
+// con el del hilo, no con el configurado (ver docs/arquitectura/conversaciones.md#invariantes-y-trampas). La
+// suscripción no lleva proveedor de Mage: si su config.toml declara otro, el resume lo detecta y no sigue.
+export function codexModelProviderFor(account: CodexAccount | null): string {
+  return account === null || account.apiKey === null ? CODEX_DEFAULT_PROVIDER : CODEX_API_PROVIDER;
+}
+
+// El `model_provider` efectivo de la cuenta según `config/read`; sin él, el de Codex por defecto.
+function configuredProvider(result: unknown): string {
+  const config = isRecord(result) && isRecord(result.config) ? result.config : null;
+  const provider = config?.model_provider;
+  return typeof provider === 'string' && provider.length > 0 ? provider : CODEX_DEFAULT_PROVIDER;
+}
 
 // Puente de instrucciones, MEDIDO sin cuenta contra un servidor Responses falso (codex-cli 0.144.4,
 // `spike/codex-spike.mjs --instructions`):
@@ -82,13 +119,8 @@ const API_PROVIDER_ARGS: readonly string[] = [
 //     («# AGENTS.md instructions for <cwd>») y solo en la carpeta que no tenga AGENTS.md;
 //   - el GLOBAL va en `developerInstructions` de `thread/start` (un mensaje developer). En
 //     `thread/resume` el hilo conserva las suyas y las nuevas se ignoran, asi que solo se mandan al empezar.
-// ponytail: el `-c` pisa un `project_doc_fallback_filenames` que el usuario tenga en su config.toml; solo
-// se pasa cuando hay puente. Si molesta, leer su valor y sumarle CLAUDE.md.
+// El `-c` pisa un `project_doc_fallback_filenames` que el usuario tenga en su config.toml, por eso solo se pasa cuando hay puente.
 const PROJECT_FALLBACK_ARGS: readonly string[] = ['-c', 'project_doc_fallback_filenames=["CLAUDE.md"]'];
-
-// Longitud mínima de un valor de `mcp.env` para enmascararlo. Uno más corto («1», «a») no es una credencial y
-// enmascararlo rompe ids y textos: parte cada UUID que contenga ese carácter.
-const MIN_ENV_SECRET_LENGTH = 8;
 
 const CLIENT_INFO = { name: 'mage', title: 'Mage', version: '0.1.2' } as const;
 // `on-request`: el modelo pide aprobacion cuando sale del sandbox (medido: en una carpeta sin confianza
@@ -99,18 +131,41 @@ const JSONRPC_METHOD_NOT_FOUND = -32601;
 const JSONRPC_INVALID_REQUEST = -32600;
 const STALE_STEER_MESSAGES: readonly string[] = ['no active turn to steer', 'expected active turn id'];
 // Ids de las peticiones propias de Mage, para reconocer su respuesta.
-type OwnRequest = 'initialize' | 'thread' | 'turn' | 'models' | 'rateLimits' | 'steer' | 'engine' | 'other';
+type OwnRequest = 'initialize' | 'config' | 'threadMeta' | 'thread' | 'turn' | 'models' | 'rateLimits' | 'steer' | 'engine' | 'other';
 
 interface PendingApproval {
   readonly rawId: unknown;
   readonly method: string;
   readonly params: unknown;
+  readonly rule: string | null; // la regla que guardaría «Siempre»; null = la petición no lo ofrece
+}
+
+const SAME_PATH: RealPathOf = (path) => path;
+// Lo que lee el modelo cuando una regla denegada de Mage rechaza la petición sin preguntar.
+const RULE_DENIED = 'Denegado por una regla de Mage';
+
+// Un comando que una regla de línea exacta puede contestar: `kind` ausente o `command` (no escribir en una terminal ya
+// abierta) y sin contexto de red (eso es dar acceso a la red, no ejecutar la línea).
+function commandAlwaysRequest(params: Record<string, unknown>): AlwaysRequest | null {
+  const kind = params.kind ?? 'command';
+  const network = params.networkApprovalContext;
+  if (kind !== 'command' || (network !== undefined && network !== null) || typeof params.command !== 'string') return null;
+  return { kind: 'command', command: params.command };
+}
+
+// Las rutas de los cambios de un `fileChange` (`changes[].path` y el destino de un movimiento, `kind.move_path`).
+function changedPaths(changes: unknown): string[] {
+  if (!Array.isArray(changes)) return [];
+  return changes.flatMap((change: unknown) => {
+    if (!isRecord(change) || typeof change.path !== 'string') return [];
+    const moved = isRecord(change.kind) && typeof change.kind.move_path === 'string' ? [change.kind.move_path] : [];
+    return [change.path, ...moved];
+  });
 }
 
 // Las claves de `mcp.env` que el entorno heredado no tiene ya (sin distinguir mayúsculas, como `exclude`). Una que el
 // usuario ya tiene (`PATH`, `SYSTEMROOT`, `HOME`…) la vería el shell igualmente sin Mage, y quitarla lo rompe.
-// ponytail: si un MCP declara con un valor secreto una variable que ya existe en el entorno del usuario, el shell ve
-// el valor del MCP (como antes de excluir nada). Si molesta, una lista propia de variables de uso general.
+// Si un MCP declara con un valor secreto una variable que ya existe en el entorno del usuario, el shell ve el valor del MCP.
 function newEnvNames(mcpEnv: Readonly<Record<string, string>>, inherited: NodeJS.ProcessEnv): string[] {
   const present = new Set(Object.keys(inherited).filter((name) => inherited[name] !== undefined).map((name) => name.toUpperCase()));
   return Object.keys(mcpEnv).filter((name) => !present.has(name.toUpperCase()));
@@ -127,6 +182,8 @@ export class CodexAdapter implements ProviderAdapter {
   private readonly elicitations = new Map<string, { readonly rawId: unknown; readonly request: ElicitationRequest }>();
   private readonly fileChanges = new Map<string, readonly unknown[]>();
   private threadId: string | null = null;
+  // Con un `thread/resume` en curso, el proveedor configurado de la cuenta que debe traer su respuesta.
+  private resumeProvider: string | null = null;
   private turnId: string | null = null;
   // `turn/start` mandado y sin respuesta todavia: un directo espera a tener el id del turno.
   private turnStarting = false;
@@ -144,6 +201,11 @@ export class CodexAdapter implements ProviderAdapter {
   private apiKey: string | null = null;
   private secrets: readonly string[] = [];
   private developerInstructions: string | null = null;
+  // De la pestaña (sobreviven al relanzado). «Siempre» que no se pudo guardar: regla -> si estaba en los permitidos
+  // guardados al fallar; vale aquí hasta que eso cambie, y desde ahí mandan los guardados.
+  private readonly unsavedAlways = new Map<string, boolean>();
+  // Avisos que nacen al contestar una tarjeta (un `encode*` no emite eventos): salen con lo siguiente que llegue de Codex.
+  private pendingNotices: MageEvent[] = [];
 
   constructor(private readonly deps: CodexAdapterDeps = {}) {}
 
@@ -155,7 +217,7 @@ export class CodexAdapter implements ProviderAdapter {
     const mcp = toCodexOverrides(params.shared?.mcpServers ?? []);
     const caller = params.shared?.mageCaller;
     // La clave de API y la credencial se enmascaran siempre; de `mcp.env` solo los valores largos.
-    const envSecrets = Object.values(mcp.env).filter((value) => value.length >= MIN_ENV_SECRET_LENGTH);
+    const envSecrets = Object.values(mcp.env).filter((value) => value.length >= MIN_MASKED_MCP_VALUE_LENGTH);
     this.secrets = [...new Set([this.apiKey ?? '', caller?.credential ?? '', ...envSecrets].filter((value) => value.length > 0))];
     const bridged = this.deps.resolveInstructions?.(params.cwd, account?.home ?? null) ?? [];
     const userFiles = bridged.filter((file) => file.scope === 'user');
@@ -181,7 +243,7 @@ export class CodexAdapter implements ProviderAdapter {
     };
     // 0.160.0 rechaza thread/start.permissions sin esta capacidad: perfiles y MCP son experimentales.
     this.request('initialize', { clientInfo: CLIENT_INFO, capabilities: { experimentalApi: true } }, 'initialize');
-    const launch = this.deps.spawnCommand?.(args) ?? { command: (this.deps.resolveBinary ?? resolveCodexBinary)(), args, env: {} };
+    const launch = this.deps.spawnCommand?.(args) ?? { command: (this.deps.resolveBinary ?? resolveInstalledCodex)(), args, env: {} };
     return { command: launch.command, args: launch.args, env: { ...env, ...launch.env } };
   }
 
@@ -223,6 +285,7 @@ export class CodexAdapter implements ProviderAdapter {
     this.elicitations.clear();
     this.fileChanges.clear();
     this.threadId = null;
+    this.resumeProvider = null;
     this.turnId = null;
     this.turnStarting = false;
     this.heldSteers = [];
@@ -248,8 +311,8 @@ export class CodexAdapter implements ProviderAdapter {
     return null;
   }
 
-  // Directo (F4.1): `turn/steer` contra el turno en marcha. Con `turn/start` aun sin respuesta, espera al
-  // id del turno; sin turno, no hay a donde entrar y lo decide quien lo pidio (T3: va como mensaje normal).
+  // Directo: `turn/steer` contra el turno en marcha. Con `turn/start` aun sin respuesta, espera al id del turno; sin
+  // turno no hay a donde entrar y quien lo pidio lo manda como mensaje normal.
   encodeSteer(messageId: string, text: string, attachments: readonly ImageAttachment[] = []): SteerEncoding {
     const input = buildInput(text, attachments);
     if (this.threadId !== null && this.turnId !== null) {
@@ -261,11 +324,16 @@ export class CodexAdapter implements ProviderAdapter {
     return { kind: 'write', payload: null };
   }
 
+  // «Siempre» contesta `accept` y guarda la regla de la cuenta (no vale también como «esta sesión»: borrarla en Ajustes la
+  // revoca en el acto). Antes de borrar: un «siempre» rechazado no pierde la petición.
   encodePermissionResponse(ref: PermissionRef, decision: PermissionDecision): unknown {
     const pending = this.approvals.get(ref.requestId);
     if (pending === undefined) throw new UserFacingError(localized('errors.engine.codexApprovalUnknown', { requestId: ref.requestId }));
-    const result = approvalResult(pending.method, pending.params, decision); // antes de borrar: un «siempre» rechazado no pierde la petición
+    const always = decision.behavior === 'allow' && decision.scope === 'always';
+    if (always && pending.rule === null) throw new Error(`La petición de Codex ${ref.requestId} no ofrece «siempre» (${pending.method})`);
+    const result = approvalResult(pending.method, pending.params, decision);
     this.approvals.delete(ref.requestId);
+    if (always && pending.rule !== null) this.rememberAlways(pending.rule);
     return { jsonrpc: '2.0', id: pending.rawId, result };
   }
 
@@ -283,7 +351,7 @@ export class CodexAdapter implements ProviderAdapter {
     return this.requestMessage('turn/interrupt', { threadId: this.threadId, turnId: this.turnId }, 'other');
   }
 
-  // Peticiones de rewind/fork (F4.4/F4.5) sobre el hilo abierto. Devuelve el mensaje JSON-RPC (como `encodeInterrupt`).
+  // Peticiones de rewind y fork sobre el hilo abierto. Devuelve el mensaje JSON-RPC (como `encodeInterrupt`).
   encodeEngineRequest(requestId: string, request: EngineRequest): unknown {
     if (this.threadId === null) throw new Error(`Peticion al motor de codex sin hilo: requestId=${JSON.stringify(requestId)}`);
     const { method, params } = this.engineCall(this.threadId, request);
@@ -336,7 +404,9 @@ export class CodexAdapter implements ProviderAdapter {
 
   normalize(raw: unknown): MageEvent[] {
     if (!isRecord(raw)) return [];
-    const events = this.dispatch(raw);
+    const notices = this.pendingNotices;
+    this.pendingNotices = [];
+    const events = [...notices, ...this.dispatch(raw)];
     return this.secrets.length === 0 ? events : events.map((event) => redactEventSecrets(event, this.secrets));
   }
 
@@ -387,6 +457,10 @@ export class CodexAdapter implements ProviderAdapter {
     switch (kind) {
       case 'initialize':
         return this.afterInitialize();
+      case 'config':
+        return this.afterConfig(raw.result);
+      case 'threadMeta':
+        return this.afterThreadMeta(raw.result);
       case 'thread':
         return this.afterThread(raw.result);
       case 'models':
@@ -416,16 +490,51 @@ export class CodexAdapter implements ProviderAdapter {
   private afterInitialize(): MageEvent[] {
     const params = this.requireParams();
     this.outgoing.push({ jsonrpc: '2.0', method: 'initialized' });
-    const common = { cwd: params.cwd, ...this.modelField(), approvalPolicy: this.approvalPolicy(), ...this.permissionsField() };
     const resume = params.conversationId !== undefined && params.conversationId.length > 0;
-    if (resume) this.request('thread/resume', { ...common, threadId: params.conversationId }, 'thread');
-    else this.request('thread/start', { ...common, ...this.instructionsField() }, 'thread');
+    // Codex reanuda con el proveedor del hilo, no con el configurado, y nada más reanudar ya se conecta a él: antes de
+    // `thread/resume` se comparan el configurado (`config/read`) y el del hilo (`thread/read`, sin reanudarlo).
+    if (resume) this.request('config/read', { cwd: params.cwd }, 'config');
+    else this.request('thread/start', { ...this.threadCommon(), ...this.instructionsField() }, 'thread');
     this.request('model/list', {}, 'models');
     this.request('account/rateLimits/read', undefined, 'rateLimits');
     return [];
   }
 
+  private afterConfig(result: unknown): MageEvent[] {
+    this.resumeProvider = configuredProvider(result);
+    this.request('thread/read', { threadId: this.requireParams().conversationId, includeTurns: false }, 'threadMeta');
+    return [];
+  }
+
+  private afterThreadMeta(result: unknown): MageEvent[] {
+    const thread = isRecord(result) && isRecord(result.thread) ? result.thread : null;
+    const mismatch = this.providerMismatch(thread?.modelProvider);
+    if (mismatch !== null) {
+      this.resumeProvider = null;
+      return [mismatch];
+    }
+    this.request('thread/resume', { ...this.threadCommon(), threadId: this.requireParams().conversationId }, 'thread');
+    return [];
+  }
+
+  private threadCommon(): Record<string, unknown> {
+    return { cwd: this.requireParams().cwd, ...this.modelField(), approvalPolicy: this.approvalPolicy(), ...this.permissionsField() };
+  }
+
+  // El aviso si el proveedor del hilo no es el configurado de la cuenta; null si coinciden o no hay resume en curso.
+  // Un hilo así se queda sin `threadId`: no sale ni lo que esperaba en cola ni lo que llegue después.
+  private providerMismatch(threadProvider: unknown): MageEvent | null {
+    const expected = this.resumeProvider;
+    if (expected === null || threadProvider === expected) return null;
+    const thread = typeof threadProvider === 'string' ? threadProvider : '?';
+    return { kind: 'error', localized: localized('events.codex.resumeProviderMismatch', { thread, account: expected }) };
+  }
+
   private afterThread(result: unknown): MageEvent[] {
+    // Lo comprobado con `thread/read` se vuelve a mirar en la respuesta del resume: es la que dice con cuál sigue.
+    const mismatch = this.providerMismatch(isRecord(result) ? result.modelProvider : undefined);
+    this.resumeProvider = null;
+    if (mismatch !== null) return [mismatch];
     const thread = isRecord(result) && isRecord(result.thread) ? result.thread : null;
     if (thread === null || typeof thread.id !== 'string') return [{ kind: 'error', localized: localized('events.codex.threadWithoutId') }];
     this.threadId = thread.id;
@@ -460,14 +569,91 @@ export class CodexAdapter implements ProviderAdapter {
     const requestId = `codex-${String(rawId)}`;
     const changes = isRecord(params) && typeof params.itemId === 'string' ? this.fileChanges.get(params.itemId) : undefined;
     const enriched = changes !== undefined && isRecord(params) ? { ...params, changes } : params;
-    const request = approvalRequest(requestId, method, enriched);
-    if (request === null) {
+    const translated = approvalRequest(requestId, method, enriched);
+    if (translated === null) {
       // Una peticion que Mage no implementa se contesta con error: sin respuesta, codex esperaria.
       this.outgoing.push({ jsonrpc: '2.0', id: rawId, error: { code: JSONRPC_METHOD_NOT_FOUND, message: `Mage no implementa ${method}` } });
       return [];
     }
-    this.approvals.set(requestId, { rawId, method, params });
+    const always = this.alwaysRequestOf(method, enriched);
+    const request = this.withAlways(translated, always, enriched);
+    const answered = always === null ? null : this.answeredByRules(always, request.rule ?? null);
+    if (answered !== null) {
+      this.outgoing.push({ jsonrpc: '2.0', id: rawId, result: approvalResult(method, params, answered) });
+      return [];
+    }
+    this.approvals.set(requestId, { rawId, method, params, rule: request.allowScopes?.includes('always') === true ? (request.rule ?? null) : null });
     return [{ kind: 'permission_request', request }];
+  }
+
+  // --- «Siempre», aplicado por Mage (Codex no lo tiene: ver codexProtocol.approvalResult) ---------
+
+  // La petición en la forma del modelo de reglas (alwaysRules.ts), o null si ninguna regla la puede contestar: ampliar
+  // permisos, un comando que lleva acceso a red o escribe en una terminal abierta (no es solo ejecutar esa línea), o una
+  // pestaña sin lanzar. Una edición son TODAS sus rutas (las de cada cambio, el destino de un movimiento y el `grantRoot`),
+  // resueltas; si alguna no se puede resolver, o Codex no dio los cambios, ninguna: no casa ninguna regla de carpeta.
+  private alwaysRequestOf(method: string, params: unknown): AlwaysRequest | null {
+    if (this.params === null || !isRecord(params)) return null;
+    if (method === APPROVAL_METHODS.command) return commandAlwaysRequest(params);
+    if (method !== APPROVAL_METHODS.fileChange) return null;
+    const raw = [...changedPaths(params.changes), ...(typeof params.grantRoot === 'string' ? [params.grantRoot] : [])];
+    const cwd = this.params.cwd;
+    const resolved = raw.map((path) => rulePathOf(path, cwd, this.realPathOf()));
+    const paths = resolved.every((path): path is string => path !== null) && changedPaths(params.changes).length > 0 ? resolved : [];
+    return { kind: 'edit', paths };
+  }
+
+  // Ofrece «Siempre» si la regla que guardaría casa con esta misma petición: la línea exacta de un comando, o la carpeta de
+  // una edición (el `grantRoot` si está dentro de la carpeta de trabajo; si no, la carpeta de trabajo).
+  private withAlways(request: PermissionRequest, always: AlwaysRequest | null, params: unknown): PermissionRequest {
+    const rule = always === null ? null : this.ruleFor(always, params);
+    if (always === null || rule === null || !alwaysRuleMatches(rule, always, RULE_PATH_PLATFORM)) return request;
+    return { ...request, allowScopes: [...(request.allowScopes ?? []), 'always'], rule };
+  }
+
+  private ruleFor(always: AlwaysRequest, params: unknown): string | null {
+    if (always.kind === 'command') return commandRuleOf(always.command);
+    const cwd = this.params === null ? null : this.realPathOf()(this.params.cwd);
+    if (cwd === null) return null;
+    const grantRoot = isRecord(params) && typeof params.grantRoot === 'string' ? rulePathOf(params.grantRoot, cwd, this.realPathOf()) : null;
+    return editFolderRuleOf(grantRoot !== null && isWithinFolder(cwd, grantRoot, RULE_PATH_PLATFORM) ? grantRoot : cwd);
+  }
+
+  // La decisión sin tarjeta, o null si hay que preguntar. Las reglas de la cuenta se leen en cada petición: lo guardado o
+  // borrado en Ajustes vale ya, también en esta pestaña. Cualquier denegada gana.
+  private answeredByRules(always: AlwaysRequest, offeredRule: string | null): PermissionDecision | null {
+    const rules = this.savedRules();
+    const verdict = alwaysRuleVerdict(rules, always, RULE_PATH_PLATFORM);
+    const unsaved = this.allowedUnsaved(offeredRule, rules);
+    if (verdict === 'deny') return { behavior: 'deny', message: RULE_DENIED };
+    return verdict === 'allow' || unsaved ? { behavior: 'allow' } : null;
+  }
+
+  private savedRules(): AlwaysRules {
+    return this.params === null ? EMPTY_ALWAYS_RULES : (this.deps.alwaysRules?.(this.params.accountDir) ?? EMPTY_ALWAYS_RULES);
+  }
+
+  // Un «Siempre» que no se pudo guardar vale en esta pestaña mientras su regla siga como estaba en los guardados al fallar.
+  private allowedUnsaved(rule: string | null, rules: AlwaysRules): boolean {
+    const wasAllowed = rule === null ? undefined : this.unsavedAlways.get(rule);
+    if (rule === null || wasAllowed === undefined) return false;
+    if (rules.allow.includes(rule) === wasAllowed) return true;
+    this.unsavedAlways.delete(rule);
+    return false;
+  }
+
+  private rememberAlways(rule: string): void {
+    const account = this.requireParams().accountDir;
+    if (this.deps.rememberAlways?.(account, rule) === true) {
+      this.unsavedAlways.delete(rule);
+      return;
+    }
+    this.unsavedAlways.set(rule, this.savedRules().allow.includes(rule));
+    this.pendingNotices.push({ kind: 'notice', localized: localized('events.codex.alwaysNotSaved', { rule }) });
+  }
+
+  private realPathOf(): RealPathOf {
+    return this.deps.realPathOf ?? SAME_PATH;
   }
 
   // Codex resolvio la peticion por su cuenta (turno interrumpido): la tarjeta sobra.
@@ -480,7 +666,7 @@ export class CodexAdapter implements ProviderAdapter {
 
   // --- Envio --------------------------------------------------------------------------------------
 
-  // `messageId` (F4.4): se manda como `clientUserMessageId` para que el item de usuario lo lleve de vuelta.
+  // `messageId` se manda como `clientUserMessageId` para que el item de usuario lo lleve de vuelta.
   private startTurn(input: readonly unknown[], messageId?: string): void {
     if (this.threadId === null) throw new Error('turn/start sin hilo de codex');
     this.turnStarting = true;
@@ -564,7 +750,7 @@ export class CodexAdapter implements ProviderAdapter {
 function buildInput(text: string, attachments: readonly ImageAttachment[]): unknown[] {
   const input: unknown[] = [{ type: 'text', text, text_elements: [] }];
   for (const attachment of attachments) {
-    // Contrato (Q05): Codex solo recibe imagenes; la resolucion de menciones nunca le manda un PDF.
+    // Codex solo recibe imagenes; la resolucion de menciones nunca le manda un PDF.
     if (!ALLOWED_IMAGE_TYPES.has(attachment.mediaType)) throw new Error(`Codex solo admite imagenes como adjunto, llego ${JSON.stringify(attachment.mediaType)}`);
     input.push({ type: 'image', url: `data:${attachment.mediaType};base64,${attachment.data}` });
   }

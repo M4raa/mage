@@ -3,34 +3,31 @@ import type { KeybindingOverride } from '@shared/settings';
 import { useT } from '../../../i18n/uiLanguage';
 import { KEYBINDING_ACTIONS, type KeybindingAction } from '../../keybindings/actionCatalog';
 import { findConflict } from '../../keybindings/conflicts';
-import { comboFromEvent, displayKeyCombo, formatKeyCombo, parseKeyCombo } from '../../keybindings/keyParser';
+import { comboFromEvent, displayKeyCombo, displayKeyText, formatKeyCombo, parseKeyCombo } from '../../keybindings/keyParser';
 import { isMacPlatform } from '../../keybindings/platform';
 import { useWorkbenchStore } from '../../workbenchStore';
-import { countChanged, effectiveKeysOf, filterKeybindings, isChanged, type KeybindingFilter } from './keybindingsModel';
+import { conflictNoteValues, countChanged, effectiveKeysOf, filterKeybindings, isChanged, resetConflictOf, type KeybindingFilter, type KeyConflict } from './keybindingsModel';
 import { BUTTON_CLASS, GHOST_BUTTON_CLASS, Note, PRIMARY_BUTTON_CLASS, SettingsGroup, SettingsPage } from './SettingsKit';
 
 type SetOverride = (actionId: string, keys: string | null) => void;
+type ResetOverride = (actionId: string) => void;
 
 const SEARCH_CLASS =
-  'min-w-0 flex-1 rounded-[7px] border border-mg-border-ctrl bg-mg-window px-[9px] py-[7px] text-[11.5px] text-mg-body outline-none placeholder:text-mg-muted';
+  'min-w-0 flex-1 rounded-mg-ctl border border-mg-border-ctrl bg-mg-window px-[9px] py-[7px] text-ui-lg text-mg-body outline-none placeholder:text-mg-muted';
 const ROW_CLASS = 'flex items-center gap-[10px] border-b border-mg-border-subtle py-[8px]';
-const KEYS_CLASS = 'shrink-0 rounded-[6px] border border-dashed border-transparent px-[6px] py-[3px] hover:border-mg-border-emph';
-const KEYS_CHIP_CLASS = 'rounded-[5px] border border-mg-border-emph bg-mg-panel px-[7px] py-[2px] font-mono text-[10.5px] text-mg-body2';
-const CAPTURING_CLASS = 'shrink-0 rounded-[6px] border border-mg-focus bg-mg-sel px-[10px] py-[3px] text-[10.5px] text-mg-sel-ink outline-none';
+const KEYS_CLASS = 'shrink-0 rounded-mg-ctl border border-dashed border-transparent px-[6px] py-[3px] hover:border-mg-border-emph';
+const KEYS_CHIP_CLASS = 'rounded-[5px] border border-mg-border-emph bg-mg-panel px-[7px] py-[2px] font-mono text-ui-sm text-mg-body2';
+const CAPTURING_CLASS = 'shrink-0 rounded-mg-ctl border border-mg-focus bg-mg-sel px-[10px] py-[3px] text-ui-sm text-mg-sel-ink outline-none';
 
-// Los atajos del catálogo agrupados por categoría, con buscador (por acción o por tecla), «Solo los cambiados» y la
-// captura de la combinación pulsándola. Se aplican al momento: no hay Guardar.
 export function KeybindingsSection(): React.JSX.Element {
   const t = useT();
   const overrides = useWorkbenchStore((s) => s.settings.keybindingOverrides);
   const setOverride = useWorkbenchStore((s) => s.setKeybindingOverride);
+  const resetOverride = useWorkbenchStore((s) => s.resetKeybinding);
   const resetAll = useWorkbenchStore((s) => s.resetAllKeybindings);
   const [filter, setFilter] = useState<KeybindingFilter>({ query: '', onlyChanged: false });
   const isMac = isMacPlatform();
-  const display = (keys: string): string => {
-    const parsed = parseKeyCombo(keys);
-    return parsed === null ? keys : displayKeyCombo(parsed, isMac);
-  };
+  const display = (keys: string): string => displayKeyText(keys, isMac);
   const visible = filterKeybindings(KEYBINDING_ACTIONS, overrides, filter, display);
   // Set conserva el orden de PRIMERA aparición: agrupa sin reordenar las categorías.
   const categories = Array.from(new Set(visible.map((a) => a.category)));
@@ -41,13 +38,13 @@ export function KeybindingsSection(): React.JSX.Element {
     <SettingsPage>
       <KeybindingsHead filter={filter} onFilter={setFilter} changed={changed} canResetAll={changed > 0 || orphans.length > 0} onResetAll={resetAll} />
       {orphans.length > 0 && <OrphansNote orphans={orphans} />}
-      {visible.length === 0 && <div className="text-[11.5px] text-mg-muted">{t(emptyKey(filter))}</div>}
+      {visible.length === 0 && <div className="text-ui-lg text-mg-muted">{t(emptyKey(filter))}</div>}
       {categories.map((category) => (
         <SettingsGroup key={category} title={category}>
           {visible
             .filter((a) => a.category === category)
             .map((action) => (
-              <KeybindingRow key={action.id} action={action} overrides={overrides} isMac={isMac} onSetOverride={setOverride} />
+              <KeybindingRow key={action.id} action={action} overrides={overrides} isMac={isMac} onSetOverride={setOverride} onResetOverride={resetOverride} />
             ))}
         </SettingsGroup>
       ))}
@@ -67,7 +64,6 @@ interface HeadProps {
   readonly onResetAll: () => void;
 }
 
-// Buscador (por acción o por tecla), «Solo los cambiados» con su recuento y «Restablecer todo» cuando hay algo que restablecer.
 function KeybindingsHead({ filter, onFilter, changed, canResetAll, onResetAll }: HeadProps): React.JSX.Element {
   const t = useT();
   return (
@@ -79,7 +75,7 @@ function KeybindingsHead({ filter, onFilter, changed, canResetAll, onResetAll }:
         aria-label={t('settings.keybindings.searchAria')}
         className={SEARCH_CLASS}
       />
-      <label data-setting-label="settings.keybindings.onlyChanged" className="flex shrink-0 items-center gap-[6px] text-[11.5px] text-mg-body2">
+      <label data-setting-label="settings.keybindings.onlyChanged" className="flex shrink-0 items-center gap-[6px] text-ui-lg text-mg-body2">
         <input type="checkbox" checked={filter.onlyChanged} onChange={(e) => onFilter({ ...filter, onlyChanged: e.target.checked })} className="accent-mg-fill" />
         {t('settings.keybindings.onlyChanged')}
         <span className="font-mono text-mg-ter">{changed}</span>
@@ -104,29 +100,43 @@ interface RowProps {
   readonly overrides: readonly KeybindingOverride[];
   readonly isMac: boolean;
   readonly onSetOverride: SetOverride;
+  readonly onResetOverride: ResetOverride;
 }
 
 interface KeyCapture {
   readonly capturing: boolean;
-  readonly conflict: { readonly keys: string; readonly otherActionId: string } | null;
+  readonly conflict: KeyConflict | null;
   readonly start: () => void;
   readonly cancel: () => void;
   readonly onKeyDown: (e: React.KeyboardEvent<HTMLButtonElement>) => void;
   readonly unlinkAndUse: () => void;
+  readonly reset: () => void;
 }
 
 // Captura de la combinación de una acción: el botón de la combinación escucha la siguiente pulsación. Si choca con otra
-// acción del mismo ámbito no se pisa en silencio: se ofrece quitársela a la otra.
-function useKeyCapture({ action, overrides, isMac, onSetOverride }: RowProps): KeyCapture {
+// acción del mismo ámbito no se pisa en silencio: se ofrece quitársela a la otra, que se queda SIN combinación (volver
+// a la suya de serie podría dejar dos acciones en la misma tecla). «Restablecer» pasa por el mismo aviso.
+function useKeyCapture({ action, overrides, isMac, onSetOverride, onResetOverride }: RowProps): KeyCapture {
   const [capturing, setCapturing] = useState(false);
   const [conflict, setConflict] = useState<KeyCapture['conflict']>(null);
   const cancel = (): void => {
     setConflict(null);
     setCapturing(false);
   };
+  // La de serie no se guarda como override: capturarla y restablecer dejan el mismo estado.
   const commit = (keys: string): void => {
-    onSetOverride(action.id, keys);
+    if (keys === action.defaultKeys) onResetOverride(action.id);
+    else onSetOverride(action.id, keys);
     cancel();
+  };
+  const reset = (): void => {
+    const otherActionId = resetConflictOf(action, overrides);
+    if (otherActionId === null || action.defaultKeys === null) {
+      onResetOverride(action.id);
+      return cancel();
+    }
+    setConflict({ keys: action.defaultKeys, otherActionId });
+    setCapturing(false);
   };
   const onKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>): void => {
     e.preventDefault();
@@ -144,12 +154,11 @@ function useKeyCapture({ action, overrides, isMac, onSetOverride }: RowProps): K
     onSetOverride(conflict.otherActionId, null);
     commit(conflict.keys);
   };
-  return { capturing, conflict, start: () => setCapturing(true), cancel, onKeyDown, unlinkAndUse };
+  return { capturing, conflict, start: () => setCapturing(true), cancel, onKeyDown, unlinkAndUse, reset };
 }
 
-// Una acción: su nombre, la marca de «cambiado» con Restablecer y la combinación, que se pulsa para cambiarla.
 function KeybindingRow(props: RowProps): React.JSX.Element {
-  const { action, overrides, isMac, onSetOverride } = props;
+  const { action, overrides, isMac } = props;
   const t = useT();
   const capture = useKeyCapture(props);
   const keysRef = useRef<HTMLButtonElement>(null);
@@ -162,8 +171,8 @@ function KeybindingRow(props: RowProps): React.JSX.Element {
   return (
     <>
       <div className={ROW_CLASS}>
-        <span className="min-w-0 flex-1 truncate text-[11.5px] text-mg-body">{action.label}</span>
-        {isChanged(action, overrides) && <ChangedControls onReset={() => onSetOverride(action.id, null)} />}
+        <span className="min-w-0 flex-1 truncate text-ui-lg text-mg-body">{action.label}</span>
+        {isChanged(action, overrides) && <ChangedControls onReset={capture.reset} />}
         <button
           ref={keysRef}
           type="button"
@@ -177,12 +186,11 @@ function KeybindingRow(props: RowProps): React.JSX.Element {
           {capture.capturing ? t('settings.keybindings.capturing') : <KeysChip parsed={parsed} isMac={isMac} />}
         </button>
       </div>
-      {capture.conflict !== null && <ConflictNote conflict={capture.conflict} capture={capture} />}
+      {capture.conflict !== null && <ConflictNote conflict={capture.conflict} capture={capture} isMac={isMac} />}
     </>
   );
 }
 
-// La marca de «cambiado» y el botón que devuelve la acción a su combinación de fábrica.
 function ChangedControls({ onReset }: { readonly onReset: () => void }): React.JSX.Element {
   const t = useT();
   return (
@@ -197,13 +205,12 @@ function ChangedControls({ onReset }: { readonly onReset: () => void }): React.J
 
 function KeysChip({ parsed, isMac }: { readonly parsed: ReturnType<typeof parseKeyCombo>; readonly isMac: boolean }): React.JSX.Element {
   const t = useT();
-  if (parsed === null) return <span className="text-[10.5px] text-mg-muted">{t('settings.keybindings.unbound')}</span>;
+  if (parsed === null) return <span className="text-ui-sm text-mg-muted">{t('settings.keybindings.unbound')}</span>;
   return <span className={KEYS_CHIP_CLASS}>{displayKeyCombo(parsed, isMac)}</span>;
 }
 
-function ConflictNote({ conflict, capture }: { readonly conflict: NonNullable<KeyCapture['conflict']>; readonly capture: KeyCapture }): React.JSX.Element {
+function ConflictNote({ conflict, capture, isMac }: { readonly conflict: KeyConflict; readonly capture: KeyCapture; readonly isMac: boolean }): React.JSX.Element {
   const t = useT();
-  const other = KEYBINDING_ACTIONS.find((a) => a.id === conflict.otherActionId)?.label ?? conflict.otherActionId;
   return (
     <div role="alert" className="py-[6px]">
       <Note
@@ -219,7 +226,7 @@ function ConflictNote({ conflict, capture }: { readonly conflict: NonNullable<Ke
           </>
         }
       >
-        {t('settings.keybindings.conflict', { keys: conflict.keys, action: other })}
+        {t('settings.keybindings.conflict', conflictNoteValues(conflict, KEYBINDING_ACTIONS, isMac))}
       </Note>
     </div>
   );

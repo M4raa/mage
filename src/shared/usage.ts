@@ -50,14 +50,42 @@ export interface ApiUsageSnapshot {
   readonly updatedAtMs: number;
 }
 
-export function formatMicroUsd(amount: number, locale: string): string {
+const MICRO_PER_USD = 1_000_000;
+const MICRO_FRACTION_DIGITS = 6;
+const MIN_FRACTION_DIGITS = 2;
+const MICRO_PER_CENT = 10_000;
+
+function assertMicroUsd(amount: number): void {
   if (!Number.isSafeInteger(amount) || amount < 0) throw new Error(`Coste microUSD invalido: ${amount}`);
-  const whole = Math.floor(amount / 1_000_000);
-  const fraction = String(amount % 1_000_000).padStart(6, '0').replace(/0+$/, '').padEnd(2, '0');
+}
+
+// Los decimales que necesita un importe para escribirse sin perder nada (mínimo 2, máximo 6: un microUSD).
+export function microUsdFractionDigits(amount: number): number {
+  assertMicroUsd(amount);
+  const significant = String(amount % MICRO_PER_USD).padStart(MICRO_FRACTION_DIGITS, '0').replace(/0+$/, '');
+  return Math.max(MIN_FRACTION_DIGITS, significant.length);
+}
+
+// Un importe en dólares exacto (sin redondear), con los decimales justos (mínimo 2).
+export function formatMicroUsd(amount: number, locale: string): string {
+  const digits = microUsdFractionDigits(amount);
+  const whole = Math.floor(amount / MICRO_PER_USD);
+  const fraction = String(amount % MICRO_PER_USD).padStart(MICRO_FRACTION_DIGITS, '0').slice(0, digits);
   return `$${localizeDecimalPoint(`${whole}.${fraction}`, locale)}`;
 }
 
-// Uso de la suscripcion de agy (M9), de su `/usage` (gratis). `usedPercent` = 100 - lo que queda.
+// Un importe en dólares con dos decimales, para mostrarlo en una tabla: redondea al céntimo (medio hacia arriba) y lo que
+// es mayor que cero pero no llega a un céntimo se escribe «< $0,01», no «$0,00». El exacto lo da `formatMicroUsd`.
+export function formatMicroUsdRounded(amount: number, locale: string): string {
+  assertMicroUsd(amount);
+  if (amount === 0) return `$${localizeDecimalPoint('0.00', locale)}`;
+  if (amount < MICRO_PER_CENT) return `< $${localizeDecimalPoint('0.01', locale)}`;
+  const cents = (BigInt(amount) + BigInt(MICRO_PER_CENT / 2)) / BigInt(MICRO_PER_CENT);
+  const text = cents.toString().padStart(3, '0');
+  return `$${localizeDecimalPoint(`${text.slice(0, -2)}.${text.slice(-2)}`, locale)}`;
+}
+
+// Uso de la suscripción de agy, de su `/usage` (gratis). `usedPercent` = 100 - lo que queda.
 export interface AgyUsageBucket {
   readonly id: string;
   readonly name: string;

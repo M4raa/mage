@@ -44,8 +44,6 @@ const SEPARATOR_LABEL: Readonly<Record<SeparatorContrast, PlainKey>> = {
 
 const percent = (value: number): string => `${value}%`;
 
-// Tema, idioma, tamaño y densidad de la interfaz, y la tienda de temas de VS Code. Todo se aplica al momento: no hay
-// Guardar. Los dos primeros grupos se leen en columna estrecha; la tienda necesita el ancho para sus tarjetas.
 export function AppearanceSection(): React.JSX.Element {
   return (
     <SettingsPage wide>
@@ -86,7 +84,6 @@ interface BaseThemeButtonProps {
   readonly onSelect: (value: ThemePreference) => void;
 }
 
-// Miniatura de un tema base: la ventana en pequeño con su color, y el nombre debajo.
 function BaseThemeButton({ value, label, selected, onSelect }: BaseThemeButtonProps): React.JSX.Element {
   const swatch = BASE_THEME_SWATCH[value];
   return (
@@ -95,19 +92,19 @@ function BaseThemeButton({ value, label, selected, onSelect }: BaseThemeButtonPr
       role="radio"
       aria-checked={selected}
       onClick={() => onSelect(value)}
-      className={`flex flex-col gap-[6px] rounded-[8px] border p-[8px] text-left ${
+      className={`flex flex-col gap-[6px] rounded-mg-card border p-[8px] text-left ${
         selected ? 'border-mg-focus bg-mg-sel text-mg-sel-ink' : 'border-mg-border-ctrl text-mg-body2 hover:bg-mg-hover'
       }`}
     >
       <span
         aria-hidden="true"
-        className="grid h-[46px] grid-cols-[30%_1fr] overflow-hidden rounded-[6px] border border-mg-border-subtle"
+        className="grid h-[46px] grid-cols-[30%_1fr] overflow-hidden rounded-mg-ctl border border-mg-border-subtle"
         style={{ background: swatch.window }}
       >
         <span style={{ background: swatch.side }} />
         <span className="m-[9px_8px] h-[4px] w-[60%] rounded-full" style={{ background: swatch.line }} />
       </span>
-      <span className="text-[12px] font-semibold">{label}</span>
+      <span className="text-ui-base font-semibold">{label}</span>
     </button>
   );
 }
@@ -165,7 +162,6 @@ function SizeGroup(): React.JSX.Element {
   );
 }
 
-// «Contraste de separaciones: Suave / Normal / Marcado».
 function SeparatorContrastField(): React.JSX.Element {
   const t = useT();
   const value = useWorkbenchStore((s) => s.settings.separatorContrast);
@@ -178,7 +174,6 @@ function SeparatorContrastField(): React.JSX.Element {
   );
 }
 
-// «Avatares de cuenta: Arriba / En el lateral».
 function AvatarsPlacementField(): React.JSX.Element {
   const t = useT();
   const value = useWorkbenchStore((s) => s.settings.accountAvatarsPlacement);

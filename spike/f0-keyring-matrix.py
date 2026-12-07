@@ -1,4 +1,4 @@
-"""F0.5c: bus privado, llavero desechable y watchdog FUERA del hilo Electron."""
+"""Bus privado, llavero desechable y watchdog FUERA del hilo Electron."""
 import json
 import os
 from pathlib import Path
@@ -92,7 +92,7 @@ def main():
             daemon = subprocess.Popen(['gnome-keyring-daemon', '--foreground', '--unlock', '--components=secrets',
                 '--control-directory=' + os.environ['XDG_RUNTIME_DIR'] + '/keyring'],
                 stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, text=True)
-            daemon.stdin.write('F0.5c-disposable-password')
+            daemon.stdin.write('disposable-password')
             daemon.stdin.close()
             time.sleep(0.2)
         object_path = prepare_locked() if state == 'locked' else None

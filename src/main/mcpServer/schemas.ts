@@ -23,10 +23,13 @@ function diagnostic(field: string): { error: z.core.$ZodErrorMap } {
 }
 const id = (field: string) => z.string(diagnostic(field)).min(1, diagnostic(field));
 const integer = (field: string) => z.number(diagnostic(field)).int(diagnostic(field)).nonnegative(diagnostic(field));
-// Clave de idempotencia del llamante (V6: los modelos no siempre mandan un UUID): cualquier texto no vacío y acotado.
+// Clave de idempotencia del llamante (los modelos no siempre mandan un UUID): cualquier texto no vacío y acotado.
 export const MAX_REQUEST_ID_CHARS = 128;
 const requestId = z.string(diagnostic('requestId')).min(1, diagnostic('requestId')).max(MAX_REQUEST_ID_CHARS, diagnostic('requestId'));
-const provider = z.enum(['claude', 'codex'], diagnostic('provider'));
+// Los proveedores en los que se puede crear una sesión: los que reciben el MCP de Mage (speaksMageMcp).
+export const DELEGATE_PROVIDERS = ['claude', 'codex', 'agy'] as const;
+export type DelegateProvider = (typeof DELEGATE_PROVIDERS)[number];
+const provider = z.enum(DELEGATE_PROVIDERS, diagnostic('provider'));
 const TEXT_REQUIRED = { error: () => ({ message: 'Se requiere texto' }) };
 const text = z.string(TEXT_REQUIRED);
 export const utcSchema = z.string().datetime({ offset: false });

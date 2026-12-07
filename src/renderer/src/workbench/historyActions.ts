@@ -3,13 +3,13 @@ import type { WorkbenchState } from './workbenchStore';
 import { AGY_PROVIDER_ID, CODEX_PROVIDER_ID } from '@shared/providers';
 import { describeError } from './describeError';
 import { conversationIdOfTab } from './conversationId';
-import { mergeAccountHistories, moveProjectKey, withNewProjectKeys, type AccountHistory } from './sidebarModel';
+import { mergeAccountHistories, moveProjectKey, withNewProjectKeys, withoutLegacyFolderKeys, type AccountHistory } from './sidebarModel';
 import type { ConversationSummary } from '@shared/conversations';
 import { MAX_COLLAPSED_BRANCHES, type AppSettings } from '@shared/settings';
 
-// Historial de conversaciones y proyectos de chat (F2.5, division del store por dominio): cargar la lista de la
-// cuenta activa y organizar las conversaciones en proyectos. Fuera de `workbenchStore.ts` como las de PR y
-// ajustes; el store las mezcla tal cual. Este modulo es el UNICO que escribe `conversationHistory`.
+// Historial de conversaciones y proyectos de chat: cargar la lista de la cuenta activa y organizar las conversaciones
+// en proyectos. Fuera de `workbenchStore.ts`, que las mezcla tal cual. Este módulo es el ÚNICO que escribe
+// `conversationHistory`.
 
 // Proveedores cuyo historial en disco sabe leer Mage (un lector por CLI: el de Claude y el rollout de Codex).
 const HISTORY_PROVIDERS: readonly string[] = ['claude', CODEX_PROVIDER_ID, AGY_PROVIDER_ID];
@@ -33,7 +33,23 @@ export function settingsWithoutConversation(settings: AppSettings, conversationI
   };
 }
 
-export type HistoryActions = Pick<WorkbenchState, 'saveChatProject' | 'deleteChatProject' | 'assignChatProject' | 'loadConversationHistory' | 'togglePinnedConversation' | 'setConversationArchived' | 'ensureProjectOrder' | 'moveProject' | 'toggleProjectCollapsed' | 'toggleBranchCollapsed'>;
+// Los ajustes con la conversación `fromId` renombrada a `toId` en su proyecto y en las fijadas, en el mismo sitio.
+// Devuelve los mismos ajustes si no cambia nada.
+export function settingsWithRenamedConversation(settings: AppSettings, ids: { readonly fromId: string; readonly toId: string }): AppSettings {
+  const touched = settings.pinnedConversations.includes(ids.fromId) || settings.chatProjects.some((p) => p.sessionIds.includes(ids.fromId));
+  if (ids.fromId === ids.toId || !touched) return settings;
+  return {
+    ...settings,
+    chatProjects: settings.chatProjects.map((p) => (p.sessionIds.includes(ids.fromId) ? { ...p, sessionIds: withIdRenamed(p.sessionIds, ids) } : p)),
+    pinnedConversations: withIdRenamed(settings.pinnedConversations, ids),
+  };
+}
+
+function withIdRenamed(list: readonly string[], ids: { readonly fromId: string; readonly toId: string }): readonly string[] {
+  return [...new Set(list.map((id) => (id === ids.fromId ? ids.toId : id)))];
+}
+
+export type HistoryActions = Pick<WorkbenchState, 'saveChatProject' | 'deleteChatProject' | 'assignChatProject' | 'loadConversationHistory' | 'togglePinnedConversation' | 'togglePinnedProject' | 'setConversationArchived' | 'ensureProjectOrder' | 'moveProject' | 'toggleProjectCollapsed' | 'toggleBranchCollapsed'>;
 
 export interface HistoryDeps {
   readonly mage: MageApi;
@@ -57,6 +73,7 @@ export function createHistoryActions(deps: HistoryDeps): HistoryActions {
         settings: {
           ...s.settings,
           chatProjects: s.settings.chatProjects.filter((p) => p.id !== projectId),
+          pinnedProjects: withIdPresence(s.settings.pinnedProjects, projectId, false),
           projectOrder: s.settings.projectOrder.filter((key) => key !== `p:${projectId}`),
           collapsedProjects: s.settings.collapsedProjects.filter((key) => key !== `p:${projectId}`),
         },
@@ -91,7 +108,14 @@ export function createHistoryActions(deps: HistoryDeps): HistoryActions {
       deps.persistTabs();
     },
 
-    // Guarda arriba las carpetas que aún no tenían sitio en el orden manual. Sin claves nuevas no hace nada
+    // Fija o desfija un proyecto: sale arriba de los proyectos (el orden manual se conserva dentro de los fijados).
+    togglePinnedProject: (projectId) => {
+      const pin = !get().settings.pinnedProjects.includes(projectId);
+      set((s) => ({ settings: { ...s.settings, pinnedProjects: withIdPresence(s.settings.pinnedProjects, projectId, pin) } }));
+      deps.persistSettings();
+    },
+
+    // Guarda arriba los proyectos que aún no tenían sitio en el orden manual. Sin nada que cambiar no hace nada
     // (ni `set` ni guardado): se llama desde un efecto y no debe entrar en bucle.
     ensureProjectOrder: (keys) => {
       const current = get().settings.projectOrder;
@@ -101,7 +125,7 @@ export function createHistoryActions(deps: HistoryDeps): HistoryActions {
       deps.persistSettings();
     },
 
-    // El usuario movió una carpeta: va justo antes de `beforeKey` (null = al final).
+    // El usuario movió un proyecto: va justo antes de `beforeKey` (null = al final).
     moveProject: (key, beforeKey) => {
       const current = get().settings.projectOrder;
       const next = moveProjectKey(current, key, beforeKey);
@@ -113,7 +137,7 @@ export function createHistoryActions(deps: HistoryDeps): HistoryActions {
     // Pliega o despliega la tarjeta de un proyecto; lo plegado se guarda y sobrevive al reinicio.
     toggleProjectCollapsed: (key) => {
       const current = get().settings.collapsedProjects;
-      const next = withIdPresence(current, key, !current.includes(key));
+      const next = withIdPresence(withoutLegacyFolderKeys(current), key, !current.includes(key));
       set((s) => ({ settings: { ...s.settings, collapsedProjects: next } }));
       deps.persistSettings();
     },

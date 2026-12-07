@@ -1,18 +1,18 @@
 import { useMemo } from 'react';
 import type { CodexAccountMetadata, McpStatusByAccount } from '@shared/mcp';
 import type { Translate } from '@shared/i18n/translator';
+import type { ProviderFilter } from '@shared/settings';
 import { codexAppsErrorText, useCodexAppsStore } from '../../codexAppsStore';
 import { useMcpStore } from '../../mcpStore';
 import { buildClaudeConnectorGroups, CLAUDE_AI_CONNECTORS_URL, connectorColumns, describeCheckedAt, type McpConnectorGroup, type McpConnectorRow, type McpTone } from '../../mcpView';
 import { useWorkbenchStore } from '../../workbenchStore';
 import { Icon } from '../Icon';
 import { McpAuthActions } from './McpAuthActions';
+import { NothingForProvider } from './ProviderFilterBar';
+import { showsProvider } from './providerFilterModel';
 import { BUTTON_CLASS, Note, SettingsField, SettingsGroup, SwitchField } from './SettingsKit';
 import { useT } from '../../../i18n/uiLanguage';
 
-// Pestaña «Conectores»: lo que puede usar cada proveedor y cuenta, venga de donde venga. Un grupo por cuenta de Claude
-// (sus conectores de claude.ai, plugins, extensiones y «Claude in Chrome»), las Apps de ChatGPT de las cuentas de Codex
-// y una nota de agy, que no expone ninguno.
 
 const TONE_DOT: Readonly<Record<McpTone, string>> = {
   ok: 'bg-mg-diff-add',
@@ -28,7 +28,7 @@ const TONE_TEXT: Readonly<Record<McpTone, string>> = {
 };
 const CHIP_LABELS = { custom: 'capabilities.connectors.chip.custom', included: 'capabilities.connectors.chip.included' } as const;
 
-export function McpConnectorsTab({ statuses }: { readonly statuses: McpStatusByAccount }): React.JSX.Element {
+export function McpConnectorsTab({ statuses, filter }: { readonly statuses: McpStatusByAccount; readonly filter: ProviderFilter }): React.JSX.Element {
   const accounts = useWorkbenchStore((s) => s.accounts);
   const claudeAiOff = useWorkbenchStore((s) => s.settings.claudeAiConnectorsOff);
   const cache = useMcpStore((s) => s.cache);
@@ -38,24 +38,27 @@ export function McpConnectorsTab({ statuses }: { readonly statuses: McpStatusByA
     [accounts, statuses, cache, extensions, claudeAiOff],
   );
   const t = useT();
+  if (filter === 'other') return <NothingForProvider filter={filter} />;
   return (
     <div className="flex flex-col gap-[24px]" data-mcp-connectors="true">
+      {showsProvider(filter, 'claude') && (
       <div className="flex flex-col gap-[16px]">
         <div className="flex flex-wrap items-center gap-[8px]">
-          <h3 className="flex-1 text-[12px] font-medium text-mg-ter">Claude</h3>
+          <h3 className="flex-1 text-ui-base font-medium text-mg-ter">Claude</h3>
           <button type="button" onClick={() => void window.mage.openExternal(CLAUDE_AI_CONNECTORS_URL)} className={BUTTON_CLASS} data-tip={t('mcp.connectors.manageTip')}>
             <Icon name="external" className="mr-[5px] inline" />
             {t('mcp.connectors.manage')}
           </button>
           <ProbeButton />
         </div>
-        {groups.length === 0 && <p className="text-[11.5px] text-mg-ter">{t('mcp.connectors.noClaudeAccounts')}</p>}
+        {groups.length === 0 && <p className="text-ui-lg text-mg-ter">{t('mcp.connectors.noClaudeAccounts')}</p>}
         {groups.map((group) => (
           <ClaudeAccountGroup key={group.accountId} group={group} />
         ))}
       </div>
-      <CodexApps />
-      <Note kind="info">{t('mcp.connectors.agyNone')}</Note>
+      )}
+      {showsProvider(filter, 'codex') && <CodexApps />}
+      {showsProvider(filter, 'agy') && <Note kind="info">{t('mcp.connectors.agyNone')}</Note>}
     </div>
   );
 }
@@ -91,15 +94,14 @@ function ClaudeAccountGroup({ group }: { readonly group: McpConnectorGroup }): R
   );
 }
 
-// Un conector: nombre, tipo (y su marca de Escritorio o la autorización individual) a la izquierda; a la derecha, su
-// estado y, si pide autorizar, «Conectar». Conserva los atributos que mide verify:gui.
+// Conserva los atributos que mide verify:gui.
 function ConnectorField({ row, accountId }: { readonly row: McpConnectorRow; readonly accountId: string }): React.JSX.Element {
   const t = useT();
   const { chip, individualAuth } = connectorColumns(row.kind);
   const parts = [row.typeLabel, chip === null ? null : t(CHIP_LABELS[chip]), individualAuth ? t('capabilities.connectors.auth.individual') : null];
   return (
     <SettingsField label={row.name} hint={parts.filter((part) => part !== null).join(' · ')} data={{ 'data-mcp-connector': row.name, 'data-mcp-connector-kind': row.kind, 'data-mcp-tone': row.tone }}>
-      <div className="flex flex-col items-end gap-[3px] text-[11.5px]">
+      <div className="flex flex-col items-end gap-[3px] text-ui-lg">
         <span className="flex items-center gap-[6px]">
           <span aria-hidden="true" className={`h-[8px] w-[8px] shrink-0 rounded-full ${TONE_DOT[row.tone]}`} />
           <span data-mcp-status="true" className={TONE_TEXT[row.tone]}>
@@ -112,8 +114,7 @@ function ConnectorField({ row, accountId }: { readonly row: McpConnectorRow; rea
   );
 }
 
-// Las Apps de ChatGPT de cada cuenta de suscripción de Codex: lo que devuelve su app-server al consultar. Una cuenta de
-// clave de API no las tiene.
+// Las Apps de ChatGPT salen del app-server de cada cuenta de suscripción de Codex; una de clave de API no las tiene.
 function CodexApps(): React.JSX.Element {
   const accounts = useWorkbenchStore((s) => s.accounts);
   const results = useCodexAppsStore((state) => state.results);
@@ -150,7 +151,7 @@ function CodexAccountApps({ alias, result }: { readonly alias: string; readonly 
       </SettingsField>
       {apps.map((app) => (
         <SettingsField key={app.id} label={app.name} hint="ChatGPT">
-          <span className={`text-[11.5px] ${app.accessible && app.enabled ? TONE_TEXT.ok : TONE_TEXT.idle}`}>{codexAppStatus(app, t)}</span>
+          <span className={`text-ui-lg ${app.accessible && app.enabled ? TONE_TEXT.ok : TONE_TEXT.idle}`}>{codexAppStatus(app, t)}</span>
         </SettingsField>
       ))}
     </>

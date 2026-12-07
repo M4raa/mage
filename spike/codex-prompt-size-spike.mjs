@@ -2,14 +2,18 @@
 // el modelo es un endpoint Responses local que rechaza la petición. Responde a «¿por qué 18.000 tokens de entrada
 // con un “hola”?»: cuánto es de Codex (instrucciones base, definición de herramientas, contexto de entorno) y cuánto de
 // Mage (instrucciones del desarrollador). Tokens estimados a 4 caracteres cada uno. Uso: node spike/codex-prompt-size-spike.mjs
+// NADA sale de la máquina (guarda de `scripts/lib/codexNetGuard.mjs`): cualquier intento de salida PARA la prueba con código 2.
 import { createServer } from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { codexBinary, codexOfflineArgs, startEgressGuard } from '../scripts/lib/codexNetGuard.mjs';
 
 const home = mkdtempSync(join(tmpdir(), 'mage-codex-size-'));
 const cwd = mkdtempSync(join(tmpdir(), 'mage-codex-size-cwd-'));
+const guard = await startEgressGuard();
+guard.cleanOnTrip(home, cwd);
 const bodies = [];
 const server = createServer((req, res) => {
   let raw = '';
@@ -18,9 +22,10 @@ const server = createServer((req, res) => {
 });
 await new Promise((done) => server.listen(0, '127.0.0.1', done));
 const port = server.address().port;
-const env = { ...process.env, CODEX_HOME: home, MAGE_FAKE_KEY: 'k' };
+const env = guard.env({ ...process.env, CODEX_HOME: home, MAGE_FAKE_KEY: 'k' });
 for (const name of ['OPENAI_API_KEY', 'CODEX_API_KEY']) delete env[name];
-const child = spawn('codex', ['app-server', '-c', `model_providers.mage-fake={name="Fake",base_url="http://127.0.0.1:${port}/v1",env_key="MAGE_FAKE_KEY",wire_api="responses"}`, '-c', 'model_provider="mage-fake"'], { env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+const child = spawn(codexBinary(), ['app-server', '-c', `model_providers.mage-fake={name="Fake",base_url="http://127.0.0.1:${port}/v1",env_key="MAGE_FAKE_KEY",wire_api="responses"}`, '-c', 'model_provider="mage-fake"', ...codexOfflineArgs({ openaiBaseUrl: `http://127.0.0.1:${port}/v1` })], { env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+guard.watch(child);
 const replies = new Map();
 let buffer = '';
 child.stdout.setEncoding('utf8');
@@ -56,9 +61,12 @@ try {
   console.log(`  TOTAL estimado: ${tokens(body)}`);
 } finally {
   spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+  guard.close();
   server.closeAllConnections();
   server.close();
   await new Promise((done) => setTimeout(done, 500));
   rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
   rmSync(cwd, { recursive: true, force: true });
 }
+console.log('intentos de salida fuera de loopback:', guard.attempts.length);
+guard.assertClean();

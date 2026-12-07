@@ -3,13 +3,13 @@ import { parsePrKey, prKeyToString, type PrCatalogEntry, type PrCatalogLinkParam
 import { writeAtomic, type AtomicWriteDeps } from '../os/atomicFile';
 import type { GitRemoteRef } from '../git/gitParse';
 
-// Catalogo de PR (F5.5) en userData/pr-catalog.json: que conversaciones tienen vinculada cada PR, por su
+// Catálogo de PR en userData/pr-catalog.json: que conversaciones tienen vinculada cada PR, por su
 // `PrKey` serializada. Cerrar una pestaña no lo toca; borrar la conversacion si (`forgetConversation`).
 // El vinculo con PROYECTO no se guarda: se deriva de las conversaciones del proyecto.
 //
 // Una conversacion tiene como mucho UNA PR principal. Lectura tolerante (un fichero corrupto es un
 // catalogo vacio y se avisa) pero un fallo de E/S (EACCES/EBUSY) lanza: caer a vacio y escribir encima
-// borraria el catalogo real (mismo criterio que `ConversationIndexStore`, B9).
+// borraria el catalogo real (mismo criterio que `ConversationIndexStore`).
 
 export const PR_CATALOG_VERSION = 1;
 

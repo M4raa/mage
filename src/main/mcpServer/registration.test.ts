@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { join } from 'node:path';
-import { claudeAddArgs, codexAddArgs, MAGE_READ_ONLY_TOOLS, mageMcpLaunch, mageMcpServer, withMageReadOnlyAllow, type MageMcpLaunch, type MageMcpLaunchInput } from './registration';
-import { toClaudeMcpConfig, toCodexOverrides } from '../config/mcpProviderTranslate';
+import { MAGE_READ_ONLY_TOOLS, mageMcpLaunch, mageMcpServer, speaksMageMcp, withMageReadOnlyAllow, type MageMcpLaunch, type MageMcpLaunchInput } from './registration';
+import { toAcpMcpServers, toClaudeMcpConfig, toCodexOverrides } from '../config/mcpProviderTranslate';
 
 const BASE: MageMcpLaunchInput = {
   isPackaged: true,
@@ -37,27 +37,6 @@ describe('mageMcpLaunch', () => {
   });
 });
 
-describe('add args', () => {
-  const launch: MageMcpLaunch = { command: 'node', args: ['cli.mjs', 'mcp'], env: { Z: '1', A: '2' } };
-
-  it('claudeAddArgs_nameBeforeEnvFlags', () => {
-    const args = claudeAddArgs(launch);
-    expect(args).toEqual(['mcp', 'add', '--scope', 'user', '--transport', 'stdio', 'mage', '-e', 'A=2', '-e', 'Z=1', '--', 'node', 'cli.mjs', 'mcp']);
-    expect(args.indexOf('mage')).toBeLessThan(args.indexOf('-e'));
-  });
-
-  it('codexAddArgs_envFlagsBeforeSeparator', () => {
-    const args = codexAddArgs(launch);
-    expect(args).toEqual(['mcp', 'add', 'mage', '--env', 'A=2', '--env', 'Z=1', '--', 'node', 'cli.mjs', 'mcp']);
-  });
-
-  it('addArgs_noEnv_noFlags', () => {
-    const bare: MageMcpLaunch = { command: 'x', args: ['y'], env: {} };
-    expect(claudeAddArgs(bare)).not.toContain('-e');
-    expect(codexAddArgs(bare)).toEqual(['mcp', 'add', 'mage', '--', 'x', 'y']);
-  });
-});
-
 describe('mageMcpServer', () => {
   const launch: MageMcpLaunch = { command: 'C:/Mage/Mage.exe', args: ['C:/Mage/resources/cli/mageMcp.mjs', 'mcp', '--user-data-dir', 'C:/perfil'], env: { ELECTRON_RUN_AS_NODE: '1' } };
 
@@ -83,8 +62,24 @@ describe('mageMcpServer', () => {
     expect(overrides.env).toMatchObject({ MAGE_MCP_CALLER: 'cred-123' });
   });
 
+  it('mageMcpServer_agy_laCredencialSoloEnElEnvDelMensaje', () => {
+    const translated = toAcpMcpServers([mageMcpServer(launch, 'cred-123')]);
+
+    expect(translated.servers).toEqual([{ name: 'mage', command: launch.command, args: launch.args, env: [{ name: 'ELECTRON_RUN_AS_NODE', value: '1' }, { name: 'MAGE_MCP_CALLER', value: 'cred-123' }] }]);
+  });
+
   it('mageMcpServer_credencialVacia_lanza', () => {
     expect(() => mageMcpServer(launch, ' ')).toThrow(/vacia/);
+  });
+});
+
+describe('speaksMageMcp', () => {
+  it.each(['claude', 'codex', 'agy'])('speaksMageMcp_proveedorConCli_true_%s', (provider) => {
+    expect(speaksMageMcp(provider)).toBe(true);
+  });
+
+  it.each(['custom:ollama', '', 'gemini'])('speaksMageMcp_otro_false_%s', (provider) => {
+    expect(speaksMageMcp(provider)).toBe(false);
   });
 });
 

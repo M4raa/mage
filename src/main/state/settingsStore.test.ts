@@ -8,6 +8,7 @@ const VALID: AppSettings = {
   notificationRules: [{ id: 'r1', label: 'Deploy', pattern: 'deploy (ok|listo)', enabled: true }],
   chatProjects: [],
   pinnedConversations: [],
+  pinnedProjects: [],
   projectOrder: [],
   collapsedProjects: [],
   collapsedBranches: [],
@@ -31,10 +32,10 @@ const VALID: AppSettings = {
   trustedFolders: ['C:/sourcecode/mage'],
   distrustedFolders: [],
   scratchRetention: '30d',
+  settingsProviderFilter: 'codex',
   closeBehavior: 'background',
   runningTabClose: 'stop',
   newConversationFolder: 'lastProject',
-  importedContextMaxChars: 50_000,
   onboardingCompletedVersion: 1,
   lastSeenReleaseNotesVersion: '0.1.1',
   uiScale: 110,
@@ -42,6 +43,7 @@ const VALID: AppSettings = {
   accentByAccount: { 'C:/Users/u/.claude-p': 3 },
   aliasByAccount: { 'C:/cuentas/.claude-p': 'Personal' },
   planPriceMicroUsdByAccount: { 'C:/cuentas/.claude-p': 200_000_000 },
+  weeklyWarnPctByAccount: { 'C:/cuentas/.claude-p': 60 },
   adminMode: true,
   hiddenAccounts: ['C:/cuentas/.claude-x'],
   claudeAiConnectorsOff: ['C:/Users/u/.claude-p'],
@@ -50,7 +52,7 @@ const VALID: AppSettings = {
   ghNoticeDismissed: true,
   autoArchiveOnPrClose: true,
   agyCommandRules: { allow: ['git status'], deny: ['rm -rf build'] },
-  agyLinkedPaths: ['.aws'],
+  codexAlwaysRules: { 'C:\\Users\\u\\.codex': { allow: ['npm test', 'edit(C:\\repo)'], deny: [] } },
   runtimeShell: 'powershell',
   runtimeToolAccess: { 'custom:lm': [{ model: '*', allow: null, deny: ['Bash'] }] },
   keepAlive: { subscriptionEnabled: false, apiKeyEnabled: true, minContextTokens: 50_000, maxPauseHours: 4 },
@@ -72,18 +74,48 @@ function deps(overrides: Partial<SettingsStoreDeps> = {}): SettingsStoreDeps {
 }
 
 describe('SettingsStore.load', () => {
-  it('load_sinCamposDeAgy_caeANingunaReglaYNingunaCarpeta', () => {
-    // Un fichero de antes de la fase 2 del grupo E no los trae: no se concede nada ni se enlaza nada extra.
-    const { agyCommandRules: _reglas, agyLinkedPaths: _rutas, ...previo } = VALID;
+  it('load_sinReglasDeAgy_caeANingunaRegla', () => {
+    // Un fichero sin ellas no concede nada.
+    const { agyCommandRules: _reglas, ...previo } = VALID;
 
     const loaded = new SettingsStore(deps({ readFile: () => JSON.stringify(previo) })).load();
 
     expect(loaded.agyCommandRules).toEqual({ allow: [], deny: [] });
-    expect(loaded.agyLinkedPaths).toEqual([]);
+  });
+
+  it('load_sinReglasDeCodex_caeANingunaRegla', () => {
+    const { codexAlwaysRules: _reglas, ...previo } = VALID;
+
+    const loaded = new SettingsStore(deps({ readFile: () => JSON.stringify(previo) })).load();
+
+    expect(loaded.codexAlwaysRules).toEqual({});
+  });
+
+  it('load_reglasDeCodexConUnaCuentaBasura_conservaLasDemas', () => {
+    const codexAlwaysRules = { ...VALID.codexAlwaysRules, rota: { allow: 'npm test' } };
+
+    const loaded = new SettingsStore(deps({ readFile: () => JSON.stringify({ ...VALID, codexAlwaysRules }) })).load();
+
+    expect(loaded.codexAlwaysRules).toEqual({ ...VALID.codexAlwaysRules, rota: { allow: [], deny: [] } });
+    expect(loaded.runtimeShell).toBe(VALID.runtimeShell);
+  });
+
+  it('load_reglasDeCodexValidas_lasConserva', () => {
+    const loaded = new SettingsStore(deps({ readFile: () => JSON.stringify(VALID) })).load();
+
+    expect(loaded.codexAlwaysRules).toEqual(VALID.codexAlwaysRules);
+  });
+
+  // Las carpetas extra del perfil de agy ya no existen: un fichero antiguo que las trae se lee igual y las olvida.
+  it('load_conCarpetasDeAgyAntiguas_seLeeYLasOlvida', () => {
+    const loaded = new SettingsStore(deps({ readFile: () => JSON.stringify({ ...VALID, agyLinkedPaths: ['.aws'] }) })).load();
+
+    expect(loaded.agyCommandRules).toEqual(VALID.agyCommandRules);
+    expect('agyLinkedPaths' in loaded).toBe(false);
   });
 
   it('load_runtimeShellAusenteOInvalido_caeAAuto', () => {
-    // Un fichero de antes de P-032 no lo trae; uno editado a mano puede traer cualquier cosa.
+    // Un fichero sin el campo no lo trae; uno editado a mano puede traer cualquier cosa.
     const { runtimeShell: _shell, ...previo } = VALID;
 
     const sinCampo = new SettingsStore(deps({ readFile: () => JSON.stringify(previo) })).load();
@@ -93,7 +125,7 @@ describe('SettingsStore.load', () => {
   });
 
   it('load_sinRunningTabClose_ask', () => {
-    // Un fichero anterior al ajuste no lo trae: se pregunta, que es lo seguro.
+    // Un fichero sin el ajuste: se pregunta, que es lo seguro.
     const { runningTabClose: _ausente, ...previo } = VALID;
 
     const loaded = new SettingsStore(deps({ readFile: () => JSON.stringify(previo) })).load();
@@ -112,14 +144,31 @@ describe('SettingsStore.load', () => {
   });
 
   it('load_accentByAccountFueraDeRango_caeAVacio', () => {
-    // PERS-3: un indice que no es un acento del tema no se pinta; la cuenta vuelve al de su posicion.
+    // Un indice que no es un acento del tema no se pinta; la cuenta vuelve al de su posicion.
     const file = JSON.stringify({ ...VALID, accentByAccount: { 'C:/Users/u/.claude-p': 9 } });
 
     expect(new SettingsStore(deps({ readFile: () => file })).load().accentByAccount).toEqual({});
   });
 
+  it('parse_weeklyWarnPctByAccount_valid_keeps', () => {
+    expect(new SettingsStore(deps()).load().weeklyWarnPctByAccount).toEqual({ 'C:/cuentas/.claude-p': 60 });
+  });
+
+  it.each([5, 101, 70.5, '70'])('parse_weeklyWarnPctByAccount_outOfRange_discardsOnlyThatAccount_%s', (value) => {
+    // Un tope fuera de 10..100 o no entero devuelve esa cuenta al 70 %; las demás conservan el suyo.
+    const file = JSON.stringify({ ...VALID, weeklyWarnPctByAccount: { 'C:/cuentas/.claude-p': value, 'C:/cuentas/.claude-q': 80 } });
+
+    expect(new SettingsStore(deps({ readFile: () => file })).load().weeklyWarnPctByAccount).toEqual({ 'C:/cuentas/.claude-q': 80 });
+  });
+
+  it('parse_weeklyWarnPctByAccount_absent_defaultsEmpty', () => {
+    const { weeklyWarnPctByAccount: _ausente, ...previo } = VALID;
+
+    expect(new SettingsStore(deps({ readFile: () => JSON.stringify(previo) })).load().weeklyWarnPctByAccount).toEqual({});
+  });
+
   it('load_sinLastSeenReleaseNotesVersion_caeAVacio', () => {
-    // Un fichero de la 0.1.0/0.1.1 no trae el campo: '' es «nunca se guardo».
+    // Un fichero sin el campo: '' es «nunca se guardo».
     const { lastSeenReleaseNotesVersion: _ausente, ...previo } = VALID;
 
     expect(new SettingsStore(deps({ readFile: () => JSON.stringify(previo) })).load().lastSeenReleaseNotesVersion).toBe('');
@@ -132,7 +181,7 @@ describe('SettingsStore.load', () => {
   });
 
   it('load_uiLanguage_ausenteOBasuraQuedaAusenteYElegidoSeConserva', () => {
-    // F3: ausente es «sin preferencia» (hereda la inicial o sigue al sistema); no se confunde con «Sistema» elegido.
+    // Ausente es «sin preferencia» (hereda la inicial o sigue al sistema); no se confunde con «Sistema» elegido.
     const leer = (extra: object) => new SettingsStore(deps({ readFile: () => JSON.stringify({ ...VALID, ...extra }) })).load().uiLanguage;
 
     expect([leer({}), leer({ uiLanguage: 'fr' }), leer({ uiLanguage: 'system' }), leer({ uiLanguage: 'en' })]).toEqual([undefined, undefined, 'system', 'en']);
@@ -213,18 +262,38 @@ describe('SettingsStore.load', () => {
     expect(store.load().archivedConversations).toEqual(['b', 'c']);
   });
 
-  it('load_conversacionesFijadasInvalidas_caenAVacio', () => {
+  it('load_conversacionesFijadasInvalidas_descartaSoloLoQueNoEsLista', () => {
     const store = new SettingsStore(deps({ readFile: () => JSON.stringify({ ...VALID, pinnedConversations: 'x', archivedConversations: ['ok', ''] }) }));
     expect(store.load().pinnedConversations).toEqual([]);
-    expect(store.load().archivedConversations).toEqual([]);
+    expect(store.load().archivedConversations).toEqual(['ok']);
   });
 
-  it('load_projectOrderValidoEInvalido_conservaOCaeAVacio', () => {
+  it('load_proyectosFijados_sePersistenYSoloSeDescartanLosInvalidos', () => {
+    const valid = new SettingsStore(deps({ readFile: () => JSON.stringify({ ...VALID, pinnedProjects: ['p1', 'p2'] }) }));
+    const invalid = new SettingsStore(deps({ readFile: () => JSON.stringify({ ...VALID, pinnedProjects: ['p1', ''] }) }));
+    const withoutField = Object.fromEntries(Object.entries(VALID).filter(([key]) => key !== 'pinnedProjects'));
+    const missing = new SettingsStore(deps({ readFile: () => JSON.stringify(withoutField) }));
+
+    expect(valid.load().pinnedProjects).toEqual(['p1', 'p2']);
+    expect(invalid.load().pinnedProjects).toEqual(['p1']);
+    expect(missing.load().pinnedProjects).toEqual([]);
+  });
+
+  it('save_proyectosFijados_seEscribenYSeLeenDeVuelta', () => {
+    let disk = '';
+    const store = new SettingsStore(deps({ readFile: () => disk, writeFile: (_path, text) => { disk = text; } }));
+
+    store.save({ ...store.load(), pinnedProjects: ['p9'] });
+
+    expect(new SettingsStore(deps({ readFile: () => disk })).load().pinnedProjects).toEqual(['p9']);
+  });
+
+  it('load_projectOrderValidoEInvalido_conservaLosValidosEnSuOrden', () => {
     const valido = new SettingsStore(deps({ readFile: () => JSON.stringify({ ...VALID, projectOrder: ['p:1', 'd:c:/x'] }) }));
-    const invalido = new SettingsStore(deps({ readFile: () => JSON.stringify({ ...VALID, projectOrder: ['p:1', ''] }) }));
+    const invalido = new SettingsStore(deps({ readFile: () => JSON.stringify({ ...VALID, projectOrder: ['p:2', '', 'p:1'] }) }));
 
     expect(valido.load().projectOrder).toEqual(['p:1', 'd:c:/x']);
-    expect(invalido.load().projectOrder).toEqual([]);
+    expect(invalido.load().projectOrder).toEqual(['p:2', 'p:1']);
   });
 
   it('collapsedProjects_missing_defaultsToEmpty', () => {
@@ -234,12 +303,12 @@ describe('SettingsStore.load', () => {
     expect(store.load().collapsedProjects).toEqual([]);
   });
 
-  it('collapsedProjects_garbage_fallsBackToEmpty', () => {
+  it('collapsedProjects_garbage_dropsOnlyTheBadKey', () => {
     const notAnArray = new SettingsStore(deps({ readFile: () => JSON.stringify({ ...VALID, collapsedProjects: 'p:1' }) }));
     const emptyKey = new SettingsStore(deps({ readFile: () => JSON.stringify({ ...VALID, collapsedProjects: ['p:1', ''] }) }));
 
     expect(notAnArray.load().collapsedProjects).toEqual([]);
-    expect(emptyKey.load().collapsedProjects).toEqual([]);
+    expect(emptyKey.load().collapsedProjects).toEqual(['p:1']);
   });
 
   it('collapsedBranches_missing_defaultsToEmpty', () => {
@@ -249,12 +318,12 @@ describe('SettingsStore.load', () => {
     expect(store.load().collapsedBranches).toEqual([]);
   });
 
-  it('collapsedBranches_garbage_fallsBackToEmpty', () => {
+  it('collapsedBranches_garbage_dropsOnlyTheBadId', () => {
     const notAnArray = new SettingsStore(deps({ readFile: () => JSON.stringify({ ...VALID, collapsedBranches: 'madre' }) }));
     const emptyId = new SettingsStore(deps({ readFile: () => JSON.stringify({ ...VALID, collapsedBranches: ['madre', ''] }) }));
 
     expect(notAnArray.load().collapsedBranches).toEqual([]);
-    expect(emptyId.load().collapsedBranches).toEqual([]);
+    expect(emptyId.load().collapsedBranches).toEqual(['madre']);
   });
 
   it('collapsedProjects_valid_roundTrips', () => {
@@ -433,11 +502,19 @@ describe('SettingsStore.load', () => {
 
     const loaded = store.load();
     expect(loaded.importedThemes).toHaveLength(1);
-    expect(loaded.importedThemes[0]?.tokenColors).toBeUndefined();
+    expect(loaded.importedThemes[0]?.tokenColors).toEqual([]);
+  });
+
+  it('load_temaSinTokenColors_losDejaAusentes', () => {
+    const imported = { id: 'ovsx:acme.dark', label: 'Acme Dark', type: 'dark', tokens: {} };
+    const store = new SettingsStore(deps({ readFile: () => JSON.stringify({ ...VALID, importedThemes: [imported] }) }));
+
+    expect(store.load().importedThemes[0]).toEqual(imported);
+    expect('tokenColors' in (store.load().importedThemes[0] ?? {})).toBe(false);
   });
 
   it('load_sinKeybindingOverrides_caeAVacio', () => {
-    // Fichero de una version anterior a D5 (sin la clave): .catch rellena [] sin invalidar el resto.
+    // Fichero sin la clave: queda [] sin invalidar el resto.
     const store = new SettingsStore(deps({ readFile: () => JSON.stringify({ version: 1, notificationRules: [], theme: 'dark' }) }));
 
     expect(store.load().keybindingOverrides).toEqual([]);
@@ -452,16 +529,30 @@ describe('SettingsStore.load', () => {
     expect(store.load().keybindingOverrides).toEqual([override]);
   });
 
-  it('load_keybindingOverridesFormaInvalida_caeAVacio', () => {
-    // Un item sin `keys` rompe el esquema del array entero (mismo patron que importedThemes): cae a [].
+  it('load_keybindingOverrideSinCombinacion_seConservaComoNullJuntoALosDeTexto', () => {
+    // `keys: null` es «sin combinación», distinto de no tener override (la de serie).
+    const overrides = [
+      { actionId: 'conversation.new', keys: null },
+      { actionId: 'app.toggleSidebar', keys: 'CmdOrCtrl+N' },
+    ];
+    const store = new SettingsStore(
+      deps({ readFile: () => JSON.stringify({ version: 1, notificationRules: [], theme: 'dark', keybindingOverrides: overrides }) }),
+    );
+
+    expect(store.load().keybindingOverrides).toEqual(overrides);
+  });
+
+  it('load_keybindingOverrideFormaInvalida_seDescartaSoloEseYSeConservanLosDemas', () => {
+    // Un override sin `keys` (o con un valor de una versión posterior) ya no se lleva por delante los demás.
+    const good = { actionId: 'app.openSettings', keys: 'CmdOrCtrl+K' };
     const store = new SettingsStore(
       deps({
         readFile: () =>
-          JSON.stringify({ version: 1, notificationRules: [], theme: 'dark', keybindingOverrides: [{ actionId: 'x' }] }),
+          JSON.stringify({ version: 1, notificationRules: [], theme: 'dark', keybindingOverrides: [{ actionId: 'x' }, good, { actionId: 'y', keys: ['K'] }] }),
       }),
     );
 
-    expect(store.load().keybindingOverrides).toEqual([]);
+    expect(store.load().keybindingOverrides).toEqual([good]);
   });
 
   it('load_keybindingOverrideConActionIdYaInexistente_seConservaTalCual', () => {
@@ -475,8 +566,7 @@ describe('SettingsStore.load', () => {
   });
 
   it('load_sinCustomProviders_caeAVacio', () => {
-    // Fichero escrito antes de E2 (sin la clave): .catch rellena [] y el resto de la config sobrevive,
-    // asi que no hace falta subir APP_SETTINGS_VERSION.
+    // Fichero sin la clave: queda [] y el resto de la config sobrevive.
     const store = new SettingsStore(deps({ readFile: () => JSON.stringify({ version: 1, notificationRules: [], theme: 'dark' }) }));
 
     expect(store.load().customProviders).toEqual([]);
@@ -499,7 +589,7 @@ describe('SettingsStore.load', () => {
   });
 
   it('load_customProviderConVentanaYHerramientas_lasConservaYDescartaLasRaras', () => {
-    // P-032 R5: opcionales; un valor raro se descarta sin tirar el proveedor.
+    // Opcionales: un valor raro se descarta sin tirar el proveedor.
     const base = { id: 'custom:lm', label: 'LM', baseUrl: 'http://h:1/v1', hasApiKey: false, models: [] };
     const store = new SettingsStore(
       deps({
@@ -515,8 +605,8 @@ describe('SettingsStore.load', () => {
     expect(second?.supportsTools).toBeUndefined();
   });
 
-  it('load_customProviderFormaInvalida_caeAVacio', () => {
-    // Un proveedor sin baseUrl rompe el array entero (mismo patron que importedThemes): cae a [].
+  it('load_customProviderFormaInvalida_seDescarta', () => {
+    // Un proveedor sin baseUrl se descarta; si era el único, queda [].
     const store = new SettingsStore(
       deps({
         readFile: () =>
@@ -554,8 +644,282 @@ describe('SettingsStore.save', () => {
     const writeFile = vi.fn();
     const store = new SettingsStore(deps({ writeFile }));
 
-    expect(() => store.save({ version: 1, notificationRules: [{ id: '' }] } as unknown as AppSettings)).toThrow(/invalida/i);
+    expect(() => store.save({ ...VALID, version: 'x' } as unknown as AppSettings)).toThrow(/invalida/i);
     expect(writeFile).not.toHaveBeenCalled();
+  });
+});
+
+describe('SettingsStore — listas tolerantes por elemento', () => {
+  const PROJECT = { id: 'p1', name: 'P', instructions: '', cwd: null, sessionIds: [] };
+  const LIST_CASES: readonly [field: keyof AppSettings, good: unknown, bad: unknown][] = [
+    ['chatProjects', PROJECT, { ...PROJECT, id: '' }],
+    ['pinnedConversations', 'c1', ''],
+    ['pinnedProjects', 'p1', 7],
+    ['projectOrder', 'p:1', null],
+    ['collapsedProjects', 'p:1', ''],
+    ['collapsedBranches', 'c1', {}],
+    ['archivedConversations', 'c1', ''],
+    ['importedThemes', VALID.importedThemes[0], { id: 'x' }],
+    ['keybindingOverrides', { actionId: 'app.openSettings', keys: 'CmdOrCtrl+K' }, { actionId: 'app.openSettings', keys: 5 }],
+    ['customProviders', VALID.customProviders[0], { id: 'x' }],
+    ['trustedFolders', 'C:/a', ''],
+    ['distrustedFolders', 'C:/b', ''],
+    ['hiddenAccounts', 'C:/x', 3],
+    ['claudeAiConnectorsOff', 'C:/x', ''],
+  ];
+
+  it.each(LIST_CASES)('load_%s_conUnElementoMalo_conservaLosBuenosYElRestoDeAjustes', (field, good, bad) => {
+    // Arrange
+    const store = new SettingsStore(deps({ readFile: () => JSON.stringify({ ...VALID, [field]: [good, bad, good] }), warn: vi.fn() }));
+    // Act
+    const loaded = store.load();
+    // Assert
+    expect(loaded[field]).toEqual([good, good]);
+    expect(loaded.theme).toBe('light');
+  });
+
+  it('load_elementoDescartado_avisaConElCampoYCuantosSinDatosDelUsuario', () => {
+    // Arrange
+    const warn = vi.fn();
+    const overrides = [{ actionId: 'accion.secreta', keys: 9 }, { actionId: 'otra.secreta', keys: {} }, { actionId: 'app.openSettings', keys: 'K' }];
+    const store = new SettingsStore(deps({ readFile: () => JSON.stringify({ ...VALID, keybindingOverrides: overrides }), warn }));
+    // Act
+    store.load();
+    // Assert
+    expect(warn).toHaveBeenCalledOnce();
+    const message = String(warn.mock.calls[0]?.[0]);
+    expect(message).toContain('keybindingOverrides');
+    expect(message).toContain('2');
+    expect(message).not.toMatch(/secreta|\/data\//);
+  });
+
+  it('load_ficheroValido_noAvisa', () => {
+    // Arrange
+    const warn = vi.fn();
+    const store = new SettingsStore(deps({ warn }));
+    // Act
+    store.load();
+    // Assert
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('load_desconfianzaQueNoSeEntiende_olvidaTambienLasConfianzas', () => {
+    // Arrange: la desconfianza perdida podría ser de una carpeta que cuelga de una confiada.
+    const store = new SettingsStore(
+      deps({ readFile: () => JSON.stringify({ ...VALID, trustedFolders: ['C:/repo'], distrustedFolders: ['C:/repo/ajeno', 42] }), warn: vi.fn() }),
+    );
+    // Act
+    const loaded = store.load();
+    // Assert
+    expect(loaded.trustedFolders).toEqual([]);
+    expect(loaded.distrustedFolders).toEqual(['C:/repo/ajeno']);
+  });
+
+  it('load_confianzaQueNoSeEntiende_conservaLasDemasYLasDesconfianzas', () => {
+    // Arrange
+    const store = new SettingsStore(
+      deps({ readFile: () => JSON.stringify({ ...VALID, trustedFolders: ['C:/repo', ''], distrustedFolders: ['C:/repo/ajeno'] }), warn: vi.fn() }),
+    );
+    // Act
+    const loaded = store.load();
+    // Assert
+    expect(loaded.trustedFolders).toEqual(['C:/repo']);
+    expect(loaded.distrustedFolders).toEqual(['C:/repo/ajeno']);
+  });
+
+  it('save_listaConUnElementoMalo_escribeLosBuenos', () => {
+    // Arrange
+    let disk = '';
+    const store = new SettingsStore(deps({ readFile: () => disk, writeFile: (_path, text) => { disk = text; }, warn: vi.fn() }));
+    const settings = { ...VALID, hiddenAccounts: ['C:/x', ''] } as AppSettings;
+    // Act
+    store.save(settings);
+    // Assert
+    expect(JSON.parse(disk).hiddenAccounts).toEqual(['C:/x']);
+  });
+});
+
+describe('SettingsStore — un valor malo en cualquier lista', () => {
+  const CODEX_ACCOUNT = 'C:\\Users\\u\\.codex';
+  // Todas las listas, también las internas, con al menos un elemento.
+  const FULL: AppSettings = {
+    ...VALID,
+    chatProjects: [{ id: 'p1', name: 'P', instructions: '', cwd: null, sessionIds: ['s1'] }],
+    pinnedConversations: ['c1'],
+    pinnedProjects: ['p1'],
+    projectOrder: ['p:1'],
+    collapsedProjects: ['p:1'],
+    collapsedBranches: ['c1'],
+    archivedConversations: ['c2'],
+    importedThemes: [
+      { id: 'ovsx:acme.dark', label: 'Acme Dark', type: 'dark', tokens: {}, tokenColors: [{ scope: 'comment', settings: { foreground: '#6a9955' } }] },
+    ],
+    runtimeToolAccess: { 'custom:lm': [{ model: '*', allow: null, deny: ['Bash'] }, { model: 'qwen', allow: ['Read'], deny: [] }] },
+  };
+  // Ruta a la lista separada por `/` (las claves de cuenta llevan puntos). `distrustedFolders` tiene su propio caso:
+  // descartar una desconfianza olvida también las confianzas.
+  const ONE_BAD_VALUE: readonly [path: string, bad: unknown][] = [
+    ['notificationRules', { id: 'r2', label: 'x', pattern: 7, enabled: true }],
+    ['chatProjects', { id: '' }],
+    ['chatProjects/0/sessionIds', ''],
+    ['pinnedConversations', 7],
+    ['pinnedProjects', ''],
+    ['projectOrder', null],
+    ['collapsedProjects', ''],
+    ['collapsedBranches', {}],
+    ['archivedConversations', ''],
+    ['importedThemes', { id: 'x' }],
+    ['importedThemes/0/tokenColors', { settings: 3 }],
+    ['keybindingOverrides', { actionId: 'app.openSettings', keys: 5 }],
+    ['customProviders', { id: 'x' }],
+    ['customProviders/0/models', { id: '' }],
+    ['trustedFolders', ''],
+    ['hiddenAccounts', 3],
+    ['claudeAiConnectorsOff', ''],
+    ['agyCommandRules/allow', ''],
+    [`codexAlwaysRules/${CODEX_ACCOUNT}/allow`, 5],
+    ['runtimeToolAccess/custom:lm', { model: '' }],
+    ['runtimeToolAccess/custom:lm/0/deny', ''],
+    ['runtimeToolAccess/custom:lm/1/allow', null],
+  ];
+
+  function withBadValue(path: string, bad: unknown): unknown {
+    const copy: unknown = structuredClone(FULL);
+    const target = path.split('/').reduce<unknown>((node, key) => (node as Record<string, unknown>)[key], copy);
+    (target as unknown[]).push(bad);
+    return copy;
+  }
+
+  function loadFile(content: unknown, warn = vi.fn()): AppSettings {
+    return new SettingsStore(deps({ readFile: () => JSON.stringify(content), warn })).load();
+  }
+
+  it.each(ONE_BAD_VALUE)('load_%s_conUnValorMalo_conservaTodosLosDemasAjustes', (path, bad) => {
+    // Arrange
+    const warn = vi.fn();
+    // Act
+    const loaded = loadFile(withBadValue(path, bad), warn);
+    // Assert
+    expect(loaded).toEqual(FULL);
+    expect(warn).toHaveBeenCalledOnce();
+  });
+
+  // Mapas por cuenta o proveedor: una entrada con la clave vacía o un valor que no casa. `FULL` ya trae una entrada
+  // válida en cada uno.
+  const ONE_BAD_ENTRY: readonly [field: string, key: string, bad: unknown][] = [
+    ['defaultModelByProvider', 'codex', 7],
+    ['defaultModelByProvider', '', 'gpt-5'],
+    ['accentByAccount', 'C:/Users/u/.claude-q', 99],
+    ['aliasByAccount', 'C:/cuentas/.claude-q', '   '],
+    ['planPriceMicroUsdByAccount', 'C:/cuentas/.claude-q', -1],
+    ['weeklyWarnPctByAccount', 'C:/cuentas/.claude-q', 5],
+    ['weeklyWarnPctByAccount', '', 80],
+    ['codexAlwaysRules', '', { allow: ['ls'], deny: [] }],
+  ];
+  const MAP_FIELDS = [...new Set(ONE_BAD_ENTRY.map(([field]) => field))];
+
+  it.each(ONE_BAD_ENTRY)('load_%s_conUnaEntradaMala_%j_conservaTodosLosDemasAjustes', (field, key, bad) => {
+    // Arrange
+    const warn = vi.fn();
+    const maps = FULL as unknown as Readonly<Record<string, Readonly<Record<string, unknown>>>>;
+    // Act
+    const loaded = loadFile({ ...FULL, [field]: { ...maps[field], [key]: bad } }, warn);
+    // Assert
+    expect(loaded).toEqual(FULL);
+    expect(warn).toHaveBeenCalledOnce();
+    expect(warn).toHaveBeenCalledWith(`[settings] ${field}: descartados 1 elementos que no se entienden`);
+  });
+
+  it.each(MAP_FIELDS.flatMap((field) => [[field, null], [field, 'texto'], [field, ['x']]] as const))(
+    'load_%s_queNoEsUnObjeto_%j_caeAVacioYAvisa',
+    (field, bad) => {
+      // Arrange
+      const warn = vi.fn();
+      // Act
+      const loaded = loadFile({ ...FULL, [field]: bad }, warn);
+      // Assert
+      expect(loaded).toEqual({ ...FULL, [field]: {} });
+      expect(warn).toHaveBeenCalledOnce();
+    },
+  );
+
+  it('load_codexAlwaysRules_conUnaCuentaDeClaveVacia_conservaLasReglasDeLasDemasCuentas', () => {
+    // Arrange: antes, la clave vacía tiraba el mapa entero y todas las cuentas se quedaban sin sus reglas.
+    const codexAlwaysRules = { a: { allow: ['npm test'], deny: ['rm -rf x'] }, '': { allow: ['ls'], deny: [] }, b: { allow: ['ls'], deny: [] } };
+    // Act
+    const loaded = loadFile({ ...VALID, codexAlwaysRules });
+    // Assert
+    expect(loaded.codexAlwaysRules).toEqual({ a: { allow: ['npm test'], deny: ['rm -rf x'] }, b: { allow: ['ls'], deny: [] } });
+  });
+
+  it('load_notificationRules_conUnaReglaQueNoSeEntiende_soloSeDescartaEsa', () => {
+    // Arrange
+    const notificationRules = [...VALID.notificationRules, { id: 'r2', label: 'Mal', pattern: null, enabled: true }];
+    // Act
+    const loaded = loadFile({ ...VALID, notificationRules });
+    // Assert
+    expect(loaded.notificationRules).toEqual(VALID.notificationRules);
+    expect(loaded).toEqual(VALID);
+  });
+
+  it('load_sinNotificationRules_caeAVacioYConservaElResto', () => {
+    // Arrange
+    const { notificationRules: _rules, ...previous } = VALID;
+    // Act
+    const loaded = loadFile(previous);
+    // Assert
+    expect(loaded).toEqual({ ...VALID, notificationRules: [] });
+  });
+
+  it('load_agyConUnaDenegacionQueNoSeEntiende_olvidaLasPermitidas', () => {
+    // Arrange: la denegación perdida podría ser una herramienta exacta bajo un comodín permitido.
+    const agyCommandRules = { allow: ['mcp(github/*)'], deny: ['mcp(github/delete_repo)', 42] };
+    // Act
+    const loaded = loadFile({ ...VALID, agyCommandRules });
+    // Assert
+    expect(loaded.agyCommandRules).toEqual({ allow: [], deny: ['mcp(github/delete_repo)'] });
+    expect(loaded.theme).toBe(VALID.theme);
+  });
+
+  it('load_codexConUnaDenegacionQueNoSeEntiende_olvidaSoloLasPermitidasDeEsaCuenta', () => {
+    // Arrange
+    const codexAlwaysRules = { a: { allow: ['npm test'], deny: ['rm -rf x', null] }, b: { allow: ['ls'], deny: [] } };
+    // Act
+    const loaded = loadFile({ ...VALID, codexAlwaysRules });
+    // Assert
+    expect(loaded.codexAlwaysRules).toEqual({ a: { allow: [], deny: ['rm -rf x'] }, b: { allow: ['ls'], deny: [] } });
+  });
+
+  it('load_accesoAHerramientasConConcedidasQueNoSeEntienden_restringeEnVezDeConceder', () => {
+    // Arrange: `allow` restringe (solo vale lo concedido); sin lista legible no se concede nada.
+    const runtimeToolAccess = {
+      'custom:lm': [
+        { model: 'qwen', allow: ['Read', 3], deny: [] },
+        { model: 'llama', allow: 'Read', deny: ['Bash'] },
+        { model: 'phi', deny: ['Bash'] },
+      ],
+    };
+    // Act
+    const loaded = loadFile({ ...VALID, runtimeToolAccess });
+    // Assert
+    expect(loaded.runtimeToolAccess).toEqual({
+      'custom:lm': [
+        { model: 'qwen', allow: ['Read'], deny: [] },
+        { model: 'llama', allow: [], deny: ['Bash'] },
+        { model: 'phi', allow: [], deny: ['Bash'] },
+      ],
+    });
+  });
+
+  it('load_variasListasInternasDelMismoCampo_avisaUnaVezConLaSuma', () => {
+    // Arrange
+    const warn = vi.fn();
+    const runtimeToolAccess = { a: [{ model: '*', allow: null, deny: ['Bash', ''] }], b: [{ model: '*', allow: null, deny: [7] }] };
+    // Act
+    loadFile({ ...VALID, runtimeToolAccess }, warn);
+    // Assert
+    expect(warn).toHaveBeenCalledOnce();
+    expect(String(warn.mock.calls[0]?.[0])).toMatch(/runtimeToolAccess: descartados 2 /);
   });
 });
 
@@ -567,7 +931,28 @@ describe('SettingsStore — ajuste de Artifact retirado', () => {
   });
 });
 
-describe('SettingsStore — permisos desde la terminal (D3)', () => {
+describe('SettingsStore — filtro por proveedor de Ajustes', () => {
+  it('load_filtroGuardado_seConserva', () => {
+    const store = new SettingsStore(deps({ readFile: () => JSON.stringify({ ...VALID, settingsProviderFilter: 'agy' }) }));
+
+    expect(store.load().settingsProviderFilter).toBe('agy');
+  });
+
+  it('load_sinCampo_caeATodos', () => {
+    const { settingsProviderFilter: _omitted, ...withoutField } = VALID;
+    const store = new SettingsStore(deps({ readFile: () => JSON.stringify(withoutField) }));
+
+    expect(store.load().settingsProviderFilter).toBe('all');
+  });
+
+  it.each(['gemini', '', 7, null])('load_filtroBasura_%j_caeATodos', (garbage) => {
+    const store = new SettingsStore(deps({ readFile: () => JSON.stringify({ ...VALID, settingsProviderFilter: garbage }) }));
+
+    expect(store.load().settingsProviderFilter).toBe('all');
+  });
+});
+
+describe('SettingsStore — permisos desde la terminal', () => {
   it('load_sinCampoHostPermissionAnswers_apagado', () => {
     const { hostPermissionAnswers: _omitted, ...withoutField } = VALID;
     const store = new SettingsStore(deps({ readFile: () => JSON.stringify(withoutField) }));

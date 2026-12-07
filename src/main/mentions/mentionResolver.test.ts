@@ -58,13 +58,41 @@ describe('resolveMentions', () => {
     expect(result.outcomes[0]).toEqual({ relPath: 'logo.png', outcome: 'attached', kind: 'image' });
   });
 
-  it('resolveMentions_pdfClaude_attachedAsPdf', async () => {
-    const deps = makeDeps(fakeFs({ '/proj/a.pdf': '%PDF-1.4' }));
+  it('resolveMentions_pdfEnClaude_devuelveRutaSinBase64', async () => {
+    const deps = makeDeps(fakeFs({ '/proj/docs/a.pdf': '%PDF-1.4' }));
 
-    const result = await resolveMentions(params('claude', 'a.pdf'), deps);
+    const result = await resolveMentions(params('claude', 'docs/a.pdf'), deps);
 
-    expect(result.attachments[0]?.mediaType).toBe('application/pdf');
+    expect(result.documents).toEqual([{ path: '/proj/docs/a.pdf', name: 'docs/a.pdf' }]);
+    expect(result.attachments).toEqual([]);
     expect(result.text).toBe('');
+    expect(result.outcomes[0]).toEqual({ relPath: 'docs/a.pdf', outcome: 'attached', kind: 'pdf' });
+  });
+
+  it('resolveMentions_docxEnCodex_devuelveRuta', async () => {
+    const deps = makeDeps(fakeFs({ '/proj/informe.docx': 'PK' }));
+
+    const result = await resolveMentions(params('codex', 'informe.docx'), deps);
+
+    expect(result.documents).toEqual([{ path: '/proj/informe.docx', name: 'informe.docx' }]);
+    expect(result.text).toBe('');
+    expect(result.outcomes[0]).toEqual({ relPath: 'informe.docx', outcome: 'attached', kind: 'office' });
+  });
+
+  it('resolveMentions_enlaceQueApuntaDentro_devuelveLaRutaReal', async () => {
+    const deps = makeDeps(fakeFs({ '/proj/real/a.pdf': '%PDF-1.4' }, { '/proj/atajo.pdf': '/proj/real/a.pdf' }));
+
+    const result = await resolveMentions(params('claude', 'atajo.pdf'), deps);
+
+    expect(result.documents).toEqual([{ path: '/proj/real/a.pdf', name: 'atajo.pdf' }]);
+  });
+
+  it('resolveMentions_pdfCodexYTexto_noTraenDocuments', async () => {
+    const deps = makeDeps(fakeFs({ '/proj/a.pdf': '%PDF-1.4', '/proj/n.txt': 'hola' }));
+
+    const result = await resolveMentions(params('codex', 'a.pdf', 'n.txt'), deps);
+
+    expect(result.documents).toEqual([]);
   });
 
   it('resolveMentions_pdfCodex_pathOnly', async () => {

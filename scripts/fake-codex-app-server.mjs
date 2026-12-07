@@ -2,7 +2,7 @@
 // (`codexSpawnCommand`: el Node de Electron con ELECTRON_RUN_AS_NODE). JSON-RPC por stdio, una línea por mensaje, como
 // `codex app-server` 0.164.0. Sirve los turnos que la fixture dejó en `<CODEX_HOME>/fake-app-server-turns.json`
 // (`{ [threadId]: Turn[] }`), UNA página por turno para ejercitar la paginación por `nextCursor`. Sin red, sin modelo y sin
-// escribir nada.
+// escribir nada, salvo su PID en MAGE_FAKE_CODEX_PID_DIR si la prueba lo pide (para esperar a que salga antes de borrar).
 //
 // Escenario `approval` (solo con MAGE_FAKE_CODEX_SCENARIO=approval; sin el, el fichero se comporta como siempre): abre
 // un hilo (`thread/start` -> `fake-thread-<uuid>`) y un turno por mensaje (`turn/start` -> `fake-turn-<n>`) y, justo tras
@@ -15,6 +15,9 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { recordPid } from './lib/processExit.mjs';
+
+if (process.env.MAGE_FAKE_CODEX_PID_DIR) recordPid(process.env.MAGE_FAKE_CODEX_PID_DIR, process.pid);
 
 // El mismo nombre que escribe `seedCodexRevertThread` (scripts/lib/providerHistoryFixtures.mjs).
 const TURNS_FILE = 'fake-app-server-turns.json';

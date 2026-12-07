@@ -25,27 +25,24 @@ import {
   type QuestionFlowState,
 } from '../questionFlow';
 
-// Pregunta del agente ANCLADA encima del input (P-026 3.3, captura retoques-alpha-5): en el hilo se iba
-// con el scroll en cuanto el agente seguia trabajando. Mientras esta pendiente no se pinta nada en el
-// chat (D16); el input sigue siendo independiente y su Enter no contesta esto (D15).
-//
-// Sigue siendo un `can_use_tool` que se contesta UNA vez: `✕` es el «no contestar» (deny) de siempre.
-// P-038 V5: pasos clicables arriba, «Otra cosa» como una opción más, círculo/casilla según el tipo y
-// «Responder» siempre activo (lo no contestado sale como omitido).
+// Pregunta del agente anclada encima del input: en el hilo se iba con el scroll en cuanto el agente seguía
+// trabajando. Mientras está pendiente no se pinta nada en el chat; el input sigue siendo independiente y su
+// Enter no contesta esto. Es un `can_use_tool` que se contesta una vez: `✕` es el «no contestar» (deny). Pasos
+// clicables arriba, «Otra cosa» como una opción más, círculo o casilla según el tipo y «Responder» siempre
+// activo (lo no contestado sale como omitido).
 type QuestionBlock = Extract<Block, { kind: 'question' }>;
 
 // Lo recibe el modelo (regla: el idioma de la interfaz no cambia lo que se le envía): no se traduce.
 const DENY_MESSAGE = 'El usuario no contestó la pregunta.';
 
 // Fila de opción y de «Otra cosa»: la MISMA caja, para que «Otra cosa» no parezca otro control.
-const ROW_CLASS = 'flex w-full items-start gap-[9px] rounded-[8px] border p-[6px_8px] text-left transition-colors duration-90';
+const ROW_CLASS = 'flex w-full items-start gap-[9px] rounded-mg-card border p-[6px_8px] text-left transition-colors duration-90';
 const ROW_SELECTED = 'border-mg-focus bg-mg-sel text-mg-sel-ink';
 const ROW_HIGHLIGHTED = 'border-mg-border-emph';
 const ROW_IDLE = 'border-transparent hover:bg-mg-hover';
 
-// Respuestas a medias por pregunta pendiente (P-038): el dock se desmonta al cambiar de chat y su estado local se
-// perdía. Se guarda por `requestId` y se borra al contestar o cerrar.
-// ponytail: una pregunta que el CLI retira sin contestarse deja su entrada (unos bytes); si molestara, limpiar en `permission_cancelled`.
+// Respuestas a medias por pregunta pendiente: el dock se desmonta al cambiar de chat y su estado local se
+// perdería. Se guarda por `requestId` y se borra al contestar o cerrar.
 const SAVED_FLOWS = new Map<string, QuestionFlowState>();
 
 export function QuestionDock(): React.JSX.Element {
@@ -58,7 +55,7 @@ export function QuestionDock(): React.JSX.Element {
   );
 }
 
-// El panel del split donde esta el usuario: solo ahi puede una pregunta tomar el foco (#58).
+// El panel del split donde está el usuario: solo ahí puede una pregunta tomar el foco.
 export function isActivePane(tabId: string): boolean {
   return useWorkbenchStore.getState().activeTabId === tabId;
 }
@@ -87,14 +84,14 @@ function QuestionDockBody({ block, tabId }: { readonly block: QuestionBlock; rea
   const ref = useRef<HTMLDivElement>(null);
   const question = block.questions[state.step] ?? block.questions[0];
 
-  // Toma el foco al aparecer SOLO con el input vacio y en el panel activo: si el usuario estaba
-  // escribiendo, aqui o en el otro lado del split (#58), no se le roba.
+  // Toma el foco al aparecer solo con el input vacío y en el panel activo: si el usuario estaba escribiendo,
+  // aquí o en el otro lado del split, no se le roba.
   useEffect(() => {
     const draft = useWorkbenchStore.getState().draftByChat[tabId]?.text ?? '';
     if (isActivePane(tabId) && draft.trim().length === 0) ref.current?.focus();
   }, [tabId]);
 
-  // #60: «Otra cosa» es la ultima parada de las flechas; al llegar ahi se escribe en su input.
+  // «Otra cosa» es la última parada de las flechas; al llegar ahí se escribe en su input.
   const focusOther = (): void => ref.current?.querySelector<HTMLInputElement>(`input[aria-label="${translate('prompt.question.other')}"]`)?.focus();
   useEffect(() => {
     if (question !== undefined && state.cursor === question.options.length && isActivePane(tabId)) focusOther();
@@ -138,7 +135,7 @@ function QuestionDockBody({ block, tabId }: { readonly block: QuestionBlock; rea
         aria-busy={sending}
         data-permission-sending={sending ? 'true' : undefined}
         onKeyDown={(e) => {
-          // El texto de «Otra cosa» es del input; solo ↑ al principio vuelve a las opciones (#60).
+          // El texto de «Otra cosa» es del input; solo ↑ al principio vuelve a las opciones.
           if (e.target instanceof HTMLInputElement) {
             if (e.key !== 'ArrowUp' || e.target.selectionStart !== 0) return;
             e.preventDefault();
@@ -154,7 +151,7 @@ function QuestionDockBody({ block, tabId }: { readonly block: QuestionBlock; rea
           e.stopPropagation();
           run(action);
         }}
-        className={`flex flex-col rounded-[11px] border border-mg-border-emph bg-mg-panel outline-none focus-visible:border-mg-focus ${sending ? 'pointer-events-none opacity-60' : ''}`}
+        className={`flex flex-col rounded-mg-card border border-mg-wait/45 bg-mg-wait/13 outline-none focus-visible:border-mg-focus ${sending ? 'pointer-events-none opacity-60' : ''}`}
       >
         {block.questions.length > 1 && <DockSteps questions={block.questions} state={state} onGo={(step) => setState((current) => goTo(current, step))} />}
         <DockHeader question={question} onClose={() => run({ type: 'close' })} />
@@ -166,7 +163,7 @@ function QuestionDockBody({ block, tabId }: { readonly block: QuestionBlock; rea
         />
         <DockFooter last={isLast(state)} onSkip={onSkip} onNext={() => run({ type: 'next' })} onSubmit={() => run({ type: 'submit' })} />
         {error !== null && (
-          <div role="alert" className="px-[12px] pb-[8px] text-[10.5px] text-mg-danger">
+          <div role="alert" className="px-[12px] pb-[8px] text-ui-sm text-mg-danger">
             {error}
           </div>
         )}
@@ -207,7 +204,7 @@ function DockSteps({ questions, state, onGo }: { readonly questions: readonly As
             data-question-step-tab={index}
             data-answered={answered ? 'true' : undefined}
             onClick={() => onGo(index)}
-            className={`flex flex-none items-center gap-[5px] rounded-full border px-[9px] py-[2px] text-[10.5px] transition-colors duration-90 ${
+            className={`flex flex-none items-center gap-[5px] rounded-full border px-[9px] py-[2px] text-ui-sm transition-colors duration-90 ${
               current ? 'border-mg-focus bg-mg-sel text-mg-sel-ink' : 'border-mg-border-subtle text-mg-sec hover:bg-mg-hover'
             }`}
           >
@@ -217,7 +214,7 @@ function DockSteps({ questions, state, onGo }: { readonly questions: readonly As
           </button>
         );
       })}
-      <span data-question-counter="true" aria-live="polite" className="ml-auto flex-none pl-[6px] text-[10.5px] tabular-nums text-mg-muted">
+      <span data-question-counter="true" aria-live="polite" className="ml-auto flex-none pl-[6px] text-ui-sm tabular-nums text-mg-muted">
         {t('prompt.question.counter', { step: state.step + 1, total: questions.length })}
       </span>
     </div>
@@ -229,8 +226,8 @@ function DockHeader({ question, onClose }: { readonly question: AskQuestion; rea
   return (
     <div className="flex items-start gap-[10px] p-[10px_12px_4px]">
       <div className="flex min-w-0 flex-1 flex-col gap-[2px]">
-        <div className="text-[12px] font-semibold leading-[1.45] text-mg-text">{question.question}</div>
-        <div data-question-kind={question.multiSelect ? 'multi' : 'single'} className="text-[10.5px] text-mg-muted">
+        <div className="text-ui-base font-semibold leading-[1.45] text-mg-text">{question.question}</div>
+        <div data-question-kind={question.multiSelect ? 'multi' : 'single'} className="text-ui-sm text-mg-muted">
           {question.multiSelect ? t('prompt.question.pickMany') : t('prompt.question.pickOne')}
         </div>
       </div>
@@ -282,10 +279,10 @@ function DockOptions({
           >
             <ChoiceMark multi={question.multiSelect} selected={selected} />
             <span className="flex min-w-0 flex-1 flex-col gap-[1px]">
-              <span className="text-[11.5px] text-mg-text">{option.label}</span>
-              {option.description.length > 0 && <span className="text-[10.5px] leading-[1.45] text-mg-muted">{option.description}</span>}
+              <span className="text-ui-lg text-mg-text">{option.label}</span>
+              {option.description.length > 0 && <span className="text-ui-sm leading-[1.45] text-mg-muted">{option.description}</span>}
             </span>
-            {index < 9 && <span aria-hidden="true" className="flex-none font-mono text-[10px] text-mg-muted">{index + 1}</span>}
+            {index < 9 && <span aria-hidden="true" className="flex-none font-mono text-ui-xs text-mg-muted">{index + 1}</span>}
           </button>
         );
       })}
@@ -309,7 +306,7 @@ function OtherRow({ question, value, highlighted, onChange }: { readonly questio
         onChange={(e) => onChange(e.target.value)}
         aria-label={t('prompt.question.other')}
         placeholder={t('prompt.question.otherPlaceholder')}
-        className="min-w-0 flex-1 bg-transparent text-[11.5px] text-mg-text outline-none placeholder:text-mg-muted"
+        className="min-w-0 flex-1 bg-transparent text-ui-lg text-mg-text outline-none placeholder:text-mg-muted"
       />
     </div>
   );
@@ -317,7 +314,7 @@ function OtherRow({ question, value, highlighted, onChange }: { readonly questio
 
 function DockFooter({ last, onSkip, onNext, onSubmit }: { readonly last: boolean; readonly onSkip: () => void; readonly onNext: () => void; readonly onSubmit: () => void }): React.JSX.Element {
   const t = useT();
-  const secondary = 'rounded-[7px] border border-mg-border-ctrl px-[10px] py-[4px] text-[11px] text-mg-body2 hover:bg-mg-hover';
+  const secondary = 'rounded-mg-ctl border border-mg-border-ctrl px-[10px] py-[4px] text-ui-md text-mg-body2 hover:bg-mg-hover';
   return (
     <div className="flex items-center justify-end gap-[8px] border-t border-mg-border-subtle p-[7px_12px]">
       <button onClick={onSkip} className={secondary}>
@@ -328,7 +325,7 @@ function DockFooter({ last, onSkip, onNext, onSubmit }: { readonly last: boolean
           {t('prompt.question.advance')}
         </button>
       )}
-      <button onClick={onSubmit} className="rounded-[7px] bg-mg-primary px-[11px] py-[4px] text-[11px] font-semibold text-mg-primary-ink">
+      <button onClick={onSubmit} className="rounded-mg-ctl bg-mg-primary px-[11px] py-[4px] text-ui-md font-semibold text-mg-primary-ink">
         {t('prompt.question.submit')}
       </button>
     </div>

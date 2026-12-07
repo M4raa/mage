@@ -3,10 +3,9 @@ import { platform } from 'node:os';
 import { join } from 'node:path';
 import { firstExistingPath } from './agentBinaryResolver';
 import { isCommandOnPath } from './commandOnPath';
+import { testOnlyEnv } from './testOnlyEnv';
 
-// Localizacion del binario `git` (P-026 3.5). Mismo patron que `codexBinaryResolver`: TODA la
-// diferencia de SO queda aqui, y `null` (no una excepcion) cuando no hay git, que es lo que decide que
-// la fila del chat no enseñe nada de git.
+// Localizacion del binario `git`; `null` cuando no hay git, que hace que la fila del chat no enseñe nada de git.
 
 export interface GitResolverDeps {
   readonly platform: NodeJS.Platform;
@@ -23,8 +22,8 @@ export function gitCommandName(osPlatform: NodeJS.Platform): string {
   return osPlatform === 'win32' ? 'git.exe' : 'git';
 }
 
-// Prioridad: override explicito -> candidato por SO -> nombre del comando si esta en el PATH -> null.
-export function findGitBinary(deps: GitResolverDeps = defaultGitDeps()): string | null {
+// Prioridad: override -> candidato por SO -> comando en el PATH -> null.
+export function findGitBinary(deps: GitResolverDeps): string | null {
   if (deps.binOverride !== undefined && deps.binOverride.length > 0) return deps.binOverride;
   const found = firstExistingPath(platformCandidates(deps), deps.fileExists);
   if (found !== null) return found;
@@ -37,12 +36,13 @@ function platformCandidates(deps: GitResolverDeps): readonly string[] {
   return [join(deps.programFiles, ...WINDOWS_PROGRAM_FILES_PARTS)];
 }
 
-function defaultGitDeps(): GitResolverDeps {
+// El entorno real; MAGE_GIT_BIN solo sin empaquetar (`testOnlyEnv`).
+export function gitResolverDeps(isPackaged: boolean, env: NodeJS.ProcessEnv = process.env): GitResolverDeps {
   return {
     platform: platform(),
     fileExists: existsSync,
     commandInPath: isCommandOnPath,
-    binOverride: process.env.MAGE_GIT_BIN,
-    programFiles: process.env.ProgramFiles,
+    binOverride: testOnlyEnv(isPackaged, env.MAGE_GIT_BIN),
+    programFiles: env.ProgramFiles,
   };
 }

@@ -1,4 +1,4 @@
-// Spike de F4.4/F4.5/F4.6 (carril K, punto de control K10): rewind, Reintentar, Divergir y keep-alive de Claude con el
+// Spike: rewind, Reintentar, Divergir y keep-alive de Claude con el
 // código REAL de Mage (ClaudeAdapter, AgentSession, SessionManager, SessionCoordinator, RewindCoordinator,
 // RewindStateStore, TranscriptService) contra el CLI real de Claude y un servidor Anthropic FALSO: sin cuota, clave
 // falsa, carpetas temporales con prefijo `mage-k-`. Lo empaqueta y lo lanza `rewind-claude.mjs`.
@@ -13,7 +13,10 @@ import type { MageEvent } from '@shared/events';
 import type { CreateSessionParams, RewindPointRef } from '@shared/ipc';
 import { DEFAULT_KEEP_ALIVE, type KeepAliveSettings } from '@shared/settings';
 import { ClaudeAdapter } from '../src/main/engine/claudeAdapter';
-import { resolveClaudeBinary } from '../src/main/os/claudeBinaryResolver';
+import { claudeResolverDeps, resolveClaudeBinary as resolveClaudeBinaryWith } from '../src/main/os/claudeBinaryResolver';
+
+// Un spike corre sin empaquetar: vale MAGE_CLAUDE_BIN.
+const resolveClaudeBinary = (): string => resolveClaudeBinaryWith(claudeResolverDeps(false));
 import { isKnownPermissionModeFor } from '../src/main/engine/permissionModes';
 import type { ProviderAdapter } from '../src/main/engine/providerAdapter';
 import { SessionManager } from '../src/main/engine/sessionManager';
@@ -125,7 +128,7 @@ export class Live {
     return this.events.some((e) => e.event.kind === kind);
   }
 
-  // Un mensaje con su `commandId` (= el uuid de la entrada en la transcripción, D-K1) y espera a que acabe el turno.
+  // Un mensaje con su `commandId` (= el uuid de la entrada en la transcripción) y espera a que acabe el turno.
   async turn(text: string): Promise<string> {
     const commandId = this.fire(text);
     const label = `turno ${this.sent.length}`;
@@ -347,7 +350,7 @@ const noFiles = { restoreFiles: false, saveCopy: false } as const;
 
 // ---------------------------------------------------------------- Casos
 
-// Rewind de la conversación sin ficheros tras dos turnos con herramienta: mide la regla de `last_seen` (D-K2/§3).
+// Rewind de la conversación sin ficheros tras dos turnos con herramienta: mide la regla de `last_seen`.
 async function c1Conversacion(rig: Rig): Promise<Rec> {
   return withCase(rig, async ({ cwd, fake }) => {
     const live = rig.open(cwd);

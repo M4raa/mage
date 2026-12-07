@@ -1,4 +1,4 @@
-// Sonda de H4 (devolución 18): ¿el mtime del fichero de una conversación dice cuándo se escribió por última vez?
+// Sonda: ¿el mtime del fichero de una conversación dice cuándo se escribió por última vez?
 // Solo lectura y sin contenido: imprime tiempos, tamaños y el instante de la ÚLTIMA entrada.
 //   node spike/history-mtime-probe.mjs codex <CODEX_HOME>...   rollouts: `timestamp` de la última línea
 //   node spike/history-mtime-probe.mjs agy <dir conversations>...  bases SQLite: campo 5.1.1 del último paso

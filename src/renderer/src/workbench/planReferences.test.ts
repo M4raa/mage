@@ -135,6 +135,36 @@ describe('associatedDocumentPaths', () => {
   });
 });
 
+describe('panelEntries (imágenes y PDF citados)', () => {
+  const CWD = '/home/u/proj';
+  const listed = (blocks: readonly Block[]): readonly string[] =>
+    panelEntries(blocks, CWD).map((entry) => (entry.kind === 'file' ? `${entry.section}:${entry.docId}` : entry.docId));
+
+  it('panelEntries_citedPngInAgentText_mentionedEntry', () => {
+    const blocks = [agentBlock('a1', 'He dejado `public/banner.png` y ventas.pdf.')];
+
+    expect(listed(blocks)).toEqual(['mentioned:/home/u/proj/public/banner.png', 'mentioned:/home/u/proj/ventas.pdf']);
+  });
+
+  it('panelEntries_citedPngAlsoCreated_onlyCreated', () => {
+    const blocks = [writeBlock('w1', '/home/u/proj/banner.png'), agentBlock('a1', 'Creado banner.png')];
+
+    expect(listed(blocks)).toEqual(['created:/home/u/proj/banner.png']);
+  });
+
+  it('panelEntries_citedPngInUserText_notListed', () => {
+    const blocks = [userBlock('u1', 'mira banner.png')];
+
+    expect(listed(blocks)).toEqual([]);
+  });
+
+  it('panelEntries_citedPngOutsideCwd_notListed', () => {
+    const blocks = [agentBlock('a1', 'está en ../fuera.png')];
+
+    expect(listed(blocks)).toEqual([]);
+  });
+});
+
 describe('planDocuments', () => {
   it('planDocuments_exitPlanMode_virtualDoc', () => {
     const blocks = [

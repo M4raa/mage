@@ -2,9 +2,7 @@ import type { McpExtensionConfigParams, McpExtensionView, McpScope, McpUserConfi
 import { localized, type LocalizedText } from '@shared/i18n/localizedText';
 import { sameScope, scopeOfDraft, type ScopeDraft } from './mcpServerFormModel';
 
-// Lógica pura del detalle de una extensión (la lista de Extensiones): el borrador, la validación de lo que pide su
-// `user_config` y el guardado en dos operaciones. Un sensible guardado NO llega al renderer (solo `hasValue`): se conserva
-// si no se toca y se borra si se vacía.
+// Un valor sensible guardado no llega al renderer (solo `hasValue`): se conserva si no se toca y se borra si se vacía.
 
 // Lo que el detalle edita. Se compara por JSON para saber si el registro cambió: solo datos planos.
 export interface ExtensionFormDraft extends ScopeDraft {

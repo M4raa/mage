@@ -1,17 +1,15 @@
 import { snapToMagnets } from '@shared/panelLayout';
 import type { SplitLayout } from '@shared/state';
 
-// Arbol de division del centro (I11, ampliado en I12): generaliza Ronda 3 item 13 ("como mucho 2
-// paneles, fijos") a N paneles anidando divisiones binarias — el mismo modelo que usan los grupos de
-// editor de VS Code/JetBrains. Desde I12 una HOJA es un GRUPO de pestañas (cada panel tiene su propia
-// barra), no una sola pestaña. Modulo PURO: sin store ni DOM, para poder probar el arbol sin montar
-// la UI. El TIPO vive en `@shared/state` (derivado del esquema Zod persistido, ver stateSchema.ts)
-// para que un campo no pueda existir aqui sin existir en el esquema.
+// Árbol de división del centro: N paneles anidando divisiones binarias, como los grupos de editor de VS Code o
+// JetBrains. Una HOJA es un GRUPO de pestañas (cada panel tiene su propia barra). Módulo PURO: sin store ni DOM. El
+// TIPO vive en `@shared/state` (derivado del esquema Zod persistido, ver stateSchema.ts) para que un campo no pueda
+// existir aquí sin existir en el esquema.
 //
-// TRES invariantes, garantizados por TODAS las funciones de este modulo:
-//   1. `tabIds` de una hoja nunca esta vacia (una hoja vacia colapsa a su hermana).
+// TRES invariantes, garantizados por TODAS las funciones de este módulo:
+//   1. `tabIds` de una hoja nunca está vacía (una hoja vacía colapsa a su hermana).
 //   2. `activeTabId` pertenece SIEMPRE a `tabIds`.
-//   3. Una misma pestaña no aparece en dos hojas (Mage no muestra la misma conversacion dos veces).
+//   3. Una misma pestaña no aparece en dos hojas (Mage no muestra la misma conversación dos veces).
 
 export type SplitDirection = 'row' | 'col';
 export type SplitPathStep = 'a' | 'b';
@@ -222,19 +220,9 @@ export function clampRatioForSize(ratio: number, totalPx: number, minPanePx: num
     throw new Error(`clampRatioForSize: tamaños invalidos (totalPx: ${totalPx}, minPanePx: ${minPanePx})`);
   }
   if (totalPx <= 0) return clampToRange(ratio, MIN_RATIO, MAX_RATIO);
-  // El minimo EFECTIVO es el menor de los dos: el absoluto en pixeles, y una fraccion del contenedor.
-  //
-  // Las dos versiones anteriores fallaron, cada una por un extremo, y las dos las cazo `verify:gui`:
-  //  - Exigir 320 px siempre: en una ventana de 800 el centro son ~287, el minimo pedia 640 y el
-  //    divisor se quedaba CLAVADO en 0.5. Un minimo que convierte el divisor en adorno no sirve.
-  //  - Ceder del todo cuando no cabe: entonces volvia `MIN_RATIO`=0.1 y un panel se quedaba en 57 px
-  //    con ese mismo contenedor — justo "tan pequeño que rompe la distribucion", que es lo que esto
-  //    venia a impedir, y encima solo en las ventanas pequeñas, que es cuando mas duele.
-  // Con el minimo proporcional el divisor SIEMPRE se puede mover (queda el 50% central de recorrido)
-  // y ningun panel baja nunca de una cuarta parte del espacio.
-  // El absoluto cuando CABE dos veces; si no, el proporcional. Al reves —quedarse siempre con el menor
-  // de los dos— anularia el minimo en pixeles en cuanto el contenedor bajase de `2 * minPanePx`, que
-  // es justo donde tiene que seguir mandando.
+  // El mínimo en píxeles cuando CABEN dos paneles; si no, el proporcional: así el divisor siempre se puede mover y
+  // ningún panel baja de una cuarta parte. Quedarse siempre con el menor de los dos anularía el mínimo en píxeles
+  // justo donde tiene que mandar. Ver docs/arquitectura/interfaz.md#invariantes-y-trampas.
   const absoluta = minPanePx / totalPx;
   const minFraction = absoluta * 2 <= 1 ? absoluta : MIN_PANE_FRACTION;
   return clampToRange(ratio, Math.max(MIN_RATIO, minFraction), Math.min(MAX_RATIO, 1 - minFraction));
@@ -278,9 +266,9 @@ export function resizeAt(layout: SplitLayout, path: SplitPath, ratio: number, to
 
 // --- Migracion y reconciliacion del estado persistido -------------------------------------------
 
-// Migracion (I11): forma persistida ANTERIOR (splitTabId/splitDirection, como mucho un segundo panel)
-// a un arbol. `splitTabId: null` -> un solo panel. (La migracion de la hoja vieja `{kind:'leaf',
-// tabId}` a grupo la hace el propio esquema Zod, ver `SPLIT_LAYOUT_SCHEMA`.)
+// Migración de la forma persistida ANTERIOR (splitTabId/splitDirection, como mucho un segundo panel) a un árbol.
+// `splitTabId: null` = un solo panel. (La migración de la hoja vieja `{kind:'leaf', tabId}` a grupo la hace el propio
+// esquema Zod, ver `SPLIT_LAYOUT_SCHEMA`.)
 export function fromLegacySplit(activeTabId: string, splitTabId: string | null, splitDirection: SplitDirection): SplitLayout {
   if (splitTabId === null) return singleLeaf(activeTabId);
   return { kind: 'split', direction: splitDirection, ratio: 0.5, a: singleLeaf(activeTabId), b: singleLeaf(splitTabId) };
@@ -303,9 +291,9 @@ export function reconcileSplitLayoutAfterClose(layout: SplitLayout, closedTabId:
   return addTabToLeaf(without, stillALeaf ? closedPath : firstLeafPath(without), newActiveTabId);
 }
 
-// Poda el arbol persistido a las pestañas SUPERVIVIENTES (cuenta borrada entre arranques, M2.5) y, de
-// paso, hace cumplir el invariante 3 en la frontera: si un fichero persistido trae la misma pestaña en
-// dos hojas, se queda en la PRIMERA en orden de lectura. Devuelve null si no sobrevive ninguna.
+// Poda el árbol persistido a las pestañas SUPERVIVIENTES (cuenta borrada entre arranques) y, de paso, hace cumplir el
+// invariante 3 en la frontera: si un fichero persistido trae la misma pestaña en dos hojas, se queda en la PRIMERA en
+// orden de lectura. Devuelve null si no sobrevive ninguna.
 export function pruneSplitLayout(layout: SplitLayout, survivingTabIds: ReadonlySet<string>): SplitLayout | null {
   return pruneWithSeen(layout, survivingTabIds, new Set());
 }
@@ -325,10 +313,10 @@ function pruneWithSeen(layout: SplitLayout, surviving: ReadonlySet<string>, seen
   return a === layout.a && b === layout.b ? layout : { ...layout, a, b };
 }
 
-// --- Arrastrar una pestaña a un panel (I11-drag): estilo VS Code/IntelliJ, sin boton -----------
+// --- Arrastrar una pestaña a un panel (estilo VS Code/IntelliJ, sin botón) -----------
 
-// Las 5 zonas de suelta dentro de un panel. 'center' mueve la pestaña al GRUPO de ese panel (I12:
-// antes sustituia el panel entero); las otras 4 crean una division nueva pegada a ese borde.
+// Las 5 zonas de suelta dentro de un panel. 'center' mueve la pestaña al GRUPO de ese panel; las otras 4 crean una
+// división nueva pegada a ese borde.
 export type DropZone = 'left' | 'right' | 'top' | 'bottom' | 'center';
 
 // Rectangulo minimo que necesita `zoneFromPoint` — NO es `DOMRect` a proposito: este modulo no toca

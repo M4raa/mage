@@ -1,16 +1,13 @@
-// Modelo de datos y logica PURA del layout de paneles acoplables estilo JetBrains (F6,
-// PLAN-F6-PANELES.md §3). Sin FS, sin DOM, sin React: tanto la persistencia real en main
-// (PanelLayoutStore, Fase 2) como el cableado del shell en el renderer (Fase 3) importan estos tipos
-// y funciones, nunca al reves.
+// Modelo de datos y lógica PURA del layout de paneles acoplables estilo JetBrains. Sin FS, sin DOM, sin React:
+// tanto la persistencia en main (PanelLayoutStore) como el shell del renderer importan estos tipos y
+// funciones, nunca al revés.
 //
-// Vive en `shared` (no en `renderer/workbench/panels`, donde la Fase 1 lo dejo originalmente) porque
-// la Fase 2 lo necesita desde el proceso main: medido con `tsc -p tsconfig.node.json`, un fichero de
-// main que importa algo bajo `src/renderer/` rompe con "File is not listed within the file list of
-// project" (tsconfig.node.json solo incluye src/main, src/preload y src/shared). El registro real de
-// paneles (`PanelDefinition`, con su `render` de React) SIGUE viviendo solo en el renderer
-// (panelRegistry.ts) -- aqui solo se necesita la forma minima de cada entrada del catalogo
-// (id/anchor/zona por defecto), expresada en `PanelPlacement`, que `PanelDefinition` satisface de
-// sobra por estructura (tiene esos tres campos y ademas title/icon/render).
+// Vive en `shared` porque main lo necesita: medido con `tsc -p tsconfig.node.json`, un fichero de main que
+// importa algo bajo `src/renderer/` rompe con «File is not listed within the file list of project»
+// (tsconfig.node.json solo incluye src/main, src/preload y src/shared). El registro real de paneles
+// (`PanelDefinition`, con su `render` de React) vive solo en el renderer (panelRegistry.ts); aquí solo hace
+// falta la forma mínima de cada entrada del catálogo (id/anchor/zona por defecto), expresada en
+// `PanelPlacement`, que `PanelDefinition` satisface por estructura.
 
 import type { z } from 'zod';
 import type * as Schema from './panelLayoutSchema';
@@ -38,18 +35,15 @@ export interface PanelPlacement {
   readonly defaultHidden?: boolean;
 }
 
-// Los tres tipos del estado se DERIVAN del esquema de escritura (`panelLayoutSchema.ts`): un campo
-// que exista aqui y no alli se pierde en cada guardado — le paso a `splitPx`, que la lectura si
-// respetaba y el esquema estricto de escritura no declaraba. Solo se re-declaran las referencias
-// ANIDADAS, para conservar el `readonly` profundo que `z.infer` no da (mismo criterio que
-// `PersistedWorkspace.tabs` en `state.ts`). El import es de SOLO TIPO: este modulo lo usa el renderer
-// en runtime y no debe arrastrar Zod a su bundle.
+// Los tres tipos del estado se DERIVAN del esquema de escritura (`panelLayoutSchema.ts`): un campo que exista
+// aquí y no allí se pierde en cada guardado (ya ocurrió con `splitPx`). Solo se re-declaran las referencias
+// ANIDADAS, para conservar el `readonly` profundo que `z.infer` no da (como `PersistedWorkspace.tabs` en
+// `state.ts`). El import es de SOLO TIPO: el renderer usa este módulo en ejecución y no debe arrastrar Zod a su bundle.
 export type ZoneState = Readonly<Omit<z.infer<typeof Schema.ZONE_STATE_SCHEMA>, 'panelIds'>> & {
   readonly panelIds: readonly PanelId[]; // orden = orden de pestañas dentro del grupo
 };
 
-// `splitPx` (feedback del usuario, 2026-08-06: "los paneles divididos no se pueden agrandar o hacer
-// mas pequeños") = tamaño de 'a' en el eje de apilado (alto en left/right, ancho en bottom); 'b' se
+// `splitPx` = tamaño de 'a' en el eje de apilado (alto en left/right, ancho en bottom); 'b' se
 // lleva el resto via flex-1. Con una sola zona abierta no se usa.
 export type StripeState = Readonly<Omit<z.infer<typeof Schema.STRIPE_STATE_SCHEMA>, 'a' | 'b'>> & {
   readonly a: ZoneState;
@@ -64,34 +58,20 @@ export type PanelLayoutState = Readonly<Omit<z.infer<typeof Schema.PANEL_LAYOUT_
   readonly hiddenPanelIds: readonly PanelId[]; // paneles escondidos a proposito: la reconciliacion no los repone
 };
 
-// Version de esquema que produce SIEMPRE reconcileLayoutWithRegistry, sea cual sea la del fichero
-// cargado: la propia reconciliacion ya es la migracion (§3.3), no queda ningun dato en una version
-// vieja despues de pasar por aqui.
+// Versión de esquema que produce SIEMPRE reconcileLayoutWithRegistry, sea cual sea la del fichero cargado: la
+// propia reconciliación es la migración, no queda ningún dato en una versión vieja tras pasar por aquí.
 // 2: los paneles escondidos por defecto se esconden una vez en los perfiles de la versión 1.
-// 3: Tareas programadas y Artifacts se ven una vez bajo Conversaciones en los perfiles de la versión 1 o 2.
+// 3: no pide ningún paso propio; se conserva para no rebajar la versión de los ficheros ya escritos con ella.
 export const PANEL_LAYOUT_VERSION = 3;
 
-// La única zona que NO es un tablist: la de abajo del borde izquierdo apila TODOS sus paneles en secciones plegables, para
-// ver a la vez Tareas programadas y Artifacts bajo Conversaciones. El resto de zonas siguen con un panel activo.
-// (Elegido frente a una zona 'c': `ZoneKey` es global a los tres bordes y un tercer valor tocaría el esquema, la
-// persistencia y todas las operaciones de mover.)
-export const STACKED_ZONE = { anchor: 'left', zone: 'b' } as const satisfies { readonly anchor: Anchor; readonly zone: ZoneKey };
-
-export function isStackedZone(anchor: Anchor, zone: ZoneKey): boolean {
-  return anchor === STACKED_ZONE.anchor && zone === STACKED_ZONE.zone;
-}
-
-// Los paneles que la migración a la versión 3 deja visibles en la zona apilada, en este orden.
-const STACKED_DEFAULT_PANEL_IDS: readonly PanelId[] = ['tasks', 'artifacts'];
-
-// Minimo de una zona ABIERTA, en px: por debajo, su contenido deja de ser legible. Se usa tanto para
-// sanear un `sizePx` corrupto al reconciliar (§3.3) como limite inferior de resolveResize (§6).
+// Mínimo de una zona ABIERTA, en px: por debajo, su contenido deja de ser legible. Se usa para sanear un
+// `sizePx` corrupto al reconciliar y como límite inferior de resolveResize.
 export const MIN_ZONE_SIZE_PX = 160;
 
-// Paso de ajuste del divisor de resize con teclado (flechas), §6: RESIZE_STEP_PX, no un numero suelto.
+// Paso de ajuste del divisor de resize con teclado (flechas).
 export const RESIZE_STEP_PX = 24;
 
-// Imanes del arrastre de un divisor (0.1.4): fracciones donde el divisor se pega —del contenedor en el divisor de
+// Imanes del arrastre de un divisor: fracciones donde el divisor se pega —del contenedor en el divisor de
 // grupos; del viewport en el dock— y a cuántos px engancha. Alt o Mayús al arrastrar los desactivan; el teclado
 // no los usa.
 export const SNAP_FRACTIONS: readonly number[] = [0.25, 1 / 3, 0.5, 2 / 3, 0.75];
@@ -122,27 +102,24 @@ export function snapToMagnets(sizePx: number, totalPx: number, bounds?: MagnetBo
   return snapped;
 }
 
-// Tamaño por defecto de una zona recien abierta, por borde. left/right igualan el ancho MEDIDO hoy de
-// ChatSidebar/Inspector (§2 del plan) para que v1 reproduzca el layout actual sin saltos de tamaño;
-// bottom no tiene equivalente medido (panel nuevo en v1, vacio por catalogo, §4.1) — valor de partida
-// razonable, sin más pretensión.
+// Tamaño por defecto de una zona recién abierta, por borde. left/right igualan el ancho MEDIDO de
+// ChatSidebar/Inspector para no dar saltos de tamaño; bottom no tiene equivalente medido: valor de partida razonable.
 export const DEFAULT_ZONE_SIZE_PX: Readonly<Record<Anchor, number>> = {
   left: 252,
   right: 294,
   bottom: 220,
 };
 
-// Reparto por defecto entre 'a' y 'b' cuando ambas se abren por primera vez (§ split, 2026-08-06): un
-// punto de partida razonable (no medido, no hay equivalente previo — el split es nuevo), ajustable por
-// el usuario despues igual que DEFAULT_ZONE_SIZE_PX.
+// Reparto por defecto entre 'a' y 'b' cuando ambas se abren por primera vez: punto de partida razonable (no
+// medido), ajustable por el usuario igual que DEFAULT_ZONE_SIZE_PX.
 export const DEFAULT_SPLIT_SIZE_PX: Readonly<Record<Anchor, number>> = {
   left: 300,
   right: 300,
   bottom: 400,
 };
 
-// Exportadas (Fase 4, panelLayoutOps.ts del renderer las reutiliza para recorrer las 3 stripes x 2
-// zonas al mover/localizar un panel) — evita que ese modulo repita esta misma enumeracion.
+// Exportadas: panelLayoutOps.ts del renderer las reutiliza para recorrer las 3 stripes x 2 zonas al
+// mover o localizar un panel.
 export const ANCHORS: readonly Anchor[] = ['left', 'right', 'bottom'];
 export const ZONE_KEYS: readonly ZoneKey[] = ['a', 'b'];
 
@@ -155,9 +132,8 @@ function buildFreshZone(registry: readonly PanelPlacement[], anchor: Anchor, zon
   return { panelIds, activePanelId: panelIds[0] ?? null, sizePx: DEFAULT_ZONE_SIZE_PX[anchor] };
 }
 
-// Layout construido DESDE CERO a partir del registro (defaultAnchor/defaultZone de cada panel), sin
-// ningun dato persistido: es la definicion operativa de "v1 reproduce el layout de hoy" (§3.3). Un
-// registro vacio produce las tres stripes sin nada — la app sigue arrancando igual.
+// Layout construido DESDE CERO a partir del registro (defaultAnchor/defaultZone de cada panel), sin ningún dato
+// persistido. Un registro vacío produce las tres stripes sin nada: la app sigue arrancando.
 function buildFreshLayout(registry: readonly PanelPlacement[]): PanelLayoutState {
   const stripes = {} as Record<Anchor, StripeState>;
   for (const anchor of ANCHORS) {
@@ -167,8 +143,8 @@ function buildFreshLayout(registry: readonly PanelPlacement[]): PanelLayoutState
 }
 
 // ¿Tiene `loaded` la forma minima para intentar reconciliarlo campo a campo? Un fichero ausente, no
-// JSON o que no encaja el esquema llega aqui como `null` (responsabilidad del store de persistencia,
-// Fase 2); esta funcion ademas tolera un objeto que supero esa capa pero viene vacio o corrupto en
+// JSON o que no encaja el esquema llega aquí como `null` (responsabilidad del store de persistencia);
+// esta función además tolera un objeto que supero esa capa pero viene vacio o corrupto en
 // `stripes` (p.ej. `{}`), tratandolo igual que `null`.
 function hasStripesShape(loaded: PanelLayoutState | null): loaded is PanelLayoutState {
   if (loaded === null || typeof loaded !== 'object') return false;
@@ -205,7 +181,7 @@ function readRawSplitPx(stripes: unknown, anchor: Anchor): unknown {
 
 // Ids validos (existen en el registro ACTUAL) del `panelIds` cargado, en su orden original. Un id de
 // un panel eliminado en una version posterior del registro se descarta aqui en silencio: esta funcion
-// es pura y sin efectos, el aviso al LogBus (§3.3) es responsabilidad del caller con acceso a el.
+// es pura y sin efectos, el aviso al LogBus es responsabilidad del llamante con acceso a él.
 function sanitizePanelIds(rawPanelIds: unknown, registry: readonly PanelPlacement[]): PanelId[] {
   if (!Array.isArray(rawPanelIds)) return [];
   const validIds = new Set(registry.map((p) => p.id));
@@ -214,7 +190,7 @@ function sanitizePanelIds(rawPanelIds: unknown, registry: readonly PanelPlacemen
 
 // activePanelId ya resuelto contra los panelIds EXISTENTES (antes de anadir los paneles nuevos del
 // registro): `null` es un valor legitimo (zona cerrada a proposito, no es corrupcion); cualquier otro
-// valor que no apunte a un id presente SI lo es, y cae al primero disponible (§3.3).
+// valor que no apunte a un id presente SÍ lo es, y cae al primero disponible.
 function resolveExistingActiveId(rawActiveId: unknown, existingIds: readonly PanelId[]): PanelId | null {
   if (rawActiveId === null) return null;
   if (typeof rawActiveId === 'string' && existingIds.includes(rawActiveId)) return rawActiveId;
@@ -232,10 +208,9 @@ function sanitizeSizePx(rawSizePx: unknown, fallback: number): number {
 }
 
 // `claimed` es el conjunto de ids YA colocados por las zonas anteriores de esta misma pasada, y es lo
-// que impide que un panel salga DOS veces. Un panel que el usuario movio a otro borde sigue estando en
-// el registro con su `defaultZone` original: sin este conjunto, esa zona lo "reponia" y el icono
-// aparecia en los dos sitios a la vez — reporte del usuario ("se pueden duplicar iconos, solo puede
-// haber uno"). Ademas sanea hacia atras: un fichero que ya trae el duplicado se queda con la primera
+// que impide que un panel salga DOS veces. Un panel que el usuario movió a otro borde sigue estando en el
+// registro con su `defaultZone` original: sin este conjunto, esa zona lo repondría y el icono aparecería en
+// los dos sitios a la vez. Además sanea hacia atrás: un fichero que ya trae el duplicado se queda con la primera
 // aparicion y suelta el resto.
 // Los ids de `candidates` que aun no ha reclamado nadie, marcandolos como reclamados al aceptarlos.
 function claim(candidates: readonly PanelId[], claimed: Set<PanelId>): readonly PanelId[] {
@@ -248,7 +223,7 @@ function claim(candidates: readonly PanelId[], claimed: Set<PanelId>): readonly 
   return accepted;
 }
 
-// Primera pasada, UNA zona (§3.3): lo que el usuario dejo guardado en ella (ids validos, sin duplicados,
+// Primera pasada, UNA zona: lo que el usuario dejo guardado en ella (ids validos, sin duplicados,
 // en su orden) y su panel activo. Reclama sobre la marcha (`claim`), asi que un mismo id dos veces dentro
 // de una zona tambien se colapsa.
 function reconcileSavedZone(rawZone: RawZone | undefined, anchor: Anchor, registry: readonly PanelPlacement[], claimed: Set<PanelId>): ZoneState {
@@ -307,37 +282,17 @@ function stripFromZone(zone: ZoneState, drop: ReadonlySet<PanelId>): ZoneState {
   return { ...zone, panelIds, activePanelId: panelIds[0] ?? null };
 }
 
-// Versión 1 o 2 → 3: coloca UNA vez Tareas programadas y Artifacts, visibles, en la zona apilada (bajo Conversaciones), vengan de donde
-// vengan (escondidos o en otra zona). Los que ya estaban ahí conservan su sitio. Desde la 3 manda el usuario. Solo actúa sobre
-// los ids que existen en el registro.
-function showStackedDefaultsOnce(layout: PanelLayoutState, registry: readonly PanelPlacement[]): PanelLayoutState {
-  const wanted = STACKED_DEFAULT_PANEL_IDS.filter((id) => registry.some((p) => p.id === id));
-  if (wanted.length === 0) return layout;
-  const drop = new Set(wanted);
-  const stripes = {} as Record<Anchor, StripeState>;
-  for (const anchor of ANCHORS) {
-    const stripe = layout.stripes[anchor];
-    const keepOrStrip = (zone: ZoneState, zoneKey: ZoneKey): ZoneState => (isStackedZone(anchor, zoneKey) ? zone : stripFromZone(zone, drop));
-    stripes[anchor] = { ...stripe, a: keepOrStrip(stripe.a, 'a'), b: keepOrStrip(stripe.b, 'b') };
-  }
-  const stack = stripes[STACKED_ZONE.anchor][STACKED_ZONE.zone];
-  const missing = wanted.filter((id) => !stack.panelIds.includes(id));
-  const filled: ZoneState = { ...stack, panelIds: [...stack.panelIds, ...missing], activePanelId: stack.activePanelId ?? wanted[0] ?? null };
-  stripes[STACKED_ZONE.anchor] = { ...stripes[STACKED_ZONE.anchor], [STACKED_ZONE.zone]: filled };
-  return { ...layout, stripes, hiddenPanelIds: layout.hiddenPanelIds.filter((id) => !drop.has(id)) };
-}
-
 const isBeforeVersion = (loaded: PanelLayoutState, version: number): boolean => typeof loaded.version === 'number' && loaded.version < version;
 
-// Reconcilia el layout persistido contra el registro de paneles ACTUAL (§3.3): tolera un `loaded`
+// Reconcilia el layout persistido contra el registro de paneles ACTUAL: tolera un `loaded`
 // ausente/vacio/corrupto (cae al layout desde cero a partir del registro), añade sin robar el foco
 // los paneles nuevos de una version posterior, y descarta sin lanzar los que ya no existen. Nunca
 // deja una stripe con un icono roto ni una zona con un tamaño ilegible.
 //
 // DOS pasadas, no una: en una sola, la zona por defecto de un panel que el usuario movio a una zona
-// POSTERIOR en el recorrido lo reponia antes de que esa zona lo reclamara (bug 1 del punto 29: movido a
-// otro borde, volvia a su sitio). Primero se reclama todo lo guardado en las seis zonas; despues se
-// completa con el registro, saltando lo reclamado y lo escondido (bug 2: escondido, reaparecia).
+// POSTERIOR en el recorrido lo reponía antes de que esa zona lo reclamara (movido a otro borde, volvía a su
+// sitio). Primero se reclama todo lo guardado en las seis zonas; después se completa con el registro, saltando
+// lo reclamado y lo escondido (si no, un panel escondido reaparecía).
 export function reconcileLayoutWithRegistry(loaded: PanelLayoutState | null, registry: readonly PanelPlacement[]): PanelLayoutState {
   if (!hasStripesShape(loaded)) return buildFreshLayout(registry);
 
@@ -361,11 +316,10 @@ export function reconcileLayoutWithRegistry(loaded: PanelLayoutState | null, reg
     stripes[anchor] = { ...zones, splitPx: sanitizeSizePx(readRawSplitPx(loaded.stripes, anchor), DEFAULT_SPLIT_SIZE_PX[anchor]) };
   }
   const result: PanelLayoutState = { version: PANEL_LAYOUT_VERSION, stripes, hiddenPanelIds };
-  const hidden = isBeforeVersion(loaded, 2) ? hideDefaultHiddenOnce(result, registry) : result;
-  return isBeforeVersion(loaded, 3) ? showStackedDefaultsOnce(hidden, registry) : hidden;
+  return isBeforeVersion(loaded, 2) ? hideDefaultHiddenOnce(result, registry) : result;
 }
 
-// Nueva posicion en px de un divisor de resize (role="separator", §6) dado el tamaño actual y la tecla
+// Nueva posición en px de un divisor de resize (role="separator") dado el tamaño actual y la tecla
 // pulsada: las flechas ajustan por `step` (clamp a [min, max]), Home/End saltan a los extremos, y
 // cualquier otra tecla deja el tamaño igual (mismo convenio de "no-op en tecla desconocida" que
 // nextIndexForArrow, a11y/keyboardNav.ts). El sentido de las flechas sigue esa misma convencion

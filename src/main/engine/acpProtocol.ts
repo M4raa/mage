@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { ContextUsage, MageEvent, PermissionDecision, PermissionRequest, PermissionScope, ResultInfo, ToolResult, ToolUse, TurnUsage } from '@shared/events';
+import { commandRuleOf } from '@shared/alwaysRules';
 import { localized } from '@shared/i18n/localizedText';
 import type { ProviderModel } from '@shared/providers';
 import { isRecord, type RpcId } from './jsonRpc';
@@ -7,7 +8,9 @@ import { isRecord, type RpcId } from './jsonRpc';
 // Traduccion PURA del protocolo ACP de `agy acp` (JSON-RPC 2.0, una linea por mensaje) al modelo de eventos de Mage.
 // Esquemas PROPIOS y tolerantes (`.passthrough()`/`.catch()`): agy se auto-actualiza y el protocolo no es nuestro.
 // Medido en agy 1.5.19 (protocolVersion 1); proyecciones redactadas de los mensajes en __fixtures__/acp/ y medicion
-// reproducible en spike/agy-acp-spike.mjs. Sin estado: el adapter guarda ids, cola y fase.
+// reproducible en spike/agy-acp-spike.mjs. En 1.5.24 siguen igual `initialize` (protocolVersion 1), `session/new`, la
+// peticion de permiso (solo `allow_once`/`reject_once`) y la forma de `tool_call`. Sin estado: el adapter guarda ids,
+// cola y fase.
 
 // Una `session/update` (`params.update`): lo unico que se exige es su discriminante.
 export const AcpUpdateSchema = z.object({ sessionUpdate: z.string() }).passthrough();
@@ -22,7 +25,7 @@ const ToolCallSchema = z
     title: z.string().catch(''),
     status: z.string().catch(''),
     args: z.record(z.string(), z.unknown()).catch({}),
-    // El campo ESTANDAR de ACP; `args` es propio de agy (medido en 1.5.19 con los dos iguales).
+    // El campo ESTANDAR de ACP; `args` es propio de agy (medido en 1.5.19 y 1.5.24 con los dos iguales).
     rawInput: z.record(z.string(), z.unknown()).catch({}),
     locations: z.array(z.unknown()).catch([]),
     content: z.array(z.unknown()).catch([]),
@@ -66,6 +69,7 @@ export const THOUGHT_LEVEL_CONFIG = 'thought_level';
 export const MAX_DESCRIBED_CHARS = 300;
 const PERMISSION_ID_PREFIX = 'agy-';
 const SESSION_ONLY: readonly PermissionScope[] = ['session'];
+const SESSION_AND_ALWAYS: readonly PermissionScope[] = ['session', 'always'];
 const NO_SCOPES: readonly PermissionScope[] = [];
 const EXECUTE_KIND = 'execute';
 const BASH_TOOL = 'Bash';
@@ -84,7 +88,7 @@ function nonEmpty(value: unknown): string | null {
   return typeof value === 'string' && value.length > 0 ? value : null;
 }
 
-// --- Rutas y modos ------------------------------------------------------------------------------------
+// --- Rutas y modos ---
 
 // agy da la MISMA ruta de Windows en tres formas dentro de un `toolCallId` (`C:\x`, `C:/x` y `/C:/x`). Solo se toca el
 // patron de unidad de Windows: una ruta POSIX se queda como esta.
@@ -115,7 +119,7 @@ export function fromAcpMode(acpMode: string): string {
   return MAGE_MODE_BY_ACP_MODE.get(acpMode) ?? acpMode;
 }
 
-// --- Herramientas -------------------------------------------------------------------------------------
+// --- Herramientas ---
 
 function parseToolCall(raw: unknown): ToolCall {
   const parsed = ToolCallSchema.safeParse(raw);
@@ -169,7 +173,7 @@ function readOf(call: ToolCall): MappedTool | null {
   return filePath === null ? null : { toolName: 'Read', input: { file_path: filePath } };
 }
 
-// T19: la herramienta de agy se pinta como la de Claude segun su `kind`, para que la tarjeta de comando y el diff del
+// La herramienta de agy se pinta como la de Claude segun su `kind`, para que la tarjeta de comando y el diff del
 // renderer funcionen sin tocarlo. Cualquier otro `kind` (o uno al que le falten datos) conserva su nombre y `args`.
 function mappedTool(call: ToolCall): MappedTool {
   return knownTool(call) ?? { toolName: nonEmpty(call.name) ?? nonEmpty(call.kind) ?? 'tool', input: call.args };
@@ -221,15 +225,18 @@ function toolCallUpdate(update: unknown): MageEvent[] {
   return call.status === 'failed' ? [toolResultEvent(call, true)] : [];
 }
 
-// --- Permisos -----------------------------------------------------------------------------------------
+// --- Permisos ---
 
 // Peticion `session/request_permission` (el `id` llega como CADENA y se contesta con el mismo valor) -> tarjeta de Mage.
-// Solo «esta vez» y «esta sesion»: ACP no ofrece nada duradero, y la sesion la recuerda el adapter por comando EXACTO.
-// Un `execute` sin comando no tiene clave exacta: no ofrece «esta sesion» (abriria paso a cualquier comando).
+// ACP solo ofrece «esta vez»: «esta sesion» y «siempre» los aplica el adapter, por comando EXACTO. «Siempre» solo para
+// un `Bash` cuya linea vale como regla de agy (la regla es la linea, que se enseña en el aviso); el de
+// una herramienta MCP lo añade el adapter, que es quien conoce los servidores de la sesion. Un
+// `execute` sin comando no tiene clave exacta: no ofrece «esta sesion» (abriria paso a cualquier comando).
 export function permissionRequestOf(rawId: RpcId, params: unknown): PermissionRequest {
   if (!isRecord(params)) throw new Error(`ACP: session/request_permission sin params: ${describeValue(params)}`);
   const call = parseToolCall(params.toolCall);
   const tool = { toolUseId: call.toolCallId, ...mappedTool(call) };
+  const rule = alwaysRuleOf(tool);
   return {
     requestId: `${PERMISSION_ID_PREFIX}${rawId}`,
     toolUseId: tool.toolUseId,
@@ -238,17 +245,44 @@ export function permissionRequestOf(rawId: RpcId, params: unknown): PermissionRe
     description: nonEmpty(call.title),
     displayName: null,
     requiresUserInteraction: false,
-    allowScopes: call.kind === EXECUTE_KIND && tool.toolName !== BASH_TOOL ? NO_SCOPES : SESSION_ONLY,
+    allowScopes: permissionScopesOf(call, tool, rule),
+    ...(rule === null ? {} : { rule }),
   };
+}
+
+function permissionScopesOf(call: ToolCall, tool: MappedTool, rule: string | null): readonly PermissionScope[] {
+  if (rule !== null) return SESSION_AND_ALWAYS;
+  return call.kind === EXECUTE_KIND && tool.toolName !== BASH_TOOL ? NO_SCOPES : SESSION_ONLY;
+}
+
+// La linea exacta que «Siempre» guardaria en las reglas de agy, o null si la peticion no la admite.
+function alwaysRuleOf(tool: MappedTool): string | null {
+  if (tool.toolName !== BASH_TOOL || typeof tool.input.command !== 'string') return null;
+  return commandRuleOf(tool.input.command);
+}
+
+// Nombre con que agy pide permiso para una herramienta MCP (medido en 1.5.25: `mcp_<servidor>_<herramienta>`, `kind`
+// `other`, y en `args` los argumentos de la herramienta más un `toolSummary`).
+export function acpMcpToolName(server: string, tool: string): string {
+  return `mcp_${server}_${tool}`;
+}
+
+// Servidor y herramienta de ese nombre, solo entre los servidores de la sesión: un servidor con `_` lo hace ambiguo
+// (`mcp_a_b_c` con `a` y `a_b`), y entonces no se decide (null), como con un servidor que no es de la sesión.
+export function acpMcpToolOf(name: string, servers: readonly string[]): { readonly server: string; readonly tool: string } | null {
+  const prefixOf = (server: string): string => acpMcpToolName(server, '');
+  const matches = servers.filter((server) => name.length > prefixOf(server).length && name.startsWith(prefixOf(server)));
+  const server = matches.length === 1 ? matches[0] : undefined;
+  return server === undefined ? null : { server, tool: name.slice(prefixOf(server).length) };
 }
 
 export interface AcpPermissionOutcome {
   readonly outcome: { readonly outcome: 'selected'; readonly optionId: string };
 }
 
-// Decision de Mage -> `result` de la peticion. «Esta sesion» tambien es `allow_once` hacia agy: la recuerda el adapter.
+// Decision de Mage -> `result` de la peticion. «Esta sesion» y «siempre» tambien son `allow_once` hacia agy: los
+// aplica el adapter (y «siempre» lo guarda main en las reglas de agy).
 export function permissionOutcome(options: unknown, decision: PermissionDecision): AcpPermissionOutcome {
-  if (decision.behavior === 'allow' && decision.scope === 'always') throw new Error(`ACP no admite «permitir siempre» (scope: ${decision.scope})`);
   const wanted = decision.behavior === 'allow' ? ALLOW_ONCE : REJECT_ONCE;
   const outcome = selectedOption(options, wanted);
   if (outcome === null) throw new Error(`ACP no ofrece la opcion ${wanted}; opciones recibidas: ${describeValue(options)}`);
@@ -271,7 +305,7 @@ function selectedOption(options: unknown, wanted: string): AcpPermissionOutcome 
   return option === undefined || !option.success ? null : { outcome: { outcome: 'selected', optionId: option.data.optionId } };
 }
 
-// --- Fin de turno y uso -------------------------------------------------------------------------------
+// --- Fin de turno y uso ---
 
 // El uso de agy es POR TURNO (medido), no acumulado: se traduce tal cual, sin restar. Un contador ausente es null.
 function turnUsageOf(raw: unknown): TurnUsage | null {
@@ -315,7 +349,7 @@ export function contextUsageOf(update: unknown): ContextUsage | null {
   return { totalTokens: used, maxTokens: size, percentage: Math.min(100, (used / size) * 100), categories: [] };
 }
 
-// --- Apertura de sesion y opciones ---------------------------------------------------------------------
+// --- Apertura de sesion y opciones ---
 
 // Niveles de `thought_level` que ofrece el modelo actual, de los `configOptions` de `session/new`/`load` o de un
 // `config_option_update` (con Flash no aparece `xhigh`, medido). null si agy no los da.
@@ -333,6 +367,22 @@ export interface AcpSessionSetup {
   readonly models: ProviderModel[];
   readonly currentModelId: string | null;
   readonly thoughtLevels: string[] | null;
+  // Los modos que ofrece agy (`modes.availableModes`), con los ids de Mage y en su orden; null = no los dijo.
+  readonly permissionModes: string[] | null;
+}
+
+const ModesSchema = z.object({ availableModes: z.array(z.unknown()) }).passthrough();
+const ModeEntrySchema = z.object({ id: z.string().min(1) }).passthrough();
+
+// Solo los que Mage sabe mandar (`toAcpMode`): uno nuevo de agy se descarta en vez de ofrecer algo que no se puede elegir.
+function permissionModesOf(raw: unknown): string[] | null {
+  const parsed = ModesSchema.safeParse(raw);
+  if (!parsed.success) return null;
+  return parsed.data.availableModes.flatMap((entry) => {
+    const mode = ModeEntrySchema.safeParse(entry);
+    const mageMode = mode.success ? fromAcpMode(mode.data.id) : null;
+    return mageMode !== null && ACP_MODE_BY_MAGE_MODE.has(mageMode) ? [mageMode] : [];
+  });
 }
 
 // Lo que responden `session/new` y `session/load`: el catalogo de modelos (`{modelId, name}`, el id con sufijo de
@@ -346,10 +396,10 @@ export function sessionSetupOf(result: unknown): AcpSessionSetup {
     return entry.success ? [{ id: entry.data.modelId, label: entry.data.name ?? entry.data.modelId }] : [];
   });
   const currentModelId = parsed.success ? (parsed.data.currentModelId ?? null) : null;
-  return { models, currentModelId, thoughtLevels: thoughtLevelsOf(record.configOptions) };
+  return { models, currentModelId, thoughtLevels: thoughtLevelsOf(record.configOptions), permissionModes: permissionModesOf(record.modes) };
 }
 
-// --- Actualizaciones de sesion ------------------------------------------------------------------------
+// --- Actualizaciones de sesion ---
 
 function chunkEvent(kind: 'stream_delta' | 'thinking_delta', update: unknown): MageEvent[] {
   const text = ChunkSchema.parse(update).content.text;

@@ -95,10 +95,13 @@ describe('folderChip', () => {
 
 const REPO: GitRepoState = {
   kind: 'repo',
+  repoRoot: '/r',
+  fileStats: {},
   branch: 'feature/x',
   detached: false,
   headShort: '1a2b3c4',
   upstream: 'origin/feature/x',
+  upstreamGone: false,
   ahead: 2,
   behind: 0,
   dirty: true,
@@ -106,6 +109,8 @@ const REPO: GitRepoState = {
   removed: 231,
   changedFiles: 4,
   untracked: 1,
+  files: [],
+  filesTruncated: false,
 };
 
 describe('gitChip', () => {

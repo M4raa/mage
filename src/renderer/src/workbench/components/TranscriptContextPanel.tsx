@@ -25,8 +25,8 @@ import { providerUsageCategoryTotals } from '../providerUsage';
 import { formatInteger } from '../../i18n/format';
 import { turnUsageCounters } from '../engineBlocks';
 
-// Color fijo por categoria (orden fijo, nunca por rango). Tokens `dataviz` slots 1-4 como variables
-// CSS del tema (M3, conmutan claro/oscuro): cada barra ademas lleva su etiqueta -> identidad nunca solo por color.
+// Color fijo por categoría (orden fijo, nunca por rango). Tokens `dataviz` slots 1-4 como variables CSS del tema
+// (conmutan claro/oscuro): cada barra además lleva su etiqueta, así que la identidad nunca es solo el color.
 const CATEGORY_COLOR: Readonly<Record<TokenCategoryKey, string>> = {
   input: 'var(--mg-chart-1)', // slot 1 blue
   output: 'var(--mg-chart-2)', // slot 2 green
@@ -34,31 +34,29 @@ const CATEGORY_COLOR: Readonly<Record<TokenCategoryKey, string>> = {
   cacheRead: 'var(--mg-chart-4)', // slot 4 yellow
 };
 
-// Pestana "Contexto" del Inspector: sobre los `entries` YA cargados por el transcriptStore (la
-// apertura/cancelacion vive en Inspector.tsx), muestra (a) atribucion de tokens por categoria y
-// (b) evolucion del tamano de contexto con marca de compactacion. PRESENTACION PURA: no dispara
-// ninguna lectura (igual que UsagePanel no dispara su propio fetch).
+// Sobre los `entries` ya cargados por el transcriptStore muestra la atribución de tokens por categoría y la
+// evolución del tamaño de contexto con marca de compactación. Presentación pura: no dispara ninguna lectura.
 export function TranscriptContextPanel(): React.JSX.Element {
   const t = useT();
-  // La sesion a MOSTRAR, no la viva: al abrir una conversacion del historial no hay proceso del CLI
-  // todavia (arranca perezoso al primer mensaje) y este panel contestaba "Sin conversacion activa"
-  // encima de una conversacion llena. Ver `useActiveTranscript.ts`.
+  // La sesión a mostrar, no la viva: al abrir una conversación del historial no hay proceso del CLI todavía
+  // (arranca perezoso al primer mensaje) y el panel diría «Sin conversación activa» sobre una conversación llena.
+  // Ver `useActiveTranscript.ts`.
   const shownSessionId = useActiveTranscriptSessionId();
   const hasSession = shownSessionId !== undefined;
   // Compactar SI necesita sesion viva: es una accion sobre el proceso, no sobre el fichero.
   const hasLiveSession = useWorkbenchStore((s) => s.sessionIdByChat[s.activeTabId] !== undefined);
   const isClaude = useWorkbenchStore((s) => s.tabs.find((t) => t.id === s.activeTabId)?.provider === 'claude');
   const compactActiveSession = useWorkbenchStore((s) => s.compactActiveSession);
-  // 4.1: el store de la pestaña ACTIVA (este panel vive fuera del centro, asi que `usePaneTabId`
-  // devuelve la activa). Decision del usuario: los paneles globales siguen a la pestaña activa.
+  // El store de la pestaña activa: este panel vive fuera del centro, así que `usePaneTabId` devuelve la activa
+  // (los paneles globales siguen a la pestaña activa).
   const useTranscriptStore = usePaneTranscriptStore();
   const entries = useTranscriptStore((s) => s.entries);
   const errorMessage = useTranscriptStore((s) => s.errorMessage);
   const isFinal = useTranscriptStore((s) => s.isFinal);
   const refresh = useTranscriptStore((s) => s.refresh);
 
-  // La OCUPACION de la ventana (P-028, punto 7): el desglose que reporta el CLI, el mismo de la barra de
-  // estado; sin sesion viva, la estimacion de la transcripcion marcada como tal.
+  // La ocupación de la ventana: el desglose que reporta el CLI, el mismo de la barra de estado; sin sesión viva, la
+  // estimación de la transcripción marcada como tal.
   const usage = useWorkbenchStore((s) => s.contextUsageByChat[s.activeTabId]);
   const model = useWorkbenchStore((s) => s.tabs.find((t) => t.id === s.activeTabId)?.model ?? '');
   const totals = useMemo(() => aggregateTokenUsage(entries), [entries]);
@@ -76,20 +74,19 @@ export function TranscriptContextPanel(): React.JSX.Element {
   if (!hasSession) return <Hint text={t('chat.context.emptyHint')} />;
 
   return (
-    <div className="flex flex-col gap-[16px] p-[14px] text-[11px]">
+    <div className="flex flex-col gap-[16px] p-[14px] text-ui-md">
       <LastTurnUsageRow />
       {context.advice.level !== 'ok' && (
         <ContextAdvisor
           advice={context.advice}
-          // Compactar actua sobre el PROCESO del CLI, no sobre el fichero: sin sesion viva no hay a
-          // quien mandarselo. Antes daba igual porque el panel entero se escondia sin sesion; ahora que
-          // se muestra con la transcripcion en disco, el boton se va solo.
+          // Compactar actúa sobre el proceso del CLI, no sobre el fichero: sin sesión viva no hay a quién
+          // mandárselo y el botón se va.
           canCompact={isClaude && hasLiveSession}
           onCompact={() => void compactActiveSession()}
         />
       )}
       <section data-context-window="true" className="flex flex-col gap-[8px]">
-        <div className="text-[9.5px] font-bold tracking-[.08em] text-mg-ter">{t('chat.context.windowTitle')}</div>
+        <div className="text-ui-2xs font-medium text-mg-ter">{t('chat.context.windowTitle')}</div>
         <ContextBreakdown usage={context.estimated ? undefined : usage} context={context.info} estimated={context.estimated} />
       </section>
       <ConsumedTokens entries={entries.length} isFinal={isFinal} errorMessage={errorMessage} refresh={refresh} totalTokens={totals.totalTokens}>
@@ -99,7 +96,7 @@ export function TranscriptContextPanel(): React.JSX.Element {
       </ConsumedTokens>
       {totals.totalTokens > 0 && (
         <section className="flex flex-col gap-[8px] border-t border-mg-border-subtle pt-[12px]">
-          <div className="text-[9.5px] font-bold tracking-[.08em] text-mg-ter">{t('chat.context.evolutionTitle')}</div>
+          <div className="text-ui-2xs font-medium text-mg-ter">{t('chat.context.evolutionTitle')}</div>
           <ContextEvolutionChart points={series} />
           <CompactionNote count={countCompactBoundaries(entries)} />
         </section>
@@ -108,14 +105,14 @@ export function TranscriptContextPanel(): React.JSX.Element {
   );
 }
 
-// «Tokens del ultimo turno» (#39): lo que antes era un bloque de sistema en el hilo. Sin dato del proveedor, no se pinta.
+// «Tokens del último turno». Sin dato del proveedor, no se pinta.
 function LastTurnUsageRow(): React.JSX.Element | null {
   const t = useT();
   const usage = useWorkbenchStore((s) => s.lastTurnUsageByChat[s.activeTabId]);
   const counters = usage === undefined ? null : turnUsageCounters(usage);
   if (counters === null) return null;
   return (
-    <div data-last-turn-usage="true" className="text-[10.5px] text-mg-body2" style={{ fontVariantNumeric: 'tabular-nums' }}>
+    <div data-last-turn-usage="true" className="text-ui-sm text-mg-body2" style={{ fontVariantNumeric: 'tabular-nums' }}>
       {t('chat.context.lastTurnUsage', { counters })}
     </div>
   );
@@ -134,13 +131,13 @@ function ProviderContextPanel({ provider }: { readonly provider: string }): Reac
   const totalTokens = totals === undefined ? 0 : providerUsageCategoryTotals(totals).totalTokens;
   const name = provider === AGY_PROVIDER_ID ? 'agy' : 'Codex';
   return (
-    <div data-provider-context-panel={provider} className="flex flex-col gap-[16px] p-[14px] text-[11px]">
+    <div data-provider-context-panel={provider} className="flex flex-col gap-[16px] p-[14px] text-ui-md">
       <LastTurnUsageRow />
       {context !== null && context.advice.level !== 'ok' && (
         <ContextAdvisor advice={context.advice} canCompact={false} onCompact={() => undefined} />
       )}
       <section data-context-window="true" className="flex flex-col gap-[8px]">
-        <div className="text-[9.5px] font-bold tracking-[.08em] text-mg-ter">{t('chat.context.windowTitle')}</div>
+        <div className="text-ui-2xs font-medium text-mg-ter">{t('chat.context.windowTitle')}</div>
         {context !== null && <ContextBreakdown usage={usage} context={context.info} noBreakdownNote={t('chat.context.noBreakdown', { name })} />}
         {context === null && totals !== undefined && (
           <div className="text-mg-body2">
@@ -152,22 +149,21 @@ function ProviderContextPanel({ provider }: { readonly provider: string }): Reac
       </section>
       <section className="flex flex-col gap-[10px] border-t border-mg-border-subtle pt-[12px]">
         <div className="flex items-center justify-between">
-          <span className="text-[9.5px] font-bold tracking-[.08em] text-mg-ter">{t('chat.context.consumedTitle')}</span>
+          <span className="text-ui-2xs font-medium text-mg-ter">{t('chat.context.consumedTitle')}</span>
           {totals !== undefined && (
-            <span className="text-[10px] text-mg-body" style={{ fontVariantNumeric: 'tabular-nums' }}>
+            <span className="text-ui-xs text-mg-body" style={{ fontVariantNumeric: 'tabular-nums' }}>
               {formatInteger(totalTokens)} {t('chat.context.tokensUnit')}
             </span>
           )}
         </div>
-        {totals === undefined ? <div className="text-[10.5px] text-mg-ter">{t('chat.context.noTurnsYet')}</div> : shares.map((share) => <CategoryBar key={share.key} share={share} />)}
-        <div className="text-[10px] text-mg-muted">{t('chat.context.sinceOpened')}</div>
+        {totals === undefined ? <div className="text-ui-sm text-mg-ter">{t('chat.context.noTurnsYet')}</div> : shares.map((share) => <CategoryBar key={share.key} share={share} />)}
+        <div className="text-ui-xs text-mg-muted">{t('chat.context.sinceOpened')}</div>
       </section>
     </div>
   );
 }
 
-// Lo FACTURADO en toda la conversacion, que no es la ocupacion (P-028): antes era lo unico del panel, con
-// el rotulo «TOKENS POR CATEGORÍA». Sus estados de lectura ya no ocultan la ventana de arriba.
+// Lo facturado en toda la conversación, que no es la ocupación. Sus estados de lectura no ocultan la ventana de arriba.
 function ConsumedTokens({
   entries,
   isFinal,
@@ -188,10 +184,10 @@ function ConsumedTokens({
   return (
     <section className="flex flex-col gap-[10px] border-t border-mg-border-subtle pt-[12px]">
       <div className="flex items-center justify-between">
-        <span className="text-[9.5px] font-bold tracking-[.08em] text-mg-ter">{t('chat.context.consumedTitle')}</span>
+        <span className="text-ui-2xs font-medium text-mg-ter">{t('chat.context.consumedTitle')}</span>
         <div className="flex items-center gap-[8px]">
           {hint === null && (
-            <span className="text-[10px] text-mg-body" style={{ fontVariantNumeric: 'tabular-nums' }}>
+            <span className="text-ui-xs text-mg-body" style={{ fontVariantNumeric: 'tabular-nums' }}>
               {formatInteger(totalTokens)} {t('chat.context.tokensUnit')}
             </span>
           )}
@@ -204,7 +200,7 @@ function ConsumedTokens({
           </button>
         </div>
       </div>
-      {hint === null ? children : <div className="text-[10.5px] text-mg-ter">{hint}</div>}
+      {hint === null ? children : <div className="text-ui-sm text-mg-ter">{hint}</div>}
     </section>
   );
 }
@@ -220,7 +216,7 @@ function consumedTokensHint(
   return null;
 }
 
-// Aviso de ocupacion de la ventana de contexto (M2.4). No invasivo: informa del % y ofrece
+// Aviso de ocupación de la ventana de contexto. No invasivo: informa del % y ofrece
 // compactar la sesion (/compact). warn = ambar, high = rojo.
 function ContextAdvisor({
   advice,
@@ -235,8 +231,8 @@ function ContextAdvisor({
   const high = advice.level === 'high';
   const skin = high ? 'border-mg-danger-border bg-mg-danger-bg text-mg-danger' : 'border-mg-warn-border bg-mg-warn-bg text-mg-warn-text';
   return (
-    <div className={`flex flex-col gap-[8px] rounded-[8px] border p-[10px_12px] ${skin}`}>
-      <div className="text-[11px] leading-[1.5]">
+    <div className={`flex flex-col gap-[8px] rounded-mg-card border p-[10px_12px] ${skin}`}>
+      <div className="text-ui-md leading-[1.5]">
         <span className="font-bold">{t('chat.context.advisorLevel', { pct: advice.pct })}</span>{' '}
         {high ? t('chat.context.advisorHigh') : t('chat.context.advisorWarn')}
       </div>
@@ -245,7 +241,7 @@ function ContextAdvisor({
           <button
             onClick={onCompact}
             data-tip={t('chat.context.compactTip')}
-            className="rounded-[6px] border border-mg-border-emph px-[10px] py-[4px] text-[10.5px] text-mg-body2 hover:bg-mg-hover"
+            className="rounded-mg-ctl border border-mg-border-emph px-[10px] py-[4px] text-ui-sm text-mg-body2 hover:bg-mg-hover"
           >
             <Icon name="compress" size={12} /> {t('chat.context.compactNow')}
           </button>
@@ -260,7 +256,7 @@ function CategoryBar({ share }: { readonly share: TokenCategoryShare }): React.J
   const color = CATEGORY_COLOR[share.key];
   return (
     <div className="flex flex-col gap-[5px]">
-      <div className="flex items-center justify-between text-[10.5px]">
+      <div className="flex items-center justify-between text-ui-sm">
         <span className="flex items-center gap-[6px] truncate text-mg-ter">
           <span className="h-[8px] w-[8px] shrink-0 rounded-[2px]" style={{ background: color }} />
           {t(CATEGORY_LABEL_KEY[share.key])}
@@ -278,9 +274,9 @@ function CategoryBar({ share }: { readonly share: TokenCategoryShare }): React.J
 
 function CompactionNote({ count }: { readonly count: number }): React.JSX.Element {
   const t = useT();
-  if (count === 0) return <div className="text-[10px] text-mg-muted">{t('chat.context.noCompactions')}</div>;
+  if (count === 0) return <div className="text-ui-xs text-mg-muted">{t('chat.context.noCompactions')}</div>;
   return (
-    <div className="flex items-center gap-[6px] text-[10px] text-mg-ter">
+    <div className="flex items-center gap-[6px] text-ui-xs text-mg-ter">
       <span style={{ color: 'var(--mg-chart-event)' }}>⟲</span>
       {t('chat.context.compactionsDetected', { count })}
     </div>

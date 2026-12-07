@@ -5,11 +5,11 @@ import { lineDiff } from './lineDiff';
 import { resolveToolPath } from './pathGuard';
 import { fail, truncateOutput, type RuntimeTool, type ToolContext } from './types';
 
-// Herramientas de EDICION del runtime propio (ficha D5): `Write` (fichero entero) y `Edit` (reemplazo
+// Herramientas de edicion del runtime propio: `Write` (fichero entero) y `Edit` (reemplazo
 // de una cadena EXACTA y unica, como el CLI de Claude y como recomienda aider para modelos pequeños:
 // sin numeros de linea). Las dos devuelven `structuredPatch` para que el chat pinte el diff.
 
-// Tras tantos `Edit` fallidos seguidos, el error sugiere reescribir con `Write` (plan B de D5 b).
+// Tras tantos `Edit` fallidos seguidos, el error sugiere reescribir con `Write`.
 export const EDIT_FAILS_BEFORE_HINT = 2;
 
 export interface EditToolsFs {
@@ -22,12 +22,12 @@ export interface EditToolsFs {
 export interface EditToolsDeps {
   readonly fs: EditToolsFs;
   readonly platform: string;
-  // D5 de P-033: lo que la sesion ha leido. Sin el, Write no comprueba nada (tests de otras piezas).
+  // Lo que la sesion ha leido. Sin el, Write no comprueba nada (tests de otras piezas).
   readonly ledger?: ReadLedger;
 }
 
 // Lo que la sesion ha leido (o escrito) y con que mtime. `Write` sobre un fichero existente exige que
-// este aqui con el mismo mtime que tiene en disco, como el CLI de Claude (B10 de la revision): asi no
+// este aqui con el mismo mtime que tiene en disco, como el CLI de Claude: asi no
 // pisa un cambio que el usuario hizo despues de la ultima lectura del modelo.
 export class ReadLedger {
   private readonly seen = new Map<string, number>();

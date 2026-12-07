@@ -12,7 +12,7 @@ export interface WidgetTrackedSessions {
 export interface WidgetSessionTrackerDeps {
   readonly sessions: WidgetTrackedSessions;
   readonly onChange: (payload: WidgetSessionsPayload) => void;
-  // Hay al menos una petición que el widget no había visto (U-N3: expandirse).
+  // Hay al menos una petición que el widget no había visto (el widget se expande).
   readonly onNewRequest: () => void;
   // Agrupa los avisos de una ráfaga en uno (queueMicrotask en producción).
   readonly defer: (fn: () => void) => void;
@@ -20,7 +20,7 @@ export interface WidgetSessionTrackerDeps {
   readonly every: (fn: () => void, ms: number) => () => void;
 }
 
-// ponytail: sondeo de 1 s para ver sesiones NUEVAS (el coordinador no avisa al crear); un aviso de alta si algún día hace falta.
+// Sondeo de 1 s para ver sesiones NUEVAS (el coordinador no avisa al crear).
 export const WIDGET_SYNC_INTERVAL_MS = 1_000;
 
 // Eventos que pueden cambiar lo que el widget pinta; el resto (deltas de texto, etc.) es la mayoría del tráfico y no avisa.

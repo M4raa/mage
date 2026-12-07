@@ -1,17 +1,15 @@
-// Resolucion de "que accion dispara esta tecla, ahora mismo" (D5, PLAN-D5-KEYBINDINGS.md §3.2). Modulo
-// PURO: recibe el evento + la pila de scopes activos (de mas a menos especifico) + los overrides del
-// usuario + el contexto de guards, y devuelve el id de la accion a ejecutar o null. Sin DOM, sin store:
-// el caller (componente/hook) hace el `.preventDefault()` y ejecuta la accion.
+// Resolución de «qué acción dispara esta tecla, ahora mismo». Módulo PURO: recibe el evento, la pila de scopes
+// activos (de más a menos específico), los overrides del usuario y el contexto de guardas, y devuelve el id de la
+// acción a ejecutar o null. Sin DOM ni store: el llamador (componente o hook) hace el `.preventDefault()` y ejecuta
+// la acción.
 
+import type { KeybindingOverride } from '@shared/settings';
 import type { GuardContext, KeybindingAction, KeybindingScope } from './actionCatalog';
 import { KEYBINDING_ACTIONS } from './actionCatalog';
 import type { KeyEventLike, ParsedKeyCombo } from './keyParser';
 import { displayKeyCombo, effectiveCombo, isBareAlphanumeric, matchesKeyboardEvent } from './keyParser';
 
-export interface KeybindingOverride {
-  readonly actionId: string;
-  readonly keys: string;
-}
+export type { KeybindingOverride };
 
 export interface ResolveKeyEventParams {
   readonly event: KeyEventLike;

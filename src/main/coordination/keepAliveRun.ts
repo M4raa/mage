@@ -1,6 +1,6 @@
 import type { MageEvent, TurnUsage } from '@shared/events';
 
-// Estado de UN keep-alive en vuelo y lo que hay que hacer con cada evento que emite (F4.6). PURO: sin timers ni IO;
+// Estado de UN keep-alive en vuelo y lo que hay que hacer con cada evento que emite. PURO: sin timers ni IO;
 // el coordinador ejecuta el paso que se devuelve. Un keep-alive es un turno oculto sin herramientas: cualquier
 // permiso se deniega y el primer `tool_use` lo interrumpe.
 

@@ -18,15 +18,15 @@ import { keepAliveStep, type KeepAliveRun, type KeepAliveStep } from './keepAliv
 import { ENGINE_REQUEST_TIMEOUT_MS } from './rewindCoordinator';
 import { turnCostMicroUsd } from '../usage/apiUsage';
 
-// Coordinacion de sesiones, primer paso (F2.1, §3.5 del plan): un unico propietario en main que da a cada
-// evento su conversacion de Mage y una secuencia monotona, y mantiene una instantanea consultable de cada
-// sesion viva. Va SOBRE `SessionManager` (no hay otra lista de procesos): crear y parar pasan por aqui para
-// que el seguimiento no se desincronice. Desde F2.2 es tambien el UNICO dueño de la cola de mensajes: decide
-// en un solo paso si un envio va al motor o espera, y saca el siguiente al acabar el turno. Y desde F2.3 lleva
-// las peticiones que esperan al usuario (permisos, preguntas y elicitations): cada una se contesta UNA vez,
-// gane quien gane, y la respuesta aceptada se anuncia a todos los clientes. Desde F2.4 decide tambien las
-// respuestas automaticas (fuera del proyecto > «Permitir siempre» > preguntar) ANTES de
-// anunciar el permiso: lo que contesta main no llega a ningun cliente como peticion.
+// Coordinación de sesiones: un único propietario en main que da a cada evento su conversación de Mage y una
+// secuencia monótona, y mantiene una instantánea consultable de cada sesión viva. Va SOBRE `SessionManager` (no
+// hay otra lista de procesos): crear y parar pasan por aquí para que el seguimiento no se desincronice. Es el
+// ÚNICO dueño de la cola de mensajes (decide en un solo paso si un envío va al motor o espera, y saca el
+// siguiente al acabar el turno) y lleva las peticiones que esperan al usuario (permisos, preguntas y
+// elicitations): cada una se contesta UNA vez, gane quien gane, y la respuesta aceptada se anuncia a todos los
+// clientes. Decide también las respuestas automáticas (fuera del proyecto > «Permitir siempre» > preguntar)
+// ANTES de anunciar el permiso: lo que contesta main no llega a ningún cliente como petición.
+// Ver docs/arquitectura/mcp-y-host.md#una-sesión-viva-y-sus-clientes.
 
 // Evento de sesion con su identidad y su secuencia. Los campos nuevos son opcionales en el contrato del
 // IPC (`SessionEventPayload`) para que un cliente que no los usa siga igual.
@@ -38,7 +38,7 @@ export interface SequencedSessionEvent extends SessionEventPayload {
 
 export type SequencedSink = (payload: SequencedSessionEvent) => void;
 
-// Un cliente suscrito a una sesion (F2.6): su sumidero y el aviso de que la sesion termino. El renderer que la
+// Un cliente suscrito a una sesión: su sumidero y el aviso de que la sesion termino. El renderer que la
 // creo es uno mas; el host local (terminal, MCP, widget) suma los suyos con `subscribe`.
 export interface SessionListener {
   readonly sink: SequencedSink;
@@ -77,19 +77,19 @@ export interface SessionCoordinatorDeps {
   readonly defer: (fn: () => void) => void;
   // Temporizador cancelable (`setTimeout` en produccion): la caducidad del segundo plano.
   readonly setTimer: (fn: () => void, ms: number) => () => void;
-  // Bloqueo entre instancias (#55, F2.8): una sesion en segundo plano CON turno sigue teniendo su conversacion aunque
+  // Bloqueo entre instancias: una sesion en segundo plano CON turno sigue teniendo su conversacion aunque
   // ya no tenga pestaña; la suelta al acabar el turno (segundo plano sin turno) o al parar.
   readonly conversationHold?: ConversationHold;
   // La sesion deja de estar viva (parada, cerrada sin trabajo o caducada). Lo usa el navegador de Mage para cerrarse
   // con ella al momento, y su ventana propia si la tiene, sin esperar al barrido.
   readonly onReleased?: (sessionId: string) => void;
   // Se llama, si la sesion tiene su referencia nativa, justo despues de que un envio (directo o de la cola) llegue al
-  // motor sin lanzar. Con ella main borra el corte pendiente de esa conversacion (A8): desde ese mensaje la hoja
+  // motor sin lanzar. Con ella main borra el corte pendiente de esa conversacion: desde ese mensaje la hoja
   // nueva basta.
   readonly onUserMessageSent?: (nativeRef: NativeSessionRef) => void;
-  // Keep-alive de la cache de Claude (F4.6). Sin `keepAliveSettings` el keep-alive no existe.
+  // Keep-alive de la cache de Claude. Sin `keepAliveSettings` el keep-alive no existe.
   readonly keepAliveSettings?: () => KeepAliveSettings;
-  // true si la cuenta (su config dir) factura por clave de API (U15: el keep-alive viene apagado para ellas).
+  // true si la cuenta (su config dir) factura por clave de API (el keep-alive viene apagado para ellas).
   readonly isApiKeyAccount?: (accountDir: string) => boolean;
   // Un keep-alive acabo: lo que midio, si su rewind salio bien y el uuid del mensaje oculto (el corte pendiente).
   readonly onKeepAliveDone?: (nativeRef: NativeSessionRef, sample: KeepAliveSample, rewound: boolean, kaUuid: string) => void;
@@ -114,7 +114,7 @@ const MAX_RECEIPTS = 100;
 
 const MS_PER_SECOND = 1_000;
 
-// Directo en vuelo (F4.1), por el id con el que lo conoce el motor. `settled` lo rellena su destino; si llega
+// Directo en vuelo, por el id con el que lo conoce el motor. `settled` lo rellena su destino; si llega
 // DURANTE la llamada al motor (codex sin turno contesta en el acto), `send` lo devuelve como recibo.
 interface Steering {
   readonly commandId: string;
@@ -150,11 +150,11 @@ interface Tracked {
   readonly pending: Map<string, PendingRequest>;
   // Directos en vuelo, por el id del motor.
   readonly steering: Map<string, Steering>;
-  // El turno en marcha no admite directos (review/compact, A5): su tipo hasta el `result`. null si los admite.
+  // El turno en marcha no admite directos (review/compact): su tipo hasta el `result`. null si los admite.
   notSteerable: string | null;
   // En segundo plano: cancela su caducidad. null si tiene cliente.
   cancelExpiry: (() => void) | null;
-  // Webcontents que la creo (null si no se dijo): solo el y la ventana principal le dan ordenes (F2.6).
+  // Webcontents que la creo (null si no se dijo): solo el y la ventana principal le dan ordenes.
   readonly ownerId: number | null;
   // Clientes suscritos: el que la creo y los que se sumen despues.
   readonly listeners: Set<SessionListener>;
@@ -166,7 +166,7 @@ interface Tracked {
   readonly idleWaiters: Set<() => void>;
   // Emite un evento propio de la coordinacion por el mismo camino que los del motor (con secuencia).
   emit: (event: MageEvent) => void;
-  // Keep-alive de la cache (F4.6): el que esta en vuelo (null si ninguno), si la sesion lo desactivo, su temporizador
+  // Keep-alive de la cache: el que esta en vuelo (null si ninguno), si la sesion lo desactivo, su temporizador
   // y lo ultimo que se sabe para decidir el siguiente.
   keepAlive: KeepAliveRun | null;
   keepAliveDisabled: boolean;
@@ -175,7 +175,7 @@ interface Tracked {
   lastRealRequestStartMs: number | null;
   cacheTtlMs: number | null;
   contextTokens: number | null;
-  // Último coste ACUMULADO (el CLI suma desde que arrancó el proceso) que dio un `result`. Con él sale lo que costó un keep-alive (U49).
+  // Último coste ACUMULADO (el CLI suma desde que arrancó el proceso) que dio un `result`. Con él sale lo que costó un keep-alive.
   lastCumulativeCostMicroUsd: number | null;
   // «Continuar al restablecerse»: el único sitio donde vive el booleano de la sesión (lo programado vive en `ResumeOnReset`).
   resumeOnReset: boolean;
@@ -244,7 +244,7 @@ export class SessionCoordinator {
     return [...this.tracked.keys()].map((sessionId) => this.snapshot(sessionId));
   }
 
-  // Suma un cliente a la sesion (F2.6). Todo es sincrono: la instantanea y el primer evento posterior no dejan
+  // Suma un cliente a la sesion. Todo es sincrono: la instantanea y el primer evento posterior no dejan
   // hueco ni repeticion. `onClosed` avisa cuando la sesion para; soltar la suscripcion es idempotente.
   subscribe(sessionId: string, listener: SessionListener): SessionSubscription {
     const tracked = this.require(sessionId);
@@ -252,12 +252,12 @@ export class SessionCoordinator {
     return { snapshot: this.snapshot(sessionId), unsubscribe: () => { tracked.listeners.delete(listener); } };
   }
 
-  // Clientes suscritos ademas del que la creo (U17: la terminal, el MCP o una ventana que la adopto).
+  // Clientes suscritos ademas del que la creo (la terminal, el MCP o una ventana que la adopto).
   subscriberCount(sessionId: string): number {
     return this.require(sessionId).listeners.size - 1;
   }
 
-  // Punto 23 (D2): lo que solo sabe main para soltar el proceso de una pestaña inactiva: el keep-alive en marcha o
+  // Lo que solo sabe main para soltar el proceso de una pestaña inactiva: el keep-alive en marcha o
   // programado (`cancelKeepAlive` solo existe con la decisión `wait`) y los clientes además de su ventana.
   idleState(sessionId: string): SessionIdleState {
     const tracked = this.require(sessionId);
@@ -326,7 +326,7 @@ export class SessionCoordinator {
     return receipt;
   }
 
-  // Edita el texto de un mensaje de la cola sin moverlo (F4.2, U5). null si ya no estaba (salio o lo quitaron).
+  // Edita el texto de un mensaje de la cola sin moverlo. null si ya no estaba (salio o lo quitaron).
   updateQueued(sessionId: string, messageId: string, text: string): QueuedMessage | null {
     const tracked = this.require(sessionId);
     const current = tracked.queue.find((message) => message.id === messageId);
@@ -350,7 +350,7 @@ export class SessionCoordinator {
     return waits ? this.enqueue(tracked, commandId, params) : this.deliver(tracked, commandId, params);
   }
 
-  // T2: el id del motor es el `commandId` si es un UUID (en Claude es el `uuid` del mensaje); si no, uno nuevo.
+  // El id del motor es el `commandId` si es un UUID (en Claude es el `uuid` del mensaje); si no, uno nuevo.
   private steer(tracked: Tracked, commandId: string, params: SendMessageParams): SendReceipt {
     const engineId = isUuid(commandId) ? commandId : this.deps.newId();
     const steering: Steering = { commandId, message: { id: commandId, text: params.text, attachments: params.attachments ?? [] }, settled: null };
@@ -591,7 +591,7 @@ export class SessionCoordinator {
     tracked.keepAlive = null;
     tracked.state = 'idle';
     if (!rewound) this.disableKeepAlive(tracked);
-    // U49: el `result` trae el acumulado; el keep-alive cuesta la diferencia con el último.
+    // El `result` trae el acumulado; el keep-alive cuesta la diferencia con el último.
     const turnCost = costMicroUsd === null ? null : turnCostMicroUsd(tracked.lastCumulativeCostMicroUsd ?? undefined, costMicroUsd);
     if (costMicroUsd !== null) tracked.lastCumulativeCostMicroUsd = costMicroUsd;
     const sample: KeepAliveSample = { cacheReadTokens: usage?.cacheReadTokens ?? null, cacheCreationTokens: usage?.cacheCreationTokens ?? null, costMicroUsd: turnCost };
@@ -691,7 +691,7 @@ export class SessionCoordinator {
     }
   }
 
-  // H4: si el motor rechaza la respuesta, los clientes cierran la tarjeta (`permission_cancelled`) y el error
+  // Si el motor rechaza la respuesta, los clientes cierran la tarjeta (`permission_cancelled`) y el error
   // llega a quien contesto.
   private answerEngine(tracked: Tracked, requestId: string, decision: PermissionDecision): void {
     try {
@@ -741,6 +741,7 @@ export class SessionCoordinator {
     this.deps.sessions.sendMessage(tracked.sessionId, params.text, params.attachments ?? [], messageIdOf(commandId));
     tracked.state = 'running';
     this.notifyUserMessageSent(tracked);
+    if (params.announce === true) tracked.emit({ kind: 'injected_message_sent', text: params.text });
     return { status: 'accepted', commandId };
   }
 
@@ -825,7 +826,7 @@ export class SessionCoordinator {
     }
   }
 
-  // T3 y A5: el directo que no pudo entrar va por la logica de envio normal (cola con turno; si no, al motor).
+  // El directo que no pudo entrar va por la logica de envio normal (cola con turno; si no, al motor).
   private reroute(tracked: Tracked, message: QueuedMessage, how: Pick<MessageDelivery, 'late' | 'turnKind'>): MessageDelivery {
     if (isBusy(tracked.state) || tracked.steering.size > 0) {
       this.setQueue(tracked, enqueueMessage(tracked.queue, message));
@@ -944,7 +945,7 @@ function initialNativeId(params: CreateSessionParams, sessionId: string): string
 
 // Solo Claude y el runtime propio dicen su estado (`session_state`); Codex y agy no. Para ellos manda el
 // turno: lista al arrancar, en marcha con la primera salida del modelo y en reposo con su `result`. Mismas
-// transiciones que el estado del chat en el renderer, que es lo que decidia la cola antes de F2.2: un
+// transiciones que el estado del chat en el renderer, que es lo que decide la cola: un
 // reinicio o un error dejan de contar como turno en marcha.
 const RUNNING_EVENTS: ReadonlySet<MageEvent['kind']> = new Set(['request_started', 'stream_delta', 'thinking_delta', 'tool_use']);
 const WAITING_EVENTS: ReadonlySet<MageEvent['kind']> = new Set(['permission_request', 'elicitation_request']);
@@ -993,7 +994,7 @@ function isAtRest(state: CoordinatedState): boolean {
   return state === 'idle' || state === 'error';
 }
 
-// D-K1: el id del envio llega al motor solo si es un UUID (el `uuid` del mensaje en Claude, el `clientId` en Codex).
+// El id del envío llega al motor solo si es un UUID (el `uuid` del mensaje en Claude, el `clientId` en Codex).
 function messageIdOf(commandId: string): string | undefined {
   return isUuid(commandId) ? commandId : undefined;
 }

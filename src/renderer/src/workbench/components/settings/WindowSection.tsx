@@ -20,7 +20,6 @@ const CLOSE_BEHAVIOR_OPTIONS = [
   { value: 'quit', label: 'settings.storage.closeBehavior.quit', hint: 'settings.storage.closeBehavior.quitHint' },
 ] as const satisfies readonly OptionDef<CloseBehavior>[];
 
-// Qué hace Mage con su ventana y el widget flotante. Todo se aplica al momento: no hay Guardar.
 export function WindowSection(): React.JSX.Element {
   return (
     <SettingsPage>

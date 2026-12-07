@@ -7,7 +7,7 @@ import { foreignText, localized, renderLocalized } from '@shared/i18n/localizedT
 import { createTranslator } from '@shared/i18n/translator';
 import type { StreamPart } from './openAiStream';
 
-// Servidor real en 127.0.0.1:0, como gatewayHttp.test.ts.
+// Servidor real en 127.0.0.1:0.
 type Handler = (req: IncomingMessage, res: ServerResponse) => void;
 let server: Server | null = null;
 const closed: string[] = [];
@@ -198,7 +198,7 @@ describe('redactUrl', () => {
   });
 });
 
-describe('IdleWatchdog (B1)', () => {
+describe('IdleWatchdog', () => {
   it('streamChat_manyRequestsSameSignal_noListenerLeft', async () => {
     const baseUrl = await serve((_req, res) => sseResponse(res, [{ choices: [{ index: 0, delta: { content: 'ok' }, finish_reason: 'stop' }] }]));
     const turn = new AbortController();

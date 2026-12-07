@@ -11,9 +11,11 @@ las carpetas que autorices. Además toca cosas sensibles por diseño:
   una credencial del entorno no se cuele en el agente.
 - Los valores (variables de entorno y cabeceras) de los **servidores MCP comunes** van cifrados en la bóveda del sistema
   (`<datos de Mage>/secrets.json`); `mcp-common.json` solo guarda una referencia y Ajustes nunca los enseña. Si la
-  bóveda no está disponible (p. ej. Linux sin llavero), se quedan en claro en ese fichero y Ajustes lo avisa. A agy
-  (que solo lee su propio fichero, en claro) solo se copian si lo confirmas al sincronizar. Ojo al volver a una versión
-  anterior de Mage: no entiende esas referencias y los servidores comunes arrancarían con «[object Object]» como valor;
+  bóveda no está disponible (p. ej. Linux sin llavero), se quedan en claro en ese fichero y Ajustes lo avisa. A agy le
+  llegan por conversación, dentro del mensaje con el que Mage abre la sesión (`session/new`, por la entrada estándar de
+  su proceso): Mage no los escribe en ningún fichero de agy ni en su línea de comandos. Una versión anterior sí los
+  copiaba al `mcp_config.json` de agy («Sincronizar con agy»); si quedó algo exportado, Mage ofrece una vez quitarlo
+  (con copia de seguridad, y solo lo que exportó ella). Ojo al volver a una versión anterior de Mage: no entiende esas referencias y los servidores comunes arrancarían con «[object Object]» como valor;
   en esa versión, vuelve a escribir sus valores en Ajustes.
 - Los valores de los **servidores MCP** que reparte Mage a Claude (variables de entorno y cabeceras, también las
   claves que guardas en la bóveda) se escriben en el fichero de configuración MCP de cada cuenta,
@@ -35,7 +37,16 @@ las carpetas que autorices. Además toca cosas sensibles por diseño:
   usuario aparece como `~` y lo que tenga forma de credencial se escribe `[REDACTED]`. Al llegar a 1 MiB pasa a
   `auth.log.1` (pisando el anterior) y empieza otro, así que nunca ocupa más de 2 MiB. En Linux y macOS se crea
   legible solo por tu usuario (`0600`).
-- Un **proxy local** en `127.0.0.1` para los proveedores compatibles con la API de OpenAI.
+- Las imágenes y los PDF del panel Ficheros se enseñan por un esquema propio de solo lectura (`mage-file:`), solo en las
+  ventanas de Mage: la URL lleva un token que Mage emite para ficheros que ya puede leer (nunca una ruta), el esquema
+  sirve solo imágenes y PDF, solo ficheros regulares (una carpeta o un FIFO con nombre de imagen cuentan como
+  inexistentes), y cada respuesta prohíbe scripts, así que un SVG o un PDF que escriba un agente no ejecutan nada.
+  «Abrir fuera» abre con la aplicación del sistema solo documentos de una lista blanca (imágenes, PDF, texto y datos,
+  ofimática, audio y vídeo); cualquier otro fichero —programas, scripts, accesos directos como `.url`, páginas HTML o
+  SVG, ficheros sin extensión y tipos desconocidos— se muestra en su carpeta, sin abrirlo.
+- Un **servidor local en `127.0.0.1`**, solo mientras el runtime propio de Mage (los proveedores que das de alta tú)
+  conecta o inicia sesión por OAuth en un servidor MCP remoto: recibe la redirección del navegador, solo acepta la que
+  lleva el `state` de ese inicio de sesión y se cierra al terminar, al fallar o al caducar el plazo.
 - Un **host local** para otros clientes de la misma máquina (terminal, widget, MCP): un *named pipe* en Windows o
   un socket Unix en Linux y macOS (directorio `0700`, socket `0600`), nunca un puerto de red. Hay dos credenciales:
   - El **token de arranque**: 32 bytes aleatorios que se generan en cada arranque y viven en un fichero que solo lee
@@ -49,8 +60,8 @@ las carpetas que autorices. Además toca cosas sensibles por diseño:
     opción por defecto. Sin respuesta en 2 minutos, o si Mage corre sin ventana, se rechaza. Si lo autorizas, Mage
     entrega al cliente un token propio UNA vez y guarda solo su SHA-256, con el nombre, el tipo, la fecha de alta y la
     del último uso, en `<datos de Mage>/host-clients.json`. La terminal guarda el suyo en
-    `<datos de Mage>/run/client-token`, legible solo por tu usuario. Ojo: «tu usuario» incluye a los agentes que ejecutan comandos en tu máquina; si sospechas que uno lo ha leído, revoca ese cliente. Cualquiera se revoca en Configuración › Hooks y
-    permisos › Clientes emparejados: revocar corta en el acto las conexiones abiertas con ese token, y el cliente
+    `<datos de Mage>/run/client-token`, legible solo por tu usuario. Ojo: «tu usuario» incluye a los agentes que ejecutan comandos en tu máquina; si sospechas que uno lo ha leído, revoca ese cliente. Cualquiera se revoca en Ajustes ›
+    Hooks y permisos › Programas emparejados: revocar corta en el acto las conexiones abiertas con ese token, y el cliente
     tendrá que volver a pedir permiso.
 
   Las sesiones que lanza Mage no pasan por el diálogo: su servidor MCP (`mage mcp`) presenta, además del token de
@@ -68,17 +79,22 @@ por parte del proyecto. Las peticiones que hace Mage por su cuenta están todas 
 
 ## Conexiones que hace Mage por su cuenta
 
-Los CLI que lanza Mage hablan con su fabricante como lo harían en tu terminal. Aparte de eso, el proceso
-principal de Mage hace estas peticiones:
+Los CLI que lanza Mage hablan con su fabricante como lo harían en tu terminal. Codex continúa una conversación con el
+proveedor que lleva escrito el propio hilo, no con el de la cuenta: por eso lo que Mage lleva a una cuenta de Codex se
+escribe con el proveedor de esa cuenta, y Mage no reanuda en una cuenta un hilo escrito para otro proveedor (lo avisa
+sin mandar nada). Aparte de eso, el proceso principal de Mage hace estas peticiones:
 
 | Para qué | A dónde | Qué envía | Cuándo |
 |---|---|---|---|
 | Panel de uso de las cuentas de Claude por suscripción | `GET https://api.anthropic.com/api/oauth/usage` | El token de acceso de esa cuenta, leído de su `.credentials.json`; `anthropic-beta: oauth-2025-04-20`; `User-Agent: claude-code/<versión>` | Al consultar el uso; como mucho una vez cada 3 minutos por cuenta |
-| Renovar la sesión de esa cuenta | `POST https://platform.claude.com/v1/oauth/token` | El *refresh token* de la cuenta y el identificador de cliente público de Claude Code | Solo si la consulta de uso o la de artifacts responde 401. El token nuevo se escribe en el `.credentials.json` de esa cuenta |
-| Lista y lectura de artifacts de las cuentas de Claude por suscripción | `GET https://api.anthropic.com/api/frame/artifacts`, `GET https://api.anthropic.com/api/frame/<id>` y `GET https://<id>.frame.claudeusercontent.com/_f/…` | El token de acceso de esa cuenta, leído de su `.credentials.json`; `anthropic-beta: oauth-2025-04-20`; `User-Agent: claude-code/<versión>`; cabeceras `X-Frame-*` del CLI. Al host del contenido solo el token de lectura de ese artifact que devuelve la anterior | Al abrir el panel de artifacts y al abrir uno |
+| Renovar la sesión de esa cuenta | `POST https://platform.claude.com/v1/oauth/token` | El *refresh token* de la cuenta y el identificador de cliente público de Claude Code | Solo si la consulta de uso o la de artifacts responde 401, o si el dictado va a empezar con un token que caduca en menos de un minuto o que el servidor rechaza. El token nuevo se escribe en el `.credentials.json` de esa cuenta |
+| Lista de artifacts de las cuentas de Claude por suscripción | `GET https://api.anthropic.com/api/frame/artifacts` | El token de acceso de esa cuenta, leído de su `.credentials.json`; `anthropic-beta: oauth-2025-04-20`; `User-Agent: claude-code/<versión>`; cabeceras `X-Frame-*` del CLI | Al abrir la pantalla o el panel de artifacts |
+| Miniaturas de la pantalla de artifacts | `GET https://<id>.frame.claudeusercontent.com/_f/<versión>/_thumb.img` | Solo el token de lectura de esa miniatura que trae la lista de artifacts, en la query; sin el token de la cuenta ni cookies; `User-Agent: claude-code/<versión>` | Al enseñar las tarjetas; una vez por artifact, versión y tema mientras Mage sigue abierto |
+| Dictado por voz en el prompt (cuentas de Claude por suscripción) | `wss://api.anthropic.com/api/ws/speech_to_text/voice_stream` y, solo si no abre, un `GET` a la misma URL para saber por qué | El audio del micrófono (PCM 16 kHz) mientras dictas; el token de acceso de esa cuenta, leído de su `.credentials.json`; `User-Agent: claude-code/<versión>`; el idioma de la interfaz y el nombre de la carpeta de la conversación como término de ayuda | Solo entre que pulsas el micrófono y lo vuelves a pulsar |
 | Estado del servicio de Claude | `GET https://status.claude.com/api/v2/summary.json` | Nada tuyo | Cuando la interfaz enseña el estado |
 | Buscar e importar temas | `https://open-vsx.org` | El texto que buscas | Solo al buscar o importar un tema |
-| Actualizaciones | Releases de GitHub de `M4raa/mage` | Nada tuyo | Al arrancar y al pedirlo en Configuración |
+| Actualizaciones | Releases de GitHub de `M4raa/mage` | Nada tuyo | Al arrancar y al pedirlo en Ajustes › Versiones |
+| Git: Fetch, Pull y Publicar rama | Los remotos de tu repositorio | Lo que `git` envía con tus credenciales del sistema (gestor de credenciales o clave SSH); Mage no lee ni guarda ninguna | Solo al pulsarlos |
 | Proveedores que das de alta tú (Ollama, LM Studio…) | La URL que pusiste | Tus mensajes y, si la diste, tu clave | Al probar el proveedor y en cada turno |
 
 **Por qué se presenta como Claude Code.** El endpoint de uso responde 429 a cualquier otro `User-Agent`, así
@@ -87,10 +103,23 @@ en tu máquina, sin red, y si no puede usa una fija. La renovación usa el clien
 porque es el que emitió ese token. Son tus credenciales y no salen de tu máquina hacia ningún otro sitio. No es
 una integración oficial: Anthropic puede cambiar esos endpoints, y entonces el panel de uso deja de funcionar.
 
-El token OAuth de la cuenta se usa también para listar y leer sus artifacts, siempre desde el proceso principal; el
-token de lectura de un artifact (y el resto de lo que devuelve su lectura) no sale de ese proceso ni va a un log. Lo
-que se descarga de un artifact se guarda en una carpeta de caché dentro de los datos de Mage y se enseña en un
-navegador aislado, sin cookies de claude.ai ni acceso a otros ficheros.
+El token OAuth de la cuenta se usa también para listar sus artifacts, siempre desde el proceso principal; el token de
+lectura de una miniatura (el que trae la lista) no sale de ese proceso ni va a un log. Mage no guarda copia local del
+contenido de los artifacts.
+
+El dictado captura el micrófono solo mientras dictas y manda el audio desde el proceso principal; el token no llega a la
+interfaz. El texto transcrito no se guarda ni va a un log (el log solo anota tipos de mensaje y longitudes). Solo el
+documento principal de las ventanas de trabajo de Mage, con la propia página de Mage (no un marco incrustado, ni otra
+página, ni el widget o la ventana de depuración), puede dictar y pedir el micrófono, y solo audio;
+la cámara y el resto de permisos del navegador se deniegan, salvo escribir en el portapapeles.
+
+El visor de artifacts abre `https://claude.ai/artifact/…` en el navegador integrado de Mage, con la sesión de claude.ai
+que **tú** inicias para esa cuenta dentro del propio visor. Esa sesión vive en una partición persistente propia de la
+cuenta (`<datos de Mage>/Partitions/mage-artifact-<huella>`), que no comparten ni otra cuenta ni el navegador de los
+agentes. Está endurecida: sin preload, solo `https`, permisos y descargas limitados a lo que pide la página de
+claude.ai, y los enlaces a otros sitios salen al navegador del sistema. Mage no lee sus cookies (solo comprueba que
+exista la de sesión), no las usa para llamar a la API ni las guarda en ningún otro sitio, y los agentes no pueden
+controlar ese navegador. La sesión se borra con «Cerrar sesión» del visor o al borrar la cuenta.
 
 ## Cómo informar de una vulnerabilidad
 
@@ -99,7 +128,7 @@ navegador aislado, sin cookies de claude.ai ni acceso a otros ficheros.
 > Security → Report a vulnerability (*private vulnerability reporting*)
 
 Cuenta qué encontraste, cómo reproducirlo y qué impacto tiene. Si puedes, incluye versión de Mage
-(Configuración → Acerca de Mage) y sistema operativo.
+(Ajustes › Acerca de) y sistema operativo.
 
 **Qué esperar:** acuse de recibo en unos días y, si el fallo se confirma, un arreglo en una versión
 nueva con crédito a quien lo encontró, salvo que prefieras no aparecer. Esto lo mantiene una persona

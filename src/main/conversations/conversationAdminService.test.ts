@@ -140,7 +140,7 @@ function encoded(cwd: string): string {
   return cwd.replace(/[^a-zA-Z0-9]/g, '-');
 }
 
-describe('ConversationAdminService con el runtime propio (P-032 R4)', () => {
+describe('ConversationAdminService con el runtime propio', () => {
   const RUNTIME = join('/datos', 'runtime');
 
   it('deleteConversation_delRuntime_borraSuFichero', () => {

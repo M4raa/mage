@@ -1,6 +1,6 @@
 import { AGY_PROVIDER_ID, CODEX_PROVIDER_ID } from '@shared/providers';
 
-// Logos de los proveedores de serie (P-038). Los trazados son los de simple-icons (CC0-1.0, simpleicons.org): Claude y
+// Logos de los proveedores de serie. Los trazados son los de simple-icons (CC0-1.0, simpleicons.org): Claude y
 // Google Gemini de la 16.x, OpenAI de la 13.x (después lo retiraron). Las marcas son de sus dueños; aquí solo
 // identifican al proveedor. Viewbox 24×24. Un proveedor del usuario lleva su inicial.
 interface LogoArt {
@@ -22,21 +22,62 @@ const LOGOS: Readonly<Record<string, LogoArt>> = {
   [AGY_PROVIDER_ID]: { path: GEMINI_PATH, color: '#8E75B2' },
 };
 
+// Qué marca lleva un proveedor: su logo si es de serie o, si no, su inicial. Sin id (pestañas antiguas) es Claude.
+export type ProviderMark =
+  | { readonly kind: 'logo'; readonly path: string; readonly color: string | null }
+  | { readonly kind: 'initial'; readonly letter: string };
+
+export function providerMark(providerId: string, label: string): ProviderMark {
+  const art = LOGOS[providerId.length === 0 ? 'claude' : providerId];
+  if (art !== undefined) return { kind: 'logo', path: art.path, color: art.color };
+  return { kind: 'initial', letter: (label.trim()[0] ?? '?').toUpperCase() };
+}
+
+// Relleno de una marca: el color de la marca de un logo de serie o, en un logo monocromo o en una inicial, el del texto
+// que lo rodea.
+export function markFill(mark: ProviderMark): string {
+  return mark.kind === 'logo' && mark.color !== null ? mark.color : 'currentColor';
+}
+
 export function ProviderLogo({ providerId, label, size = 28 }: { readonly providerId: string; readonly label: string; readonly size?: number }): React.JSX.Element {
-  const art = LOGOS[providerId];
+  const mark = providerMark(providerId, label);
   const box = { width: size, height: size };
-  if (art === undefined) {
+  if (mark.kind === 'initial') {
     return (
-      <span aria-hidden="true" data-provider-logo="initial" style={box} className="flex flex-none items-center justify-center rounded-[7px] border border-mg-border-ctrl bg-mg-panel text-[12px] font-semibold text-mg-body2">
-        {(label.trim()[0] ?? '?').toUpperCase()}
+      <span aria-hidden="true" data-provider-logo="initial" style={box} className="flex flex-none items-center justify-center rounded-mg-ctl border border-mg-border-ctrl bg-mg-panel text-ui-base font-semibold text-mg-body2">
+        {mark.letter}
       </span>
     );
   }
   return (
-    <span aria-hidden="true" data-provider-logo={providerId} style={box} className="flex flex-none items-center justify-center rounded-[7px] border border-mg-border-ctrl bg-mg-panel text-mg-text">
-      <svg viewBox="0 0 24 24" width={size * 0.6} height={size * 0.6} fill={art.color ?? 'currentColor'}>
-        <path d={art.path} />
+    <span aria-hidden="true" data-provider-logo={providerId} style={box} className="flex flex-none items-center justify-center rounded-mg-ctl border border-mg-border-ctrl bg-mg-panel text-mg-text">
+      <svg viewBox="0 0 24 24" width={size * 0.6} height={size * 0.6} fill={markFill(mark)}>
+        <path d={mark.path} />
       </svg>
+    </span>
+  );
+}
+
+// Tamaño (px) del icono en línea del proveedor, a color como el de Ajustes › Proveedores y modelos, y color del texto de los que no
+// tienen color de marca (el logo monocromo de OpenAI y la inicial de un proveedor del usuario), el mismo que les da
+// Ajustes. Lo comparten el mensaje del modelo y la ficha «Respuesta de…» para que se vea el mismo icono.
+export const PROVIDER_GLYPH_SIZE_PX = 13;
+export const PROVIDER_GLYPH_COLOR_CLASS = 'text-mg-text';
+
+// El mismo logo, solo el trazado y sin caja: para ir en línea, junto a un texto pequeño. Con `brand` lleva el color de su
+// marca (como en Ajustes); sin él, el del texto que lo rodea. Un proveedor sin logo lleva su inicial.
+export function ProviderGlyph({ providerId, label, size, brand = false }: { readonly providerId: string; readonly label: string; readonly size: number; readonly brand?: boolean }): React.JSX.Element {
+  const mark = providerMark(providerId, label);
+  const box = { width: size, height: size, fontSize: size };
+  return (
+    <span aria-hidden="true" data-provider-glyph={providerId} style={box} className="inline-flex flex-none items-center justify-center font-semibold leading-none">
+      {mark.kind === 'logo' ? (
+        <svg viewBox="0 0 24 24" width={size} height={size} fill={brand ? markFill(mark) : 'currentColor'}>
+          <path d={mark.path} />
+        </svg>
+      ) : (
+        mark.letter
+      )}
     </span>
   );
 }

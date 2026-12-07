@@ -6,32 +6,33 @@ import { useT } from '../../../i18n/uiLanguage';
 import { describeError } from '../../describeError';
 import type { Tab } from '../../types';
 import { useWorkbenchStore } from '../../workbenchStore';
+import { AgyRulesGroup } from './AgyRulesList';
+import { CodexRulesGroup } from './CodexRulesList';
 import { HostClientsTab, useHostClients } from './HostClientsList';
 import { hookListSpec } from './PermissionHooksList';
 import { ruleListSpec } from './PermissionRulesList';
+import { ProviderHooksGroup } from './ProviderCapabilityGroups';
+import { NothingForProvider, useProviderFilter } from './ProviderFilterBar';
+import { showsProvider } from './providerFilterModel';
 import { buildHookRecords, buildRuleRecords, conversationChoices, ruleItems } from './permissionsView';
 import { RecordList, type RecordListState } from './RecordList';
 import { Note, SettingsPage, SwitchField } from './SettingsKit';
 import { useCommonSettings, type CommonSettingsView } from './useCommonSettings';
 
-// Seccion «Permisos y hooks» (2.9.b). Reglas y hooks salen del MISMO fichero y por eso comparten pantalla:
-// `settings-common.json` esta restringido por forma a exactamente `hooks` y `permissions.allow/deny`.
-//
-// Lo que se enseña es la UNION de las cuatro fuentes, cada regla ETIQUETADA con su origen. Es un dato medido: el CLI
-// CONCATENA hooks y `permissions.allow` entre fuentes, no los pisa — fingir una precedencia seria mentir sobre lo que va
-// a pasar. Solo se EDITA la parte de Mage; los otros tres ficheros son del usuario y del proyecto.
-//
-// Tres pestañas: Reglas, Hooks y Programas emparejados (la terminal). La conversación elegida decide de dónde se leen
-// las tres fuentes del CLI; lo de Mage sale siempre del fichero común, haya o no conversación.
+// Reglas y hooks salen del mismo fichero y comparten pantalla: `settings-common.json` admite solo `hooks` y
+// `permissions.allow/deny`. Se enseña la unión de las cuatro fuentes, cada regla etiquetada con su origen: el CLI
+// concatena hooks y `permissions.allow` entre fuentes (medido), así que fingir una precedencia sería mentir sobre
+// lo que va a pasar. Solo se edita la parte de Mage. La conversación elegida decide de dónde se leen las tres
+// fuentes del CLI; lo de Mage sale siempre del fichero común.
 
-// La etiqueta es la CLAVE del catalogo: se traduce al pintar.
+// La etiqueta es la clave del catálogo: se traduce al pintar.
 const TABS = [
   { id: 'rules', label: 'settings.permissions.tab.rules' },
   { id: 'hooks', label: 'settings.permissions.tab.hooks' },
   { id: 'clients', label: 'settings.permissions.tab.clients' },
 ] as const;
 type PermissionsTab = (typeof TABS)[number]['id'];
-const SELECT_CLASS = 'min-w-0 rounded-[7px] border border-mg-border-ctrl bg-mg-window px-[7px] py-[5px] text-[11.5px] text-mg-body';
+const SELECT_CLASS = 'min-w-0 rounded-mg-ctl border border-mg-border-ctrl bg-mg-window px-[7px] py-[5px] text-ui-lg text-mg-body';
 
 interface EffectiveState {
   readonly settings: EffectiveSettings | null;
@@ -75,7 +76,7 @@ function ConversationPicker({ options, selectedId, onChange }: { readonly option
   const t = useT();
   if (options.length === 0) return null;
   return (
-    <label className="flex items-center gap-[8px] text-[11.5px] text-mg-ter">
+    <label className="flex items-center gap-[8px] text-ui-lg text-mg-ter">
       {t('settings.permissions.conversation.label')}
       <select data-permissions-conversation="true" aria-label={t('settings.permissions.conversation.aria')} value={selectedId ?? ''} onChange={(e) => onChange(e.target.value)} className={SELECT_CLASS}>
         {options.map((option) => (
@@ -92,14 +93,14 @@ function EffectiveNotes({ conversation, effective }: { readonly conversation: Ta
   if (conversation === undefined) return <Note kind="info">{t('settings.hooks.noTab')}</Note>;
   if (conversation.provider !== 'claude') return <Note kind="info">{t('settings.hooks.otherProvider', { provider: conversation.provider })}</Note>;
   if (effective.error !== null) return <Note kind="err">{effective.error}</Note>;
-  if (effective.settings === null) return <p role="status" className="text-[11px] text-mg-ter">{t('settings.permissions.effectiveLoading')}</p>;
+  if (effective.settings === null) return <p role="status" className="text-ui-md text-mg-ter">{t('settings.permissions.effectiveLoading')}</p>;
   return null;
 }
 
 function GroupToggle({ grouped, onChange }: { readonly grouped: boolean; readonly onChange: (on: boolean) => void }): React.JSX.Element {
   const t = useT();
   return (
-    <span className="flex items-center gap-[6px] text-[11.5px] text-mg-ter">
+    <span className="flex items-center gap-[6px] text-ui-lg text-mg-ter">
       <SwitchField checked={grouped} onChange={onChange} ariaLabel={t('settings.permissions.rules.group')} data={{ 'data-permissions-group': 'true' }} />
       {t('settings.permissions.rules.group')}
     </span>
@@ -135,9 +136,9 @@ function PermissionTabs({ tab, onTab, counts }: { readonly tab: PermissionsTab; 
           data-permissions-tab={item.id}
           data-setting-label={item.label}
           onClick={() => onTab(item.id)}
-          className={`-mb-px border-b-2 px-[10px] py-[5px] text-[11.5px] ${tab === item.id ? 'border-mg-focus font-semibold text-mg-body' : 'border-transparent text-mg-sec hover:text-mg-body'}`}
+          className={`-mb-px border-b-2 px-[10px] py-[5px] text-ui-lg ${tab === item.id ? 'border-mg-focus font-semibold text-mg-body' : 'border-transparent text-mg-sec hover:text-mg-body'}`}
         >
-          {t(item.label)} {counts[item.id] !== null && <span className="font-mono text-[10.5px] text-mg-muted">{counts[item.id]}</span>}
+          {t(item.label)} {counts[item.id] !== null && <span className="font-mono text-ui-sm text-mg-muted">{counts[item.id]}</span>}
         </button>
       ))}
     </div>
@@ -156,24 +157,41 @@ export function HooksPermissionsSection(): React.JSX.Element {
   const effective = useEffectiveSettings(conversation);
   const common = useCommonSettings();
   const clients = useHostClients();
+  const agyRules = useWorkbenchStore((s) => s.settings.agyCommandRules);
+  const codexRules = useWorkbenchStore((s) => s.settings.codexAlwaysRules);
   const ruleRecords = useMemo(
     () => buildRuleRecords({ effective: effective.settings?.rules ?? [], common: common.parsed?.permissions ?? [], fixed: EXTERNAL_ACTION_ASK_RULES }),
     [effective.settings, common.parsed],
   );
   const hookRecords = useMemo(() => buildHookRecords({ effective: effective.settings?.hooks ?? [], common: common.parsed?.hooks ?? [] }), [effective.settings, common.parsed]);
   const state = commonListState(t, common);
-  const counts = { rules: ruleRecords.length, hooks: hookRecords.length, clients: clients.loaded ? clients.clients.length : null };
+  const filter = useProviderFilter();
+  // Las reglas son de Claude (lo del CLI y el fichero común), de Codex (las de «Siempre» de cada cuenta, de Mage) y de
+  // Gemini (las reglas de agy de Mage), cada una en su grupo; los hooks, de cada proveedor en su formato (Claude aquí;
+  // Codex y Gemini, en solo lectura, en sus grupos); los clientes del host son comunes y salen siempre.
+  const claudeShown = showsProvider(filter, 'claude');
+  const agyShown = showsProvider(filter, 'agy');
+  const codexShown = showsProvider(filter, 'codex');
+  const agyRuleCount = agyShown ? agyRules.allow.length + agyRules.deny.length : 0;
+  const codexRuleCount = codexShown ? Object.values(codexRules).reduce((sum, rules) => sum + rules.allow.length + rules.deny.length, 0) : 0;
+  const counts = { rules: (claudeShown ? ruleRecords.length : 0) + agyRuleCount + codexRuleCount, hooks: claudeShown ? hookRecords.length : 0, clients: clients.loaded ? clients.clients.length : null };
+  const nothingToShow = tab === 'rules' ? !claudeShown && !agyShown && !codexShown : tab === 'hooks' && filter === 'other';
   const rulesSpec = ruleListSpec({ t, items: ruleItems(ruleRecords, grouped), state, head: <GroupToggle grouped={grouped} onChange={setGrouped} />, onRetry: common.reload });
   const hooksSpec = hookListSpec({ t, hooks: hookRecords, state, onRetry: common.reload });
   return (
     <SettingsPage wide>
       <div data-permissions-page="true" className="flex flex-col gap-[10px]">
-        {tab !== 'clients' && <ConversationPicker options={choices.options} selectedId={choices.selectedId} onChange={setChosenId} />}
+        {tab !== 'clients' && claudeShown && <ConversationPicker options={choices.options} selectedId={choices.selectedId} onChange={setChosenId} />}
         <PermissionTabs tab={tab} onTab={setTab} counts={counts} />
         <div role="tabpanel" className="flex flex-col gap-[10px]">
-          {tab !== 'clients' && <EffectiveNotes conversation={conversation} effective={effective} />}
-          {tab === 'rules' && <RecordList spec={rulesSpec} />}
-          {tab === 'hooks' && <RecordList spec={hooksSpec} />}
+          {nothingToShow && <NothingForProvider filter={filter} />}
+          {tab !== 'clients' && claudeShown && <EffectiveNotes conversation={conversation} effective={effective} />}
+          {tab === 'rules' && claudeShown && <RecordList spec={rulesSpec} />}
+          {tab === 'rules' && codexShown && <CodexRulesGroup />}
+          {tab === 'rules' && agyShown && <AgyRulesGroup />}
+          {tab === 'hooks' && claudeShown && <RecordList spec={hooksSpec} />}
+          {tab === 'hooks' && showsProvider(filter, 'codex') && <ProviderHooksGroup provider="codex" />}
+          {tab === 'hooks' && showsProvider(filter, 'agy') && <ProviderHooksGroup provider="agy" />}
           {tab === 'clients' && <HostClientsTab data={clients} />}
         </div>
       </div>

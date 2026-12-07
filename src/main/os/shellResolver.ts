@@ -1,10 +1,8 @@
 import { posix, win32 } from 'node:path';
 import { RUNTIME_SHELLS, type RuntimeShell } from '@shared/settings';
 
-// Que shell ejecuta la herramienta `Bash` del runtime propio (ficha D4, cerrada en §8.1 de P-032): por
-// defecto Git Bash si existe y si no PowerShell, configurable en Ajustes. Toda la diferencia de SO vive
-// aqui, junto a los otros resolutores. Los modelos escriben bash mucho mejor que PowerShell; el prompt
-// de sistema dice cual es (`name`) para que no mezclen.
+// Que shell ejecuta la herramienta `Bash` del runtime propio: Git Bash si existe, si no PowerShell, configurable en
+// Ajustes. El prompt de sistema dice cual es (`name`) para que el modelo no mezcle.
 
 export type ShellPreference = RuntimeShell;
 

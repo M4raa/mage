@@ -2,8 +2,10 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { MageEvent } from '@shared/events';
+import { editFolderRuleOf } from '@shared/alwaysRules';
 import { AgyAdapter, type AgyAdapterDeps } from './agyAdapter';
 import type { LaunchParams, ProviderAdapter } from './providerAdapter';
+import type { ResolvedStdioServer } from '../config/mcpResolved';
 
 const deps: AgyAdapterDeps = { resolveBinary: () => 'agy.exe' };
 const adapter = new AgyAdapter(deps);
@@ -115,6 +117,31 @@ function pendingTurn(target: AgyAdapter, id = '1'): { readonly event: Permission
 
 const withPendingPermission = (target: AgyAdapter, id = '1'): PermissionEvent => pendingTurn(target, id).event;
 
+// El servidor MCP de Mage tal como lo resuelve main (stdio, con la credencial de la sesion en su `env`).
+const MAGE_CREDENTIAL = 'cred-de-la-sesion-0123456789';
+const MAGE_SERVER: ResolvedStdioServer = {
+  name: 'mage',
+  source: 'common',
+  onlyIn: null,
+  extra: {},
+  secrets: {},
+  transport: 'stdio',
+  command: 'C:\\Mage\\electron.exe',
+  args: ['C:\\Mage\\mageMcp.mjs', 'mcp', '--user-data-dir', 'C:\\data'],
+  env: { ELECTRON_RUN_AS_NODE: '1', MAGE_MCP_CALLER: MAGE_CREDENTIAL },
+  cwd: null,
+};
+const MAGE_ACP = {
+  name: 'mage',
+  command: MAGE_SERVER.command,
+  args: MAGE_SERVER.args,
+  env: [{ name: 'ELECTRON_RUN_AS_NODE', value: '1' }, { name: 'MAGE_MCP_CALLER', value: MAGE_CREDENTIAL }],
+};
+const withMcp = (mcpServers: readonly ResolvedStdioServer[]): LaunchParams => ({
+  ...launch,
+  shared: { mcpServers, settingsFragment: null, claudeAiConnectors: true, mageCaller: { credential: MAGE_CREDENTIAL, forwardToCodexMcp: false } },
+});
+
 describe('AgyAdapter: lanzamiento por ACP (agy 1.5.19)', () => {
   it.each([undefined, 'default', 'plan', 'acceptEdits', 'auto'])('buildSpawnPlan_anyMode_argsAreAcpWithoutModeModelOrCwdFlags_%s', (permissionMode) => {
     const plan = adapter.buildSpawnPlan({ ...launch, permissionMode, effort: 'high', conversationId: 'c-7' });
@@ -161,7 +188,7 @@ describe('AgyAdapter: lanzamiento por ACP (agy 1.5.19)', () => {
     });
   });
 
-  it('buildSpawnPlan_cuentaPorClave_suPerfilSuClaveYHomeReal', () => {
+  it('buildSpawnPlan_cuentaPorClave_suCarpetaDeCuentaSuClaveYCasaReal', () => {
     const prepareProfile = vi.fn();
     const keyed = new AgyAdapter({
       resolveBinary: () => 'agy.exe',
@@ -173,14 +200,15 @@ describe('AgyAdapter: lanzamiento por ACP (agy 1.5.19)', () => {
       const plan = keyed.buildSpawnPlan({ ...launch, accountDir: '/data/agy-accounts/trabajo' });
 
       expect(plan.env.GEMINI_API_KEY).toBe('gm-de-la-cuenta');
-      expect(plan.env.USERPROFILE).toBe('/data/agy-accounts/trabajo');
-      expect(plan.env.HOME).toBeDefined();
+      expect(plan.args).toEqual(['acp', '--gemini-dir', join('/data/agy-accounts/trabajo', '.gemini')]);
+      expect(plan.env.USERPROFILE).toBe(process.env.USERPROFILE);
+      expect(plan.env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE).toBeUndefined();
       expect(prepareProfile).toHaveBeenCalledWith('/data/agy-accounts/trabajo', 'api-key');
     });
   });
 
-  // Fase 2 del grupo E: la suscripcion tambien corre con perfil propio de Mage, sin clave.
-  it('buildSpawnPlan_suscripcionConPerfilDeMage_suPerfilSinClaveYHomeReal', () => {
+  // La suscripcion tambien corre con perfil propio de Mage, sin clave.
+  it('buildSpawnPlan_suscripcionConPerfilDeMage_suCarpetaDeCuentaSinClaveYCasaReal', () => {
     const prepareProfile = vi.fn();
     const subscribed = new AgyAdapter({
       resolveBinary: () => 'agy.exe',
@@ -193,14 +221,14 @@ describe('AgyAdapter: lanzamiento por ACP (agy 1.5.19)', () => {
       const plan = subscribed.buildSpawnPlan(launch);
 
       expect(plan.env.GEMINI_API_KEY).toBeUndefined();
-      expect(plan.env.USERPROFILE).toBe('/data/agy-profile');
-      expect(plan.env.HOME).toBeDefined();
+      expect(plan.args).toEqual(['acp', '--gemini-dir', join('/data/agy-profile', '.gemini')]);
+      expect(plan.env.USERPROFILE).toBe(process.env.USERPROFILE);
       expect(prepareProfile).toHaveBeenCalledWith('/data/agy-profile', 'subscription');
     });
   });
 
-  // Multicuenta de suscripcion (agy 1.3.1): perfil propio + SSH_CONNECTION para que el token vaya a un fichero del perfil.
-  it('buildSpawnPlan_cuentaDeSuscripcionConPerfilPropio_suPerfilYElMarcadorDeTokenEnFichero', () => {
+  // Multicuenta de suscripcion: carpeta de cuenta propia y el token forzado a un fichero de esa carpeta.
+  it('buildSpawnPlan_cuentaDeSuscripcionConPerfilPropio_suCarpetaDeCuentaYElTokenEnFichero', () => {
     const prepareProfile = vi.fn();
     const own = new AgyAdapter({
       resolveBinary: () => 'agy.exe',
@@ -212,8 +240,10 @@ describe('AgyAdapter: lanzamiento por ACP (agy 1.5.19)', () => {
 
     const plan = own.buildSpawnPlan({ ...launch, accountDir: '/data/agy-accounts/personal' });
 
-    expect(plan.env.USERPROFILE).toBe('/data/agy-accounts/personal');
-    expect(plan.env.SSH_CONNECTION).toBeDefined();
+    expect(plan.args).toEqual(['acp', '--gemini-dir', join('/data/agy-accounts/personal', '.gemini')]);
+    expect(plan.env.USERPROFILE).toBe(process.env.USERPROFILE);
+    expect(plan.env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE).toBe('1');
+    expect(plan.env.SSH_CONNECTION).toBe(process.env.SSH_CONNECTION);
     expect(plan.env.GEMINI_API_KEY).toBeUndefined();
     expect(prepareProfile).toHaveBeenCalledWith('/data/agy-accounts/personal', 'subscription');
   });
@@ -226,10 +256,24 @@ describe('AgyAdapter: lanzamiento por ACP (agy 1.5.19)', () => {
     );
   });
 
-  it('buildSpawnPlan_cuentaSinPerfilPropio_noPoneElMarcadorSsh', () => {
+  it('buildSpawnPlan_cuentaSinPerfilPropio_noForzaElTokenEnFichero', () => {
     const plan = new AgyAdapter({ resolveBinary: () => 'agy.exe', resolveApiAccount: () => null, subscriptionProfileDir: () => '/data/agy-profile', prepareProfile: vi.fn() }).buildSpawnPlan(launch);
 
-    expect(plan.env.SSH_CONNECTION).toBeUndefined();
+    expect(plan.env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE).toBeUndefined();
+    expect(plan.env.SSH_CONNECTION).toBe(process.env.SSH_CONNECTION);
+  });
+
+  // La carpeta de cuenta va pegada a `acp`; el puente de instrucciones ya no es un argumento (va por sesion).
+  it('buildSpawnPlan_conPuenteDeInstrucciones_soloLaCarpetaDeCuenta', () => {
+    const plan = new AgyAdapter({
+      resolveBinary: () => 'agy.exe',
+      resolveApiAccount: () => null,
+      subscriptionProfileDir: () => '/data/agy-profile',
+      prepareProfile: vi.fn(),
+      instructionsBridge: { place: () => ({ key: 'k', directory: '/datos/puente', send: true }), refresh: vi.fn(), bind: vi.fn() },
+    }).buildSpawnPlan(launch);
+
+    expect(plan.args).toEqual(['acp', '--gemini-dir', join('/data/agy-profile', '.gemini')]);
   });
 
   it('metodosQueAgyNoTiene_noEstanDeclarados', () => {
@@ -248,10 +292,95 @@ describe('AgyAdapter: handshake y sesion', () => {
     expect(open).toMatchObject({ method: 'session/new', params: { cwd: '/proj', mcpServers: [] } });
   });
 
+  // Medido en 1.5.25: `_meta.antigravity.systemPrompt.append` llega al modelo (como instruccion de sistema, por debajo de las
+  // reglas del usuario) y agy lo guarda en la conversacion: `load` y `fork` lo conservan, y mandarlo otra vez lo duplicaria.
+  const APPEND = (text: string) => ({ antigravity: { systemPrompt: { append: text } } });
+
+  it('normalize_initializeWithProjectInstructions_sessionNewCarriesThemAsSystemPromptAppend', () => {
+    const open = initialized(new AgyAdapter(deps), { ...launch, projectInstructions: 'Eres experto en Python' });
+
+    expect(open).toMatchObject({ method: 'session/new', params: { cwd: '/proj', mcpServers: [], _meta: APPEND('Eres experto en Python') } });
+  });
+
+  it('normalize_initializeWithoutProjectInstructions_sessionNewHasNoMeta', () => {
+    expect(initialized(new AgyAdapter(deps)).params).not.toHaveProperty('_meta');
+  });
+
+  it('normalize_initializeWithBlankProjectInstructions_sessionNewHasNoMeta', () => {
+    expect(initialized(new AgyAdapter(deps), { ...launch, projectInstructions: '  \n' }).params).not.toHaveProperty('_meta');
+  });
+
+  it('normalize_initializeWithConversationAndProjectInstructions_sessionLoadDoesNotResendThem', () => {
+    const open = initialized(new AgyAdapter(deps), { ...launch, conversationId: 'conv-9', projectInstructions: 'Eres experto en Python' });
+
+    expect(open.method).toBe('session/load');
+    expect(open.params).not.toHaveProperty('_meta');
+  });
+
+  // Un `load` que falla abre una conversacion NUEVA: esa si lleva las instrucciones.
+  it('normalize_loadNotFoundWithProjectInstructions_newSessionCarriesThem', () => {
+    const local = new AgyAdapter(deps);
+    const load = initialized(local, { ...launch, conversationId: 'conv-9', projectInstructions: 'Eres experto en Python' });
+
+    fail(local, load.id, -32002, 'Session not found: conv-9');
+
+    expect(sent(local)).toEqual([expect.objectContaining({ method: 'session/new', params: expect.objectContaining({ _meta: APPEND('Eres experto en Python') }) })]);
+  });
+
   it('normalize_initializeWithConversationId_queuesSessionLoad', () => {
     const open = initialized(new AgyAdapter(deps), { ...launch, conversationId: 'conv-9' });
 
     expect(open).toMatchObject({ method: 'session/load', params: { sessionId: 'conv-9', cwd: '/proj', mcpServers: [] } });
+  });
+
+  it('normalize_initializeWithSharedMcp_sessionNewCarriesMageServerOverStdin', () => {
+    const open = initialized(new AgyAdapter(deps), withMcp([MAGE_SERVER]));
+
+    expect(open).toMatchObject({ method: 'session/new', params: { cwd: '/proj', mcpServers: [MAGE_ACP] } });
+  });
+
+  it('normalize_initializeWithSharedMcpAndConversation_sessionLoadCarriesServers', () => {
+    const open = initialized(new AgyAdapter(deps), { ...withMcp([MAGE_SERVER]), conversationId: 'conv-9' });
+
+    expect(open).toMatchObject({ method: 'session/load', params: { sessionId: 'conv-9', mcpServers: [MAGE_ACP] } });
+  });
+
+  it('normalize_loadNotFoundWithSharedMcp_newSessionKeepsServers', () => {
+    const local = new AgyAdapter(deps);
+    const load = initialized(local, { ...withMcp([MAGE_SERVER]), conversationId: 'conv-9' });
+
+    fail(local, load.id, -32002, 'Session not found: conv-9');
+
+    expect(sent(local)).toEqual([expect.objectContaining({ method: 'session/new', params: { cwd: '/proj', mcpServers: [MAGE_ACP] } })]);
+  });
+
+  it('buildSpawnPlan_withMageServer_credentialNeverInArgsOrEnv', () => {
+    const plan = new AgyAdapter(deps).buildSpawnPlan(withMcp([MAGE_SERVER]));
+
+    expect(JSON.stringify({ args: plan.args, command: plan.command })).not.toContain(MAGE_CREDENTIAL);
+    expect(Object.values(plan.env)).not.toContain(MAGE_CREDENTIAL);
+  });
+
+  it('normalize_sessionErrorEchoingMcpValues_masksCredentialAndEnvSecrets', () => {
+    const local = new AgyAdapter(deps);
+    const open = initialized(local, withMcp([MAGE_SERVER, { ...MAGE_SERVER, name: 'db', env: { DB_TOKEN: 'token-largo-db', SHORT: 'x' } }]));
+
+    const events = fail(local, open.id, -32602, `bad server: ${MAGE_CREDENTIAL} token-largo-db x`);
+
+    const text = JSON.stringify(events);
+    expect(text).not.toContain(MAGE_CREDENTIAL);
+    expect(text).not.toContain('token-largo-db');
+    expect(text).toContain(' x');
+  });
+
+  it('normalize_sessionOpenedWithOmittedServer_emitsNoticeWithReason', () => {
+    const local = new AgyAdapter(deps);
+    const open = initialized(local, withMcp([{ ...MAGE_SERVER, name: 'conCarpeta', cwd: '/srv' }, MAGE_SERVER]));
+
+    const events = respond(local, open.id, { sessionId: 'sess-1', ...SESSION_SETUP });
+
+    expect(open.params?.mcpServers).toEqual([MAGE_ACP]);
+    expect(events).toContainEqual({ kind: 'notice', localized: { key: 'events.agy.mcpCwdUnsupported', values: { name: 'conCarpeta', cwd: '/srv' } } });
   });
 
   it('normalize_initializeProtocolV2_emitsErrorWithVersion', () => {
@@ -289,7 +418,31 @@ describe('AgyAdapter: handshake y sesion', () => {
     expect(byMethod(settings, 'session/set_mode')?.params).toEqual({ sessionId: 'sess-1', modeId: 'accept-edits' });
   });
 
-  // T5: sin modo elegido la pestaña arranca en el modo que pregunta.
+  // Los modos que ofrece agy (los de `session/new`) viajan en el `session_init`: la pestaña ofrece esos y no otros.
+  it('normalize_sessionNewResponse_sessionInitLlevaLosModosDeAgy', () => {
+    const local = new AgyAdapter(deps);
+    const open = initialized(local);
+
+    const [init] = respond(local, open.id, { sessionId: 'sess-1', ...SESSION_SETUP });
+
+    expect(init).toMatchObject({ kind: 'session_init', permissionModes: ['default', 'acceptEdits', 'auto', 'plan'] });
+  });
+
+  // Un modo guardado que agy no ofrece aquí (`auto` sin sandbox de terminal) no se manda a ciegas: arranca en el que
+  // pregunta, y agy lo dice con su `current_mode_update`.
+  it('normalize_modoGuardadoQueAgyNoOfrece_aplicaDefault', () => {
+    const local = new AgyAdapter(deps);
+    const open = initialized(local, { ...launch, permissionMode: 'auto' });
+    const setup = SESSION_SETUP as { readonly modes: { readonly availableModes: readonly Record<string, unknown>[] } };
+    const modes = { ...setup.modes, availableModes: setup.modes.availableModes.filter((mode) => mode.id !== 'auto') };
+
+    const [init] = respond(local, open.id, { sessionId: 'sess-1', ...SESSION_SETUP, modes });
+
+    expect(init).toMatchObject({ kind: 'session_init', permissionModes: ['default', 'acceptEdits', 'plan'] });
+    expect(byMethod(sent(local), 'session/set_mode')?.params).toEqual({ sessionId: 'sess-1', modeId: 'default' });
+  });
+
+  // Sin modo elegido la pestaña arranca en el modo que pregunta.
   it('normalize_sessionNewSinModo_aplicaModoDefault', () => {
     const local = new AgyAdapter(deps);
     const open = initialized(local);
@@ -312,7 +465,7 @@ describe('AgyAdapter: handshake y sesion', () => {
     expect(byMethod(sent(local), 'session/prompt')?.params).toEqual({ sessionId: 'sess-1', prompt: [{ type: 'text', text: 'pronto' }] });
   });
 
-  // T8: `session/load` reemite el historial antes de responder; la pestaña ya lo tiene.
+  // `session/load` reemite el historial antes de responder; la pestaña ya lo tiene.
   it('normalize_updatesDuringLoad_areSwallowed', () => {
     const local = new AgyAdapter(deps);
     const open = initialized(local, { ...launch, conversationId: 'conv-9' });
@@ -463,7 +616,7 @@ describe('AgyAdapter: handshake y sesion', () => {
 });
 
 describe('AgyAdapter: mensajes y turnos', () => {
-  // T11: un solo `session/prompt` en vuelo; el siguiente espera al `result` del anterior.
+  // Un solo `session/prompt` en vuelo; el siguiente espera al `result` del anterior.
   it('encodeUserMessage_turnInFlight_queuesUntilResult', () => {
     const local = readyAdapter();
     const first = promptOf(local, 'uno');
@@ -546,10 +699,10 @@ describe('AgyAdapter: mensajes y turnos', () => {
 });
 
 describe('AgyAdapter: permisos', () => {
-  it('normalize_permissionRequest_emitsCardWithSessionScopeOnly', () => {
+  it('normalize_permissionRequest_emitsCardWithSessionAndAlwaysScopes', () => {
     const event = withPendingPermission(readyAdapter());
 
-    expect(event.request).toMatchObject({ requestId: 'agy-1', toolName: 'Bash', input: { command: 'echo mage-acp-ok' }, allowScopes: ['session'] });
+    expect(event.request).toMatchObject({ requestId: 'agy-1', toolName: 'Bash', input: { command: 'echo mage-acp-ok' }, allowScopes: ['session', 'always'] });
   });
 
   it('encodePermissionResponse_allow_respondsAllowOnceToRawStringId', () => {
@@ -570,7 +723,7 @@ describe('AgyAdapter: permisos', () => {
     expect(response).toEqual({ jsonrpc: '2.0', id: '1', result: { outcome: { outcome: 'selected', optionId: 'deny' } } });
   });
 
-  // T4: «Esta sesión» la recuerda el adapter por el comando EXACTO; un comando distinto vuelve a preguntar.
+  // «Esta sesión» la recuerda el adapter por el comando EXACTO; un comando distinto vuelve a preguntar.
   it('encodePermissionResponse_sessionScope_nextSameCommandAutoAllowedWithoutEvent', () => {
     const local = readyAdapter();
     const { request } = withPendingPermission(local);
@@ -584,11 +737,106 @@ describe('AgyAdapter: permisos', () => {
     expect(other[0]).toMatchObject({ kind: 'permission_request', request: { requestId: 'agy-3' } });
   });
 
-  it('encodePermissionResponse_alwaysScope_throws', () => {
-    const local = readyAdapter();
+  // «Siempre»: `allow_once` hacia agy y la linea exacta a las reglas de agy (lo guarda main); desde ahi, la misma linea
+  // se contesta sola porque esta guardada.
+  it('encodePermissionResponse_alwaysScope_allowsOnceRemembersCommandAndAutoAllowsIt', () => {
+    let allow: readonly string[] = [];
+    const remember = vi.fn((rule: string) => { allow = [...allow, rule]; return true; });
+    const local = readyAdapter({ rememberAlwaysCommand: remember, commandRules: () => ({ allow, deny: [] }) });
     const { request } = withPendingPermission(local);
 
-    expect(() => local.encodePermissionResponse({ requestId: request.requestId, toolUseId: request.toolUseId }, { behavior: 'allow', scope: 'always' })).toThrow(/siempre/);
+    const response = local.encodePermissionResponse({ requestId: request.requestId, toolUseId: request.toolUseId }, { behavior: 'allow', scope: 'always' });
+    const again = local.normalize({ ...EXECUTE_PERMISSION, id: '2' });
+    const other = local.normalize({ ...EXECUTE_PERMISSION, id: '3', params: otherCommand('echo distinto') });
+
+    expect(response).toEqual({ jsonrpc: '2.0', id: '1', result: { outcome: { outcome: 'selected', optionId: 'allow' } } });
+    expect(remember).toHaveBeenCalledExactlyOnceWith('echo mage-acp-ok');
+    expect(again).toEqual([]);
+    expect(other[0]).toMatchObject({ kind: 'permission_request', request: { requestId: 'agy-3' } });
+  });
+
+  // «Siempre» no es tambien «esta sesion»: borrar la regla en Ajustes › Hooks y permisos la revoca en el acto, tambien en la
+  // pestaña que la creo (y tras relanzarla).
+  it('encodePermissionResponse_alwaysThenRuleDeletedInSettings_asksAgainInTheSameTab', () => {
+    let allow: readonly string[] = [];
+    const local = readyAdapter({ rememberAlwaysCommand: (rule) => { allow = [...allow, rule]; return true; }, commandRules: () => ({ allow, deny: [] }) });
+    const [card] = local.normalize(executePermission('1', { title: 'git push --force', args: { CommandLine: 'git push --force' } }));
+    if (card?.kind !== 'permission_request') throw new Error(`se esperaba permission_request, llego ${JSON.stringify(card)}`);
+    local.encodePermissionResponse({ requestId: card.request.requestId, toolUseId: card.request.toolUseId }, { behavior: 'allow', scope: 'always' });
+    expect(allow).toEqual(['git push --force']);
+
+    allow = [];
+    const again = local.normalize(executePermission('2', { title: 'git push --force', args: { CommandLine: 'git push --force' } }));
+    local.buildSpawnPlan(launch);
+    sent(local);
+    const relaunched = local.normalize(executePermission('3', { title: 'git push --force', args: { CommandLine: 'git push --force' } }));
+
+    expect(again[0]).toMatchObject({ kind: 'permission_request', request: { requestId: 'agy-2', input: { command: 'git push --force' } } });
+    expect(relaunched[0]).toMatchObject({ kind: 'permission_request', request: { requestId: 'agy-3' } });
+  });
+
+  // Si no se pudo guardar, la pestaña no vuelve a preguntar (lo dice una vez) mientras la regla no aparezca ni desaparezca
+  // de los guardados: en cuanto cambia, mandan los guardados.
+  it('encodePermissionResponse_alwaysNotSaved_thisTabAllowsItUntilTheSavedRulesChange', () => {
+    let allow: readonly string[] = [];
+    const local = readyAdapter({ rememberAlwaysCommand: () => false, commandRules: () => ({ allow, deny: [] }) });
+    const { request } = withPendingPermission(local);
+    local.encodePermissionResponse({ requestId: request.requestId, toolUseId: request.toolUseId }, { behavior: 'allow', scope: 'always' });
+
+    const again = local.normalize({ ...EXECUTE_PERMISSION, id: '2' });
+    const third = local.normalize({ ...EXECUTE_PERMISSION, id: '3' });
+    allow = ['echo mage-acp-ok'];
+    local.normalize({ ...EXECUTE_PERMISSION, id: '4' });
+    allow = [];
+    const afterChange = local.normalize({ ...EXECUTE_PERMISSION, id: '5' });
+
+    expect(again).toEqual([{ kind: 'notice', localized: { key: 'events.agy.alwaysNotSaved', values: { rule: 'echo mage-acp-ok' } } }]);
+    expect(third).toEqual([]);
+    expect(afterChange[0]).toMatchObject({ kind: 'permission_request', request: { requestId: 'agy-5' } });
+  });
+
+  // Main decide los alcances: pedir «siempre» para una peticion que no lo ofrece lanza y no pierde la peticion.
+  it('encodePermissionResponse_alwaysScopeNotOffered_throwsAndKeepsRequest', () => {
+    const remember = vi.fn();
+    const local = readyAdapter({ rememberAlwaysCommand: remember });
+    const [event] = local.normalize(executePermission('5', { title: 'Run command' }));
+    if (event?.kind !== 'permission_request') throw new Error(`se esperaba permission_request, llego ${JSON.stringify(event)}`);
+    const ref = { requestId: event.request.requestId, toolUseId: event.request.toolUseId };
+
+    expect(() => local.encodePermissionResponse(ref, { behavior: 'allow', scope: 'always' })).toThrow(/siempre/i);
+    expect(remember).not.toHaveBeenCalled();
+    expect(local.encodePermissionResponse(ref, { behavior: 'allow' })).toMatchObject({ id: '5' });
+  });
+
+  // Lo guardado en las reglas de agy lo aplica Mage, tambien en un proceso nuevo (agy 1.5.25 por ACP no aplica las
+  // reglas del settings.json del perfil, medido): permitido -> `allow_once`; denegado -> `reject_once`; sin tarjeta.
+  it('normalize_commandInSavedRules_answersAloneAllowOrDeny', () => {
+    const local = readyAdapter({ commandRules: () => ({ allow: ['echo mage-acp-ok'], deny: ['echo prohibido'] }) });
+
+    const allowed = local.normalize({ ...EXECUTE_PERMISSION, id: '2' });
+    const denied = local.normalize({ ...EXECUTE_PERMISSION, id: '3', params: otherCommand('echo prohibido') });
+    const asked = local.normalize({ ...EXECUTE_PERMISSION, id: '4', params: otherCommand('echo mage-acp-ok --mas') });
+
+    expect(allowed).toEqual([]);
+    expect(denied).toEqual([]);
+    expect(sent(local)).toEqual([
+      { jsonrpc: '2.0', id: '2', result: { outcome: { outcome: 'selected', optionId: 'allow' } } },
+      { jsonrpc: '2.0', id: '3', result: { outcome: { outcome: 'selected', optionId: 'deny' } } },
+    ]);
+    expect(asked[0]).toMatchObject({ kind: 'permission_request', request: { input: { command: 'echo mage-acp-ok --mas' } } });
+  });
+
+  // Las reglas se leen en cada peticion: una que se guardo desde otra pestaña vale ya en esta.
+  it('normalize_savedRulesChange_appliesNewRulesWithoutRelaunch', () => {
+    let rules = { allow: [] as string[], deny: [] as string[] };
+    const local = readyAdapter({ commandRules: () => rules });
+    const first = local.normalize({ ...EXECUTE_PERMISSION, id: '2' });
+    rules = { allow: ['echo mage-acp-ok'], deny: [] };
+
+    const second = local.normalize({ ...EXECUTE_PERMISSION, id: '3' });
+
+    expect(first[0]).toMatchObject({ kind: 'permission_request' });
+    expect(second).toEqual([]);
   });
 
   it('encodePermissionResponse_optionsWithApiKeyAndNoAllow_errorDoesNotContainKey', () => {
@@ -606,7 +854,7 @@ describe('AgyAdapter: permisos', () => {
   it('normalize_executeCommandOnlyInRawInput_cardWithCommandAndSessionScope', () => {
     const [event] = readyAdapter().normalize(executePermission('5', { rawInput: { command: 'echo hola' } }));
 
-    expect(event).toMatchObject({ kind: 'permission_request', request: { toolName: 'Bash', input: { command: 'echo hola' }, allowScopes: ['session'] } });
+    expect(event).toMatchObject({ kind: 'permission_request', request: { toolName: 'Bash', input: { command: 'echo hola' }, allowScopes: ['session', 'always'] } });
   });
 
   it('normalize_executeCommandLineInRawInput_winsOverRawCommand', () => {
@@ -696,7 +944,7 @@ describe('AgyAdapter: interrumpir', () => {
     expect(local.encodeInterrupt()).toEqual({ jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: 'sess-1' } });
   });
 
-  // T12: se contesta `cancelled` a lo pendiente y la tarjeta se cierra justo antes del `result`.
+  // Se contesta `cancelled` a lo pendiente y la tarjeta se cierra justo antes del `result`.
   it('encodeInterrupt_withPendingPermission_sendsCancelAndCancelledThenEmitsPermissionCancelledBeforeResult', () => {
     const local = readyAdapter();
     const { event, promptId } = pendingTurn(local, '4');
@@ -712,6 +960,93 @@ describe('AgyAdapter: interrumpir', () => {
       { kind: 'permission_cancelled', requestId: request.requestId },
       { kind: 'result', result: { isError: false, subtype: 'interrupted', numTurns: null } },
     ]);
+  });
+});
+
+// `session/fork`, medido en agy 1.5.25: `{sessionId, cwd, mcpServers}` crea una conversacion NUEVA con la historia de la
+// original (la entera, sin punto de corte), conserva su `cwd` y arranca los servidores MCP recibidos; no reemite la
+// historia y, con un id que no existe, responde `-32002`. La respuesta trae ademas modelos y modos que Mage no usa.
+describe('AgyAdapter: bifurcar la conversacion', () => {
+  const FORK_RESULT = { sessionId: 'sess-fork', ...SESSION_SETUP };
+
+  it('encodeEngineRequest_sessionFork_mandaSessionForkConLaSesionElCwdYLosMcp', () => {
+    const local = readyAdapter({}, withMcp([MAGE_SERVER]));
+
+    const payload = local.encodeEngineRequest('req-1', { kind: 'session_fork' });
+
+    expect(payload).toBeNull();
+    expect(sent(local)).toEqual([{ jsonrpc: '2.0', id: expect.any(Number), method: 'session/fork', params: { sessionId: 'sess-1', cwd: '/proj', mcpServers: [MAGE_ACP] } }]);
+  });
+
+  it('encodeEngineRequest_sessionForkSinMcp_mandaLaListaVacia', () => {
+    const local = readyAdapter();
+
+    local.encodeEngineRequest('req-1', { kind: 'session_fork' });
+
+    expect(byMethod(sent(local), 'session/fork')?.params).toEqual({ sessionId: 'sess-1', cwd: '/proj', mcpServers: [] });
+  });
+
+  it('normalize_forkOk_emiteEngineResponseSoloConElIdNuevo', () => {
+    const local = readyAdapter();
+    local.encodeEngineRequest('req-1', { kind: 'session_fork' });
+    const [fork] = sent(local);
+
+    const events = respond(local, fork?.id, FORK_RESULT);
+
+    expect(events).toEqual([{ kind: 'engine_response', requestId: 'req-1', ok: true, result: { sessionId: 'sess-fork' }, error: null }]);
+  });
+
+  it('normalize_forkNoEncontrada_emiteEngineResponseFallidaConElDetalle', () => {
+    const local = readyAdapter();
+    local.encodeEngineRequest('req-1', { kind: 'session_fork' });
+    const [fork] = sent(local);
+
+    const events = fail(local, fork?.id, -32002, 'Session not found: sess-1');
+
+    expect(events).toEqual([{ kind: 'engine_response', requestId: 'req-1', ok: false, result: null, error: expect.stringContaining('Session not found: sess-1') }]);
+  });
+
+  it('normalize_forkSinSessionId_emiteEngineResponseFallida', () => {
+    const local = readyAdapter();
+    local.encodeEngineRequest('req-1', { kind: 'session_fork' });
+    const [fork] = sent(local);
+
+    const [event] = respond(local, fork?.id, SESSION_SETUP);
+
+    expect(event).toMatchObject({ kind: 'engine_response', requestId: 'req-1', ok: false, result: null, error: expect.stringContaining('sessionId') });
+  });
+
+  it('normalize_forkOk_laSesionDelProcesoSigueSiendoLaOriginal', () => {
+    const local = readyAdapter();
+    local.encodeEngineRequest('req-1', { kind: 'session_fork' });
+    const [fork] = sent(local);
+    respond(local, fork?.id, FORK_RESULT);
+
+    expect(promptOf(local).params).toMatchObject({ sessionId: 'sess-1' });
+    expect(updateFor(local, 'sess-fork', { sessionUpdate: 'available_commands_update', availableCommands: [] })).toEqual([]);
+  });
+
+  it('encodeEngineRequest_sessionForkSinSesion_lanzaConElRequestId', () => {
+    const local = new AgyAdapter(deps);
+    initialized(local);
+
+    expect(thrownBy(() => local.encodeEngineRequest('req-9', { kind: 'session_fork' })).message).toContain('req-9');
+  });
+
+  it('encodeEngineRequest_peticionDeOtroProveedor_lanzaConSuKind', () => {
+    const local = readyAdapter();
+
+    expect(thrownBy(() => local.encodeEngineRequest('req-1', { kind: 'thread_fork', lastTurnId: 't1' })).message).toContain('thread_fork');
+  });
+
+  it('normalize_forkConErrorQueEcoaUnSecreto_loEnmascara', () => {
+    const local = readyAdapter({}, withMcp([MAGE_SERVER]));
+    local.encodeEngineRequest('req-1', { kind: 'session_fork' });
+    const [fork] = sent(local);
+
+    const events = fail(local, fork?.id, -32602, `bad server: ${MAGE_CREDENTIAL}`);
+
+    expect(JSON.stringify(events)).not.toContain(MAGE_CREDENTIAL);
   });
 });
 
@@ -785,45 +1120,507 @@ describe('AgyAdapter: ajustes en caliente', () => {
   });
 });
 
-// Puente de instrucciones (grupo H), medido con `node spike/agy-spike.mjs --instructions` en agy 1.2.16.
+// Puente de instrucciones, medido en agy 1.5.25: `session/new.additionalDirectories` carga el `GEMINI.md` de la carpeta como
+// regla del usuario; agy guarda la RUTA en la conversacion y relee el fichero en cada turno, tambien tras `session/load`; una
+// carpeta dada en un `load` solo se guarda si hay turno.
 describe('AgyAdapter: puente de instrucciones', () => {
-  const PROFILE = 'C:\\mage\\agy-profile';
-  const profiled = (bridge: AgyAdapterDeps['bridgeInstructions']): AgyAdapter =>
-    new AgyAdapter({ resolveBinary: () => 'agy.exe', subscriptionProfileDir: () => PROFILE, bridgeInstructions: bridge });
+  // Absoluta en cualquier SO: `--gemini-dir` rechaza las relativas.
+  const PROFILE = '/mage/agy-profile';
+  const ACCOUNT_ARGS = ['--gemini-dir', join(PROFILE, '.gemini')];
+  const BRIDGE_DIR = join('/datos', 'agy-instructions', 'clave-1');
+  type Placement = { readonly key: string; readonly directory: string; readonly send: boolean };
+  const NEW: Placement = { key: 'clave-1', directory: BRIDGE_DIR, send: true };
 
-  it('buildSpawnPlan_conPuente_anadeSuCarpetaConAddDir', () => {
-    const plan = profiled(() => 'C:\\Temp\\mage-agy-instructions\\s1').buildSpawnPlan(launch);
+  function bridgeOf(placement: Placement = NEW) {
+    return { place: vi.fn((): Placement => placement), refresh: vi.fn(), bind: vi.fn() };
+  }
+  const profiled = (bridge: ReturnType<typeof bridgeOf>): AgyAdapter =>
+    new AgyAdapter({ resolveBinary: () => 'agy.exe', subscriptionProfileDir: () => PROFILE, instructionsBridge: bridge });
 
-    expect(plan.args).toEqual(['acp', '--add-dir', 'C:\\Temp\\mage-agy-instructions\\s1']);
+  // Sesion abierta (con el id que da agy o el de la conversacion reanudada) y con los ajustes de arranque contestados.
+  function opened(bridge: ReturnType<typeof bridgeOf>, params: LaunchParams = launch): AgyAdapter {
+    const target = profiled(bridge);
+    const open = initialized(target, params);
+    respond(target, open.id, { sessionId: 'sess-1', ...SESSION_SETUP });
+    for (const setting of sent(target)) respond(target, setting.id, {});
+    return target;
+  }
+
+  it('buildSpawnPlan_conPuente_noAnadeAddDirNiColocaLaCarpeta', () => {
+    const bridge = bridgeOf();
+
+    const plan = profiled(bridge).buildSpawnPlan(launch);
+
+    expect(plan.args).toEqual(['acp', ...ACCOUNT_ARGS]);
+    expect(bridge.place).not.toHaveBeenCalled();
   });
 
-  it('buildSpawnPlan_sinNadaQuePuentear_soloAcp', () => {
-    expect(profiled(() => null).buildSpawnPlan(launch).args).toEqual(['acp']);
+  it('normalize_initializeNewSession_laCarpetaNuevaViajaEnAdditionalDirectories', () => {
+    const bridge = bridgeOf();
+
+    const open = initialized(profiled(bridge));
+
+    expect(bridge.place).toHaveBeenCalledWith(null, '/proj');
+    expect(open).toMatchObject({ method: 'session/new', params: { cwd: '/proj', mcpServers: [], additionalDirectories: [BRIDGE_DIR] } });
   });
 
-  it('buildSpawnPlan_puente_recibeLaSesionElCwdYElPerfil', () => {
-    const bridge = vi.fn(() => null);
+  // agy ya tiene la carpeta guardada: se reescribe (lo hace `place`) pero no se manda, que se acumularia.
+  it('normalize_initializeWithConversation_carpetaQueAgyYaTiene_seColocaYNoSeManda', () => {
+    const bridge = bridgeOf({ key: 'clave-1', directory: BRIDGE_DIR, send: false });
 
-    profiled(bridge).buildSpawnPlan(launch);
+    const open = initialized(profiled(bridge), { ...launch, conversationId: 'conv-9' });
 
-    expect(bridge).toHaveBeenCalledWith('mage-session-1', '/proj', PROFILE, undefined);
+    expect(bridge.place).toHaveBeenCalledWith('conv-9', '/proj');
+    expect(open.method).toBe('session/load');
+    expect(open.params).not.toHaveProperty('additionalDirectories');
   });
 
-  it('buildSpawnPlan_entregaLasReglasDelProyectoAlPuente', () => {
-    const bridge = vi.fn(() => 'C:\\Temp\\mage-agy-instructions\\s1');
+  // Creada por una version anterior, con el puente en el temporal del sistema: al reabrirla se le da la carpeta nueva.
+  it('normalize_initializeWithConversation_carpetaQueAgyNoTiene_viajaEnElLoad', () => {
+    const bridge = bridgeOf({ key: 'conv-9', directory: BRIDGE_DIR, send: true });
 
-    profiled(bridge).buildSpawnPlan({ ...launch, projectInstructions: 'Eres experto en Python' });
+    const open = initialized(profiled(bridge), { ...launch, conversationId: 'conv-9' });
 
-    expect(bridge).toHaveBeenCalledWith('mage-session-1', '/proj', PROFILE, 'Eres experto en Python');
+    expect(open).toMatchObject({ method: 'session/load', params: { sessionId: 'conv-9', additionalDirectories: [BRIDGE_DIR] } });
   });
 
-  it('buildSpawnPlan_sinPerfilDeMage_noPuentea', () => {
-    const bridge = vi.fn(() => 'C:\\x');
+  it('normalize_loadNotFound_laConversacionNuevaEstrenaCarpeta', () => {
+    const bridge = bridgeOf({ key: 'conv-9', directory: 'C:\\vieja', send: false });
+    const local = profiled(bridge);
+    const load = initialized(local, { ...launch, conversationId: 'conv-9' });
+    bridge.place.mockReturnValue(NEW);
 
-    const plan = new AgyAdapter({ resolveBinary: () => 'agy.exe', bridgeInstructions: bridge }).buildSpawnPlan(launch);
+    fail(local, load.id, -32002, 'Session not found: conv-9');
 
-    expect(bridge).not.toHaveBeenCalled();
-    expect(plan.args).toEqual(['acp']);
+    expect(bridge.place).toHaveBeenLastCalledWith(null, '/proj');
+    expect(sent(local)).toEqual([expect.objectContaining({ method: 'session/new', params: expect.objectContaining({ additionalDirectories: [BRIDGE_DIR] }) })]);
+  });
+
+  it.each([null, 'conv-9'])('normalize_initialize_%s_puenteQueFalla_arranqueFallidoConElMotivo', (conversationId) => {
+    const bridge = bridgeOf();
+    bridge.place.mockImplementation(() => { throw new Error('no se pudo escribir el GEMINI.md: EACCES'); });
+    const local = profiled(bridge);
+    local.buildSpawnPlan(conversationId === null ? launch : { ...launch, conversationId });
+    const [initialize] = sent(local);
+
+    const events = respond(local, initialize?.id, PROTOCOL_V1);
+
+    expect(events).toEqual([{ kind: 'error', localized: { key: 'events.agy.requestRejected', values: { kind: 'bridge', detail: expect.stringContaining('EACCES') } } }]);
+    expect(sent(local)).toEqual([]);
+  });
+
+  it('normalize_initializeNewSession_sinPerfilDeMage_noPuentea', () => {
+    const bridge = bridgeOf();
+
+    const open = initialized(new AgyAdapter({ resolveBinary: () => 'agy.exe', instructionsBridge: bridge }));
+
+    expect(bridge.place).not.toHaveBeenCalled();
+    expect(open.params).not.toHaveProperty('additionalDirectories');
+  });
+
+  // Dentro de un turno el agente puede editar el puente sin pedir permiso: antes de cada prompt Mage lo deja como toca.
+  it('encodeUserMessage_cadaPrompt_reescribeElPuenteAntesDeMandarlo', () => {
+    const bridge = bridgeOf();
+    const local = opened(bridge);
+
+    const first = promptOf(local, 'uno');
+    expect(bridge.refresh).toHaveBeenCalledTimes(1);
+    local.encodeUserMessage('dos');
+    expect(sent(local)).toEqual([]);
+    respond(local, first.id, { stopReason: 'end_turn' });
+
+    expect(byMethod(sent(local), 'session/prompt')).toBeDefined();
+    expect(bridge.refresh).toHaveBeenCalledTimes(2);
+    expect(bridge.refresh).toHaveBeenLastCalledWith('clave-1', '/proj');
+  });
+
+  // agy no guarda la ruta de la carpeta hasta el primer turno (medido): la clave se apunta entonces, una vez.
+  it('normalize_primerTurnoConCarpetaNueva_apuntaLaClaveDeLaConversacion', () => {
+    const bridge = bridgeOf();
+    const local = opened(bridge);
+
+    respond(local, promptOf(local).id, { stopReason: 'end_turn' });
+    respond(local, promptOf(local).id, { stopReason: 'end_turn' });
+
+    expect(bridge.bind).toHaveBeenCalledTimes(1);
+    expect(bridge.bind).toHaveBeenCalledWith('sess-1', 'clave-1');
+  });
+
+  it('normalize_turnoRechazado_noApuntaLaClave', () => {
+    const bridge = bridgeOf();
+    const local = opened(bridge);
+
+    fail(local, promptOf(local).id, -32603, 'boom');
+
+    expect(bridge.bind).not.toHaveBeenCalled();
+  });
+
+  it('normalize_turnoDeConversacionQueYaTeniaCarpeta_noApuntaNada', () => {
+    const bridge = bridgeOf({ key: 'clave-1', directory: BRIDGE_DIR, send: false });
+    const local = opened(bridge, { ...launch, conversationId: 'sess-1' });
+
+    respond(local, promptOf(local).id, { stopReason: 'end_turn' });
+
+    expect(bridge.bind).not.toHaveBeenCalled();
+  });
+
+  // Sin poder deshacer una edicion del agente, el prompt no sale: se dice y la pestaña no se queda «trabajando».
+  it('encodeUserMessage_puenteQueNoSePuedeReescribir_lanzaYNoMandaElPrompt', () => {
+    const bridge = bridgeOf();
+    bridge.refresh.mockImplementation(() => { throw new Error('EACCES: GEMINI.md'); });
+    const local = opened(bridge);
+
+    const error = thrownBy(() => local.encodeUserMessage('hola'));
+
+    expect(error).toMatchObject({ localized: { key: 'events.agy.requestRejected', values: { kind: 'bridge', detail: expect.stringContaining('EACCES') } } });
+    expect(byMethod(sent(local), 'session/prompt')).toBeUndefined();
+  });
+
+  it('normalize_mensajeEnColaYPuenteQueFalla_errorYResultEnVezDelPrompt', () => {
+    const bridge = bridgeOf();
+    const local = opened(bridge);
+    const first = promptOf(local);
+    local.encodeUserMessage('en cola');
+    bridge.refresh.mockImplementation(() => { throw new Error('EACCES: GEMINI.md'); });
+
+    const events = respond(local, first.id, { stopReason: 'end_turn' });
+
+    expect(events.slice(-2)).toEqual([
+      { kind: 'error', localized: { key: 'events.agy.requestRejected', values: { kind: 'bridge', detail: expect.stringContaining('EACCES') } } },
+      { kind: 'result', result: { isError: true, subtype: 'error', numTurns: null } },
+    ]);
+    expect(byMethod(sent(local), 'session/prompt')).toBeUndefined();
+  });
+});
+
+// Las skills que Mage copia en la carpeta de cuenta se leen sin preguntar. agy 1.5.25 por ACP no aplica la regla
+// `read_file(<carpeta>)` del settings.json del perfil (medido: pide permiso para el SKILL.md y para cada auxiliar).
+describe('AgyAdapter — lectura de las skills copiadas', () => {
+  const PROFILE = join(process.cwd(), 'perfil-agy');
+  const subscription: AgyAdapterDeps = { resolveSubscriptionAccount: () => ({ profileDir: PROFILE }), hasSubscriptionLogin: () => true };
+  const READ = fixture('request-permission-read');
+
+  function readPermission(id: string, path: string, kind = 'read'): Record<string, unknown> {
+    const params = READ.params ?? {};
+    const toolCall = params.toolCall as Record<string, unknown>;
+    return { ...READ, id, params: { ...params, toolCall: { ...toolCall, toolCallId: `call_${id}`, kind, args: { Path: path }, rawInput: { Path: path }, locations: [{ path }] } } };
+  }
+
+  it('normalize_readInsideSkillCopies_autoAllowsOnceWithoutCard', () => {
+    const local = readyAdapter(subscription);
+
+    const events = local.normalize(readPermission('3', join(PROFILE, '.agents', 'skills', 'sonda', 'datos', 'palabra.txt')));
+
+    expect(events).toEqual([]);
+    expect(sent(local)).toEqual([{ jsonrpc: '2.0', id: '3', result: { outcome: { outcome: 'selected', optionId: 'allow' } } }]);
+  });
+
+  it('normalize_readOutsideSkillCopies_showsCard', () => {
+    const local = readyAdapter(subscription);
+
+    const [event] = local.normalize(readPermission('3', join(PROFILE, '.gemini', 'antigravity-cli', 'antigravity-oauth-token')));
+
+    expect(event).toMatchObject({ kind: 'permission_request', request: { toolName: 'Read' } });
+    expect(sent(local)).toEqual([]);
+  });
+
+  it('normalize_readEscapingSkillCopiesWithDotDot_showsCard', () => {
+    const local = readyAdapter(subscription);
+
+    const [event] = local.normalize(readPermission('3', `${join(PROFILE, '.agents', 'skills')}${'\\..'.repeat(2)}\\secreto.txt`));
+
+    expect(event).toMatchObject({ kind: 'permission_request' });
+  });
+
+  it('normalize_editInsideSkillCopies_showsCard', () => {
+    const local = readyAdapter(subscription);
+
+    const [event] = local.normalize(readPermission('3', join(PROFILE, '.agents', 'skills', 'sonda', 'SKILL.md'), 'edit'));
+
+    expect(event).toMatchObject({ kind: 'permission_request' });
+  });
+
+  it('normalize_readWithoutAccountFolder_showsCard', () => {
+    const local = readyAdapter();
+
+    const [event] = local.normalize(readPermission('3', join(PROFILE, '.agents', 'skills', 'sonda', 'SKILL.md')));
+
+    expect(event).toMatchObject({ kind: 'permission_request' });
+  });
+});
+
+// «Siempre» en una edición: la regla es la carpeta de trabajo de la conversación y casa solo si la ruta (con sus enlaces
+// resueltos) está dentro. La forma de la petición es la medida (`request-permission-edit.json`, agy 1.5.19).
+describe('AgyAdapter — Siempre en ediciones de la carpeta de trabajo', () => {
+  const CWD = join(process.cwd(), 'repo-agy');
+  const FOLDER_RULE = editFolderRuleOf(CWD) ?? '';
+  const inCwd: LaunchParams = { ...launch, cwd: CWD };
+  const EDIT = fixture('request-permission-edit');
+  const allowed = (id: string) => [{ jsonrpc: '2.0', id, result: { outcome: { outcome: 'selected', optionId: 'allow' } } }];
+
+  function editPermission(id: string, path: string): Record<string, unknown> {
+    const params = EDIT.params ?? {};
+    const toolCall = params.toolCall as Record<string, unknown>;
+    const args = { ...(toolCall.args as Record<string, unknown>), Path: path };
+    return { ...EDIT, id, params: { ...params, toolCall: { ...toolCall, toolCallId: `call_${id}`, args, rawInput: args, locations: [{ path }], content: [{ type: 'diff', path, newText: 'dos' }] } } };
+  }
+
+  function ruled(allow: readonly string[], extra: AgyAdapterDeps = {}): AgyAdapter {
+    return readyAdapter({ commandRules: () => ({ allow, deny: [] }), ...extra }, inCwd);
+  }
+
+  it('normalize_editInsideTheWorkingFolder_offersAlwaysWithTheFolderRule', () => {
+    const [event] = ruled([]).normalize(editPermission('5', join(CWD, 'src', 'nota.txt')));
+
+    expect(event).toMatchObject({ kind: 'permission_request', request: { toolName: 'Write', allowScopes: ['session', 'always'], rule: FOLDER_RULE } });
+  });
+
+  it('normalize_editOutsideTheWorkingFolder_offersOnlyThisSession', () => {
+    const [event] = ruled([]).normalize(editPermission('5', join(process.cwd(), 'otro', 'nota.txt')));
+
+    expect(event).toMatchObject({ kind: 'permission_request', request: { allowScopes: ['session'] } });
+    expect(event?.kind === 'permission_request' ? event.request.rule : 'sin evento').toBeUndefined();
+  });
+
+  it('normalize_editInsideWithTheSavedFolderRule_allowsOnceWithoutCard', () => {
+    const local = ruled([FOLDER_RULE]);
+
+    const events = local.normalize(editPermission('5', join(CWD, 'nota.txt')));
+
+    expect(events).toEqual([]);
+    expect(sent(local)).toEqual(allowed('5'));
+  });
+
+  it('normalize_editOutsideWithTheSavedFolderRule_showsCard', () => {
+    const local = ruled([FOLDER_RULE]);
+
+    const [event] = local.normalize(editPermission('5', join(`${CWD}2`, 'nota.txt')));
+
+    expect(event).toMatchObject({ kind: 'permission_request' });
+    expect(sent(local)).toEqual([]);
+  });
+
+  it('normalize_editThroughALinkThatLeavesTheFolder_showsCardWithoutAlways', () => {
+    const outside = join(process.cwd(), 'fuera');
+    const link = join(CWD, 'enlace');
+    const local = ruled([FOLDER_RULE], { realPathOf: (path) => (path.startsWith(link) ? outside + path.slice(link.length) : path) });
+
+    const [event] = local.normalize(editPermission('5', join(link, 'nota.txt')));
+
+    expect(event).toMatchObject({ kind: 'permission_request', request: { allowScopes: ['session'] } });
+  });
+
+  it('encodePermissionResponse_alwaysOnEditThenRuleDeleted_savesTheFolderRuleAndAsksAgain', () => {
+    let saved: readonly string[] = [];
+    const remember = vi.fn((rule: string) => {
+      saved = [...saved, rule];
+      return true;
+    });
+    const local = readyAdapter({ commandRules: () => ({ allow: saved, deny: [] }), rememberAlwaysCommand: remember }, inCwd);
+    const [card] = local.normalize(editPermission('5', join(CWD, 'nota.txt')));
+    if (card?.kind !== 'permission_request') throw new Error('sin tarjeta');
+
+    const response = local.encodePermissionResponse({ requestId: card.request.requestId, toolUseId: card.request.toolUseId }, { behavior: 'allow', scope: 'always' });
+    const second = local.normalize(editPermission('6', join(CWD, 'otra', 'nota.txt')));
+    saved = [];
+    const third = local.normalize(editPermission('7', join(CWD, 'nota.txt')));
+
+    expect(response).toEqual(allowed('5')[0]);
+    expect(remember).toHaveBeenCalledWith(FOLDER_RULE);
+    expect(second).toEqual([]);
+    expect(third).toMatchObject([{ kind: 'permission_request' }]);
+  });
+});
+
+// Las herramientas de Mage que solo leen no piden permiso, como en Claude. agy 1.5.25 pide permiso para CADA herramienta
+// MCP (medido: `name` = `mcp_<servidor>_<herramienta>`, `kind: other`, sin los argumentos).
+describe('AgyAdapter — herramientas del MCP de Mage', () => {
+  const MCP = fixture('request-permission-mcp');
+
+  function mcpPermission(id: string, name: string): Record<string, unknown> {
+    const params = MCP.params ?? {};
+    const toolCall = params.toolCall as Record<string, unknown>;
+    return { ...MCP, id, params: { ...params, toolCall: { ...toolCall, toolCallId: `call_${id}`, name, title: `Run ${name}` } } };
+  }
+
+  it.each(['mage_list_sessions', 'mage_get_status', 'mage_read_result', 'mage_get_usage', 'mage_browser_read_dom', 'mage_set_resume_on_reset'])(
+    'normalize_mageReadOnlyTool_autoAllowsOnceWithoutCard (%s)',
+    (tool) => {
+      const local = readyAdapter();
+
+      const events = local.normalize(mcpPermission('7', `mcp_mage_${tool}`));
+
+      expect(events).toEqual([]);
+      expect(sent(local)).toEqual([{ jsonrpc: '2.0', id: '7', result: { outcome: { outcome: 'selected', optionId: 'allow' } } }]);
+    },
+  );
+
+  it.each(['mage_create_session', 'mage_send', 'mage_cancel', 'mage_close_session', 'mage_browser_click'])('normalize_mageToolThatChangesThings_showsCard (%s)', (tool) => {
+    const local = readyAdapter();
+
+    const [event] = local.normalize(mcpPermission('7', `mcp_mage_${tool}`));
+
+    expect(event).toMatchObject({ kind: 'permission_request', request: { toolName: `mcp_mage_${tool}`, allowScopes: ['session'] } });
+    expect(sent(local)).toEqual([]);
+  });
+
+  it('normalize_sameToolNameFromAnotherServer_showsCard', () => {
+    const local = readyAdapter();
+
+    const [event] = local.normalize(mcpPermission('7', 'mcp_otro_mage_list_sessions'));
+
+    expect(event).toMatchObject({ kind: 'permission_request' });
+  });
+
+  // Las reglas MCP de agy (`mcp(<servidor>/<herramienta>)`) las aplica Mage, como las de comandos.
+  describe('reglas MCP de agy', () => {
+    const USER_SERVER: ResolvedStdioServer = { ...MAGE_SERVER, name: 'buscador', command: 'buscador.exe', args: [], env: {} };
+    const ruled = (allow: readonly string[], deny: readonly string[] = []): AgyAdapter =>
+      readyAdapter({ commandRules: () => ({ allow, deny }) }, withMcp([MAGE_SERVER, USER_SERVER]));
+    const allowed = (id: string) => [{ jsonrpc: '2.0', id, result: { outcome: { outcome: 'selected', optionId: 'allow' } } }];
+    const denied = (id: string) => [{ jsonrpc: '2.0', id, result: { outcome: { outcome: 'selected', optionId: 'deny' } } }];
+
+    it('normalize_toolAllowedExactly_allowsWithoutCard', () => {
+      const local = ruled(['mcp(mage/mage_create_session)']);
+
+      const events = local.normalize(mcpPermission('8', 'mcp_mage_mage_create_session'));
+
+      expect(events).toEqual([]);
+      expect(sent(local)).toEqual(allowed('8'));
+    });
+
+    it('normalize_serverWildcardAllowed_allowsEveryToolOfThatServer', () => {
+      const local = ruled(['mcp(buscador/*)']);
+
+      expect(local.normalize(mcpPermission('8', 'mcp_buscador_buscar'))).toEqual([]);
+      expect(sent(local)).toEqual(allowed('8'));
+    });
+
+    it('normalize_toolDenied_rejectsWithoutCardEvenIfMageReadOnly', () => {
+      const local = ruled([], ['mcp(mage/mage_list_sessions)']);
+
+      expect(local.normalize(mcpPermission('8', 'mcp_mage_mage_list_sessions'))).toEqual([]);
+      expect(sent(local)).toEqual(denied('8'));
+    });
+
+    it('normalize_exactDenyBeatsWildcardAllow_rejects', () => {
+      const local = ruled(['mcp(buscador/*)'], ['mcp(buscador/borrar)']);
+
+      local.normalize(mcpPermission('8', 'mcp_buscador_borrar'));
+
+      expect(sent(local)).toEqual(denied('8'));
+    });
+
+    it('normalize_ruleOfServerNotInSession_showsCard', () => {
+      const local = ruled(['mcp(ajeno/*)']);
+
+      const [event] = local.normalize(mcpPermission('8', 'mcp_ajeno_x'));
+
+      expect(event).toMatchObject({ kind: 'permission_request' });
+      expect(sent(local)).toEqual([]);
+    });
+
+    // «Siempre» para una herramienta MCP de la sesión: la regla es `mcp(<servidor>/<herramienta>)`, como las que ya aplica.
+    it('normalize_toolOfSessionServer_offersAlwaysWithItsMcpRule', () => {
+      const local = ruled([]);
+
+      const [event] = local.normalize(mcpPermission('8', 'mcp_buscador_buscar'));
+
+      expect(event).toMatchObject({ kind: 'permission_request', request: { allowScopes: ['session', 'always'], rule: 'mcp(buscador/buscar)' } });
+    });
+
+    it('normalize_mageToolThatChangesThings_offersAlwaysWithItsMcpRule', () => {
+      const local = ruled([]);
+
+      const [event] = local.normalize(mcpPermission('8', 'mcp_mage_mage_create_session'));
+
+      expect(event).toMatchObject({ kind: 'permission_request', request: { allowScopes: ['session', 'always'], rule: 'mcp(mage/mage_create_session)' } });
+    });
+
+    it.each([
+      ['servidor que no es de la sesión', 'mcp_ajeno_x', [MAGE_SERVER, USER_SERVER]],
+      ['nombre ambiguo entre dos servidores', 'mcp_a_b_c', [{ ...USER_SERVER, name: 'a' }, { ...USER_SERVER, name: 'a_b' }]],
+      ['servidor cuyo nombre no cabe en una regla', 'mcp_mi servidor_t', [{ ...USER_SERVER, name: 'mi servidor' }]],
+    ] as const)('normalize_%s_offersOnlySession', (_case, name, servers) => {
+      const local = readyAdapter({}, withMcp(servers));
+
+      const [event] = local.normalize(mcpPermission('8', name));
+
+      expect(event).toMatchObject({ kind: 'permission_request', request: { allowScopes: ['session'] } });
+      expect(event?.kind === 'permission_request' ? event.request.rule : 'sin tarjeta').toBeUndefined();
+    });
+
+    it('encodePermissionResponse_alwaysOnMcpToolThenRuleDeleted_asksAgain', () => {
+      let allow: readonly string[] = [];
+      const local = readyAdapter({ rememberAlwaysCommand: (rule) => { allow = [...allow, rule]; return true; }, commandRules: () => ({ allow, deny: [] }) }, withMcp([MAGE_SERVER, USER_SERVER]));
+      const [event] = local.normalize(mcpPermission('8', 'mcp_buscador_buscar'));
+      if (event?.kind !== 'permission_request') throw new Error(`se esperaba permission_request, llego ${JSON.stringify(event)}`);
+      local.encodePermissionResponse({ requestId: event.request.requestId, toolUseId: event.request.toolUseId }, { behavior: 'allow', scope: 'always' });
+
+      allow = [];
+      const again = local.normalize(mcpPermission('9', 'mcp_buscador_buscar'));
+
+      expect(again[0]).toMatchObject({ kind: 'permission_request', request: { rule: 'mcp(buscador/buscar)' } });
+    });
+
+    it('encodePermissionResponse_alwaysOnMcpTool_allowsOnceRemembersRuleAndAutoAllowsIt', () => {
+      let allow: readonly string[] = [];
+      const remember = vi.fn((rule: string) => { allow = [...allow, rule]; return true; });
+      const local = readyAdapter({ rememberAlwaysCommand: remember, commandRules: () => ({ allow, deny: [] }) }, withMcp([MAGE_SERVER, USER_SERVER]));
+      const [event] = local.normalize(mcpPermission('8', 'mcp_buscador_buscar'));
+      if (event?.kind !== 'permission_request') throw new Error(`se esperaba permission_request, llego ${JSON.stringify(event)}`);
+
+      const response = local.encodePermissionResponse({ requestId: event.request.requestId, toolUseId: event.request.toolUseId }, { behavior: 'allow', scope: 'always' });
+      const again = local.normalize(mcpPermission('9', 'mcp_buscador_buscar'));
+      const other = local.normalize(mcpPermission('10', 'mcp_buscador_borrar'));
+
+      expect(response).toEqual({ jsonrpc: '2.0', id: '8', result: { outcome: { outcome: 'selected', optionId: 'allow' } } });
+      expect(remember).toHaveBeenCalledExactlyOnceWith('mcp(buscador/buscar)');
+      expect(again).toEqual([]);
+      expect(other[0]).toMatchObject({ kind: 'permission_request', request: { rule: 'mcp(buscador/borrar)' } });
+    });
+
+    it('normalize_rulesReadOnEachRequest_ruleSavedLaterApplies', () => {
+      let allow: readonly string[] = [];
+      const local = readyAdapter({ commandRules: () => ({ allow, deny: [] }) }, withMcp([MAGE_SERVER, USER_SERVER]));
+      const [first] = local.normalize(mcpPermission('8', 'mcp_buscador_buscar'));
+      allow = ['mcp(buscador/buscar)'];
+
+      const second = local.normalize(mcpPermission('9', 'mcp_buscador_buscar'));
+
+      expect(first).toMatchObject({ kind: 'permission_request' });
+      expect(second).toEqual([]);
+      expect(sent(local)).toEqual(allowed('9'));
+    });
+  });
+});
+
+// La carpeta de esquemas MCP de la cuenta: la regla `read_file(<carpeta>)` del settings.json no la aplica agy por ACP
+// (medido en 1.5.25); si la pidiera, Mage la permite.
+describe('AgyAdapter — lectura de los esquemas MCP', () => {
+  const PROFILE = join(process.cwd(), 'perfil-agy');
+  const subscription: AgyAdapterDeps = { resolveSubscriptionAccount: () => ({ profileDir: PROFILE }), hasSubscriptionLogin: () => true };
+  const READ = fixture('request-permission-read');
+  const readOf = (path: string, kind = 'read'): Record<string, unknown> => {
+    const toolCall = (READ.params ?? {}).toolCall as Record<string, unknown>;
+    return { ...READ, id: '5', params: { ...READ.params, toolCall: { ...toolCall, toolCallId: 'call_5', kind, args: { Path: path }, rawInput: { Path: path }, locations: [{ path }] } } };
+  };
+
+  it('normalize_readInsideMcpSchemas_autoAllowsOnceWithoutCard', () => {
+    const local = readyAdapter(subscription);
+
+    const events = local.normalize(readOf(join(PROFILE, '.gemini', 'antigravity-cli', 'mcp', 'mage', 'mage_list_sessions.json')));
+
+    expect(events).toEqual([]);
+    expect(sent(local)).toEqual([{ jsonrpc: '2.0', id: '5', result: { outcome: { outcome: 'selected', optionId: 'allow' } } }]);
+  });
+
+  it('normalize_editInsideMcpSchemas_showsCard', () => {
+    const local = readyAdapter(subscription);
+
+    const [event] = local.normalize(readOf(join(PROFILE, '.gemini', 'antigravity-cli', 'mcp', 'mage', 'x.json'), 'edit'));
+
+    expect(event).toMatchObject({ kind: 'permission_request' });
   });
 });
 

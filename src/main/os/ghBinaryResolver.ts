@@ -3,13 +3,11 @@ import { platform } from 'node:os';
 import { join } from 'node:path';
 import { firstExistingPath } from './agentBinaryResolver';
 import { isCommandOnPath } from './commandOnPath';
+import { testOnlyEnv } from './testOnlyEnv';
 
-// Localizacion del binario `gh` (GitHub CLI). Mismo patron que `codexBinaryResolver`: TODA la diferencia
-// de SO queda aqui, y `null` (no una excepcion) cuando no esta, que es lo que decide el aviso «instala gh».
-//
-// MEDIDO el 2026-09-30 con gh 2.102.0: el instalador deja `<ProgramFiles>\GitHub CLI\gh.exe`, y un proceso
-// que ya estaba abierto NO lo ve en su PATH (Electron hereda el del arranque). Por eso la ruta de Program
-// Files va antes que el PATH: sin ella, quien instala gh con Mage abierta no lo veria hasta reiniciar.
+// Localizacion del binario `gh` (GitHub CLI); `null` cuando no esta, que decide el aviso «instala gh».
+// El instalador deja `<ProgramFiles>\GitHub CLI\gh.exe` y un proceso ya abierto no lo ve en su PATH (medido con
+// gh 2.102.0): por eso la ruta de Program Files va antes que el PATH.
 
 export interface GhResolverDeps {
   readonly platform: NodeJS.Platform;
@@ -27,8 +25,8 @@ export function ghCommandName(osPlatform: NodeJS.Platform): string {
   return osPlatform === 'win32' ? 'gh.exe' : 'gh';
 }
 
-// Prioridad: override explicito -> candidatos por SO -> nombre del comando si esta en el PATH -> null.
-export function findGhBinary(deps: GhResolverDeps = defaultGhDeps()): string | null {
+// Prioridad: override -> candidatos por SO -> comando en el PATH -> null.
+export function findGhBinary(deps: GhResolverDeps): string | null {
   if (deps.binOverride !== undefined && deps.binOverride.length > 0) return deps.binOverride;
   const found = firstExistingPath(platformCandidates(deps), deps.fileExists);
   if (found !== null) return found;
@@ -44,13 +42,14 @@ function platformCandidates(deps: GhResolverDeps): readonly string[] {
   return candidates;
 }
 
-function defaultGhDeps(): GhResolverDeps {
+// El entorno real; MAGE_GH_BIN solo sin empaquetar (`testOnlyEnv`).
+export function ghResolverDeps(isPackaged: boolean, env: NodeJS.ProcessEnv = process.env): GhResolverDeps {
   return {
     platform: platform(),
     fileExists: existsSync,
     commandInPath: isCommandOnPath,
-    binOverride: process.env.MAGE_GH_BIN,
-    programFiles: process.env.ProgramFiles,
-    localAppData: process.env.LOCALAPPDATA,
+    binOverride: testOnlyEnv(isPackaged, env.MAGE_GH_BIN),
+    programFiles: env.ProgramFiles,
+    localAppData: env.LOCALAPPDATA,
   };
 }

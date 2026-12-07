@@ -11,10 +11,9 @@ export function useAliasOf(): (accountDir: string) => string {
   return (accountDir) => accounts.find((account) => account.id === accountDir)?.alias ?? accountDir;
 }
 
-// «Autenticar» (punto 18): OAuth del PROPIO servidor MCP (no el login de Claude) con el CLI de esa
-// cuenta, que guarda el token en su config dir. Un boton por cuenta que lo pide: el token es por cuenta,
-// asi que no hay una eleccion que adivinar. Uno a la vez: mientras uno espera al navegador, los demas
-// se deshabilitan. Tambien lo usa el Inspector › MCP y la pestaña Conectores.
+// OAuth del propio servidor MCP (no el login de Claude) con el CLI de esa cuenta, que guarda el token en su
+// config dir. Un botón por cuenta que lo pide: el token es por cuenta. Uno a la vez: mientras uno espera al
+// navegador, los demás se deshabilitan. También lo usa el Inspector › MCP y la pestaña Conectores.
 export function McpAuthActions({
   serverName,
   accountDirs,
@@ -53,7 +52,7 @@ export function McpAuthActions({
         );
       })}
       {results.map(([key, message]) => (
-        <span key={key} role={message.ok ? 'status' : 'alert'} data-mcp-auth-message="true" className={`max-w-[260px] text-[10px] ${message.ok ? 'text-mg-sec' : 'text-mg-danger'}`}>
+        <span key={key} role={message.ok ? 'status' : 'alert'} data-mcp-auth-message="true" className={`max-w-[260px] text-ui-xs ${message.ok ? 'text-mg-sec' : 'text-mg-danger'}`}>
           {message.text}
         </span>
       ))}

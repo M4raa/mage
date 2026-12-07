@@ -1,31 +1,30 @@
 import type { MageApi } from '@shared/ipc';
 import {
   clampUiScale,
-  DELEGATION_DEPTH_MAX,
-  DELEGATION_DEPTH_MIN,
   DEFAULT_PERMISSION_MODES,
   IDLE_CLOSE_LIMITS,
-  IMPORTED_CONTEXT_LIMITS,
   KEEP_ALIVE_MAX_PAUSE_MAX,
   KEEP_ALIVE_MAX_PAUSE_MIN,
   KEEP_ALIVE_MIN_CONTEXT_MAX,
   KEEP_ALIVE_MIN_CONTEXT_MIN,
   ONBOARDING_VERSION,
+  PROVIDER_FILTERS,
   RUNTIME_SHELLS,
   type KeepAliveSettings,
 } from '@shared/settings';
 import { setAgyCommandVerdict } from '@shared/agyRules';
+import { setAccountRuleVerdict } from '@shared/alwaysRules';
 import { applyAccentOverrides, applyAccountOverrides } from './accountView';
-import { ACCOUNT_ALIAS_MAX, PLAN_PRICE_MAX_MICRO_USD } from '@shared/settings';
+import { ACCOUNT_ALIAS_MAX, PLAN_PRICE_MAX_MICRO_USD, WEEKLY_WARN_MAX_PCT, WEEKLY_WARN_MIN_PCT } from '@shared/settings';
 import { effortSettingKey } from './models';
 import { applyBackgroundOpacity, applyThemeFromSettings, systemPrefersDark } from './theme';
 import type { WorkbenchState } from './workbenchStore';
 import { describeError } from './describeError';
+import { localized, UserFacingError } from '@shared/i18n/localizedText';
 
-// Ajustes de la app (F2.5, division del store por dominio): las acciones que solo cambian `settings` (y su
-// reflejo inmediato en el DOM, la ventana o los colores de las cuentas) y lo persisten. Viven fuera de
-// `workbenchStore.ts` como las de PR; el store las mezcla tal cual, asi que el contrato no cambia. Este modulo
-// es el UNICO que escribe `settings` tras la carga inicial (que hace `init`).
+// Ajustes de la app: las acciones que solo cambian `settings` (y su reflejo inmediato en el DOM, la ventana o los
+// colores de las cuentas) y lo persisten. Viven fuera de `workbenchStore.ts`, que las mezcla tal cual. Este módulo es
+// el ÚNICO que escribe `settings` tras la carga inicial (que hace `init`).
 
 export type SettingsActionName =
   | 'saveNotificationRules'
@@ -41,25 +40,25 @@ export type SettingsActionName =
   | 'setScheduledTasksKeepAwake'
   | 'renameAccount'
   | 'setPlanPrice'
+  | 'setWeeklyWarnPct'
   | 'setAdminMode'
   | 'setAccountHidden'
   | 'setAgyCommandVerdict'
-  | 'setAgyLinkedPaths'
+  | 'setCodexAlwaysVerdict'
   | 'setDefaultProvider'
   | 'setHostPermissionAnswers'
   | 'setLinksOpenExternally'
   | 'setKeepAlive'
   | 'setIdleCloseMinutes'
-  | 'setDelegationDepth'
   | 'setDefaultPermissionMode'
   | 'setRuntimeToolAccess'
   | 'setRuntimeShell'
+  | 'setSettingsProviderFilter'
   | 'setOnboardingCompleted'
   | 'setScratchRetention'
   | 'setCloseBehavior'
   | 'setRunningTabClose'
   | 'setNewConversationFolder'
-  | 'setImportedContextMaxChars'
   | 'setBackgroundOpacity'
   | 'applyImportedTheme'
   | 'replaceImportedTheme'
@@ -68,6 +67,7 @@ export type SettingsActionName =
   | 'setWidgetEnabled'
   | 'setDefaultModelForProvider'
   | 'setKeybindingOverride'
+  | 'resetKeybinding'
   | 'resetAllKeybindings'
   | 'saveCustomProvider'
   | 'removeCustomProvider';
@@ -78,7 +78,7 @@ export interface SettingsDeps {
   readonly mage: MageApi;
   readonly get: () => WorkbenchState;
   readonly set: (fn: (s: WorkbenchState) => Partial<WorkbenchState>) => void;
-  // Guardado con debounce, inmediato (lo que main lee al lanzar un CLI) y confirmado por main (A14).
+  // Guardado con debounce, inmediato (lo que main lee al lanzar un CLI) y confirmado por main.
   readonly persistSettings: () => void;
   readonly persistSettingsNow: () => void;
   readonly saveSettingsConfirmed: () => Promise<void>;
@@ -106,6 +106,17 @@ function assertIntInRange(field: string, value: number | undefined, min: number,
 
 export function createSettingsActions(deps: SettingsDeps): SettingsActions {
   const { mage, get, set } = deps;
+  // URLs que ya se avisó que no ofrecen chat: volver a guardar con la misma es insistir, y se guarda.
+  const insistedNotChat = new Set<string>();
+  // Un proveedor nuevo, o uno guardado al que se le cambia la URL, se guarda solo si ofrece chat o no se puede saber.
+  const requireChat = async (provider: { readonly id: string; readonly baseUrl: string }): Promise<void> => {
+    const saved = get().settings.customProviders.find((p) => p.id === provider.id);
+    if (saved?.baseUrl === provider.baseUrl || insistedNotChat.has(provider.baseUrl)) return;
+    const probe = await mage.probeRuntime({ providerId: saved === undefined ? null : provider.id, baseUrl: provider.baseUrl, chatOnly: true });
+    if (probe.offersChat !== false) return;
+    insistedNotChat.add(provider.baseUrl);
+    throw new UserFacingError(localized('settings.providers.runtimeProbeNotChatInsist'));
+  };
   return {
     // Sustituye las reglas de notificacion (edicion completa desde SettingsView) y persiste.
     saveNotificationRules: (rules) => {
@@ -121,13 +132,13 @@ export function createSettingsActions(deps: SettingsDeps): SettingsActions {
       deps.persistSettings();
     },
 
-    // Dónde van los avatares de cuenta (U1). Solo cambia el DOM de la cabecera/rail: basta persistir con debounce.
+    // Dónde van los avatares de cuenta. Solo cambia el DOM de la cabecera y el raíl: basta persistir con debounce.
     setAccountAvatarsPlacement: (placement) => {
       set((s) => ({ settings: { ...s.settings, accountAvatarsPlacement: placement } }));
       deps.persistSettings();
     },
 
-    // Contraste de separaciones (U7): se guarda y se reaplica el tema, que es quien fija (o quita) las tres propiedades.
+    // Contraste de separaciones: se guarda y se reaplica el tema, que es quien fija (o quita) las tres propiedades.
     setSeparatorContrast: (level) => {
       set((s) => ({ settings: { ...s.settings, separatorContrast: level } }));
       applyThemeFromSettings(get().settings, systemPrefersDark());
@@ -149,14 +160,14 @@ export function createSettingsActions(deps: SettingsDeps): SettingsActions {
       deps.persistSettings();
     },
 
-    // Idioma de la interfaz (F3.1). Se guarda YA, sin debounce: main resuelve el idioma al guardar y avisa a todas
+    // Idioma de la interfaz. Se guarda YA, sin debounce: main resuelve el idioma al guardar y avisa a todas
     // las ventanas, que se repintan sin reiniciar. Elegir «Sistema» se guarda explícito (deja de heredar nada).
     setUiLanguage: (preference) => {
       set((s) => ({ settings: { ...s.settings, uiLanguage: preference } }));
       deps.persistSettingsNow();
     },
 
-    // PERS-3 (P-028, 2): color de una cuenta. `undefined` vuelve al de su posicion.
+    // Color de una cuenta. `undefined` vuelve al de su posición.
     setAccountAccent: (accountId, colorIndex) => {
       set((s) => {
         const { [accountId]: _previo, ...rest } = s.settings.accentByAccount;
@@ -198,7 +209,7 @@ export function createSettingsActions(deps: SettingsDeps): SettingsActions {
       deps.persistSettings();
     },
 
-    // Precio mensual del plan de una cuenta (P-039 D6), en micro-USD; null lo quita.
+    // Precio mensual del plan de una cuenta, en micro-USD; null lo quita.
     setPlanPrice: (accountId, microUsd) => {
       if (microUsd !== null && (!Number.isInteger(microUsd) || microUsd < 0 || microUsd > PLAN_PRICE_MAX_MICRO_USD)) {
         throw new Error(`Precio del plan no valido para ${accountId}: ${microUsd}`);
@@ -210,7 +221,19 @@ export function createSettingsActions(deps: SettingsDeps): SettingsActions {
       deps.persistSettings();
     },
 
-    // Modo admin (P-039 D5): se guarda ya, para que sobreviva a un cierre inmediato.
+    // Tope de aviso de la ventana semanal de una cuenta, en %; null lo quita y vuelve al de por defecto.
+    setWeeklyWarnPct: (accountId, pct) => {
+      if (pct !== null && (!Number.isInteger(pct) || pct < WEEKLY_WARN_MIN_PCT || pct > WEEKLY_WARN_MAX_PCT)) {
+        throw new Error(`Tope semanal no valido para ${accountId}: ${pct}`);
+      }
+      set((s) => {
+        const { [accountId]: _previo, ...rest } = s.settings.weeklyWarnPctByAccount;
+        return { settings: { ...s.settings, weeklyWarnPctByAccount: pct === null ? rest : { ...rest, [accountId]: pct } } };
+      });
+      deps.persistSettings();
+    },
+
+    // Modo admin: se guarda ya, para que sobreviva a un cierre inmediato.
     setAdminMode: (enabled) => {
       set((s) => ({ settings: { ...s.settings, adminMode: enabled } }));
       deps.persistSettingsNow();
@@ -229,8 +252,8 @@ export function createSettingsActions(deps: SettingsDeps): SettingsActions {
       deps.persistSettingsNow();
     },
 
-    setAgyLinkedPaths: (paths) => {
-      set((s) => ({ settings: { ...s.settings, agyLinkedPaths: paths } }));
+    setCodexAlwaysVerdict: (accountDir, rule, verdict) => {
+      set((s) => ({ settings: { ...s.settings, codexAlwaysRules: setAccountRuleVerdict(s.settings.codexAlwaysRules, accountDir, rule, verdict) } }));
       deps.persistSettingsNow();
     },
 
@@ -263,14 +286,6 @@ export function createSettingsActions(deps: SettingsDeps): SettingsActions {
       deps.persistSettings();
     },
 
-    setDelegationDepth: (depth) => {
-      if (!Number.isInteger(depth) || depth < DELEGATION_DEPTH_MIN || depth > DELEGATION_DEPTH_MAX) {
-        throw new Error(`Profundidad de delegación inválida: ${JSON.stringify(depth)}`);
-      }
-      set((s) => ({ settings: { ...s.settings, delegation: { maxDepth: depth } } }));
-      deps.persistSettings();
-    },
-
     setDefaultPermissionMode: (mode) => {
       if (!DEFAULT_PERMISSION_MODES.includes(mode)) throw new Error(`Modo de permiso por defecto invalido: ${JSON.stringify(mode)}`);
       set((s) => ({ settings: { ...s.settings, defaultPermissionMode: mode } }));
@@ -289,6 +304,13 @@ export function createSettingsActions(deps: SettingsDeps): SettingsActions {
       if (!RUNTIME_SHELLS.includes(shell)) throw new Error(`Shell del runtime invalida: ${JSON.stringify(shell)}`);
       set((s) => ({ settings: { ...s.settings, runtimeShell: shell } }));
       deps.persistSettings();
+    },
+
+    // Se guarda YA: el filtro se recuerda entre arranques y no debe perderse si se cierra Mage justo después.
+    setSettingsProviderFilter: (filter) => {
+      if (!PROVIDER_FILTERS.includes(filter)) throw new Error(`Filtro por proveedor invalido: ${JSON.stringify(filter)}`);
+      set((s) => ({ settings: { ...s.settings, settingsProviderFilter: filter } }));
+      deps.persistSettingsNow();
     },
 
     setOnboardingCompleted: (completed) => {
@@ -318,13 +340,6 @@ export function createSettingsActions(deps: SettingsDeps): SettingsActions {
 
     setNewConversationFolder: (folder) => {
       set((s) => ({ settings: { ...s.settings, newConversationFolder: folder } }));
-      deps.persistSettings();
-    },
-
-    setImportedContextMaxChars: (chars) => {
-      // Se acota aqui y no solo en la UI: el store es el contrato, el input no es su unico llamante.
-      const clamped = Math.min(IMPORTED_CONTEXT_LIMITS.max, Math.max(IMPORTED_CONTEXT_LIMITS.min, Math.round(chars)));
-      set((s) => ({ settings: { ...s.settings, importedContextMaxChars: clamped } }));
       deps.persistSettings();
     },
 
@@ -394,9 +409,9 @@ export function createSettingsActions(deps: SettingsDeps): SettingsActions {
       if (enabled) deps.pushWidgetSnapshot();
     },
 
-    // Fija (o borra) el modelo por defecto de un proveedor (F3). Guard clauses: sin proveedor no se hace
-    // nada; con modelo vacio se QUITA la clave en vez de guardar '' (una cadena vacia en el mapa seria un
-    // "configurado" que no configura nada, y obligaria a todos los consumidores a tratarla aparte).
+    // Fija (o borra) el modelo por defecto de un proveedor. Con modelo vacío se QUITA la clave en vez de guardar '':
+    // una cadena vacía en el mapa sería un «configurado» que no configura nada y obligaría a todos los consumidores a
+    // tratarla aparte.
     setDefaultModelForProvider: (providerId, model) => {
       const provider = providerId.trim();
       if (provider.length === 0) return;
@@ -410,14 +425,17 @@ export function createSettingsActions(deps: SettingsDeps): SettingsActions {
       deps.persistSettings();
     },
 
-    // Fija/borra el override de un atajo (D5). Una accion tiene como mucho un override: se sustituye el
-    // anterior en vez de acumular. `keys === null` borra el override (vuelve al default del catalogo).
+    // Una acción tiene como mucho un override: se sustituye el anterior en vez de acumular.
     setKeybindingOverride: (actionId, keys) => {
       set((s) => {
         const withoutExisting = s.settings.keybindingOverrides.filter((o) => o.actionId !== actionId);
-        const next = keys === null ? withoutExisting : [...withoutExisting, { actionId, keys }];
-        return { settings: { ...s.settings, keybindingOverrides: next } };
+        return { settings: { ...s.settings, keybindingOverrides: [...withoutExisting, { actionId, keys }] } };
       });
+      deps.persistSettings();
+    },
+
+    resetKeybinding: (actionId) => {
+      set((s) => ({ settings: { ...s.settings, keybindingOverrides: s.settings.keybindingOverrides.filter((o) => o.actionId !== actionId) } }));
       deps.persistSettings();
     },
 
@@ -426,9 +444,10 @@ export function createSettingsActions(deps: SettingsDeps): SettingsActions {
       deps.persistSettings();
     },
 
-    // Anade o actualiza un proveedor del usuario (E2). Upsert por id EN SU SITIO (map en vez de
-    // filter+push) para que editar uno no lo mande al final de la lista de Configuracion.
+    // Añade o actualiza un proveedor del usuario. Upsert por id EN SU SITIO (`map` en vez de filtrar y añadir) para
+    // que editar uno no lo mande al final de la lista de Ajustes.
     saveCustomProvider: async (provider, apiKeyUpdate = { kind: 'keep' }) => {
+      await requireChat(provider);
       if (apiKeyUpdate.kind === 'set') await mage.setProviderApiKey({ providerId: provider.id, apiKey: apiKeyUpdate.value });
       if (apiKeyUpdate.kind === 'delete') await mage.deleteProviderApiKey(provider.id);
       set((s) => {
@@ -441,8 +460,8 @@ export function createSettingsActions(deps: SettingsDeps): SettingsActions {
       await deps.saveSettingsConfirmed();
     },
 
-    // Elimina un proveedor y, con el, su modelo por defecto (F3): dejar la clave huerfana en
-    // defaultModelByProvider haria que volver a crear un proveedor con el mismo id heredara ese modelo.
+    // Elimina un proveedor y, con él, su modelo por defecto: dejar la clave huérfana en `defaultModelByProvider` haría
+    // que volver a crear un proveedor con el mismo id heredara ese modelo.
     removeCustomProvider: (id) => {
       // Y su clave, de la boveda de main: un proveedor recreado con el mismo id no hereda la del viejo.
       if (get().settings.customProviders.find((p) => p.id === id)?.hasApiKey === true) {

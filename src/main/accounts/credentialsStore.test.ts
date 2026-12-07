@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi, type Mock } from 'vitest';
 import { writeCredentials, type CredentialsDeps } from './credentialsStore';
 import type { ClaudeAiOauth } from './oauthFlow';
 
@@ -14,13 +14,13 @@ const CREDS: ClaudeAiOauth = {
 
 // deps con espias y un mapa de contenidos por ruta (lo que no este -> null, como el readJson real).
 function deps(jsonByPath: Record<string, unknown> = {}, existing: Set<string> = new Set()): CredentialsDeps & {
-  writeFileAtomic: ReturnType<typeof vi.fn>;
-  chmod600: ReturnType<typeof vi.fn>;
+  writeFileAtomic: Mock<CredentialsDeps['writeFileAtomic']>;
+  chmod600: Mock<CredentialsDeps['chmod600']>;
 } {
   return {
     readJson: (path: string) => (path in jsonByPath ? jsonByPath[path] : null),
-    writeFileAtomic: vi.fn(),
-    chmod600: vi.fn(),
+    writeFileAtomic: vi.fn<CredentialsDeps['writeFileAtomic']>(),
+    chmod600: vi.fn<CredentialsDeps['chmod600']>(),
     exists: (path: string) => existing.has(path),
   };
 }

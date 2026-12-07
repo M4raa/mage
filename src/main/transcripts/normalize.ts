@@ -11,15 +11,13 @@ import type { TranscriptEntry, TranscriptLineCategory, TranscriptTokenUsage } fr
 // solo decide que ES un turno interpretable; todo lo demas se conserva igual como raw.
 const TURN_KINDS = new Set(['user', 'assistant', 'system']);
 
-// Tipos de metadata de la persistencia ya catalogados en esta sesion (ver schemas.ts). Un tipo NO
-// listado aqui no se descarta: se clasifica 'unknown' (mismo tratamiento de render que metadata,
-// pero permite detectar tipos nuevos en tests/telemetria sin perder datos).
+// Tipos de metadata de la persistencia ya catalogados (ver schemas.ts). Un tipo no listado no se descarta: se clasifica
+// 'unknown' (se pinta como metadata, pero permite detectar tipos nuevos sin perder datos).
 const CATALOGUED_METADATA_KINDS = new Set([
   'mode',
   'permission-mode',
   'file-history-snapshot',
-  // Visto en transcripciones reales posteriores al catalogo original: es metadata de historial de
-  // ficheros, igual que el snapshot, no un tipo nuevo por descubrir.
+  // Metadata de historial de ficheros, como el snapshot.
   'file-history-delta',
   'attachment',
   'ai-title',
@@ -29,9 +27,8 @@ const CATALOGUED_METADATA_KINDS = new Set([
   'agent-name',
 ]);
 
-// Longitud maxima del resumen de una fila colapsada (evita filas gigantes con el `attachment` de
-// >1KB completo; el detalle sigue disponible integro en `raw` al expandir).
-// Exportado para que el test fije el limite SIN duplicar el numero: si cambia aqui, cambia alli.
+// Longitud maxima del resumen de una fila colapsada (evita filas gigantes con un `attachment` de mas de 1 KB; el detalle
+// integro sigue en `raw` al expandir). Exportado para que el test fije el limite sin duplicar el numero.
 export const SUMMARY_MAX_LENGTH = 140;
 
 export type ParsedLineResult =
@@ -47,10 +44,9 @@ export function classifyLineType(type: string): TranscriptLineCategory {
   return 'unknown';
 }
 
-// Parsea UNA linea ya JSON.parse-ada del NDJSON persistido. Contrato explicito (nunca
-// `catch { return default }` silencioso): JSON sin `type` string -> ok:false con el numero de
-// linea. Si `type` es user/assistant/system y la validacion estricta falla por forma inesperada,
-// se degrada a entrada "raw" (mejor mostrar algo bruto que perder la linea del historial).
+// Parsea una linea ya parseada del NDJSON persistido. Un JSON sin `type` string da `ok: false` con el numero de linea.
+// Si `type` es user, assistant o system y la validacion estricta falla por forma inesperada, se degrada a entrada «raw»
+// (mejor mostrar algo bruto que perder la linea del historial).
 export function parseTranscriptLine(raw: unknown, lineNumber: number): ParsedLineResult {
   if (!isRecord(raw) || typeof raw.type !== 'string') {
     return { ok: false, error: 'Linea sin campo "type" string valido', lineNumber };
@@ -84,8 +80,7 @@ function buildEntry(raw: Record<string, unknown>, lineNumber: number, category: 
     uuid: typeof raw.uuid === 'string' ? raw.uuid : null,
     parentUuid: typeof raw.parentUuid === 'string' ? raw.parentUuid : null,
     isSidechain: raw.isSidechain === true,
-    // `=== true` y no `?? false`: el campo aparece explicitamente como false en transcripciones
-    // reales, asi que solo cuenta como meta cuando lo dice.
+    // `=== true`: el campo aparece explicitamente como false en transcripciones reales y solo cuenta como meta cuando lo dice.
     isMeta: raw.isMeta === true,
     timestampMs: parseEpochMs(typeof raw.timestamp === 'string' ? raw.timestamp : null),
     category,

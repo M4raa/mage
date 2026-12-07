@@ -18,6 +18,8 @@ const FETCH_TIMEOUT_MS = 15_000;
 // global de Node, igual que en UsageService/StatusService.
 export interface ThemeMarketDeps {
   readonly fetch: typeof globalThis.fetch;
+  // Registro de avisos (una variante saltada). Por defecto, la consola de main.
+  readonly warn?: (message: string) => void;
 }
 
 // Servicio de temas Open VSX: busca temas y resuelve un tema concreto (manifest + fichero del tema)
@@ -42,11 +44,12 @@ export class ThemeMarketService {
     return extensions.map(toSearchItem).filter((item): item is ThemeSearchItem => item !== null);
   }
 
-  // Resuelve un tema descargando el `.vsix` (que es un ZIP) y leyendo de dentro el fichero del tema
-  // que declara el manifest. Es la via FIABLE: el endpoint `/file/<ruta>` de Open VSX solo sirve
+  // Resuelve los temas de una extension descargando el `.vsix` (que es un ZIP) UNA vez y leyendo de dentro el
+  // fichero de cada tema que declara el manifest, en su orden (una extension puede contribuir varios: Dark+,
+  // Dark Modern…). Es la via FIABLE: el endpoint `/file/<ruta>` de Open VSX solo sirve
   // ficheros REGISTRADOS (package.json, README…) y da 404 para los anidados como `theme/dracula.json`
   // (verificado con Dracula). Resuelve `include` (un nivel) leyendo otro miembro del mismo ZIP.
-  async fetchTheme(params: FetchThemeParams): Promise<FetchedVscodeTheme> {
+  async fetchThemes(params: FetchThemeParams): Promise<readonly FetchedVscodeTheme[]> {
     const metaUrl = `${OPEN_VSX_BASE}/api/${params.namespace}/${params.name}/${params.version}`;
     const meta = await this.fetchJson(metaUrl);
     const files = (meta as { files?: Record<string, unknown> }).files ?? {};
@@ -56,22 +59,12 @@ export class ThemeMarketService {
       throw new Error(`Open VSX no expone la descarga del .vsix para ${params.namespace}.${params.name}@${params.version}`);
     }
     const manifest = parseJsonc(await this.fetchText(manifestUrl));
-    const contribution = pickThemeContribution(manifest);
-    if (contribution === null) {
+    const contributions = pickThemeContributions(manifest);
+    if (contributions.length === 0) {
       throw new Error(`${NOT_A_COLOR_THEME}: la extension ${params.namespace}.${params.name} no contribuye ningun tema de color (Open VSX clasifica los icon themes en la misma categoria)`);
     }
     const vsix = await this.fetchBuffer(downloadUrl);
-    const themeJson = parseJsonc(readZipMemberText(vsix, contribution.path));
-    const base = readIncludedTheme(themeJson, contribution.path, vsix);
-    return {
-      label: resolveNlsLabel(contribution.label, vsix),
-      uiTheme: contribution.uiTheme,
-      type: readType(themeJson) ?? readType(base),
-      // Los colores propios pisan a los del `include`; las reglas de token se CONCATENAN (base primero:
-      // en TextMate gana la ultima regla que casa, igual que hace VS Code al resolver un include).
-      colors: { ...readColors(base), ...readColors(themeJson) },
-      tokenColors: [...readTokenColors(base), ...readTokenColors(themeJson)],
-    };
+    return readValidVariants(contributions, vsix, this.deps.warn ?? console.warn);
   }
 
   private async fetchJson(url: string): Promise<unknown> {
@@ -165,21 +158,60 @@ interface ThemeContribution {
   readonly path: string;
 }
 
-// Elige la primera contribucion de tema con `path`. `contributes.themes` puede faltar o venir mal.
-function pickThemeContribution(manifest: unknown): ThemeContribution | null {
+// Todas las contribuciones de tema con `path`, en el orden del manifest. `contributes.themes` puede faltar o venir mal.
+function pickThemeContributions(manifest: unknown): readonly ThemeContribution[] {
   const themes = asArray((manifest as { contributes?: { themes?: unknown } })?.contributes?.themes);
+  const out: ThemeContribution[] = [];
   for (const entry of themes) {
     if (entry === null || typeof entry !== 'object') continue;
     const { label, uiTheme, path } = entry as Record<string, unknown>;
-    if (typeof path === 'string' && path.length > 0) {
-      return {
-        label: typeof label === 'string' ? label : 'Tema',
-        uiTheme: typeof uiTheme === 'string' ? uiTheme : 'vs-dark',
-        path,
-      };
+    if (typeof path !== 'string' || path.length === 0) continue;
+    out.push({
+      label: typeof label === 'string' ? label : 'Tema',
+      uiTheme: typeof uiTheme === 'string' ? uiTheme : 'vs-dark',
+      path,
+    });
+  }
+  return out;
+}
+
+// Lee todas las variantes y SALTA las que no se dejan leer (fichero ausente, ilegible o JSON roto): se
+// registra su ruta dentro del paquete y se ofrecen las demas. Si ninguna es valida, falla con el error
+// de la primera, como cuando solo habia una variante.
+function readValidVariants(
+  contributions: readonly ThemeContribution[],
+  vsix: Buffer,
+  warn: (message: string) => void,
+): readonly FetchedVscodeTheme[] {
+  const valid: FetchedVscodeTheme[] = [];
+  let firstError: Error | null = null;
+  for (const contribution of contributions) {
+    try {
+      valid.push(readVariant(contribution, vsix));
+    } catch (error) {
+      const failure = error instanceof Error ? error : new Error(String(error));
+      firstError ??= failure;
+      warn(`[themes] variante omitida (${contribution.path}): ${failure.message}`);
     }
   }
-  return null;
+  if (firstError !== null && valid.length === 0) throw firstError;
+  return valid;
+}
+
+// Lee del `.vsix` el fichero de UNA contribucion y lo resuelve contra su `include`.
+function readVariant(contribution: ThemeContribution, vsix: Buffer): FetchedVscodeTheme {
+  const themeJson = parseJsonc(readZipMemberText(vsix, contribution.path));
+  const base = readIncludedTheme(themeJson, contribution.path, vsix);
+  return {
+    label: resolveNlsLabel(contribution.label, vsix),
+    path: contribution.path,
+    uiTheme: contribution.uiTheme,
+    type: readType(themeJson) ?? readType(base),
+    // Los colores propios pisan a los del `include`; las reglas de token se CONCATENAN (base primero:
+    // en TextMate gana la ultima regla que casa, igual que hace VS Code al resolver un include).
+    colors: { ...readColors(base), ...readColors(themeJson) },
+    tokenColors: [...readTokenColors(base), ...readTokenColors(themeJson)],
+  };
 }
 
 // Extrae `colors` (mapa clave->color string). Ignora entradas no-string.
@@ -194,7 +226,7 @@ function readColors(themeJson: unknown): Record<string, string> {
 }
 
 // Extrae `tokenColors` saneado: solo entradas con `settings` objeto y algun campo de estilo string.
-// Es la FRONTERA con JSON externo (F4): lo que salga de aqui viaja por IPC, se persiste y se le pasa a
+// Es la FRONTERA con JSON externo: lo que salga de aqui viaja por IPC, se persiste y se le pasa a
 // shiki, asi que una entrada rara se descarta en vez de propagarse.
 function readTokenColors(themeJson: unknown): readonly VscodeTokenColor[] {
   const raw = (themeJson as { tokenColors?: unknown })?.tokenColors;

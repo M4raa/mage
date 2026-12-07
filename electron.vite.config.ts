@@ -50,6 +50,9 @@ export default defineConfig({
   renderer: {
     root: 'src/renderer',
     build: {
+      // Las fuentes siempre como fichero: Vite incrusta como `data:` las de menos de 4 KiB (un subconjunto de
+      // JetBrains Mono lo es) y la CSP de produccion no admite `data:` en fuentes.
+      assetsInlineLimit: (file) => (file.endsWith('.woff2') ? false : undefined),
       rollupOptions: {
         // Tres entradas: la app principal, la ventana de debug (solo dev) y el widget flotante (M3).
         input: {

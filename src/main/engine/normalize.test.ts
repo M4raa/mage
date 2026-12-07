@@ -254,6 +254,35 @@ describe('normalizeRawEvent: el turno', () => {
     ]);
   });
 
+  // Un turno que el usuario para llega así (medido en claude 2.1.333): no es un fallo, es una parada.
+  it('normalize_resultAbortedStreaming_esParadaNoError', () => {
+    const raw = { type: 'result', subtype: 'error_during_execution', is_error: true, terminal_reason: 'aborted_streaming', num_turns: 1 };
+
+    expect(normalizeRawEvent(raw)).toEqual([
+      { kind: 'result', result: { isError: false, subtype: 'interrupted', numTurns: 1 } },
+    ]);
+  });
+
+  it('normalize_resultErrorSinTerminalReasonDeParada_sigueSiendoError', () => {
+    const raw = { type: 'result', subtype: 'error_during_execution', is_error: true, num_turns: 1 };
+
+    expect(normalizeRawEvent(raw)).toEqual([
+      { kind: 'result', result: { isError: true, subtype: 'error_during_execution', numTurns: 1 } },
+    ]);
+  });
+
+  it.each(['future_reason', 42, null, ''])('normalize_resultTerminalReasonDesconocido_%j_noRompeLaLectura', (terminalReason) => {
+    const raw = { type: 'result', subtype: 'error_max_turns', is_error: true, terminal_reason: terminalReason };
+
+    expect(normalizeRawEvent(raw)).toMatchObject([{ kind: 'result', result: { isError: true, subtype: 'error_max_turns' } }]);
+  });
+
+  it('normalize_resultCompletedConTerminalReason_sigueSiendoExito', () => {
+    const raw = { type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed' };
+
+    expect(normalizeRawEvent(raw)).toMatchObject([{ kind: 'result', result: { isError: false, subtype: 'success' } }]);
+  });
+
   const apiErrorRaw = (isApiError: boolean) => ({
     type: 'assistant', error: 'authentication_failed', is_api_error_message: isApiError, api_error_status: 401,
     message: { model: '<synthetic>', content: [{ type: 'text', text: 'Invalid API key · Fix external API key' }] },
@@ -263,6 +292,29 @@ describe('normalizeRawEvent: el turno', () => {
     const events = normalizeRawEvent(apiErrorRaw(true));
 
     expect(events).toEqual([{ kind: 'error', localized: localized('events.cli.apiError', { detail: 'Invalid API key · Fix external API key' }) }]);
+  });
+
+  // Línea medida (CLI 2.1.x, un DOCX que la API no pudo procesar), con los ids redactados.
+  const mediaRemovedRaw = () => ({
+    type: 'assistant', error: 'invalid_request', is_api_error_message: true, api_error: 'media_removed',
+    api_error_params: { media: 'document', media_reason: 'unprocessable' },
+    message: {
+      model: '<synthetic>', role: 'assistant', stop_reason: 'tool_use',
+      content: [{ type: 'text', text: 'API Error: a document in the conversation could not be processed and was removed. Re-read the file with a different approach if you still need it.' }],
+    },
+    parent_tool_use_id: null, session_id: '<uuid>', uuid: '<uuid>',
+  });
+
+  it('normalizeAssistant_mediaRemoved_esNotice', () => {
+    const events = normalizeRawEvent(mediaRemovedRaw());
+
+    expect(events).toEqual([{ kind: 'notice', localized: localized('events.cli.mediaRemoved') }]);
+  });
+
+  it('normalizeAssistant_otroApiError_sigueSiendoError', () => {
+    const events = normalizeRawEvent({ ...mediaRemovedRaw(), api_error: 'otra_cosa' });
+
+    expect(events.map((e) => e.kind)).toEqual(['error']);
   });
 
   it('normalizeRawEvent_assistantConIsApiErrorFalse_sigueSiendoTexto', () => {
@@ -298,7 +350,7 @@ describe('normalizeRawEvent: el turno', () => {
     expect(() => normalizeRawEvent({ type: 'result' })).toThrow();
   });
 
-  // P-026 3.4, MEDIDO en 2.1.283 (`engine-spike --subagent`): los pasos de un subagente llegan como
+  // Medido en 2.1.283 (`engine-spike --subagent`): los pasos de un subagente llegan como
   // `assistant` completos con `parent_tool_use_id` = el tool_use del Agent que lo lanzo.
   it('normalize_assistantDeSubagente_llevaSuParentToolUseId', () => {
     const raw = {
@@ -319,7 +371,7 @@ describe('normalizeRawEvent: el turno', () => {
   });
 });
 
-// P-028 37a/37d: formas MEDIDAS contra el CLI 2.1.284 (`spike/engine-spike.mjs --subagent-bg`).
+// Formas medidas contra el CLI 2.1.284 (`spike/engine-spike.mjs --subagent-bg`).
 describe('normalizeRawEvent: subagentes en segundo plano', () => {
   it('normalizeRawEvent_toolResultAsyncLaunched_adjuntaElSubagente', () => {
     const raw = {
@@ -387,7 +439,7 @@ describe('normalizeRawEvent: subagentes en segundo plano', () => {
   });
 });
 
-// P-028 (grupo C): comandos locales y `/clear`. Payloads MEDIDOS contra el CLI 2.1.284
+// Comandos locales y `/clear`. Payloads medidos contra el CLI 2.1.284
 // (`spike/engine-spike.mjs --clear`), recortados a los campos que se leen.
 describe('normalizeRawEvent: comandos locales', () => {
   const synthetic = (text: string, extra: Record<string, unknown> = {}) => ({

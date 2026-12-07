@@ -4,16 +4,22 @@ import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { isArrowNavKey, nextIndexForArrow } from '../a11y/keyboardNav';
 import { menuVariantsFor } from '../motionPresets';
+import { MENU_ITEM_CLASS, MENU_PANEL_CLASS } from './menuSkin';
 
 export interface DropdownOption {
   readonly value: string;
   readonly label: string;
   // Color de acento (punto delante de la etiqueta), p. ej. el de una cuenta.
   readonly accent?: string;
+  // Una línea de explicación bajo la etiqueta (lo que hace un modo de permiso en su proveedor).
+  readonly description?: string;
 }
 
 const MENU_WIDTH_PX = 170;
+// Con explicaciones el menú se ensancha para que quepan en dos o tres líneas.
+const DESCRIBED_MENU_WIDTH_PX = 280;
 const MENU_ITEM_HEIGHT_PX = 28;
+const DESCRIBED_ITEM_HEIGHT_PX = 64;
 const MENU_PADDING_PX = 10;
 const MENU_GAP_PX = 4;
 const VIEWPORT_MARGIN_PX = 8;
@@ -23,32 +29,50 @@ export interface Viewport {
   readonly height: number;
 }
 
-// Posicion fija del popover respecto al trigger. Puro para poder probar el caso que reporto el
-// usuario: con el trigger pegado al fondo (PromptBar), el menu no cabe debajo y hay que VOLCARLO
-// hacia arriba anclado al boton — antes se clampaba contra el borde de la ventana sin ninguna
-// relacion geometrica con el trigger, asi que el menu nacia "suelto" muy por encima.
+// Posición fija del popover respecto al trigger. Pura para poder probar el caso del trigger pegado al fondo
+// (PromptBar): el menú no cabe debajo y se vuelca hacia arriba anclado al botón, no suelto contra el borde de la ventana.
 export function dropdownMenuPosition(
   rect: DOMRect | undefined,
   optionCount: number,
   viewport: Viewport,
+  described = false,
 ): { readonly left: number; readonly top: number } {
   if (rect === undefined) return { left: 0, top: 0 };
-  const menuHeight = optionCount * MENU_ITEM_HEIGHT_PX + MENU_PADDING_PX;
+  const menuHeight = optionCount * (described ? DESCRIBED_ITEM_HEIGHT_PX : MENU_ITEM_HEIGHT_PX) + MENU_PADDING_PX;
   const fitsBelow = rect.bottom + menuHeight + MENU_GAP_PX <= viewport.height;
   return {
-    left: Math.min(rect.left, viewport.width - MENU_WIDTH_PX),
+    left: Math.min(rect.left, viewport.width - (described ? DESCRIBED_MENU_WIDTH_PX : MENU_WIDTH_PX)),
     top: fitsBelow
       ? rect.bottom + MENU_GAP_PX
       : Math.max(VIEWPORT_MARGIN_PX, rect.top - menuHeight - MENU_GAP_PX),
   };
 }
 
-// Selector propio (F6, feedback del usuario tras ver el `<select>` nativo en vivo: "muy feo en
-// comparacion al resto de la aplicacion" y su popup nativo se pinta SIEMPRE por encima de cualquier
-// capa propia — asi que el tooltip de otro control queda "por detras" mientras esta abierto, y no hay
-// forma de arreglarlo con z-index porque el navegador lo renderiza fuera del DOM). Mismo patron de
-// popover que PanelMoveMenu/ConversationContextMenu (portal a body, z-index propio, cierra con
-// Escape/clic fuera): al vivir en NUESTRO stacking context, un tooltip nunca vuelve a quedar detras.
+// Lo que pinta una opción: la etiqueta sola, con su punto de acento, o con su explicación debajo.
+function OptionContent({ option }: { readonly option: DropdownOption }): React.JSX.Element {
+  if (option.description !== undefined) {
+    return (
+      <span className="flex min-w-0 flex-col gap-[2px]">
+        <span>{option.label}</span>
+        <span data-option-description="true" className="whitespace-normal text-ui-xs font-normal leading-[1.35] text-mg-muted">
+          {option.description}
+        </span>
+      </span>
+    );
+  }
+  if (option.accent === undefined) return <>{option.label}</>;
+  return (
+    <span className="inline-flex items-center gap-[6px]">
+      <span aria-hidden="true" className="h-[7px] w-[7px] flex-none rounded-full" style={{ background: option.accent }} />
+      <span className="truncate">{option.label}</span>
+    </span>
+  );
+}
+
+// Selector propio en lugar del `<select>` nativo: su popup nativo se pinta siempre por encima de cualquier capa
+// propia (un tooltip quedaría detrás) y no se arregla con z-index porque el navegador lo renderiza fuera del DOM.
+// Mismo patrón de popover que PanelMoveMenu y ConversationContextMenu (portal a body, z-index propio, cierra con
+// Escape o clic fuera): al vivir en nuestro stacking context, un tooltip nunca queda detrás.
 export function Dropdown({
   value,
   options,
@@ -68,7 +92,7 @@ export function Dropdown({
   readonly triggerClassName?: string;
   // Sin píldora: sin borde ni relleno de etiqueta, para ir como texto en una línea (la sublínea de la pestaña).
   readonly bare?: boolean;
-  // Algo que va delante de la etiqueta en el disparador (el icono de la rama de git, P-026 3.5).
+  // Algo que va delante de la etiqueta en el disparador (el icono de la rama de git).
   readonly leading?: React.ReactNode;
   // Atributos `data-*` del disparador (los usa la verificación de la interfaz para localizarlo).
   readonly triggerData?: Readonly<Record<`data-${string}`, string>>;
@@ -105,10 +129,11 @@ export function Dropdown({
   };
 
   const triggerRect = triggerRef.current?.getBoundingClientRect();
+  const described = options.some((o) => o.description !== undefined);
   const { left, top } = dropdownMenuPosition(triggerRect, options.length, {
     width: window.innerWidth,
     height: window.innerHeight,
-  });
+  }, described);
   // Volcado sobre el disparador (pegado al fondo): crece hacia arriba desde su borde inferior.
   const direction = triggerRect !== undefined && top < triggerRect.top ? 'up' : 'down';
 
@@ -123,7 +148,7 @@ export function Dropdown({
         aria-label={ariaLabel}
         data-tip={tip}
         {...triggerData}
-        className={`shrink-0 cursor-pointer self-center ${bare ? 'rounded-[4px] px-[3px]' : 'rounded-full border border-mg-border-ctrl px-[8px] py-[2px]'} bg-transparent text-[10.5px] text-mg-text outline-none transition-colors duration-90 ease-out ${triggerClassName}`}
+        className={`shrink-0 cursor-pointer self-center ${bare ? 'rounded-[4px] px-[3px]' : 'rounded-full border border-mg-border-ctrl px-[8px] py-[2px]'} bg-transparent text-ui-sm text-mg-text outline-none transition-colors duration-90 ease-out ${triggerClassName}`}
       >
         {leading === undefined ? (
           selectedLabel
@@ -154,7 +179,7 @@ export function Dropdown({
                 aria-label={ariaLabel}
                 onKeyDown={onListKeyDown}
                 style={{ position: 'fixed', left, top, zIndex: 9999 }}
-                className="max-h-[70vh] w-[170px] overflow-y-auto rounded-[8px] border border-mg-border-pop bg-mg-popover py-[4px] text-[11.5px] text-mg-body mg-shadow-pop"
+                className={`max-h-[70vh] ${described ? 'w-[280px]' : 'w-[170px]'} overflow-y-auto ${MENU_PANEL_CLASS}`}
               >
                 {options.map((o) => (
                   <button
@@ -169,15 +194,10 @@ export function Dropdown({
                       if (o.value !== value) onChange(o.value);
                       close();
                     }}
-                    // La elegida, con el par selección/tinta que el tema garantiza a 4,5:1 (F5.2); `text-mg-focus` era el color del anillo de foco y en algunos temas no se leía sin pasar el ratón.
-                    className={`block w-full px-[10px] py-[5px] text-left transition-colors duration-90 ease-out ${o.value === value ? 'bg-mg-sel font-bold text-mg-sel-ink' : 'hover:bg-mg-hover'}`}
+                    // La elegida, con el par selección/tinta que el tema garantiza a 4,5:1; `text-mg-focus` era el color del anillo de foco y en algunos temas no se leía sin pasar el ratón.
+                    className={`${MENU_ITEM_CLASS} ${o.value === value ? 'bg-mg-sel font-bold text-mg-sel-ink' : ''}`}
                   >
-                    {o.accent === undefined ? o.label : (
-                      <span className="inline-flex items-center gap-[6px]">
-                        <span aria-hidden="true" className="h-[7px] w-[7px] flex-none rounded-full" style={{ background: o.accent }} />
-                        <span className="truncate">{o.label}</span>
-                      </span>
-                    )}
+                    <OptionContent option={o} />
                   </button>
                 ))}
               </motion.div>

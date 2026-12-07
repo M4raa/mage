@@ -21,6 +21,11 @@
 // --verify (0.160.0): solo temporales, sin consultar ~/.codex. --offline usa Responses LOCAL (0
 // turnos reales); --mcp llama directamente al servidor de prueba (0 turnos). --login abre el navegador
 // oficial. MAGE_CODEX_VERIFY_HOME permite continuar exclusivamente con un temporal creado por el spike.
+//
+// Red: SALEN A INTERNET A PROPÓSITO `--verify --login` (login oficial), `--verify --real` (turnos reales), `--apps`
+// y `--apps-refetch` (Apps de ChatGPT) y `--app-server --key` (clave falsa contra api.openai.com). Todas las demás
+// ejecuciones de `codex app-server` llevan la guarda de `scripts/lib/codexNetGuard.mjs` (plugins apagados, `openai`
+// integrado en loopback y proxy que rechaza): un intento de salida PARA la ejecución con código 2.
 import { spawnSync } from 'node:child_process';
 
 // La verificacion nueva nunca consulta el login ni los ficheros del CODEX_HOME del usuario.

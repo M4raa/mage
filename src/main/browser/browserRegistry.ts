@@ -1,5 +1,6 @@
-// Un navegador aislado por sesión VIVA de Mage (D-S1) y su estado de control (D-S2). Lo usan las herramientas
+// Un navegador aislado por sesión VIVA de Mage y su estado de control. Lo usan las herramientas
 // MCP (la sesión que llama, resuelta por main) y el panel. Sin Electron.
+import { ARTIFACT_VIEWER_SESSION_ID } from '@shared/artifactLibrary';
 import type { BrowserAgentAction, BrowserControl, BrowserEntryState } from '@shared/browser';
 import type { IsolatedBrowser } from './isolatedBrowser';
 
@@ -43,12 +44,12 @@ export class BrowserControlError extends Error {
 }
 
 export interface BrowserRegistryDeps {
-  readonly createBrowser: (instanceId: string, sessionId: string) => BrowserHandle; // P-040: la sesión fija su carpeta
+  readonly createBrowser: (instanceId: string, sessionId: string) => BrowserHandle; // la sesión fija su carpeta
   readonly newId: () => string;
   readonly isLive: (sessionId: string) => boolean;
   readonly onChange: (states: readonly BrowserEntryState[]) => void;
-  readonly onOpened: (sessionId: string, handle: BrowserHandle) => void; // S03: colocar la vista
-  readonly onClosed: (sessionId: string, handle: BrowserHandle) => void; // S03: quitarla de su ventana
+  readonly onOpened: (sessionId: string, handle: BrowserHandle) => void; // coloca la vista
+  readonly onClosed: (sessionId: string, handle: BrowserHandle) => void; // la quita de su ventana
   // ¿Está en su ventana propia? Lo sabe `ViewPlacement`, que es quien decide dónde está la vista.
   readonly isPoppedOut: (handle: BrowserHandle) => boolean;
   readonly log: (level: 'info' | 'warn', message: string, data?: unknown) => void;
@@ -87,6 +88,10 @@ export class BrowserRegistry {
   }
 
   beginAgentAction(sessionId: string, action: BrowserAgentAction): BrowserHandle {
+    // El visor de artifacts tiene la sesión web de claude.ai del usuario (sus chats): ningún agente lo controla.
+    if (sessionId === ARTIFACT_VIEWER_SESSION_ID) {
+      throw new BrowserControlError('session_not_live', `La sesión ${sessionId} no es una sesión de agente`);
+    }
     if (action === 'navigate') this.open(sessionId);
     const entry = this.requireEntry(sessionId, 'No hay navegador abierto en esta sesión: navega primero con mage_browser_navigate');
     if (entry.control === 'user') {
@@ -103,7 +108,7 @@ export class BrowserRegistry {
 
   beginUserAction(sessionId: string): BrowserHandle {
     const handle = this.open(sessionId);
-    // P-S2: el usuario usa la barra del panel: toma el control.
+    // El usuario usa la barra del panel: toma el control.
     if (this.entries.get(sessionId)?.control === 'agent') this.takeControl(sessionId);
     return handle;
   }
@@ -141,7 +146,7 @@ export class BrowserRegistry {
     await Promise.all([...this.entries.keys()].map((sessionId) => this.close(sessionId)));
   }
 
-  // ponytail: se barre en cada acceso y cada BROWSER_SWEEP_INTERVAL_MS (index.ts); un aviso del coordinador
+  // Se barre en cada acceso y cada BROWSER_SWEEP_INTERVAL_MS (index.ts); un aviso del coordinador
   // al cerrar una sesión lo haría inmediato.
   sweep(): void {
     for (const sessionId of [...this.entries.keys()]) {

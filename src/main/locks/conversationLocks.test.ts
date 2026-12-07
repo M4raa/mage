@@ -14,7 +14,7 @@ afterEach(() => {
   for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true });
 });
 
-// Dos (o más) «instancias» de Mage con su identidad, sobre la MISMA carpeta de locks en disco real, con un reloj y
+// Dos o más «instancias» de Mage con su identidad, sobre la misma carpeta de locks en disco real, con un reloj y
 // una tabla de pids vivos compartidos que el test controla.
 function world() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mage-locks-'));
@@ -231,7 +231,7 @@ describe('ConversationLocks', () => {
   });
 });
 
-describe('resolveConversationLocksDir (H3 de la devolución 17)', () => {
+describe('resolveConversationLocksDir', () => {
   const root = path.resolve('/datos/mage');
   const harness = path.resolve('/tmp/mage-verify-locks-1');
 
@@ -272,7 +272,7 @@ describe('lockFileName', () => {
   });
 });
 
-describe('ConversationLocks.heartbeat con fallos de E/S (H1 de la devolución 17)', () => {
+describe('ConversationLocks.heartbeat con fallos de E/S', () => {
   const OTHER: ConversationLockRef = { ...REF, nativeId: 'otra' };
 
   it('heartbeat_unaConversacionFalla_lasDemasSeRenuevanNadaEscapaYSigueSiendoDeEstaInstancia', () => {
@@ -301,7 +301,7 @@ describe('ConversationLocks.heartbeat con fallos de E/S (H1 de la devolución 17
   });
 });
 
-describe('nodeLockFs.replace (H1 de la devolución 17)', () => {
+describe('nodeLockFs.replace', () => {
   const eperm = () => Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' });
 
   function flakyRenameFs(failures: number) {

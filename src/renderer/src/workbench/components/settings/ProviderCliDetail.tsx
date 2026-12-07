@@ -1,4 +1,4 @@
-import { AGY_PROVIDER_ID, CODEX_PROVIDER_ID } from '@shared/providers';
+import { AGY_PROVIDER_ID, CLAUDE_PROVIDER_ID, CODEX_PROVIDER_ID } from '@shared/providers';
 import type { DefaultPermissionMode } from '@shared/settings';
 import {
   defaultEffortForProvider,
@@ -12,26 +12,26 @@ import {
 } from '../../models';
 import {
   CODEX_BUILTIN_PROFILES,
-  agyPermissionSteps,
+  agyPermissionStepsFor,
   codexPermissionSteps,
   defaultPermissionModeAccountLabel,
   defaultPermissionSteps,
   effortStepLabel,
   effortSteps,
-  permissionModeLabel,
+  permissionModeDescriptionFor,
+  permissionModeLabelFor,
+  stepOptions,
 } from '../../stepSliderModel';
 import { useT } from '../../../i18n/uiLanguage';
 import { useWorkbenchStore } from '../../workbenchStore';
-import { Dropdown } from '../Dropdown';
+import { Dropdown, type DropdownOption } from '../Dropdown';
 import { StepSlider } from '../StepSlider';
-import { AgyProfileLinks } from './AgyProfileLinks';
 import { offeredModels } from './providersModel';
 import { useProviderProbeStore, type ProbeState } from './providerProbeStore';
 import { BUTTON_CLASS, FormField, Note } from './SettingsKit';
 
-// Detalle de un proveedor con CLI propio. Son ajustes simples: no hay Guardar, cada control escribe al momento (como
-// escribían en la ficha de antes). «Automático» es siempre la primera opción y vale '': la conversación nueva reutiliza
-// el último valor usado y, si no hay ninguno, el que decida el proveedor.
+// Cada control escribe al momento. «Automático» es siempre la primera opción y vale '': la conversación nueva
+// reutiliza el último valor usado y, si no hay ninguno, el que decida el proveedor.
 export function ProviderCliDetail({ entry }: { readonly entry: ProviderEntry }): React.JSX.Element {
   const probe = useProviderProbeStore((s) => s.probes[entry.id] ?? null);
   const defaults = useWorkbenchStore((s) => s.settings.defaultModelByProvider);
@@ -45,7 +45,6 @@ export function ProviderCliDetail({ entry }: { readonly entry: ProviderEntry }):
       <EffortField entry={entry} models={models} defaultModel={defaultModel} />
       {entry.id === 'claude' && <ClaudePermissionField />}
       {(entry.id === CODEX_PROVIDER_ID || entry.id === AGY_PROVIDER_ID) && <CliPermissionField entry={entry} />}
-      {entry.id === AGY_PROVIDER_ID && <AgyProfileLinks />}
     </>
   );
 }
@@ -60,7 +59,7 @@ function ExecutableField({ entry, probe, modelCount }: { readonly entry: Provide
   return (
     <FormField labelKey="settings.providers.field.executable" hint={<ModelsLine probe={probe} count={modelCount} />}>
       <div className="flex items-center gap-[8px]">
-        <div title={path} data-volatile-text="true" className="min-w-0 flex-1 truncate rounded-[7px] border border-mg-border-subtle bg-mg-code px-[8px] py-[6px] font-mono text-[11.5px] text-mg-body2">
+        <div title={path} data-volatile-text="true" className="min-w-0 flex-1 truncate rounded-mg-ctl border border-mg-border-subtle bg-mg-code px-[8px] py-[6px] font-mono text-ui-lg text-mg-body2">
           {path}
         </div>
         <button
@@ -148,7 +147,9 @@ function ClaudePermissionField(): React.JSX.Element {
   const mode = useWorkbenchStore((s) => s.settings.defaultPermissionMode);
   const setMode = useWorkbenchStore((s) => s.setDefaultPermissionMode);
   const t = useT();
-  const label = mode === '' ? defaultPermissionModeAccountLabel() : permissionModeLabel(mode);
+  const label = mode === '' ? defaultPermissionModeAccountLabel() : permissionModeLabelFor(CLAUDE_PROVIDER_ID, mode);
+  // Bajo el deslizador, lo que hace el modo elegido con las palabras de Claude (sin extremos inventados por Mage).
+  const description = mode === '' ? null : permissionModeDescriptionFor(CLAUDE_PROVIDER_ID, mode);
   return (
     <FormField labelKey="settings.providers.permission.label">
       <div className="flex">
@@ -160,8 +161,8 @@ function ClaudePermissionField(): React.JSX.Element {
           chipLabel={label}
           chipSizers={defaultPermissionSteps.map((step) => step.label)}
           heading={t('settings.providers.permission.heading', { mode: label })}
-          endLabels={[t('settings.providers.permission.moreControl'), t('settings.providers.permission.moreAutonomy')]}
           tip={t('settings.providers.permission.tip')}
+          {...(description === null ? {} : { note: description })}
         />
       </div>
       {mode === 'bypassPermissions' && (
@@ -179,13 +180,14 @@ function CliPermissionField({ entry }: { readonly entry: ProviderEntry }): React
   const defaults = useWorkbenchStore((s) => s.settings.defaultModelByProvider);
   const setDefault = useWorkbenchStore((s) => s.setDefaultModelForProvider);
   const codexProfiles = useWorkbenchStore((s) => s.permissionModes?.codex ?? null);
+  const agyModes = useWorkbenchStore((s) => s.agyPermissionModes);
   const t = useT();
-  const steps = entry.id === CODEX_PROVIDER_ID ? codexPermissionSteps(codexProfiles ?? CODEX_BUILTIN_PROFILES) : agyPermissionSteps;
+  const steps = entry.id === CODEX_PROVIDER_ID ? codexPermissionSteps(codexProfiles ?? CODEX_BUILTIN_PROFILES) : agyPermissionStepsFor(agyModes);
   return (
     <FormField labelKey="settings.providers.permission.label">
       <DefaultSelect
         value={defaultPermissionForProvider(defaults, entry.id)}
-        options={steps.map((step) => ({ value: step.value, label: step.label }))}
+        options={stepOptions(steps)}
         ariaLabel={t('settings.providers.permission.providerAria', { provider: entry.label })}
         onChange={(mode) => setDefault(permissionSettingKey(entry.id), mode)}
       />
@@ -195,12 +197,11 @@ function CliPermissionField({ entry }: { readonly entry: ProviderEntry }): React
 
 interface DefaultSelectProps {
   readonly value: string;
-  readonly options: readonly { readonly value: string; readonly label: string }[];
+  readonly options: readonly DropdownOption[];
   readonly ariaLabel: string;
   readonly onChange: (value: string) => void;
 }
 
-// Un desplegable cuya primera opción es «Automático» (vale '').
 function DefaultSelect({ value, options, ariaLabel, onChange }: DefaultSelectProps): React.JSX.Element {
   const t = useT();
   // En una fila (`flex`) para que el desplegable se alinee a la izquierda, como el resto de campos del formulario.

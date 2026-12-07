@@ -1,16 +1,15 @@
 import { useEffect, useState } from 'react';
 import type { AboutInfo } from '@shared/ipc';
 import { useT } from '../../../i18n/uiLanguage';
-import { aboutNoticesText } from '../../aboutView';
 import { describeError } from '../../describeError';
+import { linkOpener } from '../../linkOpener';
+import { reportActionError } from '../../notificationStore';
 import { useWorkbenchStore } from '../../workbenchStore';
 import { Icon } from '../Icon';
 import { BUTTON_CLASS, Note, SettingsField, SettingsGroup, SettingsPage } from './SettingsKit';
 
-// «Acerca de Mage» (B.2/B.3 de la revisión de licencias de terceros). No es una pantalla de cortesía: es donde la app
-// cumple lo que exigen las licencias de sus dependencias —conservar el aviso de copyright al redistribuir—, porque el
-// bundle minificado los borra. El texto viene de `THIRD-PARTY-NOTICES.txt` (generado con `pnpm notices`, empaquetado
-// dentro del asar) y los de Chromium se abren desde su propio fichero, que instala Electron junto al ejecutable.
+// Los avisos de terceros (`THIRD-PARTY-NOTICES.md`, de `pnpm notices`) viajan junto al ejecutable y se leen en
+// GitHub, en el tag de esta versión: la app no los pinta.
 
 interface AboutState {
   readonly about: AboutInfo | null;
@@ -46,8 +45,6 @@ export function AboutSection(): React.JSX.Element {
   );
 }
 
-// La versión, el motor y el asistente. La licencia de Mage, dicha en la propia app, va al pie: es lo primero que busca
-// quien va a instalar algo que ejecuta comandos en su máquina.
 function ThisCopyGroup({ about }: { readonly about: AboutInfo | null }): React.JSX.Element {
   const t = useT();
   const closeSettings = useWorkbenchStore((s) => s.closeSettings);
@@ -68,11 +65,11 @@ function ThisCopyGroup({ about }: { readonly about: AboutInfo | null }): React.J
       }
     >
       <SettingsField labelKey="settings.about.version">
-        <span className="font-mono text-[11.5px] text-mg-body2">{about?.versions.app ?? ''}</span>
+        <span className="font-mono text-ui-lg text-mg-body2">{about?.versions.app ?? ''}</span>
       </SettingsField>
       <SettingsField labelKey="settings.about.engine">
         {about !== null && (
-          <span className="font-mono text-[11px] text-mg-ter">
+          <span className="font-mono text-ui-md text-mg-ter">
             Electron {about.versions.electron} · Chromium {about.versions.chromium} · Node {about.versions.node}
           </span>
         )}
@@ -86,41 +83,28 @@ function ThisCopyGroup({ about }: { readonly about: AboutInfo | null }): React.J
   );
 }
 
-// Los avisos de terceros están plegados: «Ver las licencias» despliega el mismo recuadro de siempre (`data-about="notices"`)
-// y «Chromium» abre su fichero aparte, si lo hay.
+// Un enlace que abre los avisos de terceros de esta versión en el navegador del sistema.
 function LicensesGroup({ about, error }: { readonly about: AboutInfo | null; readonly error: string | null }): React.JSX.Element {
   const t = useT();
-  const [open, setOpen] = useState(false);
-  const chromiumPath = about?.chromiumLicensesPath ?? null;
-  const hint = chromiumPath === null ? t('settings.about.thirdPartyText') : `${t('settings.about.thirdPartyText')} ${t('settings.about.chromiumSeparate')}`;
+  const url = about?.licensesUrl ?? null;
+  const open = (event: React.MouseEvent): void => {
+    event.preventDefault();
+    if (url !== null) void linkOpener.external(url).catch((err: unknown) => reportActionError(t('app.prBar.openLinkFailed'), err, 'about-licenses'));
+  };
   return (
     <SettingsGroup labelKey="settings.about.thirdPartyTitle">
-      <SettingsField labelKey="settings.about.packages" hint={hint}>
-        <div className="flex flex-wrap justify-end gap-[8px]">
-          <button type="button" aria-expanded={open} aria-controls="about-notices" onClick={() => setOpen(!open)} className={BUTTON_CLASS}>
-            {open ? t('settings.about.licensesHide') : t('settings.about.licensesShow')}
-          </button>
-          {chromiumPath !== null && (
-            <button type="button" data-tip={t('settings.about.openChromiumLicenses')} onClick={() => void window.mage.openPath(chromiumPath)} className={`${BUTTON_CLASS} flex items-center gap-[6px]`}>
-              <Icon name="external" />
-              {t('settings.about.chromiumButton')}
-            </button>
-          )}
-        </div>
+      <SettingsField labelKey="settings.about.packages" data={{ 'data-about-licenses': true }}>
+        {url !== null && (
+          <a href={url} onClick={open} className="flex items-center gap-[6px] text-ui-md text-mg-focus underline underline-offset-2 hover:opacity-80">
+            {t('settings.about.licensesLink')}
+            <Icon name="external" />
+          </a>
+        )}
       </SettingsField>
       {error !== null && (
         <div className="py-[10px]">
-          <Note kind="err">{t('settings.about.noticesError', { error })}</Note>
+          <Note kind="err">{t('settings.about.loadError', { error })}</Note>
         </div>
-      )}
-      {open && (
-        <pre
-          id="about-notices"
-          data-about="notices"
-          className="mt-[10px] max-h-[420px] overflow-auto whitespace-pre-wrap break-words rounded-[7px] border border-mg-border-subtle bg-mg-code p-[10px] font-mono text-[10.5px] leading-[1.5] text-mg-sec"
-        >
-          {aboutNoticesText(about, error, t)}
-        </pre>
       )}
     </SettingsGroup>
   );

@@ -7,8 +7,7 @@ import type { ScopeAccount } from './mcpServerFormModel';
 import { ScopeField } from './McpServerForm';
 import { AREA_CLASS, BUTTON_CLASS, FormField, Note, SwitchField, TextField } from './SettingsKit';
 
-// El detalle de una extensión en la lista de Extensiones: lo que es (versión, autor, quién la carga), los campos de su
-// `user_config` y «Dónde se carga». Se guarda con Guardar/Cancelar de la lista; un sensible nunca vuelve al renderer.
+// Un valor sensible de `user_config` nunca vuelve al renderer.
 
 // Campos de ruta: el diálogo nativo lo abre main.
 const PATH_PICKERS: Partial<Record<McpUserConfigField['type'], () => Promise<string | null>>> = {
@@ -31,7 +30,7 @@ export function ExtensionDetail({ extension, draft, setDraft, accounts }: Detail
   return (
     <div data-mcp-extension-config="true" className="contents">
       {extension.problem !== null && <Note kind="warn">{renderLocalized(t, extension.problem)}</Note>}
-      {extension.description.length > 0 && <p className="text-[12px] leading-[1.5] text-mg-body2">{extension.description}</p>}
+      {extension.description.length > 0 && <p className="text-ui-base leading-[1.5] text-mg-body2">{extension.description}</p>}
       <ExtensionFacts extension={extension} />
       {extension.fields.map((field) => (
         <ConfigField key={field.key} field={field} value={draft.values[field.key]} onChange={(value) => change(field.key, value)} />
@@ -41,7 +40,7 @@ export function ExtensionDetail({ extension, draft, setDraft, accounts }: Detail
   );
 }
 
-// Versión, autor, firma (siempre «sin firmar»: Mage no verifica firmas), tipo, plataformas y quién la carga.
+// La firma es siempre «sin firmar»: Mage no verifica firmas.
 function ExtensionFacts({ extension }: { readonly extension: McpExtensionView }): React.JSX.Element {
   const t = useT();
   const providers = extension.enabled ? extension.providers : [];

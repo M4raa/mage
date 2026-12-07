@@ -31,9 +31,8 @@ function deps(files: Record<string, string> = {}) {
 }
 
 describe('ThinkingStore', () => {
-  // Compactacion al ESCRIBIR (auditoria B.4.1). Antes el tope de 400 era solo de presentacion: el
-  // fichero crecia sin limite y se leia entero, con readFileSync y en el main, cada vez que se abria la
-  // conversacion.
+  // Compactacion al escribir: el tope de 400 solo en la presentacion dejaba crecer el fichero sin limite y se leia
+  // entero en main cada vez que se abria la conversacion.
   it('append_alPasarDelUmbral_dejaElFicheroEnElTopeYNoSigueCreciendo', () => {
     // Arrange
     const { fake, store } = deps();
@@ -182,7 +181,7 @@ describe('ThinkingStore', () => {
     expect(remove).not.toHaveBeenCalled();
   });
 
-  // Rebobinar (punto 47): los textos de la rama descartada salen del FINAL del fichero.
+  // Rebobinar: los textos de la rama descartada salen del FINAL del fichero.
   const FIVE = ['p0', 'p1', 'p2', 'p3', 'p4'].map((t) => `${JSON.stringify(t)}\n`).join('');
 
   it('dropLast_dosDeCinco_quitaLosUltimos', () => {

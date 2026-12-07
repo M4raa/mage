@@ -228,7 +228,7 @@ describe('formatTokensShort', () => {
   });
 });
 
-describe('contextInfoFromUsage / occupiedCategories (D3)', () => {
+describe('contextInfoFromUsage / occupiedCategories', () => {
   // Desglose LITERAL capturado del CLI 2.1.220 (recortado a lo que Mage usa).
   const REAL_USAGE: ContextUsage = {
     totalTokens: 39_365,
@@ -324,7 +324,7 @@ describe('currentContextTokens', () => {
   });
 });
 
-// P-028, punto 7: lo que enseña el panel de Contexto.
+// Lo que enseña el panel de Contexto.
 describe('resolveContext', () => {
   const usage: ContextUsage = { totalTokens: 140_000, maxTokens: 1_000_000, percentage: 14, categories: [] };
 

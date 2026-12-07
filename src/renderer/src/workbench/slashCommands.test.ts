@@ -28,7 +28,7 @@ describe('filterSlashCommands', () => {
   });
 
   it('unaLetra_ofreceTodosLosQueEmpiezanPorElla', () => {
-    // Caso reportado en la verificacion GUI (D6): "/m" no ofrecia /mcp.
+    // Caso reportado en la verificación de GUI: «/m» no ofrecía /mcp.
     const names = filterSlashCommands('/m').map((c) => c.name);
 
     expect(names).toContain('mcp');
@@ -36,9 +36,8 @@ describe('filterSlashCommands', () => {
   });
 
   it('listaDeRespaldo_noOfreceLosComandosSoloDeLaTui', () => {
-    // Encontrado por `pnpm verify:gui` el 2026-08-12: D4 quito los 6 comandos de la TUI del catalogo de
-    // la SESION, pero la lista de respaldo (la que se usa mientras no hay sesion viva, o sea en toda
-    // conversacion recien abierta, porque `ensureSession` es perezoso) los seguia ofreciendo.
+    // Los comandos de la TUI no están en el catálogo de la SESIÓN, y tampoco pueden estar en la lista de respaldo (la
+    // que se usa mientras no hay sesión viva, o sea en toda conversación recién abierta, porque `ensureSession` es perezoso).
     const names = filterSlashCommands('/').map((c) => c.name);
     const everything = SLASH_COMMANDS.map((c) => c.name);
 
@@ -78,9 +77,9 @@ describe('completionFor', () => {
   });
 });
 
-describe('buildSlashCatalog (D4)', () => {
-  // Los nombres del `session_init` llegan sin descripcion; las descripciones vienen luego del
-  // `initialize` (D2). Este helper simula el primer caso.
+describe('buildSlashCatalog', () => {
+  // Los nombres del `session_init` llegan sin descripción; las descripciones vienen luego del `initialize`. Este
+  // ayudante simula el primer caso.
   function named(...names: readonly string[]): readonly SlashCommand[] {
     return names.map((name) => ({ name, description: '' }));
   }
@@ -301,7 +300,7 @@ describe('slashSuggestionsAt', () => {
   });
 
   it('slashSuggestionsAt_aMitadDeFraseConConsulta_filtra', () => {
-    expect(names(slashSuggestionsAt('hola /mi', 8, MID_CATALOG))).toEqual(['mi-skill']);
+    expect(names(slashSuggestionsAt('hola /mi-', 9, MID_CATALOG))).toEqual(['mi-skill']);
   });
 
   it('slashSuggestionsAt_aMitadDeFraseComandoInterno_vacio', () => {

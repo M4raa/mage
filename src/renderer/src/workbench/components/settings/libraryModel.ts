@@ -11,7 +11,6 @@ import type {
   LibraryView,
 } from '@shared/ipc';
 
-// Lógica pura del catálogo de Mage visto desde Ajustes: acciones de cada ficha, cuenta elegida y claves del catálogo.
 
 export type CardAction = 'preview' | 'enable' | 'disable' | 'update' | 'remove';
 

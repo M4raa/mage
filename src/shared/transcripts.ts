@@ -46,7 +46,7 @@ export interface TranscriptParseError {
   readonly message: string;
 }
 
-// Posicion de reanudacion de una lectura de transcripcion (I5: lectura incremental/tail). Byte EXACTO
+// Posición de reanudación de una lectura de transcripción (lectura incremental). Byte EXACTO
 // ya consumido (para `createReadStream({ start })`) + numero de linea FISICA ya consumido (blancas
 // INCLUIDAS: es lo que sigue dando `TranscriptEntry.index`/`TranscriptParseError.lineNumber` sin
 // colisionar con lo ya acumulado, y con lineas en blanco de por medio no coincide con
@@ -64,11 +64,14 @@ export const TRANSCRIPT_TAIL_START: TranscriptTailPosition = { bytesRead: 0, raw
 export interface TranscriptBatch {
   // Primer lote tras detectar truncado: sustituye la lectura anterior, incluidos sus errores.
   readonly reset?: boolean;
+  // Las ÚLTIMAS entradas de una lectura entera, entregadas antes que nada para pintar pronto el final de una conversación
+  // grande (con `reset` y sin ser final); la rama entera llega después, también con `reset`.
+  readonly tail?: boolean;
   readonly entries: readonly TranscriptEntry[];
   readonly errors: readonly TranscriptParseError[];
   readonly isFinal: boolean; // true en el ultimo lote (fin de archivo)
   readonly totalLinesSoFar: number; // lineas procesadas (validas + con error) hasta este lote
-  // I5: posicion de reanudacion ACUMULADA hasta este lote (incluye lo leido en lecturas anteriores si
+  // Posición de reanudación ACUMULADA hasta este lote (incluye lo leido en lecturas anteriores si
   // esta fue una reanudacion). El renderer solo necesita guardar la del ultimo lote recibido.
   readonly bytesReadSoFar: number;
   readonly rawLineNumber: number;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { artifactCardFrom, artifactCardsOf } from './artifactView';
+import { artifactCardFrom } from './artifactView';
 import { appendToolUse, applyToolResult } from './engineBlocks';
 import type { Block } from './types';
 
@@ -57,7 +57,7 @@ describe('artifactCardFrom', () => {
 });
 
 // Un artifact publicado, parametrizado, para recorrer TODAS las formas que el usuario puede acabar
-// viendo en el panel. Se construye con las mismas funciones que usa el chat en vivo (`appendToolUse` +
+// viendo en el chat. Se construye con las mismas funciones que usa el chat en vivo (`appendToolUse` +
 // `applyToolResult`), no fabricando bloques a mano: si el emparejado por `toolUseId` se rompiera, estos
 // tests tienen que romperse tambien.
 function publish(over: Partial<Record<'file_path' | 'favicon' | 'title' | 'description', string>>, url: string, id = 'tu'): readonly Block[] {
@@ -67,7 +67,6 @@ function publish(over: Partial<Record<'file_path' | 'favicon' | 'title' | 'descr
 }
 
 const URL_A = 'https://claude.ai/code/artifact/aaaaaaaa-1111-2222-3333-444444444444';
-const URL_B = 'https://claude.ai/code/artifact/bbbbbbbb-1111-2222-3333-444444444444';
 
 describe('artifactCardFrom — las formas que publica Claude', () => {
   it('artifactCardFrom_paginaMarkdown_seTrataIgualQueUnaHtml', () => {
@@ -127,36 +126,5 @@ Warning: The document's own <title> was not applied`,
     const card = artifactCardFrom(publish({}, 'https://evil.example/?x=https://claude.ai/code/artifact/1')[0]!);
 
     expect(card).toBeNull();
-  });
-});
-
-describe('artifactCardsOf', () => {
-  it('artifactCardsOf_hiloConVarios_losDevuelveEnOrden', () => {
-    const blocks = [...publish({ title: 'Primero' }, URL_A, 't1'), ...publish({ title: 'Segundo' }, URL_B, 't2')];
-
-    expect(artifactCardsOf(blocks).map((c) => c.title)).toEqual(['Primero', 'Segundo']);
-  });
-
-  it('artifactCardsOf_mismaUrlDosVeces_apareceUnaSolaYGanaLaUltima', () => {
-    // Republicar deja DOS llamadas a la tool con la misma URL. En una lista eso seria la misma pagina
-    // dos veces, y el titulo bueno es el ultimo.
-    const blocks = [...publish({ title: 'Borrador' }, URL_A, 't1'), ...publish({ title: 'Definitivo' }, URL_A, 't2')];
-
-    const cards = artifactCardsOf(blocks);
-
-    expect(cards).toHaveLength(1);
-    expect(cards[0]?.title).toBe('Definitivo');
-  });
-
-  it('artifactCardsOf_hiloSinArtifacts_devuelveVacio', () => {
-    const blocks = appendToolUse([], { toolUseId: 'x', toolName: 'Bash', input: { command: 'ls' } }, 'bx');
-
-    expect(artifactCardsOf(blocks)).toEqual([]);
-  });
-
-  it('artifactCardsOf_conUnoAunPublicandose_soloCuentaLosYaPublicados', () => {
-    const enCurso = appendToolUse([], { toolUseId: 'z', toolName: 'Artifact', input: INPUT }, 'bz');
-
-    expect(artifactCardsOf([...publish({}, URL_A, 't1'), ...enCurso])).toHaveLength(1);
   });
 });

@@ -1,8 +1,7 @@
-// Lector por rama activa (regla A8+). Tras un rewind el .jsonl de Claude conserva la rama descartada;
-// la rama activa es la cadena parentUuid desde la hoja, mas lo que cuelga de ella sin ser un mensaje
-// (adjuntos, system), los assistant hermanos del mismo message.id y los tool_result puros de sus
-// tool_use (llamadas en paralelo). Modulo PURO: sin fs, sin log, sin Date. El corte pendiente (rewind
-// aun sin hoja nueva) lo guarda el indice v2 (F4.4) y llega aqui como `pendingCutUuid`.
+// Lector por rama activa. Tras un rewind el .jsonl de Claude conserva la rama descartada; la rama activa es la cadena
+// parentUuid desde la hoja, mas lo que cuelga de ella sin ser un mensaje (adjuntos, system), los assistant hermanos del
+// mismo message.id y los tool_result puros de sus tool_use (llamadas en paralelo). Modulo puro: sin fs, log ni Date. El
+// corte pendiente (rewind aun sin hoja nueva) lo guarda `RewindStateStore` y llega aqui como `pendingCutUuid`.
 import type { TranscriptEntry } from '@shared/transcripts';
 
 export interface ActiveBranchState {

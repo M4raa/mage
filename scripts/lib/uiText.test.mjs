@@ -93,7 +93,7 @@ describe('uiText', () => {
     expect(uiPluralIn('en', 'chat.thinking.steps', { count: 4 })).toBe('4 steps');
   });
   it('uiPluralIn_almohadilla_numero', () => {
-    expect(uiPluralIn('es', 'chat.agents.summaryFinished', { count: 1 })).toBe('1 terminado');
+    expect(uiPluralIn('es', 'accountsUsage.tab.count', { count: 1 })).toBe('1 cuenta');
   });
   it('uiPluralIn_sinVariables_lanza', () => {
     expect(() => uiPluralIn('es', 'chat.thinking.steps')).toThrow('uiPlural(chat.thinking.steps)');

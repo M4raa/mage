@@ -19,7 +19,7 @@ import type { IpcRegister } from '../coordination/sessionIpc';
 import type { GhService } from './ghService';
 import type { PrCatalogStore } from './prCatalogStore';
 
-// Canales del panel de PR (F5.5). El renderer es la frontera: cada campo se valida antes de usarlo y el error
+// Canales del panel de PR. El renderer es la frontera: cada campo se valida antes de usarlo y el error
 // lleva el valor recibido. Las claves se normalizan con `parsePrKey`; las carpetas y cuentas las valida
 // `assertFolder`, que inyecta main (las mismas reglas que los canales de git y gh).
 

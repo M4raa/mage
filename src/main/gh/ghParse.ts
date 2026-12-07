@@ -201,7 +201,7 @@ export function parseRunList(stdout: string): readonly GhRun[] {
   return runs;
 }
 
-// --- Panel de PR (F5.5): listado, detalle, opciones de fusion y head ---
+// --- Panel de PR: listado, detalle, opciones de fusion y head ---
 
 const LOGIN = z.object({ login: text }).passthrough().nullable().catch(null);
 

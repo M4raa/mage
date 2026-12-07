@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Comando `mage` de Mage (F7): `chat`, `stop`, `account add` y la ayuda. Este fichero solo cablea E/S real
+// Comando `mage` de Mage: `chat`, `stop`, `account add` y la ayuda. Este fichero solo cablea E/S real
 // (readline, señales, sockets, el arranque de Mage sin ventanas); la lógica vive en los módulos puros de esta
 // carpeta. Sin dependencias: solo `node:*` (lo ejecuta el Electron de la app en modo Node).
 import { spawn } from 'node:child_process';
@@ -216,7 +216,7 @@ async function runAccountAddCommand(args, ctx) {
   process.exit(code);
 }
 
-// `mage mcp` (D-M5): relevo stdio <-> host. stdout solo lleva mensajes MCP y nunca arranca Mage.
+// `mage mcp`: relevo stdio <-> host. stdout solo lleva mensajes MCP y nunca arranca Mage.
 function runMcpCommand(args, ctx) {
   const userDataDir = args.userDataDir ?? defaultUserDataDir({ platform: process.platform, env: process.env, homedir: os.homedir() });
   return runMcpRelay({

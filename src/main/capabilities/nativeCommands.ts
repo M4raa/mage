@@ -101,7 +101,7 @@ export function nativeListCommand(engine: CapabilityEngine, type: NativeInstall[
   return { engine, args: ['mcp', 'list'] };
 }
 
-// D-4 de la 094: `claude plugin install|uninstall|enable|disable <nombre>@<marketplace> --scope user` (medido de punta a punta con
+// `claude plugin install|uninstall|enable|disable <nombre>@<marketplace> --scope user` (medido de punta a punta con
 // 2.1.319: `spike/plugin-cli-spike.mjs`). Sin `-y`: un plugin que se instala ejecutando un comando declarado por su
 // marketplace FALLA y el error se enseña (Mage no acepta comandos ajenos en nombre del usuario).
 const PLUGIN_VERBS = { install: 'install', uninstall: 'uninstall', enable: 'enable', disable: 'disable' } as const satisfies Record<PluginAction, string>;

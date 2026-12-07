@@ -1,4 +1,4 @@
-// Consumo por días y cuentas para «Cuentas y consumo» (P-038 V11). Cruza IPC: solo agregados, ningún texto.
+// Consumo por días y cuentas para «Cuentas y consumo». Cruza IPC: solo agregados, ningún texto.
 
 // Día LOCAL del usuario, `YYYY-MM-DD`.
 export type DayKey = string;
@@ -22,7 +22,7 @@ export interface DailyWindows {
   readonly sevenDayMax: number | null;
 }
 
-// --- Detalle por día (P-039) -----------------------------------------------------------------------------------------
+// --- Detalle por día -------------------------------------------------------------------------------------------------
 
 // Tokens de UN modelo (clave de precio de `modelPricing`: modelo, tramo y modo rápido) en un día.
 export interface ModelUsage {
@@ -130,6 +130,7 @@ export interface UsageHistory {
   readonly accounts: readonly AccountUsageHistory[];
   // Conversaciones que el índice de Mage no sabe con qué cuenta se usaron (p. ej. las del CLI en la terminal).
   readonly unattributed: readonly DailyTokens[];
+  readonly unattributedDetail: readonly DailyDetail[]; // mismo orden y mismos días que `unattributed`
 }
 
 export const EMPTY_DAY: DayTokens = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, turns: 0 };

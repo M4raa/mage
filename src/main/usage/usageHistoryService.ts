@@ -1,28 +1,27 @@
 import type { DayDetail, DayKey, UsageHistory } from '@shared/usageHistory';
+import type { OwnerKeyer } from '../accounts/accountOwnerKey';
 import { parseCodexLines, type CodexParseState } from './codexUsage';
 import { parseAgySteps } from './agyHistoryUsage';
 import type { AgyStep } from '../conversations/agyHistory';
-import { aggregateHistory, INITIAL_PARSE_STATE, localDayKey, localTimeOf, mergeDayMaps, parseUsageLines, pruneWindowPeaks, recordWindowPeak, type FileUsage, type ParseState, type WindowPeaks } from './usageHistory';
+import { aggregateHistory, INITIAL_PARSE_STATE, localDayKey, localTimeOf, mergeDayMaps, parseUsageLines, recordWindowPeak, type FileUsage, type ParseState, type WindowPeaks } from './usageHistory';
 
-// Servicio de «Cuentas y consumo» (P-038 V11): consumo por días leyendo las transcripciones de Claude y foto diaria de
-// las ventanas de la suscripción. MEDIDO en la máquina del usuario: 615 transcripciones y 850 MB solo del último mes,
-// así que nada de releer: las transcripciones solo CRECEN por el final, y por fichero se guarda hasta qué byte se leyó
-// y lo que sumaba. Al abrir la pantalla solo se lee lo nuevo. La primera pasada es la única cara.
+// Servicio de «Cuentas y consumo»: consumo por días leyendo las transcripciones de Claude, los registros de Codex y
+// las conversaciones de agy, y foto diaria de las ventanas de la suscripción. Medido en una máquina real: 615
+// transcripciones y 850 MB solo del último mes, así que nada de releer: las transcripciones solo crecen por el final, y
+// por fichero se guarda hasta qué byte se leyó y lo que sumaba. Al abrir la pantalla solo se lee lo nuevo; la primera
+// pasada es la única cara. Se guarda todo lo que hay en disco (el periodo «Todo»): la caché solo tiene los días con
+// actividad, y el periodo de 7 o 30 días lo recorta el renderer.
 
-export const HISTORY_DAYS = 30;
-// Lo que se guarda en la caché: un poco más que lo que se enseña, para no releer al cambiar de día.
-const KEEP_DAYS = 40;
 // Trozo de lectura: acota la memoria con transcripciones de cientos de MB.
 const CHUNK_BYTES = 8 * 1024 * 1024;
-const MS_PER_DAY = 86_400_000;
 const NEWLINE = 0x0a;
 
-// Formato de los registros de una raíz: las transcripciones de Claude o los registros de Codex (P-039 F2).
+// Formato de los registros de una raíz: las transcripciones de Claude, los registros de Codex o las conversaciones de agy.
 export type TranscriptFormat = 'claude' | 'codex' | 'agy';
 
 export interface TranscriptRoot {
   readonly dir: string; // un `projects/` de Claude o un `sessions/` de Codex
-  readonly ownerAccountId?: string; // perfil privado o cuenta de Codex: sus registros son de esa cuenta
+  readonly ownerAccountId?: string; // cuenta de Codex o de agy: sus registros son de esa cuenta
   readonly format?: TranscriptFormat; // sin él, Claude
 }
 
@@ -42,12 +41,15 @@ export interface CachedFile {
   readonly days: Readonly<Record<DayKey, DayDetail>>;
 }
 
-// Versión 2 (P-039): el día guarda el detalle por modelo, topes, horas y herramientas. Una caché v1 no casa con el
-// esquema y se reconstruye releyendo las transcripciones (una vez).
-export const USAGE_HISTORY_CACHE_VERSION = 2;
+// Versión 4: las claves de dueño llevan la sal local (la 3 las guardaba como SHA-256 sin sal). Una caché anterior se
+// reconstruye releyendo las transcripciones una vez; de las anteriores se conserva la foto de ventanas, que no se puede
+// releer.
+export const USAGE_HISTORY_CACHE_VERSION = 4;
 
 export interface UsageHistoryCache {
   readonly version: typeof USAGE_HISTORY_CACHE_VERSION;
+  // Identificador de la clave local con la que se hicieron las claves de dueño de `files`; con otra, se releen.
+  readonly ownerKeyId?: string;
   readonly files: Readonly<Record<string, CachedFile>>;
   readonly windows: Readonly<Record<string, Readonly<Record<DayKey, WindowPeaks>>>>;
 }
@@ -57,7 +59,7 @@ export const EMPTY_CACHE: UsageHistoryCache = { version: USAGE_HISTORY_CACHE_VER
 export interface UsageHistoryDeps {
   readonly roots: () => readonly TranscriptRoot[];
   readonly listTranscripts: (root: string, format: TranscriptFormat) => Promise<readonly TranscriptFile[]>;
-  // Pasos de una conversación de agy (SQLite en solo lectura, P-039 F3).
+  // Pasos de una conversación de agy (SQLite en solo lectura).
   readonly readAgySteps: (path: string) => readonly AgyStep[];
   // Bytes [start, end) del fichero.
   readonly readRange: (path: string, start: number, end: number) => Promise<Buffer>;
@@ -65,6 +67,11 @@ export interface UsageHistoryDeps {
   readonly saveCache: (cache: UsageHistoryCache) => void;
   readonly accountIds: () => readonly string[];
   readonly accountOf: (sessionId: string) => string | undefined;
+  // Cuenta de Mage por la clave que anota el CLI en la transcripción (accountOwnerKey); se pide una vez por pasada.
+  readonly accountsByOwnerKey: () => ReadonlyMap<string, string>;
+  // Resume el uuid de cuenta de una línea `session-owner` con la clave local, y el identificador de esa clave.
+  readonly ownerKeyOf: OwnerKeyer;
+  readonly ownerKeyId: () => string;
   readonly now: () => number;
   readonly offsetMinutes: () => number;
   readonly log: (level: 'info' | 'warn', message: string, data?: unknown) => void;
@@ -89,22 +96,19 @@ export class UsageHistoryService {
     if (accountId.trim().length === 0) throw new Error(`accountId vacio al guardar las ventanas: ${JSON.stringify(accountId)}`);
     const cache = this.current();
     const day = this.dayOf(this.deps.now());
-    const peaks = pruneWindowPeaks(recordWindowPeak(cache.windows[accountId], day, reading), this.fromDay(KEEP_DAYS));
+    const peaks = recordWindowPeak(cache.windows[accountId], day, reading);
     this.save({ ...cache, windows: { ...cache.windows, [accountId]: peaks } });
   }
 
   private async build(): Promise<UsageHistory> {
-    const keepFrom = this.fromDay(KEEP_DAYS);
-    const minMtime = this.deps.now() - KEEP_DAYS * MS_PER_DAY;
     const previous = this.current().files;
     const files: Record<string, CachedFile> = {};
     let invalid = 0;
     for (const root of this.deps.roots()) {
       for (const file of await this.deps.listTranscripts(root.dir, root.format ?? 'claude')) {
-        if (file.mtimeMs < minMtime) continue; // nada de ese fichero entra en la ventana
         const updated = await this.updateFile(file, root, previous[file.path]);
         invalid += updated.invalid;
-        files[file.path] = { ...updated.entry, days: pruneDays(updated.entry.days, keepFrom) };
+        files[file.path] = updated.entry;
       }
     }
     if (invalid > 0) this.deps.log('warn', 'Líneas de transcripción ilegibles al calcular el consumo', { lineas: invalid });
@@ -136,7 +140,7 @@ export class UsageHistoryService {
       if (lastNewline < 0) break; // una línea a medio escribir (o más larga que el trozo): se lee la próxima vez
       const lines = bytes.subarray(0, lastNewline).toString('utf8').split('\n');
       const timeOf = (ms: number) => localTimeOf(ms, this.deps.offsetMinutes());
-      const parsed = root.format === 'codex' ? parseCodexLines(lines, entry.state, timeOf) : parseUsageLines(lines, entry.state, timeOf);
+      const parsed = root.format === 'codex' ? parseCodexLines(lines, entry.state, timeOf) : parseUsageLines(lines, entry.state, timeOf, this.deps.ownerKeyOf);
       invalid += parsed.invalidLines;
       entry = { ...entry, offset: entry.offset + lastNewline + 1, state: parsed.state, days: mergeDayMaps(entry.days, parsed.days) };
     }
@@ -148,20 +152,28 @@ export class UsageHistoryService {
       sessionId: file.sessionId,
       days: file.days,
       ...(file.ownerAccountId === undefined ? {} : { ownerAccountId: file.ownerAccountId }),
+      ...(file.state.ownerKey === undefined ? {} : { ownerKey: file.state.ownerKey }),
       ...(file.state.cwd === undefined ? {} : { cwd: file.state.cwd }),
     }));
+    const byOwnerKey = this.deps.accountsByOwnerKey();
     return aggregateHistory({
       files: list,
       accountIds: this.deps.accountIds(),
       accountOf: this.deps.accountOf,
+      accountOfOwner: (ownerKey) => byOwnerKey.get(ownerKey),
       windows: this.current().windows,
-      fromDay: this.fromDay(HISTORY_DAYS),
+      fromDay: firstActiveDay(list) ?? this.dayOf(this.deps.now()),
       generatedAt: this.deps.now(),
     });
   }
 
+  // Una caché hecha con otra clave local (o con ninguna) tiene claves de dueño que ya no casan: se relee todo, con la
+  // foto de ventanas, que no se puede releer.
   private current(): UsageHistoryCache {
-    this.cache ??= this.deps.loadCache();
+    if (this.cache !== null) return this.cache;
+    const loaded = this.deps.loadCache();
+    const keyId = this.deps.ownerKeyId();
+    this.cache = loaded.ownerKeyId === keyId ? loaded : { ...EMPTY_CACHE, ownerKeyId: keyId, windows: loaded.windows };
     return this.cache;
   }
 
@@ -173,13 +185,13 @@ export class UsageHistoryService {
   private dayOf(ms: number): DayKey {
     return localDayKey(ms, this.deps.offsetMinutes());
   }
-
-  // Primer día incluido de una ventana de `days` días que acaba hoy.
-  private fromDay(days: number): DayKey {
-    return this.dayOf(this.deps.now() - (days - 1) * MS_PER_DAY);
-  }
 }
 
-function pruneDays(days: Readonly<Record<DayKey, DayDetail>>, fromDay: DayKey): Record<DayKey, DayDetail> {
-  return Object.fromEntries(Object.entries(days).filter(([day]) => day >= fromDay));
+// El día más antiguo con consumo de cualquier fichero (`YYYY-MM-DD` ordena como texto), o undefined sin ninguno.
+function firstActiveDay(files: readonly FileUsage[]): DayKey | undefined {
+  let first: DayKey | undefined;
+  for (const file of files) {
+    for (const day of Object.keys(file.days)) if (first === undefined || day < first) first = day;
+  }
+  return first;
 }

@@ -3,6 +3,7 @@ import { renderLocalized } from '@shared/i18n/localizedText';
 import type { Translate } from '@shared/i18n/translator';
 import type { LibraryKind } from '@shared/ipc';
 import type { McpInventoryRow } from '@shared/mcp';
+import type { ProviderFilter } from '@shared/settings';
 import { useT } from '../../../i18n/uiLanguage';
 import { describeError } from '../../describeError';
 import { useMcpStore } from '../../mcpStore';
@@ -11,18 +12,18 @@ import type { Account } from '../../types';
 import { useWorkbenchStore } from '../../workbenchStore';
 import { useClaudeAccountChoice } from './useClaudeAccountChoice';
 import { CatalogList } from './CatalogList';
-import { McpAgySyncPanel } from './McpAgySync';
+import { McpAgyCleanupNotice } from './McpAgyCleanup';
 import { useAliasOf } from './McpAuthActions';
 import { McpImportDialog } from './McpImportDialog';
 import { McpNotices } from './McpNotices';
 import { McpCommonForm, McpForeignDetail } from './McpServerForm';
+import { showsProvider } from './providerFilterModel';
 import { runMutation, saveServerForm, serverFormDraft, validateServerForm, type MutationDeps, type ServerFormDraft } from './mcpServerFormModel';
 import { RecordList, type RecordListSpec, type RecordDot, type RecordRowView } from './RecordList';
 import { isMcpProblem } from './settingsSections';
 import { BUTTON_CLASS, Note } from './SettingsKit';
 
-// La pestaña Servidores de «MCP y conectores»: todo lo que carga una conversación, en una lista de registros. Los comunes
-// de Mage se editan y se quitan (escriben un fichero compartido: sin Deshacer); lo de otro origen se ve con su candado.
+// Los comunes de Mage se editan y se quitan (escriben un fichero compartido: sin Deshacer); lo de otro origen se ve con su candado.
 
 const CATALOG_KINDS: readonly LibraryKind[] = ['mcp'];
 const DOT_BY_TONE = { ok: 'ok', attention: 'warn', error: 'err', idle: 'none' } as const satisfies Record<McpTone, RecordDot>;
@@ -40,7 +41,6 @@ interface ServerListDeps {
   readonly t: Translate;
   readonly rows: readonly McpTableRow[];
   readonly state: RecordListSpec<McpTableRow, ServerFormDraft>['state'];
-  // Las cuentas que ofrece «Dónde se carga»: las de Claude y las de Codex, cada una bajo su familia.
   readonly scopeAccounts: readonly Account[];
   readonly aliasOf: (accountDir: string) => string;
   readonly head: React.ReactNode;
@@ -105,7 +105,7 @@ export function mcpServerListSpec(deps: ServerListDeps): RecordListSpec<McpTable
   };
 }
 
-// «Copiar a comunes» (lo verán todas las cuentas; el original no se toca) y «Ver ubicación», en el pie del detalle.
+// «Copiar a comunes» lo verán todas las cuentas; el original no se toca.
 function McpForeignActions({ row }: { readonly row: McpInventoryRow }): React.JSX.Element | null {
   const applyImport = useMcpStore((s) => s.applyImport);
   const commonVersion = useMcpStore((s) => s.inventory?.commonVersion ?? null);
@@ -128,7 +128,7 @@ function McpForeignActions({ row }: { readonly row: McpInventoryRow }): React.JS
         {t('mcp.row.reveal')}
       </button>
       {message !== null && (
-        <span role="alert" className="text-[11px] text-mg-danger">
+        <span role="alert" className="text-ui-md text-mg-danger">
           {message}
         </span>
       )}
@@ -141,7 +141,6 @@ interface HeadProps {
   readonly onCatalog: () => void;
 }
 
-// La cabecera de la lista: comprobar el estado, importar y traer del catálogo (el alta de un común es el «+» de la lista).
 function McpServersHead({ onImport, onCatalog }: HeadProps): React.JSX.Element {
   const probing = useMcpStore((s) => s.probing);
   const probeStatus = useMcpStore((s) => s.probeStatus);
@@ -179,7 +178,7 @@ function useServerActions(): { readonly mutation: MutationDeps; readonly toggle:
   return { mutation, toggle, error };
 }
 
-export function McpServersTab({ rows }: { readonly rows: readonly McpTableRow[] }): React.JSX.Element {
+export function McpServersTab({ rows, filter }: { readonly rows: readonly McpTableRow[]; readonly filter: ProviderFilter }): React.JSX.Element {
   const t = useT();
   const inventoryLoaded = useMcpStore((s) => s.inventory !== null);
   const loadError = useMcpStore((s) => s.loadError);
@@ -206,7 +205,7 @@ export function McpServersTab({ rows }: { readonly rows: readonly McpTableRow[] 
       <McpNotices onImport={() => setImporting(true)} />
       {error !== null && <Note kind="err">{error}</Note>}
       <RecordList spec={spec} />
-      <McpAgySyncPanel />
+      {showsProvider(filter, 'agy') && <McpAgyCleanupNotice />}
       {importing && <McpImportDialog onClose={() => setImporting(false)} />}
     </div>
   );

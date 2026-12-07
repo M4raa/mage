@@ -3,21 +3,17 @@ import type { LogLevel } from '@shared/debug';
 import { localized, UserFacingError } from '@shared/i18n/localizedText';
 import { describeErrorForAuthLog } from '../debug/authLog';
 
-// Login de cuenta POR EL CLI (Fase 9.2). Mage spawnea `claude auth login`, le saca la URL de su
-// stdout, la abre en ventana privada, relaya el *code* que pegue el usuario por stdin y verifica con
-// `auth status --json`. **Mage nunca ve el token.**
+// Login de cuenta por el CLI: Mage lanza `claude auth login`, le saca la URL de su stdout, la abre en ventana privada,
+// relaya el *code* que pegue el usuario por stdin y verifica con `auth status --json`. Mage nunca ve el token, y el
+// *code* tampoco es una credencial: el `code_verifier` del PKCE vive en el proceso del CLI, asi que Mage no podria
+// canjearlo aunque quisiera.
 //
-// Y el *code* que relaya TAMPOCO es una credencial: el `code_verifier` del PKCE vive en el proceso del
-// CLI (medido: la URL lleva `code_challenge_method=S256`), asi que Mage no podria canjearlo aunque
-// quisiera. Es una propiedad de la arquitectura, no una declaracion de intenciones.
-//
-// Todo lo de aqui esta MEDIDO contra el CLI 2.1.270 el 2026-09-14 (`spike/cli-login-spike.mjs`):
-//   - `auth login` sin TTY imprime la URL y espera el *code* en stdin; tras canjearlo, SALE (los
-//     fallos los midio S2 de P-026: ver INVALID_CODE_PATTERN).
-//   - La URL viaja envuelta en un hyperlink OSC-8, asi que aparece DOS VECES seguidas.
+// Medido contra el CLI 2.1.270 (`spike/cli-login-spike.mjs`):
+//   - `auth login` sin TTY imprime la URL y espera el *code* en stdin; tras canjearlo, sale.
+//   - La URL viaja envuelta en un hyperlink OSC-8, asi que aparece dos veces seguidas.
 //   - `auth status --json` responde contra cualquier config dir, sin TTY, y trae email/orgName.
 
-// El proceso del CLI reducido a lo que necesita el servicio -> testable sin streams ni FS.
+// El proceso del CLI reducido a lo que necesita el servicio.
 export interface CliLoginProcess {
   onOutput(listener: (chunk: string) => void): void;
   onExit(listener: (code: number | null) => void): void;
@@ -44,14 +40,14 @@ export interface CliLoginDeps {
 }
 
 const DEFAULT_URL_TIMEOUT_MS = 30_000;
-// Medido (S2 de P-026, CLI 2.1.283): un code que rechaza el servidor hace salir al CLI en ~0,3 s. El
-// plazo cubre una red lenta sin dejar el dialogo colgado para siempre.
+// Medido (CLI 2.1.283): un code que rechaza el servidor hace salir al CLI en ~0,3 s. El plazo cubre una red lenta sin
+// dejar el dialogo colgado para siempre.
 const DEFAULT_EXCHANGE_TIMEOUT_MS = 60_000;
 // Cola de salida que se guarda tras el code: solo se busca en ella una frase conocida.
 const MAX_TAIL_CHARS = 4_096;
 
-// Frases del CLI que Mage reconoce tras el code (LISTA BLANCA, medida en S2 de P-026). La salida cruda
-// no se loguea nunca: solo se traduce una de estas a un `reason` seguro.
+// Frases del CLI que Mage reconoce tras el code (lista blanca medida). La salida cruda no se loguea nunca: solo se
+// traduce una de estas a un `reason` seguro.
 //   - «Invalid code. Please make sure the full code was copied.»: validacion LOCAL de formato (el code
 //     bueno es `<code>#<state>`). El CLI NO sale: vuelve a esperar otro code.
 //   - «Login failed: Request failed with status code 400»: el servidor rechazo el canje; sale con 1.
@@ -133,9 +129,8 @@ export class CliLoginService {
   }
 
   // Relaya el *code* pegado por el usuario y espera a que el CLI termine el canje ANTES de verificar.
-  // El fallo de la alpha (punto 1 de P-025): se verificaba en el acto y se mataba el CLI en mitad del
-  // intercambio, con lo que `auth status` corria antes de que hubiera credenciales y el code, de un solo
-  // uso, quedaba gastado. Nunca se mata el CLI antes de su `exit` salvo que venza el plazo.
+  // Verificar en el acto y matar el CLI en mitad del canje haria correr `auth status` antes de que hubiera credenciales
+  // y gastaria el code, de un solo uso: el CLI nunca se mata antes de su `exit` salvo que venza el plazo.
   async submitCode(code: string): Promise<EmbeddedLoginResult> {
     const configDir = this.pending?.configDir ?? null;
     const result = await this.relayCode(code);
@@ -199,8 +194,7 @@ export class CliLoginService {
     pending.process.kill();
   }
 
-  // Verifica preguntandole al CLI, no mirando ficheros: es el unico que sabe si la sesion vale, y asi
-  // Mage no tiene que interpretar el formato de `.credentials.json` para nada.
+  // Verifica preguntandole al CLI, no mirando ficheros: es el unico que sabe si la sesion vale.
   private async verify(configDir: string): Promise<EmbeddedLoginResult> {
     const raw = await this.deps.readAuthStatus(configDir).catch(() => '');
     const status = parseAuthStatus(raw);
@@ -210,14 +204,12 @@ export class CliLoginService {
   }
 }
 
-// --- Funciones puras (frontera: parsear lo que escupe el CLI) ----------------------------------
+// --- Funciones puras (frontera: parsear lo que escupe el CLI) ---
 
-// URL de authorize dentro de la salida del CLI.
-//
-// MEDIDO: el CLI la envuelve en un hyperlink OSC-8 (`ESC ] 8 ; ; <url> BEL <texto> ESC ] 8 ; ; BEL`),
-// asi que la URL sale DOS VECES seguidas. Un `indexOf('https://')` ingenuo se lleva las dos
-// concatenadas y produce una URL invalida — por eso se limpian los escapes ANTES de buscar.
-// Devuelve null (no lanza) si aun no ha salido: se llama en cada trozo de stdout.
+// URL de authorize dentro de la salida del CLI. El CLI la envuelve en un hyperlink OSC-8
+// (`ESC ] 8 ; ; <url> BEL <texto> ESC ] 8 ; ; BEL`) y la URL sale dos veces seguidas: un `indexOf('https://')`
+// ingenuo se llevaria las dos concatenadas, por eso se limpian los escapes antes de buscar. Devuelve null (no lanza)
+// si aun no ha salido: se llama en cada trozo de stdout.
 export function parseAuthorizeUrl(output: string): string | null {
   const plain = output
     // eslint-disable-next-line no-control-regex -- son justo los bytes que hay que quitar
@@ -234,14 +226,14 @@ export function parseAuthorizeUrl(output: string): string | null {
   }
 }
 
-// Estado de sesion segun el CLI. SEGURO: solo se sacan los campos que ya viajan en AccountInfo.
+// Estado de sesion segun el CLI: solo los campos que ya viajan en AccountInfo.
 export interface AuthStatus {
   readonly loggedIn: boolean;
   readonly email: string | null;
   readonly org: string | null;
 }
 
-// Salida de `auth status --json`. MEDIDA el 2026-09-14 (CLI 2.1.270):
+// Salida de `auth status --json` (medida en el CLI 2.1.270):
 //   con sesion: {loggedIn:true, authMethod:"claude.ai", email, orgId, orgName, subscriptionType, ...}
 //   sin sesion: {loggedIn:false, authMethod:"none", ...} — sin email ni orgName.
 // Se busca el primer `{` porque el CLI puede escupir avisos antes del JSON. Devuelve null si no hay
@@ -265,7 +257,7 @@ export function parseAuthStatus(raw: string): AuthStatus | null {
   };
 }
 
-// --- Interno ------------------------------------------------------------------------------------
+// --- Interno ---
 
 // Espera al primero de: la salida del CLI, la frase de code invalido (el CLI sigue vivo) o el plazo.
 // La salida gana si llegan a la vez: un CLI que ya salio no va a leer otro code.

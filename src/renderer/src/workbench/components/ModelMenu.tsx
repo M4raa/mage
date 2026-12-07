@@ -9,8 +9,9 @@ import type { ModelOption } from '../models';
 import { effortStepLabel, type SliderStep } from '../stepSliderModel';
 import { useT } from '../../i18n/uiLanguage';
 import { Icon } from './Icon';
+import { MENU_ITEM_CLASS, MENU_PANEL_CLASS } from './menuSkin';
 
-// Selector de modelo con el esfuerzo DENTRO (B1, como en Claude Desktop): un chip «Opus 5.5 Alto» que abre
+// Selector de modelo con el esfuerzo dentro: un chip «Opus 5.5 Alto» que abre
 // los modelos más nuevos de cada familia, y debajo, dos submenús: «Esfuerzo» y «Más modelos».
 
 export interface ModelMenuEffort {
@@ -29,8 +30,6 @@ export interface ModelMenuProps {
   readonly onModel: (id: string) => void;
   // null = el proveedor o el modelo no tienen esfuerzo (sin fila «Esfuerzo»).
   readonly effort: ModelMenuEffort | null;
-  // false = el proveedor no cambia de modelo en caliente (runtime propio): el chip se pinta, sin menú.
-  readonly interactive: boolean;
   readonly tip?: string;
   readonly ariaLabel: string;
 }
@@ -41,9 +40,9 @@ const MENU_WIDTH_PX = 260;
 const MENU_GAP_PX = 6;
 const SUBMENU_GAP_PX = 2;
 const VIEWPORT_MARGIN_PX = 8;
-const TRIGGER_CLASS = 'shrink-0 self-center rounded-full border border-mg-border-ctrl bg-transparent px-[8px] py-[2px] text-[10.5px] text-mg-text outline-none transition-colors duration-90 ease-out';
-const PANEL_CLASS = 'max-h-[70vh] overflow-y-auto rounded-[8px] border border-mg-border-pop bg-mg-panel py-[4px] mg-shadow-pop';
-const ROW_CLASS = 'flex w-full items-center gap-[9px] px-[11px] py-[6px] text-left text-[11.5px] text-mg-body2 hover:bg-mg-hover';
+const TRIGGER_CLASS = 'inline-flex h-[24px] shrink-0 items-center gap-[5px] self-center rounded-mg-ctl bg-transparent px-[7px] text-ui-md text-mg-body2 outline-none transition-colors duration-90 ease-out';
+const PANEL_CLASS = `max-h-[70vh] overflow-y-auto ${MENU_PANEL_CLASS}`;
+const ROW_CLASS = MENU_ITEM_CLASS;
 const ROW_SELECTOR = '[role^="menuitem"]';
 
 interface SubPlacement {
@@ -51,7 +50,7 @@ interface SubPlacement {
   readonly top: number;
 }
 
-export function ModelMenu({ models, value, onModel, effort, interactive, tip, ariaLabel }: ModelMenuProps): React.JSX.Element {
+export function ModelMenu({ models, value, onModel, effort, tip, ariaLabel }: ModelMenuProps): React.JSX.Element {
   const t = useT();
   const label = menuLabelOf(models, value);
   const chipText = (
@@ -61,13 +60,10 @@ export function ModelMenu({ models, value, onModel, effort, interactive, tip, ar
       {effort?.ultracode?.value === true && <span className="text-mg-muted"> · {t('prompt.ultracode.label')}</span>}
     </>
   );
-  if (!interactive) {
-    return <span data-model-menu="true" data-tip={tip} className={`${TRIGGER_CLASS} cursor-default`}>{chipText}</span>;
-  }
   return <ModelMenuPopover models={models} value={value} onModel={onModel} effort={effort} ariaLabel={ariaLabel} tip={tip} chipText={chipText} />;
 }
 
-function ModelMenuPopover({ models, value, onModel, effort, ariaLabel, tip, chipText }: Omit<ModelMenuProps, 'interactive'> & { readonly chipText: React.ReactNode }): React.JSX.Element {
+function ModelMenuPopover({ models, value, onModel, effort, ariaLabel, tip, chipText }: ModelMenuProps & { readonly chipText: React.ReactNode }): React.JSX.Element {
   const t = useT();
   const [open, setOpen] = useState(false);
   const [sub, setSub] = useState<SubMenuName | null>(null);
@@ -182,7 +178,7 @@ function ModelMenuPopover({ models, value, onModel, effort, ariaLabel, tip, chip
         aria-label={ariaLabel}
         data-tip={tip}
         onClick={() => (open ? closeAll() : setOpen(true))}
-        className={`${TRIGGER_CLASS} cursor-pointer hover:bg-mg-hover`}
+        className={`${TRIGGER_CLASS} cursor-pointer hover:bg-mg-sel hover:text-mg-text`}
       >
         {chipText}
       </button>
@@ -214,7 +210,7 @@ function ModelMenuPopover({ models, value, onModel, effort, ariaLabel, tip, chip
               <motion.div variants={menuVariantsFor('up')} initial="initial" animate="animate" exit="exit" ref={subRef} role="menu" aria-label={t(sub === 'effort' ? 'prompt.modelMenu.effort' : 'prompt.modelMenu.more')} data-model-submenu={sub} onKeyDown={(e) => onKeyDown(e, true)} style={submenuStyle} className={PANEL_CLASS}>
                 {sub === 'effort' && effort !== null && (
                   <>
-                    <div className="p-[8px_11px] text-[11px] text-mg-muted">{effort.note}</div>
+                    <div className="p-[8px_11px] text-ui-md text-mg-muted">{effort.note}</div>
                     {effort.steps.map((step) => (
                       <RadioRow key={step.value} label={step.label} checked={step.value === effort.value} onPick={() => pickEffort(step.value)} />
                     ))}

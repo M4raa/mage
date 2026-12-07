@@ -1,6 +1,6 @@
-// Mage — Spike del 2026-11-10 (P-038, «refrescar login»).
+// Mage — Spike del 2026-11-10 («refrescar login»).
 // Pregunta: con el token de ACCESO caducado y el de RENOVACIÓN presente, ¿qué hace que el CLI lo renueve SIN gastar un
-// turno? Mage no renueva tokens por su cuenta (revisión legal): lo tiene que hacer el CLI.
+// turno? Mage no renueva tokens por su cuenta: lo tiene que hacer el CLI.
 //   --mode=initialize   arranca el CLI en stream-json, pide SOLO `initialize` y cierra (lo que hace el sondeo de modelos).
 //   --mode=auth-status  `claude auth status` (si existe en esta versión).
 // Mide `expiresAt` del .credentials.json antes y después. NUNCA imprime tokens: solo fechas y si cambió el fichero.

@@ -1,7 +1,7 @@
-// Inventario medido de los textos visibles de Mage, para el diseño de F3 (internacionalización). Recorre el AST de
+// Inventario medido de los textos visibles de Mage, para el diseño de la internacionalización. Recorre el AST de
 // TypeScript de src/ (sin tests) y clasifica cada texto por zona según dónde aparece: JSX, menús, diálogos,
 // notificaciones, errores, textos de main que viajan al renderer… Los logs y las instrucciones al modelo se cuentan
-// aparte porque NO se traducen (regla 6 de F3). Es un conteo heurístico: el informe declara el método y sus límites.
+// aparte porque NO se traducen. Es un conteo heurístico: el informe declara el método y sus límites.
 //
 // Uso: node spike/i18n-inventory.mjs <carpeta de salida>   → resumen.json, textos.tsv y por-fichero.tsv
 import { readFileSync, readdirSync, writeFileSync, mkdirSync } from 'node:fs';

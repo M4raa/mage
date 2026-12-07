@@ -15,8 +15,8 @@ export interface CodexLegacyUpdateDeps {
 
 const STDERR_TAIL_CHARS = 500;
 
-// U13: copia previa de los rollout del hilo en la carpeta de copias de Mage y `codex migrate-rollouts --apply --thread <id>`.
-// Lo que el comando hace con los ficheros está NO MEDIDO (punto de control de K10): por eso se copia antes y se comprueba después.
+// Copia previa de los rollout del hilo en la carpeta de copias de Mage y `codex migrate-rollouts --apply --thread <id>`.
+// Lo que el comando hace con los ficheros no está medido: por eso se copia antes y se comprueba después.
 export async function updateLegacyCodexThread(deps: CodexLegacyUpdateDeps, home: string, threadId: string): Promise<{ readonly backupDir: string }> {
   if (deps.history.historyModeOf(home, threadId) !== 'legacy') throw new UserFacingError(localized('errors.rewind.notLegacy'));
   const files = deps.history.threadFiles(home, threadId);

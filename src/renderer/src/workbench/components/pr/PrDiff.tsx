@@ -34,8 +34,8 @@ export function PrDiff({ tabId, prKey }: { readonly tabId: string; readonly prKe
       </button>
       {shown && diff !== undefined && (
         <>
-          {diff.truncated && <span className="text-[10.5px] text-mg-danger">{t('pr.diffTruncated')}</span>}
-          <pre data-pr-diff style={{ maxHeight: MAX_HEIGHT_PX }} className="overflow-auto rounded-[6px] border border-mg-border-subtle bg-mg-code py-[6px] font-mono text-[10.5px] leading-[1.55]">
+          {diff.truncated && <span className="text-ui-sm text-mg-danger">{t('pr.diffTruncated')}</span>}
+          <pre data-pr-diff style={{ maxHeight: MAX_HEIGHT_PX }} className="overflow-auto rounded-mg-ctl border border-mg-border-subtle bg-mg-code py-[6px] font-mono text-ui-sm leading-[1.55]">
             {diff.patch.split('\n').map((line, index) => (
               <div key={index} className={`px-[8px] whitespace-pre ${lineClass(line)}`}>
                 {line.length === 0 ? ' ' : line}

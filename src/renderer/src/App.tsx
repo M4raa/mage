@@ -12,9 +12,9 @@ import { BottomDock } from './workbench/components/BottomDock';
 import { StatusBar } from './workbench/components/StatusBar';
 import { NotificationToasts } from './workbench/components/NotificationToasts';
 import { TooltipLayer } from './workbench/components/TooltipLayer';
-// El de confianza NO va perezoso, al reves que los demas dialogos: es lo que se interpone entre abrir
-// una carpeta y ejecutar su codigo, y bloquea el arranque de la sesion. Cargarlo bajo demanda pondria
-// una descarga de chunk en el camino critico de una frontera de seguridad.
+// El de confianza NO va perezoso, al revés que los demás diálogos: es lo que se interpone entre abrir una carpeta y
+// ejecutar su código, y bloquea el arranque de la sesión. Cargarlo bajo demanda pondría una descarga de chunk en el
+// camino crítico de una frontera de seguridad.
 import { TrustFolderDialog } from './workbench/components/TrustFolderDialog';
 // El de cierre tampoco: main espera su respuesta para cerrar, y un chunk que no cargara dejaria la X
 // sin efecto hasta recargar.
@@ -33,9 +33,9 @@ const AccountSwitchDialog = lazy(() => import('./workbench/components/AccountSwi
 import { OnboardingWizard } from './workbench/components/OnboardingWizard';
 
 const SettingsView = lazy(() => import('./workbench/components/SettingsView').then((m) => ({ default: m.SettingsView })));
-const AccountsUsageView = lazy(() => import('./workbench/components/AccountsUsageView').then((m) => ({ default: m.AccountsUsageView })));
-const ArtifactsLibraryView = lazy(() => import('./workbench/components/ArtifactsLibraryView').then((m) => ({ default: m.ArtifactsLibraryView })));
-const ScheduledTasksView = lazy(() => import('./workbench/tasks/ScheduledTasksView').then((m) => ({ default: m.ScheduledTasksView })));
+const AccountsUsagePane = lazy(() => import('./workbench/components/AccountsUsageView').then((m) => ({ default: m.AccountsUsagePane })));
+const ArtifactsLibraryDialog = lazy(() => import('./workbench/components/ArtifactsLibraryView').then((m) => ({ default: m.ArtifactsLibraryDialog })));
+const ScheduledTasksDialog = lazy(() => import('./workbench/tasks/ScheduledTasksView').then((m) => ({ default: m.ScheduledTasksDialog })));
 // Novedades, tambien en diferido: arrastra el changelog entero y casi nunca se abre.
 // El de «actualización lista», en diferido: sale una vez por version.
 const UpdateReadyDialog = lazy(() => import('./workbench/components/UpdateReadyDialog').then((m) => ({ default: m.UpdateReadyDialog })));
@@ -45,6 +45,7 @@ import { useWorkbenchStore } from './workbench/workbenchStore';
 import { notify, reportActionError } from './workbench/notificationStore';
 import { showStartupWarnings } from './workbench/startupWarnings';
 import { startConversationLockSync } from './workbench/conversationLockSync';
+import { ACCOUNTS_USAGE_TAB_ID, isViewTab } from './workbench/viewTabs';
 import { RELEASE_NOTES_TAB_ID } from './workbench/releaseNotes';
 import { usePanelLayoutStore } from './workbench/panelLayoutStore';
 import { useDockDefaults } from './workbench/dockDefaults';
@@ -76,30 +77,54 @@ const HISTORY_POLL_MS = 30_000;
 // Nombre de la marca de arranque. Lo lee `scripts/verify-gui.mjs`; si cambia aqui, cambia alli.
 export const WORKBENCH_MOUNTED_MARK = 'mage:workbench-mounted';
 
-// Centro del workbench: uno o N paneles de conversacion (Ronda 3 item 13, generalizado a un arbol de
-// divisiones binarias en I11). La barra de pestañas es una sola y comun a todos (la pestaña activa de
-// la barra es la del panel ENFOCADO); lo que se divide es el area de chat+prompt, que es donde el
-// usuario queria ver varias conversaciones a la vez.
+// Centro del workbench: uno o N paneles de conversación (un árbol de divisiones binarias). Cada panel lleva su propia
+// barra de pestañas; la pestaña activa de la ventana es la del panel ENFOCADO.
 function SplitCenter(): React.JSX.Element {
   const splitLayout = useWorkbenchStore((s) => s.splitLayout);
   const activeTabId = useWorkbenchStore((s) => s.activeTabId);
   return <SplitLayoutView layout={splitLayout} path={[]} activeTabId={activeTabId} hasSplit={splitLayout.kind !== 'leaf'} />;
 }
 
-// Minimo de un panel EN EL EJE DE LA DIVISION, impuesto por el LAYOUT y no solo por el arrastre.
-// `clampRatioForSize` (splitLayout.ts) solo entra al mover el divisor; al encoger la VENTANA nadie
-// re-acotaba nada y los paneles llevaban `min-w-0`, que es literalmente "puedes encogerte a cero".
-//
-// El `min()` de CSS es lo que evita el otro extremo: exigir 320 px siempre haria que dos paneles
-// pidieran 640 px en una ventana de 500 y el contenedor desbordaria (scroll horizontal de TODA la app,
-// que es peor que lo que se venia a arreglar). Con `min(320px, 25%)` el minimo absoluto manda mientras
-// quepa —a partir de un contenedor de 1280 px— y por debajo cede al mismo suelo PROPORCIONAL que usa
-// `clampRatioForSize` (`MIN_PANE_FRACTION`), que nunca puede desbordar (dos paneles = 50%).
+// El panel de una vista del centro. Cada una va en diferido: arrastra su contenido (el changelog, las metricas) y
+// casi nunca esta abierta, asi que no viaja en el arranque.
+interface ViewPaneProps {
+  readonly focused: boolean;
+  readonly split: boolean;
+}
+
+const VIEW_PANES: Readonly<Record<string, React.ComponentType<ViewPaneProps>>> = {
+  [RELEASE_NOTES_TAB_ID]: ReleaseNotesPane,
+  [ACCOUNTS_USAGE_TAB_ID]: AccountsUsagePane,
+};
+
+// La ventana de la herramienta abierta (Tareas programadas o Artifacts); se monta solo mientras está abierta.
+function ToolDialogs(): React.JSX.Element | null {
+  const open = useWorkbenchStore((s) => s.toolDialog);
+  if (open === 'scheduledTasks') return <ScheduledTasksDialog />;
+  if (open === 'artifacts') return <ArtifactsLibraryDialog />;
+  return null;
+}
+
+function ViewPane({ tabId, focused, split }: ViewPaneProps & { readonly tabId: string }): React.JSX.Element {
+  const Pane = VIEW_PANES[tabId];
+  if (Pane === undefined) throw new Error(`Vista sin panel: ${JSON.stringify(tabId)}`);
+  return (
+    <Suspense fallback={null}>
+      <Pane focused={focused} split={split} />
+    </Suspense>
+  );
+}
+
+// Mínimo de un panel EN EL EJE DE LA DIVISIÓN, impuesto por el LAYOUT y no solo por el arrastre: `clampRatioForSize`
+// (splitLayout.ts) solo entra al mover el divisor, y al encoger la VENTANA nadie re-acotaría nada (`min-w-0` permite
+// encogerse a cero). Con `min(320px, 25%)` el mínimo absoluto manda mientras quepa y por debajo cede al mismo suelo
+// PROPORCIONAL que `clampRatioForSize` (`MIN_PANE_FRACTION`), que nunca desborda; un 320 fijo desbordaría el
+// contenedor (scroll horizontal de toda la app). Ver docs/arquitectura/interfaz.md#invariantes-y-trampas.
 const PANE_MIN_CSS = `min(${MIN_PANE_PX}px, ${MIN_PANE_FRACTION * 100}%)`;
 
-// Un nodo del arbol: una hoja es un `ChatPane`; una division renderiza sus dos lados con el reparto
-// (`ratio`) actual y un divisor arrastrable entre medias. `path` es el camino desde la raiz — lo que
-// `resizeSplitAt`/las acciones del store necesitan para tocar SOLO este nodo (I11).
+// Un nodo del árbol: una hoja es un `ChatPane`; una división renderiza sus dos lados con el reparto (`ratio`) actual
+// y un divisor arrastrable entre medias. `path` es el camino desde la raíz: lo que `resizeSplitAt` y las acciones del
+// store necesitan para tocar SOLO este nodo.
 function SplitLayoutView({
   layout,
   path,
@@ -119,27 +144,21 @@ function SplitLayoutView({
     // Cada hoja es un GRUPO: su propia barra de pestañas encima de su panel. Antes la barra era una
     // sola y comun, asi que al dividir los dos paneles obedecian a la misma lista — que es justo lo
     // que el usuario pidio arreglar ("cada espacio reacciona a su barra de pestañas").
-    // El redondeo y el recorte viven AQUI y no en el contenedor del centro (peticion del usuario,
-    // 2026-09-20): con el radio puesto solo fuera, al dividir salian dos rectangulos pegados dentro de
-    // una caja redondeada — solo las dos esquinas de los extremos se veian curvas. Cada espacio de
-    // trabajo (su barra de pestañas y su chat) es una ventana flotante con sus cuatro esquinas.
+    // El recorte vive AQUI y no en el contenedor del centro: cada espacio de trabajo (su barra de
+    // pestañas y su chat) es una hoja con su propia caja. En la Hoja continua las hojas se tocan, sin
+    // radio ni hueco (`--mg-radius-island` y `--mg-shell-gap`); al dividir, las separa la divisoria de
+    // 1 px de `SplitPaneResizeHandle`, asi que la hoja no lleva borde propio.
     return (
       <div
         // Ancla del harness: medir "la ventana de este panel" por el padre de su barra de pestañas
         // acababa midiendo el scroller de la barra (medido: radio 0 y una caja que no era la del panel).
         data-workspace="pane"
-        // El BORDE es lo que hace que se lea como ventana: el hueco de 3 px es del color del shell
-        // (`--color-mg-window`) y el panel tambien, asi que sin filete no habia nada que distinguir y el
-        // conjunto seguia pareciendo una superficie plana con una raya. Con el, cada espacio tiene
-        // contorno propio y el redondeo se ve.
-        className="mg-island flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden border border-mg-border bg-mg-window"
+        className="mg-island flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-mg-window"
       >
         <TabBar tabIds={layout.tabIds} paneActiveTabId={layout.activeTabId} path={path} />
-        {/* La pseudo-pestaña de novedades no es una conversacion: su panel no lleva chat ni prompt. */}
-        {layout.activeTabId === RELEASE_NOTES_TAB_ID ? (
-          <Suspense fallback={null}>
-            <ReleaseNotesPane focused={layout.activeTabId === activeTabId} split={hasSplit} />
-          </Suspense>
+        {/* Las vistas (novedades, cuentas y consumo) no son una conversacion: su panel no lleva chat ni prompt. */}
+        {isViewTab(layout.activeTabId) ? (
+          <ViewPane tabId={layout.activeTabId} focused={layout.activeTabId === activeTabId} split={hasSplit} />
         ) : (
           <ChatPane tabId={layout.activeTabId} focused={layout.activeTabId === activeTabId} split={hasSplit} path={path} />
         )}
@@ -157,9 +176,9 @@ function SplitLayoutView({
     <div
       ref={containerRef}
       style={splitRatioVars(layout.ratio)}
-      // `gap-[3px]`: el mismo hueco que separa las islas del shell. Sin el, las dos ventanas quedan
-      // pegadas por la divisoria de 1 px y sus esquinas interiores se tocan.
-      className={`flex min-h-0 min-w-0 flex-1 gap-[3px] ${layout.direction === 'row' ? 'flex-row' : 'flex-col'}`}
+      // El mismo hueco de la cascara (`--mg-shell-gap`, hoy 0): las dos hojas quedan pegadas a la
+      // divisoria de 1 px.
+      className={`flex min-h-0 min-w-0 flex-1 gap-[var(--mg-shell-gap)] ${layout.direction === 'row' ? 'flex-row' : 'flex-col'}`}
     >
       <div className={paneClass} style={{ ...paneMin, flexGrow: `var(${SPLIT_A_VAR})`, flexBasis: 0 }}>
         <SplitLayoutView layout={layout.a} path={[...path, 'a']} activeTabId={activeTabId} hasSplit={hasSplit} />
@@ -189,10 +208,9 @@ export function App(): React.JSX.Element {
   const init = useWorkbenchStore((s) => s.init);
   const initPanelLayout = usePanelLayoutStore((s) => s.init);
   const themePref = useWorkbenchStore((s) => s.settings.theme);
-  // Marca de arranque para `pnpm verify:gui` (fase 0.2 de la auditoria): deja medir cuanto tarda el
-  // workbench en montar sin instrumentar el harness por fuera. `performance.mark` es API estandar del
-  // navegador y cuesta microsegundos, asi que se deja tambien en produccion: sin ella, una regresion
-  // de arranque solo se nota a ojo. Se compara contra `navigationStart` (entrada de tipo navigation).
+  // Marca de arranque para `pnpm verify:gui`: deja medir cuánto tarda el workbench en montar sin instrumentar la
+  // comprobación por fuera. `performance.mark` es API estándar y cuesta microsegundos, así que se deja también en
+  // producción: sin ella, una regresión de arranque solo se nota a ojo. Se compara contra `navigationStart`.
   useEffect(() => {
     performance.mark(WORKBENCH_MOUNTED_MARK);
   }, []);
@@ -206,14 +224,14 @@ export function App(): React.JSX.Element {
   // Tareas programadas: con el espacio de trabajo ya restaurado, recoge y lanza las que main marca como pendientes.
   const workspaceReady = useWorkbenchStore((s) => s.workspaceReady);
   useEffect(() => (workspaceReady ? startScheduledRuns(realScheduledRunsDeps()) : undefined), [workspaceReady]);
-  // Punto 23 (D2): suelta el proceso de las pestañas inactivas fuera de la vista de ESTA ventana.
+  // Suelta el proceso de las pestañas inactivas fuera de la vista de ESTA ventana.
   useEffect(() => (workspaceReady ? startIdleSessionCloser() : undefined), [workspaceReady]);
-  // Layout de paneles acoplables (F6 Fase 4): carga async por IPC: NUNCA roba el foco al hidratar
-  // (§6) — el store ya pinta con los defaults sincronos del registro hasta que esto resuelva.
+  // Layout de paneles acoplables: carga asíncrona por IPC. NUNCA roba el foco al hidratar: el store ya pinta con los
+  // valores por defecto síncronos del registro hasta que esto resuelva.
   useEffect(() => initPanelLayout(), [initPanelLayout]);
   // Defaults del dock (el derecho nace cerrado): una vez por perfil, cuando ajustes y layout ya están cargados.
   useDockDefaults();
-  // Atajos de teclado de scope 'global' (D5): funcionan sin importar donde este el foco.
+  // Atajos de teclado de scope 'global': funcionan sin importar dónde esté el foco.
   useGlobalKeybindings();
   // Con preferencia 'system', seguir al SO en caliente: al cambiar prefers-color-scheme, re-resolver y
   // re-aplicar via setTheme('system'). Solo se suscribe mientras la preferencia sea 'system'.
@@ -224,11 +242,11 @@ export function App(): React.JSX.Element {
     media.addEventListener('change', onChange);
     return () => media.removeEventListener('change', onChange);
   }, [themePref]);
-  // Avisos de inicio de main (F2.6): hoy, Linux arrancado sin el sandbox de Chromium. Una vez por ventana.
+  // Avisos de inicio de main: hoy, Linux arrancado sin el sandbox de Chromium. Una vez por ventana.
   useEffect(() => {
     void showStartupWarnings({ fetchWarnings: () => window.mage.getStartupWarnings(), notify, reportError: reportActionError });
   }, []);
-  // Bloqueo entre instancias (#55, F2.8): cada pestaña con conversación la pide a main; la que tiene otra instancia
+  // Bloqueo entre instancias: cada pestaña con conversación la pide a main; la que tiene otra instancia
   // de Mage queda en solo lectura.
   useEffect(() => startConversationLockSync({ store: useWorkbenchStore, mage: window.mage, reportError: (title, err) => reportActionError(title, err, 'conversation-lock') }), []);
   // Al recuperar el foco (p.ej. tras el login en la terminal externa), re-descubre las cuentas para
@@ -270,33 +288,26 @@ export function App(): React.JSX.Element {
   return (
     <div className="flex h-full flex-col bg-mg-window text-mg-body">
       <TitleBar />
-      {/* El hueco de 3px es lo que HACE VISIBLE el redondeo de las islas: hasta ahora se separaban con
-          un borde de 1px, asi que una esquina redondeada quedaba tapada por la isla de al lado y el
-          radio no se notaba. El fondo que asoma por las juntas es `bg-mg-window`, el mismo del shell.
-          El hueco es AHORA tambien vertical (`py`): con el redondeo puesto pero pegadas arriba a la
-          barra de titulo y abajo a la de estado —que son de otro color—, las esquinas de arriba y de
-          abajo se leian como angulos rectos. Una isla que toca el borde no parece flotar.
-
-          MARCO CONTINUO (2026-09-21, feedback del usuario: "los menús laterales siguen siendo un ángulo
-          recto"). Los rails NO se redondean: se funden con la barra de titulo y la de estado —las tres
-          piezas ya compartian el token `bg-mg-rail`— y forman UN marco de una pieza con las islas
-          redondeadas flotando dentro. Por eso esta fila ya NO lleva padding: los rails tienen que tocar
-          arriba, abajo y su borde de la ventana. El hueco de 3px baja a la columna de contenido. */}
+      {/* HOJA CONTINUA: la cabecera, las tiras de iconos, las zonas, el centro y la barra de estado se
+          tocan, sin islas ni hueco entre ellas, y cada una se separa de la vecina por una linea de 1 px
+          (`--color-mg-border`). El hueco (`--mg-shell-gap`) y el radio (`--mg-radius-island`) son tokens
+          y hoy valen 0. Las tiras de iconos forman con la cabecera y la barra de estado un marco de una
+          pieza: por eso esta fila no lleva padding y tocan arriba, abajo y su borde de la ventana. */}
       <div className="flex min-h-0 flex-1">
         <AccountRail />
         {/* Columna de contenido: lo que queda DENTRO del marco. El borde compartido de abajo vive aqui
-            dentro, asi que ahora abarca el ancho util entre los dos rails en vez de pasar por debajo de
-            ellos — que es lo que hace que el marco se lea como un marco y no como una U. */}
+            dentro, asi que abarca el ancho util entre las dos tiras en vez de pasar por debajo de
+            ellas. */}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <div className="flex min-h-0 flex-1 gap-[3px] p-[3px]">
+          <div className="flex min-h-0 flex-1 gap-[var(--mg-shell-gap)] p-[var(--mg-shell-gap)]">
             <LeftDock />
             <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-mg-window">
               <SplitCenter />
             </div>
             <RightDockPanes />
           </div>
-          {/* El borde inferior es otra isla: con el mismo hueco a los lados y abajo que el resto. */}
-          <div className="flex shrink-0 p-[0_3px_3px]" data-bottom-dock>
+          {/* El borde inferior es otra zona de la cascara: con el mismo hueco a los lados y abajo. */}
+          <div className="flex shrink-0 px-[var(--mg-shell-gap)] pb-[var(--mg-shell-gap)]" data-bottom-dock>
             <BottomDock />
           </div>
         </div>
@@ -309,9 +320,7 @@ export function App(): React.JSX.Element {
         <NewTabDialog />
         <AccountSwitchDialog />
         <SettingsView />
-        <AccountsUsageView />
-        <ArtifactsLibraryView />
-        <ScheduledTasksView />
+        <ToolDialogs />
         <UpdateReadyDialog />
       </Suspense>
       <TrustFolderDialog />

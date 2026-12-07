@@ -7,24 +7,22 @@ import {
   type ResolvedStdioServer,
 } from './mcpResolved';
 import { mergeClaudeSettings } from '@shared/externalActionAsk';
+import { localized, type LocalizedText } from '@shared/i18n/localizedText';
 import { MAGE_MCP_CALLER_ENV } from '../host/mcpCallers';
 
-// Traduccion del formato neutro (`mcpResolved.ts`) al de cada CLI. PURO. Lo medido que sostiene cada
-// traductor esta en `spike/mcp-providers-spike.mjs` (agy 1.2.14, codex-cli 0.144.4) y en
-// `spike/init-spike.mjs` (Claude 2.1.28x).
+// Traduccion del formato neutro (`mcpResolved.ts`) al de cada CLI. Pura. Lo medido que la sostiene esta en
+// `spike/mcp-providers-spike.mjs` (agy 1.2.14, codex-cli 0.144.4) y `spike/init-spike.mjs` (Claude 2.1.28x).
+// ver docs/arquitectura/sistema.md#configuración-compartida-y-mcp
 
-// --- Claude: un fichero para `--mcp-config` (forma de `.mcp.json`) ------------------------------
+// --- Claude: un fichero para `--mcp-config` (forma de `.mcp.json`) ---
 //
-// El fichero lleva ESCRITOS los valores de env y de cabecera, tambien los de la boveda, y NO pone ninguno en
-// el entorno del CLI. MEDIDO en 2.1.319 (`spike/mcp-secrets-env-spike.mjs`, servidor falso, sin turno real):
-// el CLI hereda su entorno entero a los comandos que lanza el agente con Bash (un `env` lo enseña), mientras
-// que el `env` de un servidor del fichero solo le llega a ese servidor. Por eso el fichero vive en la carpeta
-// de Mage, solo legible por el usuario (`claudeConfigWriter`, mcpServices.ts).
-// Un valor que YA es una referencia a una variable del usuario (`${HOME}`, `Bearer ${TOKEN}`) se deja tal
-// cual: el CLI la expande de su entorno (medido en 2.1.286 en `args`, `env` y `headers`).
-// Unica referencia que Mage pone a proposito: la credencial de la sesion ante `mage mcp`. Es de CADA sesion y
-// el fichero es de la CUENTA (dos sesiones a la vez se lo pisarian), y no debe tocar disco; el adapter ya la
-// pone en el entorno del hijo.
+// El fichero lleva escritos los valores de env y cabecera, tambien los de la boveda, y no pone ninguno en el
+// entorno del CLI: el CLI hereda su entorno entero a los comandos que lanza con Bash, y el `env` de un servidor
+// solo le llega a ese servidor (medido en 2.1.319, `spike/mcp-secrets-env-spike.mjs`). Por eso el fichero vive
+// en la carpeta de Mage, solo legible por el usuario (`claudeConfigWriter`, mcpServices.ts).
+// Un valor que ya es una referencia (`${HOME}`, `Bearer ${TOKEN}`) se deja tal cual: el CLI la expande (2.1.286).
+// La unica referencia que Mage pone es la credencial de la sesion ante `mage mcp`: es de cada sesion y el
+// fichero es de la cuenta, y no debe tocar disco; el adapter la pone en el entorno del hijo.
 
 export interface ClaudeMcpConfig {
   readonly config: { readonly mcpServers: Record<string, unknown> };
@@ -55,8 +53,8 @@ function withCallerReference(env: Record<string, string>): Record<string, string
   return env[MAGE_MCP_CALLER_ENV] === undefined ? env : { ...env, [MAGE_MCP_CALLER_ENV]: secretRef(MAGE_MCP_CALLER_ENV) };
 }
 
-// Flags de Claude a partir de lo compartido. `writeMcpConfig` escribe el fichero (con los valores) y
-// devuelve su ruta. El fragmento de `--settings` (hooks y permisos comunes) va en linea: no lleva secretos.
+// Flags de Claude a partir de lo compartido. `writeMcpConfig` escribe el fichero y devuelve su ruta; el
+// fragmento de `--settings` va en linea porque no lleva secretos.
 export function toClaudeArgs(
   servers: readonly ResolvedMcpServer[],
   settingsFragment: Readonly<Record<string, unknown>> | null,
@@ -67,18 +65,17 @@ export function toClaudeArgs(
   if (servers.length > 0) {
     args.push('--mcp-config', writeMcpConfig(`${JSON.stringify(toClaudeMcpConfig(servers).config, null, 2)}\n`));
   }
-  // UN solo `--settings`: el fragmento comun fusionado con los ajustes de arranque de la sesion (p. ej. ultracode o
-  // las reglas `ask` de acciones externas). Los `permissions` de los dos se mezclan: no se pierde nada del usuario.
+  // Un solo `--settings`: el fragmento comun fusionado con los ajustes de arranque (ultracode, reglas `ask`).
   const settings = mergeClaudeSettings(settingsFragment ?? {}, extraSettings);
   if (settingsFragment !== null || Object.keys(extraSettings).length > 0) args.push('--settings', JSON.stringify(settings));
   return { args };
 }
 
-// Escribe el fichero de `--mcp-config` de UNA cuenta y devuelve su ruta (lo inyecta main).
+// Escribe el fichero de `--mcp-config` de una cuenta y devuelve su ruta.
 export type ClaudeMcpConfigWriter = (accountDir: string, text: string) => string;
 
-// Lo compartido de un lanzamiento de Claude (el nativo): flags y variables de entorno.
-// Medido en 2.1.285: `ENABLE_CLAUDEAI_MCP_SERVERS=false` deja la sesion sin conectores de claude.ai.
+// Lo compartido de un lanzamiento de Claude: flags y entorno. `ENABLE_CLAUDEAI_MCP_SERVERS=false` deja la sesion
+// sin conectores de claude.ai (medido en 2.1.285).
 export function claudeSharedLaunch(
   shared: { readonly mcpServers: readonly ResolvedMcpServer[]; readonly settingsFragment: Readonly<Record<string, unknown>> | null; readonly claudeAiConnectors: boolean } | undefined,
   accountDir: string,
@@ -92,12 +89,12 @@ export function claudeSharedLaunch(
   return { args, env: shared.claudeAiConnectors ? {} : { ENABLE_CLAUDEAI_MCP_SERVERS: 'false' } };
 }
 
-// Por defecto (tests, usos sin disco): sin servidores no hace falta; con alguno es un error de cableado.
+// Por defecto: sin servidores no hace falta; con alguno es un error de cableado.
 export const refuseClaudeMcpConfig: ClaudeMcpConfigWriter = (accountDir) => {
   throw new Error(`No hay donde escribir el --mcp-config de ${accountDir}: falta el escritor en el adapter`);
 };
 
-// --- Codex: `-c mcp_servers.<n>.<campo>=<TOML>` + variables de entorno para los secretos ----------
+// --- Codex: `-c mcp_servers.<n>.<campo>=<TOML>` + variables de entorno para los secretos ---
 
 export interface CodexOverrides {
   readonly args: readonly string[];
@@ -112,10 +109,9 @@ const CODEX_NAME_PATTERN = /^[A-Za-z0-9_-]+$/;
 const CODEX_ENV_PREFIX = 'MAGE_MCP_';
 const CODEX_GLOB_CHARS = /[*?[\]]/;
 
-// Los secretos NUNCA van en `args`:
-//  - stdio: `env_vars=["KEY"]` reenvia al servidor la variable KEY del entorno de codex con el MISMO
-//    nombre (medido: la forma objeto solo admite `source` local|remote, no renombra). Si dos servidores
-//    piden la misma variable con valores distintos, el segundo se omite con aviso.
+// Los secretos nunca van en `args`:
+//  - stdio: `env_vars=["KEY"]` reenvia la variable KEY del entorno de codex con el mismo nombre (medido: la forma
+//    objeto solo admite `source` local|remote). Si dos servidores piden la misma con valores distintos, el segundo se omite con aviso.
 //  - http: `env_http_headers={"Cabecera"="MAGE_MCP_<N>_<CABECERA>"}` saca cada cabecera de una variable.
 export function toCodexOverrides(servers: readonly ResolvedMcpServer[]): CodexOverrides {
   const args: string[] = [];
@@ -196,11 +192,10 @@ function envSafe(text: string): string {
   return text.toUpperCase().replace(/[^A-Z0-9]/g, '_');
 }
 
-// Codex pasa su entorno entero a los comandos del agente: medido con codex-cli 0.164.0
-// (spike/codex-mcp-env-spike.mjs), un `set`/`env` del agente enseña los valores que le llegan para los MCP. Con
-// `shell_environment_policy.exclude` el shell deja de verlos y el servidor MCP los sigue recibiendo por `env_vars`.
-// Un `-c` sustituye al `exclude` del config.toml de la cuenta (medido), así que `names` ya llega unida con el del
-// usuario (`codexUserShellExclude`); si Mage no lo entiende, el adapter avisa en el log y aplica solo el suyo.
+// Codex pasa su entorno entero a los comandos del agente (medido con 0.164.0, `spike/codex-mcp-env-spike.mjs`):
+// con `shell_environment_policy.exclude` el shell deja de ver los valores y el servidor MCP los sigue recibiendo
+// por `env_vars`. Un `-c` sustituye al `exclude` del config.toml de la cuenta, así que `names` llega unida con
+// el del usuario (`codexUserShellExclude`).
 export function codexShellExcludeArgs(names: readonly string[]): readonly string[] {
   if (names.length === 0) return [];
   const unique = [...new Set(names)].sort();
@@ -216,8 +211,7 @@ const EXCLUDE_ABSENT = -1;
 // El `shell_environment_policy.exclude` de un config.toml de Codex, sin parser TOML (no hay ninguno en las
 // dependencias): `[]` si la clave no está y null si está pero no se entiende. Reconoce la clave en la tabla
 // `[shell_environment_policy]` y la forma con puntos en la raíz; elementos `"…"` (escapes \" y \\) o `'…'`.
-// ponytail: lectura por líneas; una línea que empiece por `[` dentro de una cadena multilínea o de una lista de
-// listas de OTRA clave se tomaría por cabecera. Si aparece, cambiar a un parser TOML.
+// Lee por líneas: un `[` al inicio dentro de una cadena multilínea de otra clave se tomaría por cabecera.
 export function codexUserShellExclude(configToml: string): readonly string[] | null {
   const start = findExcludeValue(configToml);
   if (start === null) return null;
@@ -316,23 +310,46 @@ function tomlInlineTable(pairs: readonly (readonly [string, string])[]): string 
   return `{${pairs.map(([key, value]) => `${tomlString(key)}=${tomlString(value)}`).join(',')}}`;
 }
 
-// --- agy: entradas de su `mcp_config.json` (no tiene flag de sesion) -----------------------------
+// --- agy por ACP: `mcpServers` de `session/new|load|resume|fork` ---
 
-// Forma medida de lo que escribe `agy mcp add`: stdio `{command,args,env,disabled}`, http
-// `{serverUrl,headers,disabled}`. SSE no existe en agy. Los valores van EN CLARO en su fichero (agy no
-// tiene flag de sesion y no se ha podido medir si expande variables): quien llama decide si un servidor
-// con valores de la boveda se puede copiar (ver mcpAgySync.ts).
-export function toAgyEntry(server: ResolvedMcpServer): Record<string, unknown> | null {
-  if (server.transport === 'sse') return null;
-  const plain = (text: string): string => materializeSecrets(text, server.secrets);
-  if (server.transport === 'stdio') {
-    return { command: plain(server.command), args: server.args.map(plain), env: plainValues(server.env, server.secrets), disabled: false };
-  }
-  return { serverUrl: server.url, headers: plainValues(server.headers, server.secrets), disabled: false };
+export interface AcpNameValue {
+  readonly name: string;
+  readonly value: string;
 }
 
-// Valores de la boveda: los `sensitive` de una extension (`secrets`) o los de un comun (`vaultKeys`, que sale de
-// las referencias del fichero).
-export function hasVaultSecrets(server: ResolvedMcpServer): boolean {
-  return Object.keys(server.secrets).length > 0 || (server.vaultKeys?.length ?? 0) > 0;
+export type AcpMcpServer =
+  | { readonly name: string; readonly command: string; readonly args: readonly string[]; readonly env: readonly AcpNameValue[] }
+  | { readonly type: 'http' | 'sse'; readonly name: string; readonly url: string; readonly headers: readonly AcpNameValue[] };
+
+export interface AcpMcpServers {
+  readonly servers: readonly AcpMcpServer[];
+  readonly omitted: readonly { readonly name: string; readonly reason: LocalizedText }[];
+}
+
+// Medido en agy 1.5.24: stdio con su `env` (agy arranca el servidor y le pide `tools/list` al crear la sesion), http
+// y sse. Los valores de la boveda van materializados: el mensaje viaja por el stdin de agy, no a disco ni a su linea
+// de comandos. ACP no tiene carpeta de trabajo para un stdio: uno que la declara se omite y se dice por que.
+export function toAcpMcpServers(servers: readonly ResolvedMcpServer[]): AcpMcpServers {
+  const translated: AcpMcpServer[] = [];
+  const omitted: { name: string; reason: LocalizedText }[] = [];
+  for (const server of servers) {
+    if (server.transport === 'stdio' && server.cwd !== null) {
+      omitted.push({ name: server.name, reason: localized('events.agy.mcpCwdUnsupported', { name: server.name, cwd: server.cwd }) });
+      continue;
+    }
+    translated.push(toAcpServer(server));
+  }
+  return { servers: translated, omitted };
+}
+
+function toAcpServer(server: ResolvedMcpServer): AcpMcpServer {
+  const plain = (text: string): string => materializeSecrets(text, server.secrets);
+  if (server.transport === 'stdio') {
+    return { name: server.name, command: plain(server.command), args: server.args.map(plain), env: nameValues(server.env, server.secrets) };
+  }
+  return { type: server.transport, name: server.name, url: plain(server.url), headers: nameValues(server.headers, server.secrets) };
+}
+
+function nameValues(values: Readonly<Record<string, string>>, secrets: Readonly<Record<string, string>>): AcpNameValue[] {
+  return Object.entries(plainValues(values, secrets)).map(([name, value]) => ({ name, value }));
 }

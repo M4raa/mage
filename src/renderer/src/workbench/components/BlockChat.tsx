@@ -1,6 +1,5 @@
-import { createContext, forwardRef, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createContext, forwardRef, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Virtuoso, type Components, type ScrollerProps, type VirtuosoHandle } from 'react-virtuoso';
-import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { CopyButton } from './CopyButton';
 import { firstImageOf } from '../clipboardContent';
@@ -8,20 +7,25 @@ import { withImagePaths } from '@shared/imageRefs';
 import { Icon, type IconName } from './Icon';
 import { RotatingChevron } from './AnimatedIcon';
 import { JumpToEndButton } from './JumpToEndButton';
-import { useOpenSubsession } from '../useOpenSubsession';
-import { AgyCommandsDialog } from './AgyCommandsDialog';
 import { RewindDialog } from './RewindDialog';
-import { canOfferRewind } from '../rewindActions';
+import { lastUserMessageId, offeredRewindActions } from '../rewindActions';
 import type { RewindAction } from '@shared/ipc';
 import { AGY_PROVIDER_ID } from '@shared/providers';
 import { useWorkbenchStore } from '../workbenchStore';
 import { SPARKLE_WAIST_RATIO } from '../brandMark';
 import { useThinkingStore } from '../thinkingStore';
 import { transcriptToBlocks } from '../transcriptToBlocks';
-import { computeThinkingStatus, formatElapsed } from '../thinkingStatus';
+import { computeThinkingStatus, formatElapsed, parseSpinnerVerbs } from '../thinkingStatus';
 import { commandOutputLayout, currentTurnCapability, hasVisibleContent, isSubagentRunning, pendingToolName, type TurnCapability } from '../engineBlocks';
 import { isSlashCommandText } from '../conversationTitle';
+import { formatMessageTime } from '../messageTime';
+import { providerLabel } from '../accountView';
+import { PROVIDER_GLYPH_COLOR_CLASS, PROVIDER_GLYPH_SIZE_PX, ProviderGlyph } from './ProviderLogo';
+import { answeringProvider } from '../answeredBy';
+import { SessionResultHeader } from './SessionResultParts';
 import { canChangeCwd, shortenPath } from '../cwdChange';
+import { isInside } from '../chatInfoView';
+import { isWindowsPlatform } from '../keybindings/platform';
 import { Markdown, ReferenceContext, type ReferenceLinks } from './Markdown';
 import { useReferenceIndex } from '../useReferenceIndex';
 import { resolveReference } from '../planReferences';
@@ -32,36 +36,46 @@ import { artifactCardFrom } from '../artifactView';
 import { delegationCardFrom } from '../delegationView';
 import { DelegationCard } from './DelegationCard';
 import { fileCardFrom } from '../fileCardView';
+import { ChatMedia } from './ChatMedia';
 import { FileCard } from './FileCard';
 import { SentAttachmentCards } from './SentAttachmentCards';
 import { splitSentAttachments } from '../sentAttachments';
 import { chatRows, currentTurnSummary, runsText, stickResetKey, type ChatRow } from '../chatVisibility';
 import { currentThinkingTurn, liveThinkingKey, thinkingElapsedMs, type ThinkingBlock } from '../threadThinking';import { usePaneTabId, usePaneTranscriptStore } from '../paneContext';
-import type { Block, ImageAttachment } from '../types';
+import type { Block, BlockDocument, ImageAttachment } from '../types';
+import { DOCUMENT_KIND_ICON } from './DocumentChips';
 import { classifySystemWrapper } from '@shared/systemWrappers';
 import { firstVisibleRow, restoreLocation, type ChatScrollSpot, type RestoreLocation } from '../chatScrollMemory';
-import { AT_BOTTOM_PX, INITIAL_ANCHOR, appendedTailKeys, nextListAnchor, resetAway, settleAtBottom, watchChatBottom, type AwayState, type FrameApi, type ListAnchor } from '../chatListAnchor';
+import { anchorAt, anchorIncludingRow, anchorOneTramoUp, chatWindowStart, type ChatWindowAnchor } from '../chatWindow';
+import { useChatSearch, type ChatSearch } from '../useChatSearch';
+import { clearChatSearchHighlights, highlightChatSearch, revealRange } from '../chatSearchHighlight';
+import { wholeConversationLoaded } from '../chatSearch';
+import { ChatSearchBar } from './ChatSearchBar';
+import { AT_BOTTOM_PX, INITIAL_ANCHOR, appendedTailKeys, holdAtMatch, keepRowAfterPrepend, nextListAnchor, resetAway, settleAtBottom, watchChatBottom, whenRowsVisible, type AwayState, type FrameApi, type ListAnchor, type RowPositions } from '../chatListAnchor';
 import { DISCLOSURE_VARIANTS, MOTION_S } from '../motionPresets';
 import { RecentProjects } from './RecentProjects';
+import { newConversationInProject } from '../chatProjects';
+import type { ChatProject } from '@shared/settings';
 import { reportActionError } from '../notificationStore';
 import { conversationIdOfTab } from '../conversationId';
 import { useT } from '../../i18n/uiLanguage';
+import { DIALOG_BUTTON_BASE_CLASS } from './dialogSkin';
 import type { Translate } from '@shared/i18n/translator';
 
 // Referencia ESTABLE para el caso "todavia no hay pensamientos de esta sesion": un `[]` nuevo en cada
 // render haria que el efecto de hidratacion se disparase en bucle.
 const EMPTY_THINKING: readonly string[] = [];
 
-// Zona central de conversacion: pila de bloques (usuario, herramienta, agente).
 export function BlockChat(): React.JSX.Element {
-  // La pestaña de ESTE panel del centro (item 13): con el workspace dividido no tiene por que ser la
-  // activa global. Sin division, `usePaneTabId` devuelve exactamente `activeTabId`.
+  // La pestaña de este panel del centro: con el workspace dividido no tiene por qué ser la activa global.
+  // Sin división, `usePaneTabId` devuelve exactamente `activeTabId`.
   const activeTabId = usePaneTabId();
-  // #48: una conversacion reabierta sin bloques todavia esta leyendo su transcripcion: se dice.
+  // Una conversación reabierta sin bloques todavía está leyendo su transcripción: se dice.
   const resumed = useWorkbenchStore((s) => s.tabs.find((tab) => tab.id === activeTabId)?.resumeSessionId !== undefined);
   const useTranscript = usePaneTranscriptStore();
   const transcriptFinal = useTranscript((s) => s.isFinal);
   const transcriptError = useTranscript((s) => s.errorMessage);
+  const continueEarlier = useTranscript((s) => s.continueEarlier);
   const missingProvider = useWorkbenchStore((s) => s.missingConversationByChat[activeTabId]);
   const allBlocks = useWorkbenchStore((s) => s.blocksByChat[activeTabId] ?? EMPTY);
   useHydrateFromTranscript();
@@ -69,17 +83,18 @@ export function BlockChat(): React.JSX.Element {
     const tab = s.tabs.find((t) => t.id === activeTabId);
     return s.accounts.find((a) => a.id === tab?.accountId)?.accent.base ?? 'var(--color-mg-fill)';
   });
-  // Guard de presentacion (A5): los bloques sin contenido no se pintan (antes dejaban rayas sueltas
-  // que parecian separadores entre mensajes).
+  // Los bloques sin contenido no se pintan: dejan rayas sueltas que parecen separadores entre mensajes.
   const blocks = useMemo(() => allBlocks.filter(hasVisibleContent), [allBlocks]);
-  // Chat LIMPIO (P-026 3.4, D21–D24): lo que se dice y lo que pide respuesta. Herramientas, pensamiento,
-  // subagentes y permisos resueltos van al panel de Actividad; aqui queda, como mucho, una linea que
-  // lleva a el (una herramienta que fallo, los subagentes lanzados). Una pasada O(n).
+  // Chat limpio: lo que se dice y lo que pide respuesta. Herramientas, pensamiento, subagentes y permisos
+  // resueltos van al panel de Actividad; aquí queda, como mucho, una línea que lleva a él (una herramienta
+  // que falló, los subagentes lanzados). Una pasada O(n).
   const status = useWorkbenchStore((s) => s.statusByChat[activeTabId] ?? 'idle');
-  // La linea de estado se ve TODO el turno (antes solo sin texto en curso): con las herramientas fuera
-  // del hilo, es lo unico que dice que el agente sigue trabajando.
+  // La línea de estado se ve todo el turno: con las herramientas fuera del hilo, es lo único que dice que el
+  // agente sigue trabajando.
   const turnLive = status === 'streaming' || status === 'needs_permission';
-  const rows = useMemo(() => chatRows(blocks, turnLive), [blocks, turnLive]);
+  const allRows = useMemo(() => chatRows(blocks, turnLive), [blocks, turnLive]);
+  const chatWindow = useChatWindow(activeTabId, allRows);
+  const { rows, loadEarlier } = chatWindow;
   const liveThinking = useMemo(() => currentThinkingTurn(allBlocks), [allBlocks]);
   const turnSummary = useMemo(() => currentTurnSummary(allBlocks), [allBlocks]);
   // Tool en curso: el indicador dice QUE esta haciendo ("Ejecutando Write…") en vez de un generico.
@@ -95,13 +110,28 @@ export function BlockChat(): React.JSX.Element {
   const enteringKeys = useEnteringRowKeys(mountKey, rows);
   const expandedRows = useExpandedRowsStore(activeTabId);
   const restore = useRestoreLocation(mountKey, activeTabId, rows);
-  const { virtuosoRef, onScrollerRef, followOutput, away, jumpToEnd } = useChatAutoScroll({
+  const { virtuosoRef, onScrollerRef, followOutput, away, jumpToEnd, scroller, revealRow, stuckRef } = useChatAutoScroll({
     tabId: activeTabId,
     restoring: restore !== null,
     tailSize,
     turnLive,
     resetKey: stickResetKey(activeTabId, blocks),
   });
+  const wholeLoaded = useTranscript((s) => wholeConversationLoaded({ isFinal: s.isFinal, tailOnly: s.tailOnly, reading: s.lastParams !== null, rows: allRows.length }));
+  const { search, refreshHighlights, goingToMatch } = useThreadSearch({ tabId: activeTabId, allRows, wholeLoaded }, chatWindow, { scroller, revealRow });
+  const onStartReached = useKeepRowAfterPrepend({ scroller, stuckRef, firstIndex: anchor.firstIndex, goingToMatch }, loadEarlier);
+  const tailOnly = useTranscript((s) => s.tailOnly);
+  const continueWhenVisible = useContinueEarlierWhenVisible(scroller, tailOnly, continueEarlier);
+  const focusPrompt = useWorkbenchStore((s) => s.focusPrompt);
+  const closeSearch = useCallback(() => {
+    search.close();
+    focusPrompt();
+  }, [search, focusPrompt]);
+  const onItemsRendered = useCallback((items: readonly unknown[]) => {
+    if (items.length === 0) return;
+    continueWhenVisible();
+    refreshHighlights();
+  }, [continueWhenVisible, refreshHighlights]);
   const lastRow = rows[rows.length - 1];
   const lastRowKey = lastRow === undefined ? null : rowKey(lastRow);
   const footerContext = useMemo<ChatListContext>(
@@ -118,9 +148,9 @@ export function BlockChat(): React.JSX.Element {
   }
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
-      {/* Region viva (solo lectores): anuncia el CAMBIO de estado del turno, no cada delta (evita
-          ruido). El texto solo cambia en las transiciones, que es cuando el SR lo lee. Va FUERA del
+    // `data-chat-rows`: filas de la ventana pintada; el harness lo lee para ver que subir carga un tramo más.
+    <div className="relative flex min-h-0 flex-1 flex-col" data-chat-rows={rows.length}>
+      {/* Región viva (solo lectores): anuncia el cambio de estado del turno, no cada delta. Va fuera del
           scroller de la lista virtual. */}
       <div className="sr-only" role="status" aria-live="polite">
         {statusAnnouncement(t, status)}
@@ -136,24 +166,32 @@ export function BlockChat(): React.JSX.Element {
           firstItemIndex={anchor.firstIndex}
           initialTopMostItemIndex={restore ?? LAST_ROW_LOCATION}
           increaseViewportBy={{ top: VIEWPORT_OVERSCAN_PX, bottom: VIEWPORT_OVERSCAN_PX }}
-          // P-038, MEDIDO (verify:gui instrumentado): con 80 px Virtuoso se creía «al final» a 40 px tras un golpe de rueda y
+          // Medido (verify:gui instrumentado): con 80 px Virtuoso se creía «al final» a 40 px tras un golpe de rueda y
           // se mantenía ahí al crecer la lista aunque `followOutput` dijera que no. El margen de 80 px lo lleva `watchChatBottom`.
           atBottomThreshold={AT_BOTTOM_PX}
-          followOutput={followOutput}
+          // Con una función, Virtuoso también baja al final por su cuenta, sin llamarla, al dejar el final porque la lista
+          // creció justo después de cambiar el número de filas o porque la vista encogió: solo mira que no sea `false`
+          // (react-virtuoso 4.18.20). Abriendo en una coincidencia con el renderer lento, el salto ERA ese dejar el final.
+          followOutput={goingToMatch ? false : followOutput}
+          startReached={onStartReached}
+          itemsRendered={onItemsRendered}
           scrollerRef={onScrollerRef}
           components={CHAT_LIST_COMPONENTS}
           context={footerContext}
           itemContent={renderChatItem}
         />
       </ExpandedRowsContext.Provider>
-      {/* P-038: subido a leer, un botón en el centro, justo encima del input, lleva al final y vuelve a seguirlo. */}
+      {/* Subido a leer, un botón en el centro, justo encima del input, lleva al final y vuelve a seguirlo. */}
       {away && <JumpToEndButton onClick={jumpToEnd} />}
+      {search.open && (
+        <ChatSearchBar query={search.query} current={search.current} total={search.total} focusToken={search.focusToken} onQueryChange={search.setQuery} onStep={search.step} onClose={closeSearch} />
+      )}
       </ReferenceContext.Provider>
     </div>
   );
 }
 
-// Referencias del hilo (F5.6, #31): resuelven contra el indice de la pestana y abren el punto en Ficheros.
+// Referencias del hilo: resuelven contra el índice de la pestaña y abren el punto en Ficheros.
 function useChatReferenceLinks(tabId: string): ReferenceLinks {
   const index = useReferenceIndex(tabId);
   const openDocumentAnchor = useWorkbenchStore((s) => s.openDocumentAnchor);
@@ -165,6 +203,10 @@ function useChatReferenceLinks(tabId: string): ReferenceLinks {
 
 // Filas que Virtuoso mantiene montadas por encima y por debajo de lo visible.
 const VIEWPORT_OVERSCAN_PX = 600;
+
+// Cada fila y el pie ocupan todo el ancho del hilo, con el mismo margen lateral que el prompt (`PromptBar`).
+// Constante entera, no un fragmento: el escáner de Tailwind necesita ver las clases completas.
+const CHAT_COLUMN = 'w-full px-[22px]';
 
 // Contexto que Virtuoso pasa al pie y a cada fila (referencia estable mientras no cambien sus valores).
 interface ChatListContext {
@@ -186,10 +228,10 @@ interface ChatListContext {
 function renderChatItem(_index: number, row: ChatRow, context: ChatListContext): React.JSX.Element {
   const key = rowKey(row);
   return (
-    // La clase NO va pegada a `${`: el escáner de Tailwind leía `pb-[14px]${…` como un solo candidato y no generaba
-    // `pb-[14px]` (el hilo se quedó sin aire entre mensajes en la 0.1.4, P-038).
-    <div data-chat-row="true" data-row-key={key} {...(key === context.lastRowKey ? { 'data-last-row': 'true' } : {})} className={`px-[22px] pb-[14px] ${context.enteringKeys.has(key) ? 'mg-enter' : ''}`}>
-      <ChatRowView row={row} accent={context.accent} />
+    // La clase no va pegada a `${`: el escáner de Tailwind leía `pb-[14px]${…` como un solo candidato y no
+    // generaba `pb-[14px]` (el hilo se quedaba sin aire entre mensajes).
+    <div data-chat-row="true" data-row-key={key} {...(key === context.lastRowKey ? { 'data-last-row': 'true' } : {})} className={`${CHAT_COLUMN} pb-[14px] ${context.enteringKeys.has(key) ? 'mg-enter' : ''}`}>
+      <ChatRowView row={row} />
     </div>
   );
 }
@@ -207,12 +249,224 @@ const CHAT_LIST_COMPONENTS: Components<ChatRow, ChatListContext> = {
 // Pie de la lista: la línea de «trabajando». Sus cambios de alto los sigue `watchChatBottom` (observa los hijos del viewport).
 function ChatFooter({ context }: { readonly context: ChatListContext }): React.JSX.Element {
   return (
-    <div data-chat-footer="true" className="px-[22px] pb-[16px]">
+    <div data-chat-footer="true" className={`${CHAT_COLUMN} pb-[16px]`}>
       {context.turnLive && (
         <ThinkingIndicator accent={context.accent} tool={context.runningTool} capability={context.capability} steps={context.steps} errors={context.errors} thinking={context.liveThinking} />
       )}
     </div>
   );
+}
+
+// Primera fila pintada de cada pestaña, por clave (ver `chatWindow.ts`). Solo en memoria, como `scrollSpotByTab`: al
+// volver a una pestaña en la que se subió, la ventana sigue abierta hasta donde se dejó.
+const windowAnchorByTab = new Map<string, ChatWindowAnchor>();
+
+interface ChatWindow {
+  readonly rows: readonly ChatRow[];
+  // Índice en `allRows` de la primera fila pintada.
+  readonly start: number;
+  readonly loadEarlier: () => void;
+  // Abre la ventana hasta la fila `index` de `allRows` (saltar a una coincidencia de la búsqueda).
+  readonly includeRow: (index: number) => void;
+}
+
+// Las filas que se pintan: el último tramo y, cada vez que la lista llega arriba, uno más.
+function useChatWindow(tabId: string, allRows: readonly ChatRow[]): ChatWindow {
+  const [, setWidened] = useState(0);
+  const keys = useMemo(() => allRows.map(rowKey), [allRows]);
+  const start = chatWindowStart(keys, windowAnchorByTab.get(tabId) ?? null);
+  // Se fija el ancla: lo que llegue después (detrás o delante) no mueve la ventana.
+  const anchor = anchorAt(keys, start);
+  if (anchor !== null) windowAnchorByTab.set(tabId, anchor);
+  const rows = useMemo(() => (start === 0 ? allRows : allRows.slice(start)), [allRows, start]);
+  const widenTo = useCallback((anchor: ChatWindowAnchor | null) => {
+    if (anchor === null || anchor.key === keys[start]) return;
+    windowAnchorByTab.set(tabId, anchor);
+    setWidened((n) => n + 1);
+  }, [keys, start, tabId]);
+  const loadEarlier = useCallback(() => widenTo(anchorOneTramoUp(keys, start)), [widenTo, keys, start]);
+  const includeRow = useCallback((index: number) => widenTo(anchorIncludingRow(keys, start, index)), [widenTo, keys, start]);
+  return { rows, start, loadEarlier, includeRow };
+}
+
+// Fotogramas que se espera a que la fila de una coincidencia aparezca tras saltar a ella.
+const REVEAL_RETRY_FRAMES = 30;
+
+// La búsqueda (Ctrl+F) conectada al hilo: saltar a una coincidencia abre primero la ventana hasta su fila y, con ella
+// pintada, la lleva a la vista; el resaltado se recalcula sobre lo pintado (también al desplazarse, vía `itemsRendered`).
+function useThreadSearch(
+  thread: { readonly tabId: string; readonly allRows: readonly ChatRow[]; readonly wholeLoaded: boolean },
+  chatWindow: ChatWindow,
+  scroll: { readonly scroller: HTMLElement | null; readonly revealRow: (index: number) => void },
+): { readonly search: ChatSearch; readonly refreshHighlights: () => void; readonly goingToMatch: boolean } {
+  const search = useChatSearch(thread.tabId, thread.allRows, rowKey, thread.wholeLoaded);
+  const owner = useId();
+  // Fila (de `allRows`) del salto en curso, hasta que su coincidencia sale resaltada; y el inicio actual de la ventana.
+  const revealTargetRef = useRef<number | null>(null);
+  const startRef = useRef(chatWindow.start);
+  startRef.current = chatWindow.start;
+  const [pendingRow, setPendingRow] = useState<number | null>(null);
+  const { open, query, hit, revealToken } = search;
+  const matchHold = useMatchHold(open);
+  const { rowRef: heldRowRef, hold: holdRow, drop } = matchHold;
+  const { start, includeRow } = chatWindow;
+  const { scroller, revealRow } = scroll;
+  // Solo al pedir un salto (escribir, Intro, Mayús+Intro), no cada vez que el turno en vivo cambia las filas.
+  // Un salto nuevo sustituye a la intención del anterior (sin coincidencias, no queda ninguna).
+  useEffect(() => {
+    if (!open || hit === null) {
+      drop();
+      return;
+    }
+    matchHold.request();
+    setPendingRow(hit.rowIndex);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `revealToken` es el disparador; `hit` es el de ese mismo render
+  }, [revealToken]);
+  useEffect(() => {
+    if (pendingRow === null) return undefined;
+    if (pendingRow < start) {
+      includeRow(pendingRow);
+      return undefined;
+    }
+    revealTargetRef.current = pendingRow;
+    // Un fotograma después: si la ventana acaba de abrirse, Virtuoso aún no ha aplicado sus filas nuevas.
+    const frame = requestAnimationFrame(() => {
+      setPendingRow(null);
+      holdRow(pendingRow);
+      revealRow(pendingRow - start);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [pendingRow, start, includeRow, revealRow, holdRow]);
+  const refreshHighlights = useCallback((): boolean => {
+    if (!open || scroller === null) {
+      clearChatSearchHighlights(owner);
+      return false;
+    }
+    const range = highlightChatSearch(owner, scroller, query, hit === null ? null : { rowKey: hit.rowKey, occurrence: hit.occurrence });
+    if (range === null || (revealTargetRef.current === null && heldRowRef.current === null)) return range !== null;
+    revealTargetRef.current = null;
+    revealRange(scroller, range);
+    return true;
+  }, [open, scroller, query, hit, owner, heldRowRef]);
+  useEffect(() => {
+    refreshHighlights();
+  }, [refreshHighlights]);
+  // Con su fila pintada, la coincidencia vuelve a la vista en el mismo scroll que la sacó (antes de pintarse); si no, se
+  // vuelve a saltar a la fila.
+  const keepMatchInView = useCallback((row: number): void => {
+    if (refreshHighlights() || row < startRef.current) return;
+    revealRow(row - startRef.current);
+  }, [refreshHighlights, revealRow]);
+  useLayoutEffect(
+    () => (scroller === null ? undefined : holdAtMatch(scroller, heldRowRef, { reveal: keepMatchInView, released: drop }, (onResize) => new ResizeObserver(onResize))),
+    [scroller, heldRowRef, keepMatchInView, drop],
+  );
+  // Tras un salto, hasta que la fila de la coincidencia está montada, se reintenta por fotograma, con tope: el resaltado
+  // (Virtuoso la pinta en los fotogramas siguientes e `itemsRendered` no avisa si las filas montadas no cambian) y el salto
+  // mismo (una lista recién remontada, como al llegar la rama entera de una conversación grande, aplica su posición inicial
+  // al final unos fotogramas después y lo pisa).
+  useEffect(() => {
+    if (!open || hit === null) return undefined;
+    let frames = REVEAL_RETRY_FRAMES;
+    let frame = 0;
+    const retry = (): void => {
+      const target = revealTargetRef.current;
+      if (target === null || refreshHighlights() || --frames <= 0) return;
+      if (target >= startRef.current) revealRow(target - startRef.current);
+      frame = requestAnimationFrame(retry);
+    };
+    frame = requestAnimationFrame(retry);
+    return () => cancelAnimationFrame(frame);
+  }, [open, hit, revealToken, refreshHighlights, revealRow]);
+  useEffect(() => () => clearChatSearchHighlights(owner), [owner]);
+  return { search, refreshHighlights, goingToMatch: search.awaitingFirst || matchHold.active };
+}
+
+interface MatchHold {
+  // Fila del salto hecho, o null (ver `holdAtMatch`).
+  readonly rowRef: { current: number | null };
+  // Hay intención, también con el salto pedido y aún sin hacer.
+  readonly active: boolean;
+  readonly request: () => void;
+  readonly hold: (row: number) => void;
+  readonly drop: () => void;
+}
+
+// Intención «ir a la coincidencia»: nace al pedir un salto y dura hasta que el usuario mueve el hilo o cierra la búsqueda.
+// Mientras dura gana a todo lo que mueve la vista sin él.
+function useMatchHold(open: boolean): MatchHold {
+  const rowRef = useRef<number | null>(null);
+  const [active, setActive] = useState(false);
+  const request = useCallback(() => {
+    rowRef.current = null;
+    setActive(true);
+  }, []);
+  const hold = useCallback((row: number) => {
+    rowRef.current = row;
+  }, []);
+  const drop = useCallback(() => {
+    rowRef.current = null;
+    setActive(false);
+  }, []);
+  // Antes de pintar: un scroll ajeno justo después de cerrar no debe volver a la coincidencia.
+  useLayoutEffect(() => {
+    if (!open) drop();
+  }, [open, drop]);
+  return useMemo(() => ({ rowRef, active, request, hold, drop }), [active, request, hold, drop]);
+}
+
+// Con la cola de una conversación grande ya A LA VISTA, lo anterior puede cruzar el IPC. Pedido en cuanto Virtuoso anunciaba
+// las filas, su lote se deserializaba con la lista aún oculta y el primer pintado esperaba a la conversación entera
+// (medido en calma: ~400 ms). Devuelve lo que se llama con cada `itemsRendered`: vuelve a empezar la espera.
+function useContinueEarlierWhenVisible(scroller: HTMLElement | null, tailOnly: boolean, continueEarlier: () => void): () => void {
+  const cancelRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => cancelRef.current?.(), []);
+  return useCallback(() => {
+    cancelRef.current?.();
+    cancelRef.current = null;
+    if (!tailOnly || scroller === null) return;
+    cancelRef.current = whenRowsVisible(() => hasVisibleRow(scroller), continueEarlier, BROWSER_FRAMES);
+  }, [tailOnly, scroller, continueEarlier]);
+}
+
+function hasVisibleRow(scroller: HTMLElement): boolean {
+  return scroller.querySelector<HTMLElement>('[data-chat-row]')?.checkVisibility({ visibilityProperty: true }) === true;
+}
+
+// Al anteponer un tramo por llegar arriba subiendo (no al abrir la ventana hasta una coincidencia, que ya sujeta la
+// búsqueda), la fila de arriba se queda en su sitio mientras se miden las antepuestas. Devuelve el `startReached` de la lista.
+function useKeepRowAfterPrepend(
+  thread: { readonly scroller: HTMLElement | null; readonly stuckRef: { readonly current: boolean }; readonly firstIndex: number; readonly goingToMatch: boolean },
+  loadEarlier: () => void,
+): () => void {
+  const { scroller, stuckRef, firstIndex, goingToMatch } = thread;
+  const armedRef = useRef(false);
+  const firstIndexRef = useRef(firstIndex);
+  const onStartReached = useCallback(() => {
+    armedRef.current = true;
+    loadEarlier();
+  }, [loadEarlier]);
+  useLayoutEffect(() => {
+    const prepended = firstIndex < firstIndexRef.current;
+    firstIndexRef.current = firstIndex;
+    if (!prepended || !armedRef.current || scroller === null || goingToMatch) return undefined;
+    armedRef.current = false;
+    return keepRowAfterPrepend(scroller, domRowPositions(scroller), stuckRef, (onResize) => new ResizeObserver(onResize));
+  }, [firstIndex, scroller, goingToMatch, stuckRef]);
+  return onStartReached;
+}
+
+function domRowPositions(scroller: HTMLElement): RowPositions {
+  return {
+    firstVisibleKey: () => {
+      const spot = currentScrollSpot(scroller, false);
+      return spot?.kind === 'row' ? spot.rowKey : null;
+    },
+    topOf: (key) => {
+      const row = scroller.querySelector<HTMLElement>(`[data-row-key="${CSS.escape(key)}"]`);
+      return row === null ? null : row.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+    },
+  };
 }
 
 // Ancla de la lista: sube `firstItemIndex` al anteponer historial y cuenta una «generacion» cuando el
@@ -276,12 +530,16 @@ function useChatAutoScroll({ tabId, restoring, tailSize, turnLive, resetKey }: {
   // El usuario subió a propósito (rueda, teclas, barra): se enseña «ir al final».
   readonly away: boolean;
   readonly jumpToEnd: () => void;
+  readonly scroller: HTMLElement | null;
+  // Lleva la fila `index` (de las pintadas) al centro y deja de seguir el final, como si el usuario hubiera subido.
+  readonly revealRow: (index: number) => void;
+  readonly stuckRef: { readonly current: boolean };
 } {
   const virtuosoRef = useRef<VirtuosoHandle>(null);
   const stuckRef = useRef(true);
   const [scroller, setScroller] = useState<HTMLElement | null>(null);
   const onScrollerRef = useCallback((ref: HTMLElement | Window | null): void => setScroller(ref instanceof HTMLElement ? ref : null), []);
-  // Pegado al final REAL: listener de scroll propio y ResizeObserver del scroller y su contenido (V7, R59).
+  // Pegado al final real: listener de scroll propio y ResizeObserver del scroller y su contenido.
   const awayRef = useRef<AwayState>({ away: false, downIntent: false });
   useLayoutEffect(() => (scroller === null ? undefined : watchChatBottom(scroller, stuckRef, (onResize) => new ResizeObserver(onResize), awayRef.current)), [scroller]);
   // Detrás del vigilante (se registra después): lee el «se fue» ya actualizado por el mismo scroll.
@@ -316,13 +574,13 @@ function useChatAutoScroll({ tabId, restoring, tailSize, turnLive, resetKey }: {
     if (stuckRef.current) scrollToLastRow(virtuosoRef.current);
   }, [tailSize, turnLive]);
   // Tras cada salto al final (filas nuevas, texto en streaming, cambio de contenido o scroller recién montado), unos
-  // frames más pegado al final REAL: Virtuoso puede reajustar después sin que cambie ningún tamaño observado (Z).
+  // frames más pegado al final real: Virtuoso puede reajustar después sin que cambie ningún tamaño observado.
   useLayoutEffect(() => {
     if (scroller === null || !stuckRef.current) return undefined;
     return settleAtBottom(scroller, stuckRef, BROWSER_FRAMES);
   }, [scroller, tailSize, turnLive, resetKey]);
-  // Virtuoso sigue las filas nuevas con SU margen de 80 px; aquí manda el «pegado» propio, que la rueda hacia arriba
-  // suelta en el acto (P-038).
+  // Virtuoso sigue las filas nuevas con su margen de 80 px; aquí manda el «pegado» propio, que la rueda hacia
+  // arriba suelta en el acto.
   const followOutput = useCallback((): 'auto' | false => (stuckRef.current ? 'auto' : false), []);
   const jumpToEnd = useCallback((): void => {
     stuckRef.current = true;
@@ -331,11 +589,18 @@ function useChatAutoScroll({ tabId, restoring, tailSize, turnLive, resetKey }: {
     scrollToLastRow(virtuosoRef.current);
     if (scroller !== null) settleAtBottom(scroller, stuckRef, BROWSER_FRAMES);
   }, [scroller]);
-  return { virtuosoRef, onScrollerRef, followOutput, away, jumpToEnd };
+  const revealRow = useCallback((index: number): void => {
+    stuckRef.current = false;
+    awayRef.current.away = true;
+    awayRef.current.downIntent = false;
+    setAway(true);
+    virtuosoRef.current?.scrollToIndex({ index, align: 'center', behavior: 'auto' });
+  }, []);
+  return { virtuosoRef, onScrollerRef, followOutput, away, jumpToEnd, scroller, revealRow, stuckRef };
 }
 
-// Dónde estaba el hilo de cada pestaña al irse. Solo en memoria (no se persiste ni va al store).
-// ponytail: no se borra al cerrar la pestaña (unas decenas de bytes por pestaña); borrar en `closeTab` si algún día pesa.
+// Dónde estaba el hilo de cada pestaña al irse. Solo en memoria (no se persiste ni va al store); no se borra al
+// cerrar la pestaña (unas decenas de bytes por pestaña).
 const scrollSpotByTab = new Map<string, ChatScrollSpot>();
 const BOTTOM_SPOT: ChatScrollSpot = { kind: 'bottom' };
 const LAST_ROW_LOCATION = { index: 'LAST', align: 'end' } as const;
@@ -422,17 +687,16 @@ function useExpandedRowsStore(tabId: string): ExpandedRows {
   }, [tabId, version]);
 }
 
-// Aviso de una pestaña restaurada cuya conversación no existe en su cuenta (devolución 19). El primer turno abre una nueva.
+// Aviso de una pestaña restaurada cuya conversación no existe en su cuenta. El primer turno abre una nueva.
 function missingConversationText(t: Translate, provider: string): string {
   return t('chat.load.missing', { provider: provider === AGY_PROVIDER_ID ? 'agy' : 'Codex' });
 }
 
-// Tamaño del contenido de la ULTIMA fila del hilo (caracteres). Cambia con cada delta de streaming ->
-// sirve como dependencia del auto-scroll. Un permiso, un artifact o una linea de fallo no crecen: cambian
-// de identidad, y eso ya cambia `rows`.
+// Tamaño del contenido de la última fila del hilo (caracteres). Cambia con cada delta de streaming y sirve como
+// dependencia del auto-scroll. Un permiso, un artifact o una línea de fallo no crecen: cambian de identidad, y
+// eso ya cambia `rows`.
 function tailContentSize(rows: readonly ChatRow[]): number {
   const last = rows[rows.length - 1];
-  if (last?.kind === 'session-results') return last.blocks.length; // una respuesta más entra en el mismo grupo
   if (last === undefined || last.kind !== 'block') return 0;
   const block = last.block;
   if (block.kind === 'agent') return block.runs.reduce((total, run) => total + run.text.length, 0);
@@ -441,7 +705,6 @@ function tailContentSize(rows: readonly ChatRow[]): number {
   return 0;
 }
 
-// Texto para la region aria-live segun el estado del turno de la pestana activa.
 function statusAnnouncement(t: Translate, status: string): string {
   switch (status) {
     case 'streaming':
@@ -455,12 +718,10 @@ function statusAnnouncement(t: Translate, status: string): string {
   }
 }
 
-// Reconstruye los bloques de una conversacion REANUDADA (M2.5b) desde su transcripcion, para que no
-// arranque con el panel vacio. Reutiliza la transcripcion que el Inspector ya carga en el
-// transcriptStore. Conservador: solo hidrata cuando (a) la lectura ha terminado (isFinal) y trae
-// entradas, (b) la pestana activa aun no tiene bloques, y (c) la transcripcion cargada es la de ESA
-// sesion (no la de un subagente ni una apertura vieja). hydrateBlocks vuelve a comprobar (b) y es
-// idempotente, asi que un envio del usuario a mitad no se pisa.
+// Reconstruye los bloques de una conversación reanudada desde su transcripción, reutilizando la que ya carga el
+// transcriptStore. Solo hidrata cuando ya se tiene el final de la lectura (completa o solo su cola) y trae entradas, y la transcripción
+// cargada es la de esa sesión (no la de un subagente ni una apertura vieja). `hydrateBlocks` es idempotente:
+// un envío del usuario a mitad no se pisa.
 function useHydrateFromTranscript(): void {
   const activeTabId = usePaneTabId();
   const sessionId = useWorkbenchStore((s) => {
@@ -468,11 +729,12 @@ function useHydrateFromTranscript(): void {
     return tab === undefined ? undefined : conversationIdOfTab(tab, s.sessionIdByChat[activeTabId]);
   });
   const hydrateBlocks = useWorkbenchStore((s) => s.hydrateBlocks);
-  // 4.1/4.3: el store de la pestaña de ESTE panel. Con el store global, en un split el panel no
-  // enfocado leia `lastParams.sessionId` del enfocado, nunca coincidia con el suyo y no hidrataba.
+  // El store de la pestaña de este panel: con el global, en un split el panel no enfocado leía
+  // `lastParams.sessionId` del enfocado, nunca coincidía con el suyo y no hidrataba.
   const useTranscriptStore = usePaneTranscriptStore();
   const entries = useTranscriptStore((s) => s.entries);
-  const isFinal = useTranscriptStore((s) => s.isFinal);
+  // Con el final ya leído se pinta: una conversación grande llega primero por su cola y después entera.
+  const endLoaded = useTranscriptStore((s) => s.isFinal || s.tailOnly);
   const loadedSessionId = useTranscriptStore((s) => s.lastParams?.sessionId);
   const loadedAgentId = useTranscriptStore((s) => s.lastParams?.agentId);
   // Los pensamientos que guarda Mage (el CLI los persiste vacios). Si aun no han llegado, la
@@ -480,28 +742,26 @@ function useHydrateFromTranscript(): void {
   const thinkingTexts = useThinkingStore((s) => (sessionId === undefined ? EMPTY_THINKING : (s.textsBySession[sessionId] ?? EMPTY_THINKING)));
 
   useEffect(() => {
-    // Ya NO se exige que el chat este vacio (B6): si el usuario se adelanto a escribir, el historial
-    // se antepone a su mensaje en vez de perderse. `hydrateBlocks` sigue siendo idempotente, asi que
-    // volver a entrar aqui no duplica nada.
-    if (!isFinal || entries.length === 0) return;
+    // No se exige que el chat esté vacío: si el usuario se adelantó a escribir, el historial se antepone a su
+    // mensaje en vez de perderse. Volver a entrar aquí no duplica nada.
+    if (!endLoaded || entries.length === 0) return;
     if (activeTabId.length === 0 || sessionId === undefined) return;
     // La transcripcion cargada debe ser la de la sesion de la pestana activa (y no la de un subagente).
     if (loadedAgentId !== undefined || loadedSessionId !== sessionId) return;
     hydrateBlocks(activeTabId, transcriptToBlocks(entries, thinkingTexts));
-  }, [isFinal, entries, thinkingTexts, activeTabId, sessionId, loadedSessionId, loadedAgentId, hydrateBlocks]);
+  }, [endLoaded, entries, thinkingTexts, activeTabId, sessionId, loadedSessionId, loadedAgentId, hydrateBlocks]);
 }
 
-// Estrella de cuatro puntas de la marca, parametrizada por centro y radio. La "cintura" sale MEDIDA
-// del arte de origen y vive en `brandMark.ts`: con otra proporcion deja de ser la misma forma que la
-// del icono, que es justo lo que hace que la constelacion se lea como marca y no como adorno.
+// Estrella de cuatro puntas de la marca, parametrizada por centro y radio. La «cintura» sale medida del arte de
+// origen y vive en `brandMark.ts`: con otra proporción deja de ser la forma del icono.
 
 function sparklePath(cx: number, cy: number, r: number): string {
   const w = r * SPARKLE_WAIST_RATIO;
   return `M${cx} ${cy - r} L${cx + w} ${cy - w} L${cx + r} ${cy} L${cx + w} ${cy + w} L${cx} ${cy + r} L${cx - w} ${cy + w} L${cx - r} ${cy} L${cx - w} ${cy - w}Z`;
 }
 
-// Constelacion del estado vacio, en el viewBox de 80x80 del simbolo. Posiciones y desfases FIJOS a
-// proposito: un patron estable se reconoce como marca, uno aleatorio se lee como ruido.
+// Constelación del estado vacío, en el viewBox de 80x80 del símbolo. Posiciones y desfases fijos a propósito:
+// un patrón estable se reconoce como marca, uno aleatorio se lee como ruido.
 const EMPTY_SPARKLES = [
   { cx: 38, cy: 33, r: 16, delayS: 0 },
   { cx: 60, cy: 53, r: 8.5, delayS: 0.5 },
@@ -516,9 +776,8 @@ const EMPTY_SPARKLES = [
 // center` para que, si no cabe, se corte por abajo y se pueda desplazar, no por arriba.
 const EMPTY_STATE_CLASS = 'flex min-h-0 flex-1 flex-col items-center gap-[20px] overflow-y-auto text-center [justify-content:safe_center]';
 
-// Constelacion de chispas: la MISMA estrella de cuatro puntas del simbolo de marca
-// (resources/brand/symbol.svg), en cinco tamanos que titilan desfasados. Monocromo via currentColor
-// (hereda el color del contenedor), asi conmuta con el tema. La comparten las dos pantallas vacias.
+// La estrella de cuatro puntas del símbolo de marca (resources/brand/symbol.svg) en cinco tamaños que titilan
+// desfasados. Monocroma vía `currentColor`, así conmuta con el tema. La comparten las dos pantallas vacías.
 function BrandConstellation(): React.JSX.Element {
   return (
     <div aria-hidden="true" className="h-[80px] w-[80px] text-mg-sec">
@@ -536,12 +795,14 @@ function BrandConstellation(): React.JSX.Element {
   );
 }
 
-// Estado de lectura de una conversacion reabierta (#48): nunca una superficie muda mientras carga o si falla.
+// Estado de lectura de una conversación reabierta: nunca una superficie muda mientras carga o si falla.
 function ConversationLoadState({ text, loading = false }: { readonly text: string; readonly loading?: boolean }): React.JSX.Element {
   return (
     <div role="status" className="flex flex-1 items-center justify-center gap-2 p-[16px_22px] text-center text-mg-muted">
       {loading && (
-        <span aria-hidden="true" className="animate-spin motion-reduce:animate-none">
+        // Caja cuadrada del tamaño del icono: con la altura de línea medía 16×19 y el giro, alrededor de su centro, lo
+        // desplazaba.
+        <span aria-hidden="true" className="flex size-[16px] shrink-0 items-center justify-center animate-spin motion-reduce:animate-none">
           <Icon name="refresh" size={16} />
         </span>
       )}
@@ -550,88 +811,96 @@ function ConversationLoadState({ text, loading = false }: { readonly text: strin
   );
 }
 
-// Estado vacio de una conversacion ya abierta (M2.6): una constelacion de chispas de la marca que
-// titilan. Monocromo, y con prefers-reduced-motion pierde la escala y se queda en el latido de
-// opacidad. Reemplaza el texto plano "Sin mensajes todavia en este chat.".
+// Estado vacío de una conversación ya abierta: la constelación de la marca. Con prefers-reduced-motion pierde la
+// escala y se queda en el latido de opacidad.
 function EmptyConversation(): React.JSX.Element {
-  const activeTabId = usePaneTabId();
-  const isAgy = useWorkbenchStore((s) => s.tabs.find((t) => t.id === activeTabId)?.provider === AGY_PROVIDER_ID);
   const t = useT();
   return (
     <div className={EMPTY_STATE_CLASS}>
       <BrandConstellation />
-      <div className="flex flex-col items-center gap-[12px]">
-        <div className="text-[13px] font-medium text-mg-text">{t('chat.empty.title')}</div>
+      <div className="flex w-full flex-col items-center gap-[12px]">
+        <div className="text-ui-xl font-semibold text-mg-text">{t('chat.empty.title')}</div>
         <WorkingFolder />
-        <div className="flex items-center gap-[7px] text-[10.5px] text-mg-muted">
+        <div className="flex items-center gap-[7px] text-ui-lg text-mg-ter">
           <Kbd>/</Kbd>
           <span>{t('chat.empty.hintCommands')}</span>
           <span className="opacity-50">·</span>
           <Kbd>Shift+Tab</Kbd>
           <span>{t('chat.empty.hintMode')}</span>
         </div>
-        {isAgy && <AgyCommandsEntry />}
       </div>
     </div>
   );
 }
 
-// Entrada de agy a sus comandos permitidos (grupo E, fase 2): las reglas del usuario se conceden AQUI y se escriben en
-// el perfil, que agy lee al lanzar. Lo que no cubren esas reglas lo pregunta Mage con sus dialogos de permiso.
-function AgyCommandsEntry(): React.JSX.Element {
-  const [open, setOpen] = useState(false);
-  const count = useWorkbenchStore((s) => s.settings.agyCommandRules.allow.length);
-  const t = useT();
-  return (
-    <>
-      <button
-        onClick={() => setOpen(true)}
-        data-agy-commands-open="true"
-        className="rounded-[6px] border border-mg-border-emph px-[8px] py-[2px] text-[10.5px] text-mg-body2 hover:bg-mg-hover"
-      >
-        {t('chat.agyNotice.allowedCommands', { count })}
-      </button>
-      {/* Al body: el estado vacio puede ir dentro de un panel con transform, que romperia el `fixed`. */}
-      {createPortal(<AnimatePresence>{open && <AgyCommandsDialog key="agy-commands" onClose={() => setOpen(false)} />}</AnimatePresence>, document.body)}
-    </>
-  );
-}
-
-// Carpeta de trabajo de la conversacion, con afordancia para cambiarla (F2). Hasta ahora el cwd real
-// solo se podia elegir en el dialogo avanzado de la TabBar al crear la pestaña, asi que en una
-// conversacion recien abierta no habia ni forma de SABER en que carpeta iba a trabajar el agente.
-//
-// El boton se deshabilita (con el motivo en el tooltip) cuando cambiarlo ya no es seguro: la regla la
-// decide canChangeCwd, el mismo modulo puro que guarda la accion del store.
-// P-028, 16: el boton pasa a ser el primario «Elegir proyecto…», con la ruta debajo y, mientras la
-// carpeta se pueda cambiar, las tarjetas de proyectos recientes. Todo actua sobre la pestaña de ESTE
-// panel (con el workspace dividido no es por fuerza la activa).
+// Carpeta de trabajo de la conversación: el botón primario «Elegir carpeta…», con la ruta debajo y, mientras la
+// carpeta se pueda cambiar, las tarjetas de proyectos recientes. Se deshabilita (con el motivo en el tooltip)
+// cuando cambiarla ya no es seguro: la regla es `canChangeCwd`, el mismo módulo puro que guarda la acción del
+// store. Actúa sobre la pestaña de este panel (con el workspace dividido no es por fuerza la activa).
 function WorkingFolder(): React.JSX.Element | null {
   const activeTabId = usePaneTabId();
   const tab = useWorkbenchStore((s) => s.tabs.find((t) => t.id === activeTabId));
   const hasLiveSession = useWorkbenchStore((s) => s.sessionIdByChat[activeTabId] !== undefined);
   const setActiveCwd = useWorkbenchStore((s) => s.setActiveCwd);
+  const assignChatProject = useWorkbenchStore((s) => s.assignChatProject);
+  const resetActiveCwdToScratch = useWorkbenchStore((s) => s.resetActiveCwdToScratch);
+  const scratchRoots = useWorkbenchStore((s) => s.scratchRoots);
+  const ensureScratchDir = useWorkbenchStore((s) => s.ensureScratchDir);
+  const t = useT();
+  // Sin las raíces del scratchpad no se sabe si la carpeta es temporal: el botón de volver espera a tenerlas.
+  useEffect(() => void ensureScratchDir(), [ensureScratchDir]);
 
   if (activeTabId.length === 0 || tab === undefined) return null;
   const verdict = canChangeCwd({ hasLiveSession, hasResumeTarget: tab.resumeSessionId !== undefined });
+  const chosenFolder = scratchRoots.length > 0 && !scratchRoots.some((root) => isInside(tab.cwd, root, isWindowsPlatform()));
+  const backToScratch = (): void => {
+    void resetActiveCwdToScratch(activeTabId).catch((err: unknown) => reportActionError(t('chat.project.backToScratchFailed'), err, 'chat'));
+  };
+  // Una carpeta no mete la conversación en ningún proyecto: suelta el que tuviera.
+  const pickFolder = (cwd: string): void => {
+    if (tab.projectId !== undefined) assignChatProject(undefined, activeTabId, null);
+    setActiveCwd(cwd, activeTabId);
+  };
+  // Un proyecto: la conversación pasa a ser suya, en su carpeta si la tiene y, si no, en el scratchpad.
+  const pickProject = (project: ChatProject): void => {
+    assignChatProject(undefined, activeTabId, project.id);
+    if (project.cwd !== null) setActiveCwd(project.cwd, activeTabId);
+    else backToScratch();
+  };
   return (
-    <ProjectPicker cwd={tab.cwd} allowed={verdict.allowed} reason={verdict.allowed ? undefined : verdict.reason} onPick={(cwd) => setActiveCwd(cwd, activeTabId)} />
+    <ProjectPicker
+      cwd={tab.cwd}
+      projectId={tab.projectId}
+      allowed={verdict.allowed}
+      reason={verdict.allowed ? undefined : verdict.reason}
+      onPick={pickFolder}
+      onPickProject={pickProject}
+      onClear={chosenFolder && verdict.allowed ? backToScratch : undefined}
+    />
   );
 }
 
-// Lo visual de elegir proyecto (Grupo A, 0.1.2): el primario «Elegir proyecto…», la ruta actual (si la
-// hay) y, mientras se pueda elegir, las tarjetas de recientes. QUE se hace con la carpeta lo decide quien
-// lo usa: la conversacion vacia cambia su cwd; la pantalla sin pestañas crea una conversacion en ella.
+// Lo visual de elegir proyecto. Qué se hace con la carpeta lo decide quien lo usa: la conversación vacía cambia
+// su cwd; la pantalla sin pestañas crea una conversación en ella.
 function ProjectPicker({
   cwd,
+  projectId,
   allowed,
   reason,
   onPick,
+  onPickProject,
+  onClear,
 }: {
   readonly cwd?: string;
+  readonly projectId?: string | undefined;
   readonly allowed: boolean;
   readonly reason?: string;
+  // Una carpeta (reciente o elegida en el diálogo del SO): fija la carpeta sin meter la conversación en ningún proyecto.
   readonly onPick: (cwd: string) => void;
+  // Un proyecto de los creados a mano: la conversación pasa a ser suya.
+  readonly onPickProject: (project: ChatProject) => void;
+  // Quita la carpeta elegida y vuelve al scratchpad; sin él (la carpeta ya es temporal) no hay botón.
+  readonly onClear?: () => void;
 }): React.JSX.Element {
   const t = useT();
   const pickFolder = (): void => {
@@ -652,37 +921,47 @@ function ProjectPicker({
           disabled={!allowed}
           data-tip={allowed ? t('chat.project.pickTip') : reason}
           aria-label={t('chat.project.pickAria')}
-          className="flex items-center gap-[7px] rounded-[8px] bg-mg-primary px-[16px] py-[8px] text-[12px] font-semibold text-mg-primary-ink disabled:cursor-default disabled:opacity-40"
+          className="flex items-center gap-[7px] rounded-mg-card bg-mg-primary px-[16px] py-[8px] text-ui-base font-semibold text-mg-primary-ink disabled:cursor-default disabled:opacity-40"
         >
           <Icon name="folderOpen" />
           {t('chat.project.pick')}
         </button>
         {/* La ruta completa en el title: lo que se pinta va acortado para no romper el centrado. */}
         {cwd !== undefined && (
-          <span data-working-folder="true" className="flex max-w-full items-center gap-[6px] text-[10.5px] text-mg-muted" title={cwd}>
+          <span data-working-folder="true" className="flex max-w-full items-center gap-[6px] text-ui-sm text-mg-muted" title={cwd}>
             <Icon name="folder" />
             <span className="truncate font-mono text-mg-sec">{shortenPath(cwd)}</span>
+            {onClear !== undefined && (
+              <button
+                type="button"
+                onClick={onClear}
+                data-clear-working-folder="true"
+                data-tip={t('chat.project.backToScratch')}
+                aria-label={t('chat.project.backToScratch')}
+                className="flex h-[18px] w-[18px] flex-none items-center justify-center rounded-mg-ctl text-mg-muted hover:bg-mg-hover hover:text-mg-body"
+              >
+                <Icon name="close" size={10} />
+              </button>
+            )}
           </span>
         )}
       </div>
-      {allowed && <RecentProjects currentCwd={cwd ?? ''} onPick={onPick} />}
+      {allowed && <RecentProjects currentCwd={cwd ?? ''} currentProjectId={projectId} onPick={onPick} onPickProject={onPickProject} />}
     </div>
   );
 }
 
-// Chip de tecla para las pistas del estado vacio (M2.6).
 function Kbd({ children }: { readonly children: React.ReactNode }): React.JSX.Element {
   return (
-    <span className="inline-flex h-[18px] items-center justify-center rounded-[5px] border border-mg-border-emph bg-mg-track px-[6px] font-mono text-[10px] text-mg-sec">
+    <span className="inline-flex h-[18px] items-center justify-center rounded-[5px] border border-mg-border-emph bg-mg-track px-[6px] font-mono text-ui-xs text-mg-sec">
       {children}
     </span>
   );
 }
 
-// Estado sin ninguna conversacion abierta (Grupo A, 0.1.2): la MISMA pantalla que la de un chat nuevo
-// —constelacion y selector de proyecto—, pero elegir un proyecto CREA la conversacion en esa carpeta.
-// Debajo, los dos botones de siempre para quien no quiera elegir: esos crean SIEMPRE en una carpeta
-// temporal, diga lo que diga el ajuste «carpeta de los chats nuevos». La cuenta es la activa del rail.
+// Sin ninguna conversación abierta: la misma pantalla que la de un chat nuevo, pero elegir un proyecto crea la
+// conversación en esa carpeta. Los dos botones de debajo crean siempre en una carpeta temporal, diga lo que diga
+// el ajuste «carpeta de los chats nuevos». La cuenta es la activa del raíl.
 function NoConversationState(): React.JSX.Element {
   const t = useT();
   const createConversation = useWorkbenchStore((s) => s.createConversation);
@@ -691,13 +970,18 @@ function NoConversationState(): React.JSX.Element {
     <div data-no-conversation="true" className={EMPTY_STATE_CLASS}>
       <BrandConstellation />
       <div className="flex w-full flex-col items-center gap-[12px]">
-        <div className="text-[13px] font-medium text-mg-text">{t('chat.noConversation.title')}</div>
-        <ProjectPicker allowed={hasAccount} reason={t('chat.noConversation.noAccount')} onPick={(cwd) => void createConversation({ cwd })} />
+        <div className="text-ui-xl font-semibold text-mg-text">{t('chat.noConversation.title')}</div>
+        <ProjectPicker
+          allowed={hasAccount}
+          reason={t('chat.noConversation.noAccount')}
+          onPick={(cwd) => void createConversation({ cwd })}
+          onPickProject={(project) => void createConversation(newConversationInProject(project))}
+        />
         <div className="flex gap-[10px]">
           <button
             onClick={() => void createConversation({ scratch: true })}
             disabled={!hasAccount}
-            className="rounded-[8px] border border-mg-border-emph px-[16px] py-[9px] text-[12px] text-mg-body2 hover:bg-mg-hover disabled:opacity-40"
+            className={`${DIALOG_BUTTON_BASE_CLASS} border border-mg-border-emph text-mg-body2 hover:bg-mg-hover disabled:opacity-40`}
           >
             {t('chat.noConversation.newChat')}
           </button>
@@ -707,9 +991,8 @@ function NoConversationState(): React.JSX.Element {
   );
 }
 
-// Indicador de actividad mientras el agente trabaja sin emitir texto todavia (M2.6): palabra
-// cambiante + tiempo transcurrido del turno + aviso si el motor lleva rato sin dar señales (posible
-// cuelgue). Tictac local cada segundo; los tiempos base vienen del store (inicio/ultima actividad).
+// Indicador de actividad: palabra cambiante, tiempo del turno y aviso si el motor lleva rato sin dar señales
+// (posible cuelgue). Tictac local cada segundo; los tiempos base vienen del store (inicio y última actividad).
 function ThinkingIndicator({
   accent,
   tool,
@@ -738,7 +1021,8 @@ function ThinkingIndicator({
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
   }, []);
-  const status = computeThinkingStatus(now - (turnStart ?? now), now - (lastActivity ?? now), turnStart ?? 0);
+  const verbs = useMemo(() => parseSpinnerVerbs(t('chat.thinking.verbs')), [t]);
+  const status = computeThinkingStatus(now - (turnStart ?? now), now - (lastActivity ?? now), turnStart ?? 0, verbs);
   // Con una tool en curso se dice QUE esta haciendo; si no, el verbo del turno (uno fijo, como el CLI).
   const label = tool === null ? status.label : t('chat.thinking.runningTool', { tool });
   // Es un CONMUTADOR: despliega encima de la línea el pensamiento del turno. Actividad, donde está cada paso, queda en el botón de icono.
@@ -751,7 +1035,7 @@ function ThinkingIndicator({
           data-turn-status="true"
           aria-expanded={open}
           aria-label={t('chat.thinking.aria', { label, steps, errors })}
-          className="flex w-fit items-center gap-[9px] rounded-[7px] px-[4px] py-[2px] text-left text-[12px] text-mg-ter hover:bg-mg-hover hover:text-mg-body2"
+          className="flex w-fit items-center gap-[9px] rounded-mg-ctl px-[4px] py-[2px] text-left text-ui-base text-mg-ter hover:bg-mg-hover hover:text-mg-body2"
         >
           <TurnStatusSummary accent={accent} label={label} steps={steps} errors={errors} capability={capability} status={status} />
           <span aria-hidden="true" className="text-mg-muted"><RotatingChevron open={open} size={10} /></span>
@@ -770,7 +1054,6 @@ function ThinkingIndicator({
   );
 }
 
-// Lo que dice la línea de «trabajando»: verbo, pasos, tiempo del turno, skill o MCP en uso, errores y aviso de silencio.
 function TurnStatusSummary({
   accent,
   label,
@@ -791,13 +1074,13 @@ function TurnStatusSummary({
     <>
       <span className="h-[7px] w-[7px] flex-none rounded-full mg-pulse" style={{ background: accent }} />
       <span>{label}…</span>
-      <span className="text-[10.5px] text-mg-muted">· {t('chat.thinking.steps', { count: steps })}</span>
-      <span className="font-mono text-[10.5px] text-mg-muted" style={{ fontVariantNumeric: 'tabular-nums' }}>
+      <span className="text-ui-sm text-mg-muted">· {t('chat.thinking.steps', { count: steps })}</span>
+      <span className="font-mono text-ui-sm text-mg-muted" style={{ fontVariantNumeric: 'tabular-nums' }}>
         · {status.elapsedText}
       </span>
       {capability !== null && <TurnCapabilityChip capability={capability} />}
-      {errors > 0 && <span className="text-[10.5px] font-semibold text-mg-danger">· {t('chat.thinking.errors', { count: errors })}</span>}
-      {status.stalled && <span className="text-[10.5px] text-mg-warn-text">· {t('chat.thinking.stalled', { since: status.sinceActivityText })}</span>}
+      {errors > 0 && <span className="text-ui-sm font-semibold text-mg-danger">· {t('chat.thinking.errors', { count: errors })}</span>}
+      {status.stalled && <span className="text-ui-sm text-mg-warn-text">· {t('chat.thinking.stalled', { since: status.sinceActivityText })}</span>}
     </>
   );
 }
@@ -805,13 +1088,15 @@ function TurnStatusSummary({
 // Los bloques de pensamiento de un turno, difuminados y en cursiva, que empujan al resto del hilo al desplegarse
 // (la altura se anima con el preset de desplegables; con movimiento reducido solo funde).
 function ThinkingBody({ id, blocks, open }: { readonly id: string; readonly blocks: readonly ThinkingBlock[]; readonly open: boolean }): React.JSX.Element {
+  const shown = blocks.filter((block) => block.runs.length > 0);
   return (
     <AnimatePresence initial={false}>
       {open && (
         <motion.div key={id} variants={DISCLOSURE_VARIANTS} initial="initial" animate="animate" exit="exit" className="overflow-hidden">
-          <div data-thinking-body={id} className="flex flex-col gap-[6px] px-[4px] pb-[6px] pt-[2px] text-[12px] italic leading-[1.55] text-mg-ter">
-            {blocks.filter((block) => block.runs.length > 0).map((block) => (
-              <p key={block.id} data-thinking-block="true" className="whitespace-pre-wrap break-words">{runsText(block.runs)}</p>
+          {/* Filete a la izquierda; los bloques viejos se atenúan (el último, el que se está escribiendo, no). */}
+          <div data-thinking-body={id} className="ml-[4px] flex flex-col gap-[6px] border-l-[1.5px] border-mg-border-ctrl pb-[6px] pl-[10px] pr-[4px] pt-[2px] text-ui-base italic leading-[1.55] text-mg-ter">
+            {shown.map((block, index) => (
+              <p key={block.id} data-thinking-block="true" className={`whitespace-pre-wrap break-words transition-[opacity,filter] duration-300 motion-reduce:transition-none ${index < shown.length - 1 ? 'opacity-60 blur-[0.35px]' : ''}`}>{runsText(block.runs)}</p>
             ))}
           </div>
         </motion.div>
@@ -833,7 +1118,7 @@ function ThoughtLine({ id, blocks }: { readonly id: string; readonly blocks: rea
         onClick={() => setExpanded(id, !open)}
         data-thought-toggle="true"
         aria-expanded={open}
-        className="flex items-center gap-[5px] rounded-[7px] px-[4px] py-[2px] text-[11.5px] text-mg-ter hover:bg-mg-hover hover:text-mg-body2"
+        className="flex items-center gap-[5px] rounded-mg-ctl px-[4px] py-[2px] text-ui-lg text-mg-ter hover:bg-mg-hover hover:text-mg-body2"
       >
         <span>{elapsedMs === null ? t('chat.activity.thinking') : t('chat.thinking.thought', { elapsed: formatElapsed(elapsedMs) })}</span>
         <span aria-hidden="true" className="text-mg-icon"><RotatingChevron open={open} size={10} /></span>
@@ -843,12 +1128,12 @@ function ThoughtLine({ id, blocks }: { readonly id: string; readonly blocks: rea
   );
 }
 
-// Skill o servidor MCP que usa el turno, como chip junto a los pasos (#42).
+// Skill o servidor MCP que usa el turno, como chip junto a los pasos.
 function TurnCapabilityChip({ capability }: { readonly capability: TurnCapability }): React.JSX.Element {
   const t = useT();
   const text = capability.kind === 'skill' ? t('chat.thinking.skill', { name: capability.name }) : t('chat.thinking.mcp', { server: capability.server, tool: capability.tool });
   return (
-    <span data-turn-capability={capability.kind} className="rounded-[4px] border border-mg-border-ctrl px-[5px] text-[10px] text-mg-sec">
+    <span data-turn-capability={capability.kind} className="rounded-[4px] border border-mg-border-ctrl px-[5px] text-ui-xs text-mg-sec">
       {text}
     </span>
   );
@@ -857,15 +1142,14 @@ function TurnCapabilityChip({ capability }: { readonly capability: TurnCapabilit
 const EMPTY: readonly Block[] = [];
 
 function rowKey(row: ChatRow): string {
-  return row.kind === 'subagents' || row.kind === 'session-results' || row.kind === 'thinking' ? row.id : row.block.id;
+  return row.kind === 'subagents' || row.kind === 'thinking' ? row.id : row.block.id;
 }
 
-// Una fila del hilo (P-026 3.4): un bloque, la linea de una herramienta que fallo (D22) o la de los
-// subagentes de un turno (D21). Las dos lineas llevan al panel de Actividad.
-function ChatRowView({ row, accent }: { readonly row: ChatRow; readonly accent: string }): React.JSX.Element {
-  if (row.kind === 'block') return <BlockView block={row.block} accent={accent} repeat={row.repeat ?? 1} />;
+// Una fila del hilo: un bloque, la línea de una herramienta que falló o la de los subagentes de un turno. Las
+// dos líneas llevan al panel de Actividad.
+function ChatRowView({ row }: { readonly row: ChatRow }): React.JSX.Element {
+  if (row.kind === 'block') return <BlockView block={row.block} repeat={row.repeat ?? 1} />;
   if (row.kind === 'tool-failed') return <ToolFailedLine block={row.block} />;
-  if (row.kind === 'session-results') return <SessionResultsGroup id={row.id} blocks={row.blocks} />;
   if (row.kind === 'thinking') return <ThoughtLine id={row.id} blocks={row.blocks} />;
   return <SubagentsLine blocks={row.blocks} />;
 }
@@ -878,7 +1162,7 @@ function ToolFailedLine({ block }: { readonly block: Extract<Block, { kind: 'too
     <div className="shrink-0" data-block="tool-failed">
       <button
         onClick={() => openActivity(paneTabId, null)}
-        className="flex items-center gap-[6px] rounded-[7px] px-[4px] py-[2px] text-[11.5px] text-mg-danger hover:bg-mg-hover"
+        className="flex items-center gap-[6px] rounded-mg-ctl px-[4px] py-[2px] text-ui-lg text-mg-danger hover:bg-mg-hover"
       >
         <Icon name="warning" size={12} /> {t('chat.toolFailed.line', { tool: block.tool })}
       </button>
@@ -900,7 +1184,7 @@ function SubagentsLine({ blocks }: { readonly blocks: readonly Extract<Block, { 
     <div className="shrink-0" data-block="subagents">
       <button
         onClick={() => openActivity(paneTabId, null)}
-        className="flex items-center gap-[7px] rounded-[7px] px-[4px] py-[2px] text-[11.5px] text-mg-ter hover:bg-mg-hover hover:text-mg-body2"
+        className="flex items-center gap-[7px] rounded-mg-ctl px-[4px] py-[2px] text-ui-lg text-mg-ter hover:bg-mg-hover hover:text-mg-body2"
       >
         <span aria-hidden="true">⇲</span>
         <span>{text}</span>
@@ -916,51 +1200,46 @@ function subagentsLineText(t: Translate, line: { readonly running: boolean; read
   return t('chat.subagents.done', { count: line.count });
 }
 
-// `memo` NO es decorativo aqui, es LA optimizacion del streaming (P2). Cada delta produce un array
-// `blocks` nuevo, pero `appendDelta` conserva la IDENTIDAD de los bloques que no toca: sin memo,
-// un delta repinta el hilo entero (con 60 bloques y ~30 deltas/s son miles de renders por segundo);
-// con memo, solo se repinta el bloque que esta creciendo. `accent` es un string, asi que la
-// comparacion por defecto de memo basta — no hace falta comparador propio.
-// Envoltorio de CADA bloque del hilo. El `shrink-0` es el arreglo de un bug medido (2.6): el
-// contenedor es `flex-col` y un item flexible con `overflow-hidden` —lo que es `ToolBlock`— recibe
-// minimo automatico 0, asi que en cuanto la conversacion desborda el alto disponible el navegador lo
-// encoge hasta 2 px: cajas de herramienta convertidas en rayas. Va aqui y NO en `ToolBlock` para que
-// quede inmune a que mañana otro bloque estrene `overflow-hidden`.
-//
-// `data-block` es el ancla del harness (`pnpm verify:gui`): sin el, medir "los hijos del contenedor
-// scrollable" incluye la region aria-live de 1 px y da un falso negativo.
-const BlockView = memo(function BlockView({ block, accent, repeat = 1 }: { readonly block: Block; readonly accent: string; readonly repeat?: number }): React.JSX.Element {
+// `memo` es la optimización del streaming: cada delta produce un array `blocks` nuevo, pero `appendDelta`
+// conserva la identidad de los bloques que no toca; sin memo, un delta repinta el hilo entero (con 60 bloques y
+// ~30 deltas/s son miles de renders por segundo).
+// Envoltorio de cada bloque del hilo. `shrink-0` evita un fallo medido: el contenedor es `flex-col` y un item
+// con `overflow-hidden` (`ToolBlock`) recibe mínimo automático 0, así que al desbordar el alto disponible el
+// navegador lo encogía hasta 2 px. Va aquí y no en `ToolBlock` para que otro bloque con `overflow-hidden` no lo
+// reproduzca. `data-block` es el ancla de `pnpm verify:gui`: sin él, medir los hijos del contenedor scrollable
+// incluye la región aria-live de 1 px y da un falso negativo.
+const BlockView = memo(function BlockView({ block, repeat = 1 }: { readonly block: Block; readonly repeat?: number }): React.JSX.Element {
   return (
     <div className="shrink-0" data-block={block.kind}>
-      <BlockBody block={block} accent={accent} repeat={repeat} />
+      <BlockBody block={block} repeat={repeat} />
     </div>
   );
 });
 
-function BlockBody({ block, accent, repeat }: { readonly block: Block; readonly accent: string; readonly repeat: number }): React.JSX.Element | null {
+function BlockBody({ block, repeat }: { readonly block: Block; readonly repeat: number }): React.JSX.Element | null {
   if (block.kind === 'user') return <UserBlock block={block} />;
-  if (block.kind === 'agent') return <AgentBlock block={block} accent={accent} />;
+  if (block.kind === 'agent') return <AgentBlock block={block} />;
   if (block.kind === 'tool') return <ToolBlock block={block} />;
   if (block.kind === 'error') return <ErrorBlock block={block} repeat={repeat} />;
   if (block.kind === 'system') return <SystemBlock block={block} />;
   if (block.kind === 'command-output') return <CommandOutputBlock block={block} />;
   if (block.kind === 'permission') return <PermissionCard block={block} />;
-  // Pensamiento, subagentes y preguntas no llegan aqui: `chatRows` los manda al panel de Actividad o al
-  // dock de preguntas (P-026 3.3/3.4).
+  // Pensamiento, subagentes y preguntas no llegan aquí: `chatRows` los manda al panel de Actividad o al dock de
+  // preguntas.
   return null;
 }
 
-// Marcador de sistema (M2.4): linea tenue centrada (p.ej. "🗜 Contexto compactado (manual)").
+// Marcador de sistema: línea tenue centrada (p. ej. «🗜 Contexto compactado (manual)».
 function SystemBlock({ block }: { readonly block: Extract<Block, { kind: 'system' }> }): React.JSX.Element {
   return <SystemLine text={block.text} {...(block.tip === undefined ? {} : { tip: block.tip })} />;
 }
 
-// `tip`: texto secundario en el tooltip (P-028, 20: el aviso del CLI tras la linea de limite de Mage).
-// #14: el texto encoge y parte por donde haga falta (rutas sin espacios incluidas) y se lee entero; las
-// rayas conservan un minimo para que siga pareciendo una linea de sistema.
+// `tip`: texto secundario en el tooltip (el aviso del CLI tras la línea de límite de Mage). El texto encoge y
+// parte por donde haga falta (rutas sin espacios incluidas) y se lee entero; las rayas conservan un mínimo para
+// que siga pareciendo una línea de sistema.
 function SystemLine({ text, tip }: { readonly text: string; readonly tip?: string }): React.JSX.Element {
   return (
-    <div className="flex min-w-0 items-center gap-[10px] px-[4px] text-[10.5px] text-mg-muted">
+    <div className="flex min-w-0 items-center gap-[10px] px-[4px] text-ui-sm text-mg-muted">
       <span className="h-px min-w-[16px] flex-1 bg-mg-border-subtle" />
       <span className="min-w-0 text-center [overflow-wrap:anywhere]" {...(tip === undefined ? {} : { 'data-tip': tip })}>
         {text}
@@ -970,8 +1249,8 @@ function SystemLine({ text, tip }: { readonly text: string; readonly tip?: strin
   );
 }
 
-// Salida de un comando local (P-028): una linea es la linea de sistema de siempre («Session renamed
-// to: X»); varias van en tarjeta con el comando en la cabecera, plegada si es larga.
+// Salida de un comando local: una línea es una línea de sistema («Session renamed to: X»); varias van en
+// tarjeta con el comando en la cabecera, plegada si es larga.
 const COMMAND_OUTPUT_MAX_HEIGHT_PX = 320;
 
 function CommandOutputBlock({ block }: { readonly block: Extract<Block, { kind: 'command-output' }> }): React.JSX.Element {
@@ -979,23 +1258,22 @@ function CommandOutputBlock({ block }: { readonly block: Extract<Block, { kind: 
   const t = useT();
   if (layout === 'line') return <div data-command-output="line"><SystemLine text={block.text} /></div>;
   return (
-    <div data-command-output={layout} className="min-w-0 rounded-[9px] border border-mg-border-subtle bg-mg-block p-[8px_12px] text-[12px]">
-      {block.command !== null && <div className="mb-[6px] font-mono text-[11px] text-mg-sec">/{block.command}</div>}
+    <div data-command-output={layout} className="min-w-0 rounded-mg-card border border-mg-border-subtle bg-mg-block p-[8px_12px] text-ui-base">
+      {block.command !== null && <div className="mb-[6px] font-mono text-ui-md text-mg-sec">/{block.command}</div>}
       <Collapsible stateKey={block.id} maxHeightPx={COMMAND_OUTPUT_MAX_HEIGHT_PX} expandLabel={t('chat.collapsible.showFullResult')}>
         {layout === 'markdown' ? (
           <div className="min-w-0 text-mg-text">
             <Markdown text={block.text} />
           </div>
         ) : (
-          <pre className="overflow-x-auto whitespace-pre font-mono text-[11.5px] leading-[1.5] text-mg-text">{block.text}</pre>
+          <pre className="overflow-x-auto whitespace-pre font-mono text-ui-lg leading-[1.5] text-mg-text">{block.text}</pre>
         )}
       </Collapsible>
     </div>
   );
 }
 
-// Tarjeta de error (Q-U3): la causa tal cual la dio el motor, `×N` si el mismo fallo llego N veces seguidas
-// y «Ver en Logs».
+// Tarjeta de error: la causa tal cual la dio el motor, `×N` si el mismo fallo llegó N veces seguidas y «Ver en Logs».
 function ErrorBlock({ block, repeat }: { readonly block: Extract<Block, { kind: 'error' }>; readonly repeat: number }): React.JSX.Element {
   const t = useT();
   const revealPanel = usePanelLayoutStore((s) => s.revealPanelById);
@@ -1003,9 +1281,9 @@ function ErrorBlock({ block, repeat }: { readonly block: Extract<Block, { kind: 
     <div
       role="alert"
       data-error-card="true"
-      className="rounded-[9px] border border-mg-danger-border bg-mg-danger-bg p-[10px_14px] text-[12px] leading-[1.55] text-mg-danger"
+      className="rounded-mg-card border border-mg-danger-border bg-mg-danger-bg p-[10px_14px] text-ui-base leading-[1.55] text-mg-danger"
     >
-      <div className="text-[11px] font-semibold">
+      <div className="text-ui-md font-semibold">
         {t('chat.error.title')}
         {repeat > 1 && <span data-error-repeat={repeat}> {t('chat.error.repeat', { count: repeat })}</span>}
       </div>
@@ -1014,7 +1292,7 @@ function ErrorBlock({ block, repeat }: { readonly block: Extract<Block, { kind: 
         <button
           onClick={() => revealPanel('logs')}
           data-error-open-logs="true"
-          className="text-[11px] underline-offset-2 hover:underline"
+          className="text-ui-md underline-offset-2 hover:underline"
         >
           {t('chat.error.openLogs')}
         </button>
@@ -1023,44 +1301,47 @@ function ErrorBlock({ block, repeat }: { readonly block: Extract<Block, { kind: 
   );
 }
 
-// Mensaje del USUARIO (A4): burbuja alineada a la DERECHA, mas estrecha, con fondo/borde propios. La
-// asimetria (lado + ancho + color) es lo que hace la conversacion legible de un vistazo frente a la
-// burbuja del agente, que va a la izquierda.
-// Un prompt largo (un pegote de log, un fichero entero) se PLIEGA a una altura maxima con un boton de
-// desplegar: si no, un solo mensaje del usuario empuja toda la respuesta fuera de la pantalla.
+// Hora del mensaje, en pequeño y con el color terciario de la piel. Sin marca de tiempo no pinta nada.
+function MessageTime({ atMs, className }: { readonly atMs: number | undefined; readonly className: string }): React.JSX.Element | null {
+  const label = formatMessageTime(atMs, Date.now());
+  if (label === null || atMs === undefined) return null;
+  return (
+    <time data-message-time dateTime={new Date(atMs).toISOString()} className={`block select-none text-ui-2xs leading-none text-mg-ter ${className}`}>
+      {label}
+    </time>
+  );
+}
+
+// Mensaje del usuario: burbuja a la derecha, más estrecha y con fondo propio; la asimetría frente a la del agente
+// (izquierda, sin caja) hace la conversación legible de un vistazo. Un prompt largo se pliega a una altura máxima
+// con un botón de desplegar: si no, un solo mensaje empuja la respuesta fuera de la pantalla.
 function UserBlock({ block }: { readonly block: Extract<Block, { kind: 'user' }> }): React.JSX.Element {
-  // Envoltorios de sistema que el CLI guarda como mensaje del usuario (P-026, D20): un comando local
-  // (`/rename X`) es un chip, y una tarea programada una tarjeta con el cuerpo plegado, en vez de la
-  // burbuja con el XML crudo. Los avisos que no se pintan ya los quito `transcriptToBlocks`.
+  // Envoltorios de sistema que el CLI guarda como mensaje del usuario: un comando local (`/rename X`) es un chip y
+  // una tarea programada una tarjeta con el cuerpo plegado, en vez de la burbuja con el XML crudo. Los avisos que no
+  // se pintan ya los quita `transcriptToBlocks`.
   const wrapper = useMemo(() => classifySystemWrapper(block.text), [block.text]);
   const sent = useMemo(() => splitSentAttachments(block.text), [block.text]);
   const t = useT();
   const tabId = usePaneTabId();
-  const offersRewind = useRewindOffer(tabId, block.nativeId);
+  const rewindActions = useRewindOffer(tabId, block);
   const [rewindAction, setRewindAction] = useState<RewindAction | null>(null);
   if (wrapper.kind === 'command' && block.attachments.length === 0) return <CommandChip command={wrapper.command} />;
-  // En directo el comando llega tal cual se tecleo (P-028): mismo chip que al reabrir.
+  // En directo el comando llega tal cual se tecleó: mismo chip que al reabrir.
   if (block.attachments.length === 0 && isSlashCommandText(block.text)) return <CommandChip command={block.text.trim()} />;
   if (wrapper.kind === 'scheduled-task') return <ScheduledTaskCard id={block.id} name={wrapper.name} body={wrapper.body} />;
-  if (wrapper.kind === 'mage-session-result') return <SessionResultCard id={block.id} name={wrapper.name} body={wrapper.body} />;
+  if (wrapper.kind === 'mage-session-result') return <SessionResultCard id={block.id} name={wrapper.name} conversationId={wrapper.conversationId} body={wrapper.body} />;
   const copiedImage = firstImageOf(block.attachments);
   return (
     <div className="flex justify-end">
-      <div className="group relative flex max-w-[80%] min-w-0 flex-col gap-[3px] rounded-[12px] rounded-br-[4px] border border-mg-border-emph bg-mg-sel p-[9px_13px] text-mg-sel-ink leading-[1.55]">
+      <div className="group relative flex max-w-[82%] min-w-0 flex-col gap-[3px] rounded-mg-card bg-mg-sel p-[9px_14px] leading-[1.55] text-mg-text ring-1 ring-mg-border">
         <div className="absolute right-[4px] top-[-10px] z-[1] flex items-center gap-[2px] opacity-0 focus-within:opacity-100 group-hover:opacity-100">
           <CopyButton text={withImagePaths(block.text, block.attachmentPaths ?? [])} image={copiedImage} label={t('chat.copy.userMessage')} className="border border-mg-border-subtle bg-mg-block" />
-          {offersRewind && <BubbleActions onPick={setRewindAction} />}
+          {rewindActions.length > 0 && <BubbleActions actions={rewindActions} onPick={setRewindAction} />}
         </div>
         {rewindAction !== null && <RewindDialog tabId={tabId} blockId={block.id} action={rewindAction} onClose={() => setRewindAction(null)} />}
-        {/* Sin cabecera "TU" y SIN HORA (buzon del usuario, punto 1): el lado, el ancho y el fondo ya
-            dicen de quien es la burbuja, y una hora por mensaje es ruido en una conversacion que se lee
-            de arriba abajo — esto no es una app de mensajeria. `block.time` se conserva en el modelo:
-            solo deja de pintarse aqui. */}
-        {/* H2: el mensaje del usuario tambien es Markdown (decision del usuario, 2026-09-09). Se
-            pintaba en plano con `whitespace-pre-wrap`, asi que un `**negrita**` o un bloque de codigo
-            enviados se veian en crudo en la burbuja (reporte del usuario). Mismo render que el del
-            agente — y `Markdown` conserva los saltos de linea dentro del parrafo, que era lo unico
-            que aportaba el texto plano. */}
+        {/* Sin cabecera «TU»: el lado, el ancho y el fondo ya dicen de quién es la burbuja. */}
+        {/* El mensaje del usuario también es Markdown, con el mismo render que el del agente; `Markdown`
+            conserva los saltos de línea dentro del párrafo. */}
         <Collapsible stateKey={block.id} maxHeightPx={USER_MESSAGE_MAX_HEIGHT_PX} expandLabel={t('chat.collapsible.showFullMessage')}>
           <div className="min-w-0 break-words text-mg-text">
             <Markdown text={sent.body} />
@@ -1068,37 +1349,44 @@ function UserBlock({ block }: { readonly block: Extract<Block, { kind: 'user' }>
         </Collapsible>
         {sent.files.length > 0 && <SentAttachmentCards files={sent.files} />}
         {block.attachments.length > 0 && <UserAttachments attachments={block.attachments} />}
+        {block.documents !== undefined && block.documents.length > 0 && <UserDocuments documents={block.documents} />}
+        <MessageTime atMs={block.atMs} className="self-end" />
       </div>
     </div>
   );
 }
 
-// ¿Ofrece esta burbuja Reintentar, Divergir y Rebobinar? Solo si su pestaña lo admite (ver `canOfferRewind`). Las
-// burbujas que son envoltorios (chip de comando, tarea programada) salen antes de llegar a pintar los botones.
-function useRewindOffer(tabId: string, nativeId: string | null): boolean {
+// Qué acciones ofrece esta burbuja entre Reintentar, Divergir y Rebobinar: las que admite su pestaña (ver
+// `offeredRewindActions`). Las burbujas que son envoltorios (chip de comando, tarea programada) salen antes de llegar
+// a pintar los botones.
+function useRewindOffer(tabId: string, block: Extract<Block, { kind: 'user' }>): readonly RewindAction[] {
   return useWorkbenchStore((s) => {
     const tab = s.tabs.find((candidate) => candidate.id === tabId);
-    if (tab === undefined) return false;
+    if (tab === undefined) return NO_REWIND_ACTIONS;
     const lock = s.lockByChat[tabId];
-    return canOfferRewind({
+    return offeredRewindActions({
       provider: tab.provider,
       hasLiveSession: s.sessionIdByChat[tabId] !== undefined,
       readOnly: lock !== undefined && !lock.owner,
       isWrapper: false,
-      nativeIdKnown: typeof nativeId === 'string',
+      nativeIdKnown: typeof block.nativeId === 'string',
+      // Solo agy lo mira (su Divergir es de la conversación entera): a los demás no se les recorren los bloques.
+      isLastUserMessage: tab.provider === AGY_PROVIDER_ID && lastUserMessageId(s.blocksByChat[tabId] ?? EMPTY) === block.id,
     });
   });
 }
 
-// Los tres botones de icono de la burbuja, con el mismo aspecto que «Copiar». No hay icono de deshacer en el
+const NO_REWIND_ACTIONS: readonly RewindAction[] = [];
+
+// Los botones de icono de la burbuja, con el mismo aspecto que «Copiar». No hay icono de deshacer en el
 // set de Mage: Rebobinar usa la flecha hacia arriba (lo anterior queda arriba).
-function BubbleActions({ onPick }: { readonly onPick: (action: RewindAction) => void }): React.JSX.Element {
+function BubbleActions({ actions, onPick }: { readonly actions: readonly RewindAction[]; readonly onPick: (action: RewindAction) => void }): React.JSX.Element {
   const t = useT();
   return (
     <>
-      <BubbleButton icon="refresh" label={t('chat.retry.action')} dataAttr="data-bubble-retry" onClick={() => onPick('retry')} />
-      <BubbleButton icon="branch" label={t('chat.diverge.action')} dataAttr="data-bubble-diverge" onClick={() => onPick('diverge')} />
-      <BubbleButton icon="arrowUp" label={t('chat.rewind.action')} dataAttr="data-bubble-rewind" onClick={() => onPick('rewind')} />
+      {actions.includes('retry') && <BubbleButton icon="refresh" label={t('chat.retry.action')} dataAttr="data-bubble-retry" onClick={() => onPick('retry')} />}
+      {actions.includes('diverge') && <BubbleButton icon="branch" label={t('chat.diverge.action')} dataAttr="data-bubble-diverge" onClick={() => onPick('diverge')} />}
+      {actions.includes('rewind') && <BubbleButton icon="arrowUp" label={t('chat.rewind.action')} dataAttr="data-bubble-rewind" onClick={() => onPick('rewind')} />}
     </>
   );
 }
@@ -1128,7 +1416,7 @@ function CommandChip({ command }: { readonly command: string }): React.JSX.Eleme
     <div className="flex justify-end">
       <span
         data-command-chip="true"
-        className="max-w-[80%] truncate rounded-full border border-mg-border-subtle bg-mg-block px-[9px] py-[2px] font-mono text-[11px] text-mg-sec"
+        className="max-w-[80%] truncate rounded-full border border-mg-border-subtle bg-mg-block px-[9px] py-[2px] font-mono text-ui-md text-mg-sec"
       >
         {command}
       </span>
@@ -1147,11 +1435,11 @@ function ScheduledTaskCard({ id, name, body }: { readonly id: string; readonly n
         data-scheduled-task="true"
         open={isExpanded(`${id}:task`)}
         onToggle={(event) => setExpanded(`${id}:task`, event.currentTarget.open)}
-        className="max-w-[80%] min-w-0 rounded-[9px] border border-mg-border-subtle bg-mg-block p-[6px_11px] text-[11.5px]">
-        <summary className="cursor-pointer text-mg-sec">
+        className="max-w-[80%] min-w-0 rounded-mg-card border border-mg-border bg-mg-block px-[12px] pb-[8px] text-ui-lg">
+        <summary className="h-[36px] cursor-pointer leading-[36px] text-mg-sec">
           {t('chat.scheduledTask.label')} <span className="font-semibold text-mg-text">{name.length > 0 ? name : t('chat.scheduledTask.unnamed')}</span>
         </summary>
-        <p className="mt-[6px] text-mg-sec">
+        <p className="text-mg-sec">
           {t('chat.scheduledTask.note')}
         </p>
         <div className="mt-[6px] whitespace-pre-wrap break-words text-mg-muted">{body}</div>
@@ -1160,88 +1448,30 @@ function ScheduledTaskCard({ id, name, body }: { readonly id: string; readonly n
   );
 }
 
-// P-038 V13: la respuesta de una sesión creada con mage_create_session, que Mage entrega a esta conversación como mensaje.
-// No la escribió el usuario: tarjeta plegada con el nombre de la sesión, como las tareas programadas.
-function SessionResultCard({ id, name, body }: { readonly id: string; readonly name: string; readonly body: string }): React.JSX.Element {
+// La respuesta de una subsesión creada con mage_create_session, que Mage entrega a esta conversación como mensaje. No
+// la escribió el usuario: ficha a la izquierda, como lo que llega, con el proveedor, el título (que abre la subsesión)
+// y su estado; una respuesta larga se pliega.
+function SessionResultCard({ id, name, conversationId, body }: { readonly id: string; readonly name: string; readonly conversationId: string; readonly body: string }): React.JSX.Element {
   const t = useT();
-  const { isExpanded, setExpanded } = useExpandedRows();
-  return (
-    <div className="flex justify-end">
-      <details
-        data-session-result="true"
-        open={isExpanded(`${id}:result`)}
-        onToggle={(event) => setExpanded(`${id}:result`, event.currentTarget.open)}
-        className="max-w-[80%] min-w-0 rounded-[9px] border border-mg-border-subtle bg-mg-block p-[6px_11px] text-[11.5px]">
-        <summary className="cursor-pointer text-mg-sec">
-          {t('chat.sessionResult.label')} <span className="font-semibold text-mg-text">{name.length > 0 ? name : t('chat.sessionResult.unnamed')}</span>
-        </summary>
-        <div className="mt-[6px] whitespace-pre-wrap break-words text-mg-body2">{body}</div>
-      </details>
-    </div>
-  );
-}
-
-// Las respuestas de subsesión recibidas seguidas: una línea a la izquierda «Recibió N mensajes ›», plegada por defecto;
-// desplegada, cada respuesta con el nombre de su subsesión (que la abre).
-function SessionResultsGroup({ id, blocks }: { readonly id: string; readonly blocks: readonly Extract<Block, { kind: 'user' }>[] }): React.JSX.Element {
-  const t = useT();
-  const { isExpanded, setExpanded } = useExpandedRows();
-  const open = isExpanded(`${id}:group`);
   return (
     <div className="flex justify-start">
-      <details
-        data-session-results="true"
-        open={open}
-        onToggle={(event) => setExpanded(`${id}:group`, event.currentTarget.open)}
-        className="min-w-0 max-w-full text-[11.5px] text-mg-sec">
-        <summary className="flex cursor-pointer items-center gap-[5px]">
-          <span>{t('chat.sessionResult.received', { count: blocks.length })}</span>
-          <span aria-hidden="true" className="text-mg-icon"><RotatingChevron open={open} size={10} /></span>
-        </summary>
-        <div className="mt-[6px] flex flex-col gap-[6px]">
-          {blocks.map((block) => <GroupedSessionResult key={block.id} block={block} />)}
-        </div>
-      </details>
+      <div data-session-result="true" className="flex min-w-0 max-w-[82%] flex-col gap-[4px] rounded-mg-card border border-mg-border bg-mg-block p-[8px_12px] text-ui-lg">
+        <SessionResultHeader name={name} conversationId={conversationId} />
+        {body.length > 0 && (
+          <Collapsible stateKey={`${id}:result`} maxHeightPx={USER_MESSAGE_MAX_HEIGHT_PX} expandLabel={t('chat.collapsible.showFullMessage')}>
+            <div className="min-w-0 break-words text-mg-body2">
+              <Markdown text={body} />
+            </div>
+          </Collapsible>
+        )}
+      </div>
     </div>
   );
 }
 
-function GroupedSessionResult({ block }: { readonly block: Extract<Block, { kind: 'user' }> }): React.JSX.Element | null {
-  const t = useT();
-  const openSubsession = useOpenSubsession();
-  const { isExpanded, setExpanded } = useExpandedRows();
-  const wrapper = useMemo(() => classifySystemWrapper(block.text), [block.text]);
-  if (wrapper.kind !== 'mage-session-result') return null;
-  const name = wrapper.name.length > 0 ? wrapper.name : t('chat.sessionResult.unnamed');
-  return (
-    <details
-      data-session-result="true"
-      open={isExpanded(`${block.id}:result`)}
-      onToggle={(event) => setExpanded(`${block.id}:result`, event.currentTarget.open)}
-      className="min-w-0 rounded-[9px] border border-mg-border-subtle bg-mg-block p-[6px_11px]">
-      <summary className="cursor-pointer text-mg-sec">
-        {t('chat.sessionResult.label')}{' '}
-        <button
-          type="button"
-          data-session-result-open={wrapper.conversationId}
-          onClick={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            openSubsession(wrapper.conversationId);
-          }}
-          className="font-semibold text-mg-text underline-offset-2 hover:underline">
-          {name}
-        </button>
-      </summary>
-      <div className="mt-[6px] whitespace-pre-wrap break-words text-mg-body2">{wrapper.body}</div>
-    </details>
-  );
-}
-
-// Imagenes que el usuario mando en el mensaje (2.12.1). Van FUERA del `Collapsible` a proposito: la
-// miniatura es lo que identifica el mensaje de un vistazo y recortarla no ahorraria nada.
-// `data:` inline: la CSP de Mage declara `img-src 'self' data:` en dev y en produccion (medido), que es
-// donde suele aparecer el "funciona en dev y no empaquetado".
+// Imágenes que el usuario mandó en el mensaje. Van fuera del `Collapsible` a propósito: la miniatura identifica
+// el mensaje de un vistazo. `data:` inline: la CSP de Mage declara `img-src 'self' data:` en desarrollo y en
+// producción (medido).
 function UserAttachments({ attachments }: { readonly attachments: readonly ImageAttachment[] }): React.JSX.Element {
   const t = useT();
   return (
@@ -1252,10 +1482,10 @@ function UserAttachments({ attachments }: { readonly attachments: readonly Image
             key={index}
             src={`data:${attachment.mediaType};base64,${attachment.data}`}
             alt={t('chat.user.imageAlt')}
-            className="max-h-[220px] max-w-full rounded-[8px]"
+            className="max-h-[220px] max-w-full rounded-mg-card"
           />
         ) : (
-          <span key={index} data-attachment-document="true" className="inline-flex items-center gap-[6px] rounded-[8px] border border-mg-border-subtle px-[8px] py-[4px] text-[12px]">
+          <span key={index} data-attachment-document="true" className="inline-flex items-center gap-[6px] rounded-mg-card border border-mg-border-subtle px-[8px] py-[4px] text-ui-base">
             <Icon name="file" size={14} />
             {t('chat.user.pdfAttachment')}
           </span>
@@ -1265,8 +1495,22 @@ function UserAttachments({ attachments }: { readonly attachments: readonly Image
   );
 }
 
-// Altura maxima (px) de un mensaje del usuario plegado. Da para ~9 lineas: suficiente para reconocer el
-// prompt sin que un pegote de texto ocupe la pantalla entera.
+// Documentos que el usuario mando por ruta (fichas de PDF, Office o texto): su nombre, con el icono de su clase. Los PDF
+// que vuelven de la transcripcion no pasan por aqui: son adjuntos y siguen con la ficha generica de `UserAttachments`.
+function UserDocuments({ documents }: { readonly documents: readonly BlockDocument[] }): React.JSX.Element {
+  return (
+    <div className="flex flex-wrap gap-[6px] pt-[2px]">
+      {documents.map((document, index) => (
+        <span key={index} data-user-document={document.name} className="inline-flex items-center gap-[6px] rounded-mg-card border border-mg-border-subtle px-[8px] py-[4px] text-ui-base">
+          <Icon name={DOCUMENT_KIND_ICON[document.kind]} size={14} />
+          <span className="font-mono">{document.name}</span>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+// Altura máxima (px) de un mensaje del usuario plegado: ~9 líneas, suficiente para reconocer el prompt.
 const USER_MESSAGE_MAX_HEIGHT_PX = 160;
 
 // Contenedor que PLIEGA su contenido a una altura maxima y ofrece «Ver … completo» (`expandLabel`, ya
@@ -1299,10 +1543,8 @@ function Collapsible({
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => observer.disconnect();
-    // Deps SIN `children` (P3): es un elemento React nuevo en cada render, asi que incluirlo
-    // desmontaba y remontaba el ResizeObserver —y forzaba un `scrollHeight` en fase de layout— en
-    // cada render de cada mensaje del usuario, o sea en cada delta del stream. El propio observer ya
-    // cubre el reflujo por cambio de contenido o de ancho, que es justo para lo que esta.
+    // Deps sin `children`: es un elemento React nuevo en cada render y remontaría el ResizeObserver (forzando un
+    // `scrollHeight` en fase de layout) en cada delta del stream. El propio observer ya cubre el reflujo.
   }, [maxHeightPx]);
 
   const collapsed = overflowing && !expanded;
@@ -1320,7 +1562,7 @@ function Collapsible({
         <button
           onClick={() => setExpanded(stateKey, !expanded)}
           aria-expanded={expanded}
-          className="mt-[2px] self-start text-[10.5px] text-mg-icon underline underline-offset-2 hover:text-mg-body"
+          className="mt-[2px] self-start text-ui-sm text-mg-icon underline underline-offset-2 hover:text-mg-body"
         >
           {expanded ? t('chat.collapsible.showLess') : expandLabel}
         </button>
@@ -1333,8 +1575,7 @@ function Collapsible({
 // contenido que en realidad cabe justo.
 const OVERFLOW_TOLERANCE_PX = 4;
 
-// Una herramienta solo llega al hilo si publico un artifact (P-026 3.4): se pinta como tarjeta (2.4).
-// El resto de herramientas vive en el panel de Actividad.
+// Una herramienta solo llega al hilo si publicó un artifact: se pinta como tarjeta. El resto vive en el panel de Actividad.
 function ToolBlock({ block }: { readonly block: Extract<Block, { kind: 'tool' }> }): React.JSX.Element | null {
   const card = artifactCardFrom(block);
   if (card !== null) return <ArtifactCard card={card} />;
@@ -1345,37 +1586,47 @@ function ToolBlock({ block }: { readonly block: Extract<Block, { kind: 'tool' }>
   return null;
 }
 
-function AgentBlock({
-  block,
-  accent,
-}: {
-  readonly block: Extract<Block, { kind: 'agent' }>;
-  readonly accent: string;
-}): React.JSX.Element {
+// Proveedor que respondió el mensaje y su nombre (el del usuario, si lo es), para su icono: en una conversación migrada,
+// el de su tramo; si no, el de la pestaña.
+function useAnsweringProvider(atMs: number | undefined): { readonly id: string; readonly label: string } {
+  const tabId = usePaneTabId();
+  const provider = useWorkbenchStore((s) => {
+    const tab = s.tabs.find((candidate) => candidate.id === tabId);
+    return tab === undefined ? '' : answeringProvider(tab.answeredBy, atMs, tab.provider);
+  });
+  const customProviders = useWorkbenchStore((s) => s.settings.customProviders);
+  const label = customProviders.find((custom) => custom.id === provider)?.label ?? providerLabel(provider);
+  return { id: provider, label };
+}
+
+function AgentBlock({ block }: { readonly block: Extract<Block, { kind: 'agent' }> }): React.JSX.Element {
   // El texto del agente es Markdown: se une el run unico (siempre es uno, code=false) y se renderiza
   // con el parser propio. El cursor de streaming va al final del ultimo bloque.
   const text = block.runs.map((run) => run.text).join('');
   const t = useT();
-  // Mensaje del AGENTE: burbuja alineada a la IZQUIERDA, mas ancha que la del usuario y con fondo/borde
-  // propios (el punto lleva el color de la cuenta y late mientras hay streaming). El par
-  // izquierda/derecha + los dos fondos distintos es lo que separa visualmente los turnos.
+  const provider = useAnsweringProvider(block.atMs);
+  // Mensaje del AGENTE: SIN caja, texto directo sobre el fondo del hilo (la burbuja con fondo es solo del
+  // usuario). Lo abre el icono de su proveedor, que late mientras hay streaming.
   return (
     <div className="flex justify-start">
-      <div className="group relative flex min-w-0 max-w-[92%] gap-[10px] rounded-[12px] rounded-bl-[4px] border border-mg-sel bg-mg-block p-[10px_14px]">
+      <div className="group relative flex w-full min-w-0 gap-[10px] text-chat leading-[1.6]">
         <CopyButton
           text={text}
           label={t('chat.copy.agentReply')}
-          className="absolute right-[4px] top-[-10px] z-[1] border border-mg-border-subtle bg-mg-block opacity-0 focus-visible:opacity-100 group-hover:opacity-100"
+          // Sin caja, el texto empieza en el borde del bloque: el botón va por ENCIMA de él (no sobre la primera
+          // línea) y solo recibe el ratón con el bloque señalado, para no tapar los controles de una tabla.
+          className="pointer-events-none absolute right-[4px] top-[-16px] z-[1] border border-mg-border-subtle bg-mg-popover opacity-0 focus-visible:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100"
         />
-        <span
-          className={`mt-[5px] h-[8px] w-[8px] flex-none rounded-full ${block.streaming ? 'mg-pulse' : ''}`}
-          style={{ background: accent }}
-        />
+        <span className={`mt-[4px] flex flex-none ${PROVIDER_GLYPH_COLOR_CLASS} ${block.streaming ? 'mg-pulse' : ''}`}>
+          <ProviderGlyph providerId={provider.id} label={provider.label} size={PROVIDER_GLYPH_SIZE_PX} brand />
+        </span>
         <div className="min-w-0 flex-1 text-mg-body">
           <Markdown text={text} streaming={block.streaming} />
           {block.streaming && (
             <span className="mg-blink ml-[3px] inline-block h-[14px] w-[8px] translate-y-[2px] bg-mg-focus" />
           )}
+          {!block.streaming && <ChatMedia text={text} />}
+          <MessageTime atMs={block.atMs} className="mt-[2px]" />
         </div>
       </div>
     </div>

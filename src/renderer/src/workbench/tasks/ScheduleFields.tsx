@@ -3,7 +3,7 @@ import { useT } from '../../i18n/uiLanguage';
 import type { ScheduleForm } from './taskScheduleForm';
 import { weekdayName } from './scheduledTasksModel';
 
-const FIELD_CLASS = 'w-full rounded-[7px] border border-mg-border-ctrl bg-mg-window p-[7px_9px] text-mg-body outline-none';
+const FIELD_CLASS = 'w-full rounded-mg-ctl border border-mg-border-ctrl bg-mg-window p-[7px_9px] text-mg-body outline-none';
 const KINDS: readonly ScheduleForm['kind'][] = ['once', 'hourly', 'daily', 'weekdays', 'weekly'];
 // Lunes primero (como en Europa); el domingo, que es 0 para `getUTCDay`, va el último.
 const WEEKDAY_ORDER: readonly number[] = [1, 2, 3, 4, 5, 6, 0];
@@ -17,7 +17,7 @@ interface ScheduleFieldsProps {
 function LabeledField({ label, children }: { readonly label: string; readonly children: React.ReactNode }): React.JSX.Element {
   return (
     <label className="flex flex-col gap-[4px]">
-      <span className="text-[10.5px] font-bold tracking-[.06em] text-mg-ter">{label.toUpperCase()}</span>
+      <span className="text-ui-sm font-medium text-mg-ter">{label}</span>
       {children}
     </label>
   );

@@ -150,7 +150,7 @@ describe('HostConnection — autenticación', () => {
     expect(h.isEnded()).toBe(true);
   });
 
-  describe('caller (D-M6)', () => {
+  describe('caller', () => {
     const CALLER = 'ab'.repeat(32);
 
     it('hello_withCaller_accepted', () => {
@@ -375,7 +375,7 @@ describe('HostConnection — métodos', () => {
     expect(pushed).toEqual({ jsonrpc: '2.0', method: 'event', params: { subscriptionId: 'sub-1', ...EVENT } });
   });
 
-  // F3.3: el host habla 1.1 y el evento lleva `localized` Y el campo de siempre ya traducido.
+  // El host habla 1.1 y el evento lleva `localized` Y el campo de siempre ya traducido.
   const NOTICE: SequencedSessionEvent = { ...EVENT, event: { kind: 'notice', localized: localized('events.runtime.nothingToCompact') } };
   const pushedEvent = (protocol: string) => {
     const h = harness();
@@ -500,7 +500,7 @@ describe('HostConnection — métodos', () => {
 const challenge = (h: ReturnType<typeof harness>, params: unknown, id = 9) =>
   h.send({ jsonrpc: '2.0', id, method: 'host.challenge', params });
 
-describe('HostConnection — reto (F7.1)', () => {
+describe('HostConnection — reto', () => {
   it('challenge_antesDelHello_respondeLaPruebaYNoCierra', () => {
     const h = harness();
 

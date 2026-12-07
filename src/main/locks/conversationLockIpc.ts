@@ -3,7 +3,7 @@ import { IpcChannel } from '@shared/ipc';
 import { parseSessionInput } from '@shared/sessionInput';
 import type { ConversationLocks } from './conversationLocks';
 
-// IPC del bloqueo de conversación (#55, F2.8). Quien la sujeta es (ventana, pestaña): al cerrarse la ventana se
+// IPC del bloqueo de conversación. Quien la sujeta es (ventana, pestaña): al cerrarse la ventana se
 // sueltan todas las suyas. La entrada se valida en la frontera, como el resto del IPC de sesiones.
 
 export interface LockIpcSender {

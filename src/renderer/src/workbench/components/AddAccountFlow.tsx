@@ -10,16 +10,16 @@ import { CliLoginPanel, useCliLogin } from './CliLoginPanel';
 import { ProviderForm } from './settings/ProviderForm';
 import { describeError } from '../describeError';
 
-// Flujo de alta de cuenta (grupo E), que Ajustes › Cuentas pinta en su panel de detalle: cualquier celda de la matriz
-// FABRICANTE × FORMA DE PAGO.
-//   - Claude · suscripcion: crea el dir + enlaces y lanza el login **por el CLI** (Fase 9.2): Mage
-//     spawnea `claude auth login`, abre su URL en una ventana privada y relaya el codigo. Nunca ve el
-//     token. Crear siempre implica intentar login -> no quedan cuentas "a medias".
-//   - Claude, Codex o agy · clave de API: nombre y clave. La clave sube UNA vez a main, que la cifra en
-//     su boveda; no vuelve nunca y solo la recibe el hijo de esa cuenta.
-//   - Codex · suscripcion: crea su CODEX_HOME y abre el login de ChatGPT de su CLI (sin verificar).
-//   - agy · suscripcion: perfil propio por cuenta; Mage lanza agy (URL de Google), el usuario pega el codigo que da su web.
-//   - Local: el formulario de proveedor de Ajustes, reutilizado aqui (IP:puerto).
+// Flujo de alta de cuenta, que Ajustes › Cuentas pinta en su panel de detalle: cualquier celda de la matriz
+// fabricante × forma de pago.
+//   - Claude · suscripción: crea el dir y los enlaces y lanza el login por el CLI: Mage spawnea `claude auth login`,
+//     abre su URL en una ventana privada y relaya el código. Nunca ve el token. Crear siempre implica intentar
+//     login, así que no quedan cuentas «a medias».
+//   - Claude, Codex o agy · clave de API: nombre y clave. La clave sube una vez a main, que la cifra en su bóveda;
+//     no vuelve nunca y solo la recibe el hijo de esa cuenta.
+//   - Codex · suscripción: crea su CODEX_HOME y abre el login de ChatGPT de su CLI (sin verificar).
+//   - agy · suscripción: perfil propio por cuenta; Mage lanza agy (URL de Google), el usuario pega el código que da su web.
+//   - Local: el formulario de proveedor de Ajustes, reutilizado aquí (IP:puerto).
 export function AddAccountFlow({ onClose }: { readonly onClose: () => void }): React.JSX.Element {
   const refreshAccounts = useWorkbenchStore((s) => s.refreshAccounts);
   const deleteAccount = useWorkbenchStore((s) => s.deleteAccount);
@@ -57,12 +57,12 @@ function FlowBody(props: BodyProps): React.JSX.Element {
   };
 
   return (
-    <div data-account-add-flow="true" className="flex flex-col gap-[14px] text-[12px]">
+    <div data-account-add-flow="true" className="flex flex-col gap-[14px] text-ui-base">
       <ChoiceGroup label={t('accounts.add.vendorLabel')} ariaLabel={t('accounts.add.vendorAria')} options={ACCOUNT_VENDORS.map((v) => ({ key: v.id, label: accountVendorLabel(v.id) }))} selected={vendor} onSelect={(key) => pickVendor(key as AccountVendor)} />
       {kinds.length > 1 && (
         <ChoiceGroup label={t('accounts.add.paymentLabel')} ariaLabel={t('accounts.add.paymentAria')} options={kinds.map((k, i) => ({ key: String(i), label: t(k.labelKey), flow: k.flow }))} selected={String(kinds.indexOf(kind))} onSelect={(key) => setKindIndex(Number(key))} />
       )}
-      {kind.unverified && <div className="text-[10.5px] leading-[1.5] text-mg-warn">{t('prompt.providers.unverifiedNote')}</div>}
+      {kind.unverified && <div className="text-ui-sm leading-[1.5] text-mg-warn">{t('prompt.providers.unverifiedNote')}</div>}
       <KindBody key={`${vendor}-${kind.flow}`} kind={kind} props={props} onClose={closeAll} onLoginCancel={setCancelLogin} />
     </div>
   );
@@ -113,7 +113,6 @@ function KindBody({
   }
 }
 
-// --- Claude · suscripcion (el flujo de la 9.2) ------------------------------------------------------
 
 function ClaudeSubscriptionBody({
   onClose,
@@ -199,7 +198,6 @@ function ClaudeSubscriptionBody({
   );
 }
 
-// --- Clave de API (Claude, Codex, agy) -----------------------------------------------------------
 
 function ApiKeyBody({ kind, onRefresh, onClose }: { readonly kind: AccountKindOption; readonly onRefresh: () => Promise<void>; readonly onClose: () => void }): React.JSX.Element {
   const [name, setName] = useState('');
@@ -225,7 +223,7 @@ function ApiKeyBody({ kind, onRefresh, onClose }: { readonly kind: AccountKindOp
     <>
       <NameField name={name} onName={setName} onSubmit={submit} hint={t('accounts.add.apiKey.hint', { home: accountHomeHint(kind, name), badge: apiBilledLabel() })} />
       <label className="flex flex-col gap-[6px]">
-        <span className="text-[10.5px] font-bold tracking-[.06em] text-mg-ter">{t('accounts.add.apiKey.label')}</span>
+        <span className="text-ui-sm font-medium text-mg-ter">{t('accounts.add.apiKey.label')}</span>
         <input
           type="password"
           value={apiKey}
@@ -233,9 +231,9 @@ function ApiKeyBody({ kind, onRefresh, onClose }: { readonly kind: AccountKindOp
           aria-label={t('accounts.add.apiKey.aria')}
           onChange={(e) => setApiKey(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && submit()}
-          className="w-full rounded-[7px] border border-mg-border-ctrl bg-mg-window p-[7px_9px] font-mono text-mg-body outline-none"
+          className="w-full rounded-mg-ctl border border-mg-border-ctrl bg-mg-window p-[7px_9px] font-mono text-mg-body outline-none"
         />
-        <span className="text-[10.5px] text-mg-ter">{t('accounts.add.apiKey.note')}</span>
+        <span className="text-ui-sm text-mg-ter">{t('accounts.add.apiKey.note')}</span>
       </label>
       <ErrorLine error={error} />
       <div className="mt-[2px] flex justify-end gap-[8px]">
@@ -248,7 +246,6 @@ function ApiKeyBody({ kind, onRefresh, onClose }: { readonly kind: AccountKindOp
   );
 }
 
-// --- Codex · suscripcion de ChatGPT (sin verificar) ----------------------------------------------
 
 function CodexLoginBody({
   kind,
@@ -304,7 +301,7 @@ function CodexLoginBody({
   return (
     <>
       {created === null && <NameField name={name} onName={setName} onSubmit={create} hint={t('accounts.add.codex.hint', { home: accountHomeHint(kind, name) })} />}
-      {waiting && <div className="rounded-[8px] border border-mg-border-ctrl bg-mg-block p-[10px_12px] text-[11.5px] text-mg-body2">{t('accounts.add.codex.waiting')}</div>}
+      {waiting && <div className="rounded-mg-card border border-mg-border-ctrl bg-mg-block p-[10px_12px] text-ui-lg text-mg-body2">{t('accounts.add.codex.waiting')}</div>}
       <ErrorLine error={error} />
       <div className="mt-[2px] flex justify-end gap-[8px]">
         <SecondaryButton onClick={discard}>{created === null ? t('accounts.add.cancel') : t('accounts.add.deleteAccount')}</SecondaryButton>
@@ -321,7 +318,6 @@ function CodexLoginBody({
   );
 }
 
-// --- agy · suscripcion ----------------------------------------------------------------------------
 // Dos pasos (medido en agy 1.3.1): Mage lanza agy en el perfil de la cuenta, que imprime una URL de Google; la abre en
 // el navegador y el usuario pega aqui el codigo que le da la web. agy solo espera 60 s por el codigo.
 
@@ -425,8 +421,7 @@ function AgyLoginBody({
       .catch((err: unknown) => setError(describe(err)))
       .finally(() => setBusy(false));
   };
-  // Espera a que agy salga (cancelAgyLogin) ANTES de borrar su perfil, y si no se puede borrar lo dice: antes el
-  // diálogo se cerraba igual y la cuenta se quedaba sin aviso.
+  // Espera a que agy salga (cancelAgyLogin) antes de borrar su perfil, y si no se puede borrar lo dice.
   const discard = (): void => {
     setBusy(true);
     setError(null);
@@ -442,12 +437,12 @@ function AgyLoginBody({
 
   return (
     <>
-      {installed === false && <div className="text-[10.5px] text-mg-warn">{t('accounts.add.agy.notInstalled')}</div>}
+      {installed === false && <div className="text-ui-sm text-mg-warn">{t('accounts.add.agy.notInstalled')}</div>}
       {created === null && (
         <NameField name={name} onName={setName} onSubmit={create} hint={t('accounts.add.agy.hint', { home: accountHomeHint(kind, name) })} />
       )}
       {url !== null && (
-        <div data-agy-login-step="code" className="flex flex-col gap-[8px] rounded-[8px] border border-mg-border-ctrl bg-mg-block p-[10px_12px] text-[11.5px] leading-[1.5] text-mg-body2">
+        <div data-agy-login-step="code" className="flex flex-col gap-[8px] rounded-mg-card border border-mg-border-ctrl bg-mg-block p-[10px_12px] text-ui-lg leading-[1.5] text-mg-body2">
           <div>
             {t('accounts.add.agy.codeIntro')}{' '}
             <b data-agy-login-seconds={secondsLeft}>{secondsLeft > 0 ? t('accounts.add.agy.secondsLeft', { seconds: secondsLeft }) : t('accounts.add.agy.timeUp')}</b>
@@ -460,15 +455,15 @@ function AgyLoginBody({
             placeholder={t('accounts.add.agy.codePlaceholder')}
             autoComplete="off"
             spellCheck={false}
-            className="w-full rounded-[7px] border border-mg-border-ctrl bg-mg-window p-[7px_9px] font-mono text-mg-body outline-none"
+            className="w-full rounded-mg-ctl border border-mg-border-ctrl bg-mg-window p-[7px_9px] font-mono text-mg-body outline-none"
           />
-          <button className="self-start text-[10.5px] text-mg-sec underline" onClick={() => void window.mage.openExternal(url)}>
+          <button className="self-start text-ui-sm text-mg-sec underline" onClick={() => void window.mage.openExternal(url)}>
             {t('accounts.add.agy.reopenLink')}
           </button>
         </div>
       )}
-      {busy && url === null && created !== null && <div className="text-[11.5px] text-mg-body2">{t('accounts.add.agy.launching')}</div>}
-      {busy && url !== null && <div data-agy-login-checking="true" className="text-[11.5px] text-mg-body2">{t('accounts.add.agy.checking')}</div>}
+      {busy && url === null && created !== null && <div className="text-ui-lg text-mg-body2">{t('accounts.add.agy.launching')}</div>}
+      {busy && url !== null && <div data-agy-login-checking="true" className="text-ui-lg text-mg-body2">{t('accounts.add.agy.checking')}</div>}
       <ErrorLine error={error} />
       <div className="mt-[2px] flex justify-end gap-[8px]">
         <SecondaryButton onClick={discard}>{created === null ? t('accounts.add.cancel') : t('accounts.add.deleteAccount')}</SecondaryButton>
@@ -503,7 +498,6 @@ function useAgyInstalled(): boolean | null {
   return installed;
 }
 
-// --- Local (IP:puerto): el formulario de proveedor de Ajustes ------------------------------------
 
 const OLLAMA = PROVIDER_TEMPLATES[0];
 
@@ -524,7 +518,7 @@ function LocalEndpointBody({ onClose }: { readonly onClose: () => void }): React
   };
   return (
     <div data-add-account-local="true" className="flex flex-col gap-[8px]">
-      <div className="text-[11px] leading-[1.5] text-mg-body2">
+      <div className="text-ui-md leading-[1.5] text-mg-body2">
         {t('accounts.add.local.intro')}
       </div>
       <ProviderForm
@@ -544,10 +538,9 @@ function LocalEndpointBody({ onClose }: { readonly onClose: () => void }): React
   );
 }
 
-// --- Piezas ----------------------------------------------------------------------------------------
 
-// Botones y no radios a proposito: el formulario de Claude sigue teniendo exactamente sus dos campos
-// de texto (lo mide la comprobacion 9.2 de verify:gui).
+// Botones y no radios a propósito: el formulario de Claude tiene exactamente sus dos campos de texto (lo mide
+// verify:gui).
 function ChoiceGroup({
   label,
   ariaLabel,
@@ -563,7 +556,7 @@ function ChoiceGroup({
 }): React.JSX.Element {
   return (
     <div className="flex flex-col gap-[6px]">
-      <span className="text-[10.5px] font-bold tracking-[.06em] text-mg-ter">{label}</span>
+      <span className="text-ui-sm font-medium text-mg-ter">{label}</span>
       <div role="group" aria-label={ariaLabel} className="flex flex-wrap gap-[6px]">
         {options.map((option) => (
           <button
@@ -571,7 +564,7 @@ function ChoiceGroup({
             aria-pressed={option.key === selected}
             data-account-flow={option.flow}
             onClick={() => onSelect(option.key)}
-            className={`rounded-[6px] border px-[8px] py-[3px] text-[10.5px] transition-colors duration-90 ease-out hover:bg-mg-hover ${
+            className={`rounded-mg-ctl border px-[8px] py-[3px] text-ui-sm transition-colors duration-90 ease-out hover:bg-mg-hover ${
               option.key === selected ? 'border-mg-focus text-mg-text' : 'border-mg-border-ctrl text-mg-body2'
             }`}
           >
@@ -587,16 +580,16 @@ function NameField({ name, onName, onSubmit, hint }: { readonly name: string; re
   const t = useT();
   return (
     <label className="flex flex-col gap-[6px]">
-      <span className="text-[10.5px] font-bold tracking-[.06em] text-mg-ter">{t('accounts.add.nameLabel')}</span>
+      <span className="text-ui-sm font-medium text-mg-ter">{t('accounts.add.nameLabel')}</span>
       <input
         value={name}
         onChange={(e) => onName(e.target.value)}
         onKeyDown={(e) => e.key === 'Enter' && onSubmit()}
         placeholder={t('accounts.add.namePlaceholder')}
         aria-label={t('accounts.add.nameAria')}
-        className="w-full rounded-[7px] border border-mg-border-ctrl bg-mg-window p-[7px_9px] font-mono text-mg-body outline-none"
+        className="w-full rounded-mg-ctl border border-mg-border-ctrl bg-mg-window p-[7px_9px] font-mono text-mg-body outline-none"
       />
-      <span className="text-[10.5px] text-mg-ter">{hint}</span>
+      <span className="text-ui-sm text-mg-ter">{hint}</span>
     </label>
   );
 }
@@ -615,7 +608,7 @@ function AdoptSection({
   const t = useT();
   if (accounts.length === 0) return null;
   return (
-    <div className="flex flex-col gap-[7px] rounded-[8px] border border-mg-sel bg-mg-block p-[10px_12px] text-[11.5px] leading-[1.55] text-mg-body2">
+    <div className="flex flex-col gap-[7px] rounded-mg-card border border-mg-sel bg-mg-block p-[10px_12px] text-ui-lg leading-[1.55] text-mg-body2">
       <div>
         {t('accounts.add.adopt.start')} <b>{t('accounts.add.adopt.emphasis')}</b>
         {t('accounts.add.adopt.end')}
@@ -626,7 +619,7 @@ function AdoptSection({
             key={account.id}
             disabled={disabled}
             onClick={() => onAdopt(account.id)}
-            className="rounded-[6px] border border-mg-border-ctrl px-[8px] py-[3px] text-[10.5px] text-mg-body2 transition-colors duration-90 ease-out hover:bg-mg-hover disabled:opacity-40"
+            className="rounded-mg-ctl border border-mg-border-ctrl px-[8px] py-[3px] text-ui-sm text-mg-body2 transition-colors duration-90 ease-out hover:bg-mg-hover disabled:opacity-40"
           >
             {t('accounts.add.adopt.use', { alias: account.alias })}
           </button>
@@ -653,15 +646,15 @@ function FormPhase({
   return (
     <div className="flex flex-col gap-[12px]">
       <label className="flex flex-col gap-[6px]">
-        <span className="text-[10.5px] font-bold tracking-[.06em] text-mg-ter">{t('accounts.add.nameLabel')}</span>
+        <span className="text-ui-sm font-medium text-mg-ter">{t('accounts.add.nameLabel')}</span>
         <input
           value={name}
           onChange={(e) => onName(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && onSubmit()}
           placeholder={t('accounts.add.namePlaceholder')}
-          className="w-full rounded-[7px] border border-mg-border-ctrl bg-mg-window p-[7px_9px] font-mono text-mg-body outline-none"
+          className="w-full rounded-mg-ctl border border-mg-border-ctrl bg-mg-window p-[7px_9px] font-mono text-mg-body outline-none"
         />
-        <span className="text-[10.5px] text-mg-ter">
+        <span className="text-ui-sm text-mg-ter">
           {t('accounts.add.claude.hint.start')} <span className="font-mono">~/.claude-{name.trim() || t('accounts.homeHint.namePlaceholder')}</span>{' '}
           {t('accounts.add.claude.hint.linked')} <b>{t('accounts.add.claude.hint.cli')}</b> {t('accounts.add.claude.hint.opens')}{' '}
           <b>{t('accounts.add.claude.hint.privateWindow')}</b> {t('accounts.add.claude.hint.end')}
@@ -669,15 +662,15 @@ function FormPhase({
       </label>
 
       <label className="flex flex-col gap-[6px]">
-        <span className="text-[10.5px] font-bold tracking-[.06em] text-mg-ter">{t('accounts.add.claude.emailLabel')}</span>
+        <span className="text-ui-sm font-medium text-mg-ter">{t('accounts.add.claude.emailLabel')}</span>
         <input
           value={email}
           onChange={(e) => onEmail(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && onSubmit()}
           placeholder={t('accounts.add.claude.emailPlaceholder')}
-          className="w-full rounded-[7px] border border-mg-border-ctrl bg-mg-window p-[7px_9px] font-mono text-mg-body outline-none"
+          className="w-full rounded-mg-ctl border border-mg-border-ctrl bg-mg-window p-[7px_9px] font-mono text-mg-body outline-none"
         />
-        <span className="text-[10.5px] text-mg-ter">{t('accounts.add.claude.emailNote')}</span>
+        <span className="text-ui-sm text-mg-ter">{t('accounts.add.claude.emailNote')}</span>
       </label>
     </div>
   );
@@ -686,7 +679,7 @@ function FormPhase({
 function ErrorLine({ error }: { readonly error: string | null }): React.JSX.Element | null {
   if (error === null) return null;
   return (
-    <div role="alert" className="text-[11px] text-mg-danger">
+    <div role="alert" className="text-ui-md text-mg-danger">
       {error}
     </div>
   );
@@ -697,7 +690,7 @@ function PrimaryButton({ onClick, disabled = false, children }: { readonly onCli
     <button
       onClick={onClick}
       disabled={disabled}
-      className="rounded-[7px] bg-mg-primary px-[12px] py-[7px] font-semibold text-mg-primary-ink transition-opacity duration-150 ease-out disabled:opacity-40"
+      className="rounded-mg-ctl bg-mg-primary px-[12px] py-[7px] font-semibold text-mg-primary-ink transition-opacity duration-150 ease-out disabled:opacity-40"
     >
       {children}
     </button>
@@ -706,7 +699,7 @@ function PrimaryButton({ onClick, disabled = false, children }: { readonly onCli
 
 function SecondaryButton({ onClick, children }: { readonly onClick: () => void; readonly children: React.ReactNode }): React.JSX.Element {
   return (
-    <button onClick={onClick} className="rounded-[7px] border border-mg-border-emph px-[12px] py-[7px] text-mg-body2 transition-colors duration-90 ease-out hover:bg-mg-hover">
+    <button onClick={onClick} className="rounded-mg-ctl border border-mg-border-emph px-[12px] py-[7px] text-mg-body2 transition-colors duration-90 ease-out hover:bg-mg-hover">
       {children}
     </button>
   );

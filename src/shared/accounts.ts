@@ -5,16 +5,16 @@
 // Estado de login de una cuenta: sin credenciales, con credenciales expiradas, o con login valido.
 export type LoginStatus = 'logged_in' | 'expired' | 'logged_out';
 
-// Forma de pago de una cuenta (grupo E): la suscripcion del fabricante (login de su CLI) o una clave de
-// API, que Mage guarda cifrada en su boveda y solo pone en el hijo de ESA cuenta.
+// Suscripción del fabricante (login de su CLI) o clave de API, que Mage guarda cifrada en su bóveda y solo
+// pone en el hijo de ESA cuenta.
 export type AccountAuthKind = 'subscription' | 'api-key';
 
 // Proveedores con cuentas propias (cada uno con su CLI). El de Claude es el de siempre.
 export type AccountProviderId = 'claude' | 'codex' | 'agy';
 
 export interface AccountInfo {
-  // Donde vive el estado de la cuenta: CLAUDE_CONFIG_DIR (claude), CODEX_HOME (codex) o el perfil
-  // (USERPROFILE) de una cuenta de agy por clave. Es tambien su id: el de la pestaña (`accountId`).
+  // Donde vive el estado de la cuenta: CLAUDE_CONFIG_DIR (claude), CODEX_HOME (codex) o la carpeta de
+  // cuenta de agy (la de `--gemini-dir`, sin el `.gemini`). Es tambien su id: el de la pestaña (`accountId`).
   readonly configDir: string;
   readonly name: string; // basename del dir (p.ej. ".claude-p")
   readonly isMain: boolean; // true si es ~/.claude (cuenta principal)
@@ -30,8 +30,8 @@ export interface AccountInfo {
 // Estado de login releido del disco para UNA cuenta («Reintentar» y fin de turno).
 export type AccountLoginState = Pick<AccountInfo, 'loginStatus' | 'expiresAt'>;
 
-// Alta de una cuenta que no es la suscripcion de Claude (grupo E, «Añadir cuenta» para la matriz). La
-// clave (solo en las de API) sube UNA vez, en este mensaje, y nunca vuelve al renderer.
+// Alta de una cuenta que no es la suscripción de Claude. La clave (solo en las de API) sube UNA vez, en este
+// mensaje, y nunca vuelve al renderer.
 export interface AccountCreateParams {
   readonly providerId: AccountProviderId;
   readonly authKind: AccountAuthKind;
@@ -52,17 +52,15 @@ export type CodexLoginOutcome =
   | { readonly status: 'ok' }
   | { readonly status: 'cancelled' | 'timeout' | 'error'; readonly reason: string };
 
-// Resultado del login. El nombre conserva el "Embedded" del login OAuth propio de M3 (ventana propia
-// + servidor local de callback), que ya NO existe: hoy lo produce `cliLoginService`, spawneando el CLI
-// del proveedor. Es un discriminado y SEGURO por diseno: NUNCA lleva tokens (solo email/org de la
-// cuenta autenticada, que ya viajan en AccountInfo). Cada estado no-ok puede traer un `reason` de
-// diagnostico con el formato `<fase>_<detalle>` (p.ej. "auth_status_not_logged_in"): describe la fase
-// que fallo sin filtrar credenciales.
+// Resultado del login, producido por `cliLoginService` (que lanza el CLI del proveedor). SEGURO por diseño:
+// NUNCA lleva tokens (solo email/org, que ya viajan en AccountInfo). Cada estado no-ok puede traer un `reason`
+// con el formato `<fase>_<detalle>` (p. ej. "auth_status_not_logged_in"): describe la fase que falló sin
+// filtrar credenciales.
 export type EmbeddedLoginStatus = 'ok' | 'cancelled' | 'timeout' | 'error';
 
-// Arranque del login por CLI (Fase 9.2). `browser: 'normal'` NO es un fallo: significa que no habia
-// ningun navegador con bandera de ventana privada y se abrio el por defecto. Importa porque en un
-// navegador con sesion ya iniciada, autorizar da de alta la cuenta EQUIVOCADA sin avisar.
+// `browser: 'normal'` NO es un fallo: no había ningún navegador con bandera de ventana privada y se abrió el
+// por defecto. Importa porque en un navegador con sesión ya iniciada, autorizar da de alta la cuenta EQUIVOCADA
+// sin avisar.
 export interface CliLoginStart {
   readonly authorizeUrl: string;
   readonly browser: 'private' | 'normal';

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Icon } from './Icon';
+import { DIALOG_PANEL_CLASS, DIALOG_SCRIM_CLASS, DIALOG_TITLE_CLASS } from './dialogSkin';
 import { AnimatePresence, motion } from 'motion/react';
 import { EFFORT_LEVELS } from '@shared/ipc';
 import { AGY_PROVIDER_ID, isUnverifiedProvider, runsOnMageRuntime } from '@shared/providers';
@@ -74,9 +75,7 @@ function DialogBody({
   const firstAccountId = accounts[0]?.id ?? '';
   const initialAccount = accounts.find((a) => a.id === initialAccountId) ?? accounts[0];
   const [accountId, setAccountId] = useState(initialAccountId || firstAccountId);
-  // Proveedor inicial: el que el usuario eligio en el asistente (o cambio en Configuracion). Antes
-  // estaba escrito 'claude' a mano aqui, asi que quien trabajaba con otro motor lo recambiaba en cada
-  // conversacion nueva.
+  // Proveedor inicial: el que el usuario eligió en el asistente (o cambió en Ajustes).
   const [provider, setProvider] = useState(() => initialAccount?.providerId ?? useWorkbenchStore.getState().settings.defaultProvider);
   const [model, setModel] = useState(() => initialAccount?.providerId === 'claude'
     ? initialAccount.defaultModel : (providerFallbackModel(initialAccount?.providerId ?? 'claude', useWorkbenchStore.getState().settings.customProviders) ?? 'sonnet'));
@@ -85,9 +84,9 @@ function DialogBody({
   const [budgetUsd, setBudgetUsd] = useState(''); // dolares como texto; '' = sin tope
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Re-login de una cuenta caducada (Fase 9.2): lo hace el CLI, igual que el alta. Al confirmarlo el
-  // propio CLI, se refrescan las cuentas para que el punto verde se actualice sin reabrir el dialogo.
-  // El panel del codigo es el MISMO componente que usa el alta: una sola UI para un solo flujo.
+  // Re-login de una cuenta caducada: lo hace el CLI, igual que el alta. Al confirmarlo el propio CLI se refrescan
+  // las cuentas para que el punto verde se actualice sin reabrir el diálogo. El panel del código es el mismo
+  // componente que usa el alta.
   const relogin = useCliLogin(() => {
     void onRefreshAccounts().catch((err: unknown) => setError(describe(err)));
   });
@@ -101,15 +100,15 @@ function DialogBody({
   };
   const dialogRef = useDialogA11y({ onClose: cancelAll });
 
-  // Modelos por defecto configurados por proveedor (F3). Referencia estable del estado: no crea objeto
+  // Modelos por defecto configurados por proveedor. Referencia estable del estado: no crea objeto
   // nuevo por render (que en Zustand v5 provocaria un bucle de re-render).
   const defaultModelByProvider = useWorkbenchStore((s) => s.settings.defaultModelByProvider);
-  // Proveedores añadidos por el usuario (E2): el selector ofrece los de serie MAS los suyos, y sus
+  // Proveedores añadidos por el usuario: el selector ofrece los de serie MAS los suyos, y sus
   // modelos salen de su propia lista. Referencia estable del estado (no crear array por render).
   const customProviders = useWorkbenchStore((s) => s.settings.customProviders);
   const selectedAccount = accounts.find((a) => a.id === accountId);
   const providers = useMemo(() => providerOptions(customProviders), [customProviders]);
-  // Modelos que el CLI publico para la cuenta elegida (P-026 2.4); sin sondear aun, la reserva.
+  // Modelos que el CLI publicó para la cuenta elegida; sin sondear aún, la reserva.
   const claudeCatalog = useWorkbenchStore((s) => s.modelCatalogByAccount[accountId] ?? NO_MODELS);
   const modelOptions = useMemo(
     () => modelOptionsForProvider(provider, model, customProviders, claudeCatalog),
@@ -118,7 +117,7 @@ function DialogBody({
   // El CLI de agy no lo instala Mage: se comprueba que existe antes de abrir su pestana. null = aun sin respuesta
   // (no se bloquea por eso).
   const agyInstalled = useAgyInstalled(provider === AGY_PROVIDER_ID);
-  // El runtime propio no usa la cuenta (A6): ni se enseña ni se exige.
+  // El runtime propio no usa la cuenta: ni se enseña ni se exige.
   const onRuntime = runsOnMageRuntime(provider);
   const matchingAccount = selectedAccount?.providerId === provider;
   const canSubmit =
@@ -135,9 +134,8 @@ function DialogBody({
     }
   };
 
-  // Al cambiar de proveedor, el modelo pasa al configurado PARA ESE PROVEEDOR en Configuración (F3); si
-  // no hay ninguno fijado, al primero de su catálogo. Antes siempre era el primero del catálogo, así que
-  // configurar "gemini-2.5-pro" no servía de nada al abrir una conversación.
+  // Al cambiar de proveedor, el modelo pasa al configurado para ese proveedor en Ajustes; si no hay ninguno
+  // fijado, al primero de su catálogo.
   const onProviderChange = (newProvider: string): void => {
     setProvider(newProvider);
     setAccountId(runsOnMageRuntime(newProvider) ? '' : (accounts.find((account) => account.providerId === newProvider)?.id ?? ''));
@@ -202,7 +200,7 @@ function DialogBody({
       initial="initial"
       animate="animate"
       exit="exit"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-mg-scrim"
+      className={`${DIALOG_SCRIM_CLASS} z-50 flex items-center justify-center`}
       onClick={cancelAll}
     >
       <motion.div
@@ -212,16 +210,16 @@ function DialogBody({
         aria-modal="true"
         aria-labelledby="newtab-title"
         onClick={(e) => e.stopPropagation()}
-        className="flex w-[420px] flex-col gap-[14px] rounded-[11px] border border-mg-border-pop bg-mg-panel p-[18px] text-[12px] mg-shadow-modal"
+        className={`flex w-[420px] flex-col gap-[14px] p-[18px] ${DIALOG_PANEL_CLASS}`}
       >
-        <div id="newtab-title" className="text-[13px] font-bold text-mg-text">{t('dialogs.newTab.title')}</div>
+        <div id="newtab-title" className={DIALOG_TITLE_CLASS}>{t('dialogs.newTab.title')}</div>
 
         {!onRuntime && (
           <Field label={t('dialogs.newTab.accountLabel')}>
             <select
               value={accountId}
               onChange={(e) => onAccountChange(e.target.value)}
-              className="w-full rounded-[7px] border border-mg-border-ctrl bg-mg-window p-[7px_9px] text-mg-body outline-none"
+              className="w-full rounded-mg-ctl border border-mg-border-ctrl bg-mg-window p-[7px_9px] text-mg-body outline-none"
             >
               {accounts.filter((a) => a.providerId === provider).map((a) => (
                 <option key={a.id} value={a.id}>
@@ -232,10 +230,10 @@ function DialogBody({
             {!matchingAccount && <span role="status" className="text-mg-warn-text">{t('dialogs.newTab.noMatchingAccount')}</span>}
             {selectedAccount !== undefined && selectedAccount.loginStatus !== 'logged_in' && provider === 'claude' && (
               <div className="flex items-center gap-[8px]">
-                <span className="text-[10.5px] text-mg-danger">{t('dialogs.newTab.invalidLogin')}</span>
+                <span className="text-ui-sm text-mg-danger">{t('dialogs.newTab.invalidLogin')}</span>
                 <button
                   onClick={() => reloginExpired(selectedAccount.id)}
-                  className="rounded-[6px] border border-mg-border-ctrl px-[8px] py-[3px] text-[10.5px] text-mg-body2 hover:bg-mg-hover"
+                  className="rounded-mg-ctl border border-mg-border-ctrl px-[8px] py-[3px] text-ui-sm text-mg-body2 hover:bg-mg-hover"
                 >
                   {t('dialogs.newTab.relogin')}
                 </button>
@@ -249,25 +247,25 @@ function DialogBody({
           <div className="flex items-center gap-[8px]">
             <button
               onClick={pickProject}
-              className="rounded-[7px] border border-mg-border-ctrl px-[10px] py-[6px] text-mg-body2 hover:bg-mg-hover"
+              className="rounded-mg-ctl border border-mg-border-ctrl px-[10px] py-[6px] text-mg-body2 hover:bg-mg-hover"
             >
               {t('dialogs.newTab.pickFolder')}
             </button>
             <button
               onClick={useScratch}
-              className="rounded-[7px] border border-mg-border-ctrl px-[10px] py-[6px] text-mg-body2 hover:bg-mg-hover"
+              className="rounded-mg-ctl border border-mg-border-ctrl px-[10px] py-[6px] text-mg-body2 hover:bg-mg-hover"
             >
               {t('dialogs.newTab.scratchFolder')}
             </button>
           </div>
-          <span className="truncate font-mono text-[10.5px] text-mg-ter">{cwd.length > 0 ? cwd : t('dialogs.newTab.noFolder')}</span>
+          <span className="truncate font-mono text-ui-sm text-mg-ter">{cwd.length > 0 ? cwd : t('dialogs.newTab.noFolder')}</span>
         </Field>
 
         <Field label={t('dialogs.newTab.providerLabel')}>
           <select
             value={provider}
             onChange={(e) => onProviderChange(e.target.value)}
-            className="w-full rounded-[7px] border border-mg-border-ctrl bg-mg-window p-[7px_9px] text-mg-body outline-none"
+            className="w-full rounded-mg-ctl border border-mg-border-ctrl bg-mg-window p-[7px_9px] text-mg-body outline-none"
           >
             {providers.map((p) => (
               <option key={p.id} value={p.id}>
@@ -281,7 +279,7 @@ function DialogBody({
           <select
             value={displayModelId(model, modelOptions)}
             onChange={(e) => setModel(e.target.value)}
-            className="w-full rounded-[7px] border border-mg-border-ctrl bg-mg-window p-[7px_9px] text-mg-body outline-none"
+            className="w-full rounded-mg-ctl border border-mg-border-ctrl bg-mg-window p-[7px_9px] text-mg-body outline-none"
           >
             {modelOptions.map((m) => (
               <option key={m.id} value={m.id}>
@@ -292,7 +290,7 @@ function DialogBody({
         </Field>
 
         {isUnverifiedProvider(provider) && (
-          <div data-unverified-provider="true" className="rounded-[7px] border border-mg-warn-border bg-mg-warn-bg p-[8px_10px] text-[10.5px] text-mg-warn-text">
+          <div data-unverified-provider="true" className="rounded-mg-ctl border border-mg-warn-border bg-mg-warn-bg p-[8px_10px] text-ui-sm text-mg-warn-text">
             {t('prompt.providers.unverifiedNote')}
           </div>
         )}
@@ -301,7 +299,7 @@ function DialogBody({
           // mentir (el fallo saldria despues, en el chat).
           <div
             role="status"
-            className="flex items-start gap-[8px] rounded-[7px] border border-mg-warn-border bg-mg-warn-bg p-[8px_10px] text-[10.5px] text-mg-warn-text"
+            className="flex items-start gap-[8px] rounded-mg-ctl border border-mg-warn-border bg-mg-warn-bg p-[8px_10px] text-ui-sm text-mg-warn-text"
           >
             <Icon name="warning" />
             <span>
@@ -315,7 +313,7 @@ function DialogBody({
             <select
               value={effort}
               onChange={(e) => setEffort(e.target.value)}
-              className="w-full rounded-[7px] border border-mg-border-ctrl bg-mg-window p-[7px_9px] text-mg-body outline-none"
+              className="w-full rounded-mg-ctl border border-mg-border-ctrl bg-mg-window p-[7px_9px] text-mg-body outline-none"
             >
               <option value="">{t('dialogs.newTab.effortDefault')}</option>
               {(provider === 'codex' ? modelOptions.find((option) => option.id === model)?.supportedEfforts ?? [] : EFFORT_LEVELS).map((level) => (
@@ -336,24 +334,24 @@ function DialogBody({
               value={budgetUsd}
               onChange={(e) => setBudgetUsd(e.target.value)}
               placeholder={t('dialogs.newTab.budgetPlaceholder')}
-              className="w-full rounded-[7px] border border-mg-border-ctrl bg-mg-window p-[7px_9px] text-mg-body outline-none"
+              className="w-full rounded-mg-ctl border border-mg-border-ctrl bg-mg-window p-[7px_9px] text-mg-body outline-none"
             />
           </Field>
         )}
 
-        {error !== null && <div role="alert" className="text-[11px] text-mg-danger">{error}</div>}
+        {error !== null && <div role="alert" className="text-ui-md text-mg-danger">{error}</div>}
 
         <div className="mt-[2px] flex justify-end gap-[8px]">
           <button
             onClick={cancelAll}
-            className="rounded-[7px] border border-mg-border-emph px-[12px] py-[7px] text-mg-body2 transition-colors duration-90 ease-out hover:bg-mg-hover"
+            className="rounded-mg-ctl border border-mg-border-emph px-[12px] py-[7px] text-mg-body2 transition-colors duration-90 ease-out hover:bg-mg-hover"
           >
             {t('dialogs.newTab.cancel')}
           </button>
           <button
             onClick={submit}
             disabled={!canSubmit}
-            className="rounded-[7px] bg-mg-primary px-[12px] py-[7px] font-semibold text-mg-primary-ink transition-opacity duration-150 ease-out disabled:opacity-40"
+            className="rounded-mg-ctl bg-mg-primary px-[12px] py-[7px] font-semibold text-mg-primary-ink transition-opacity duration-150 ease-out disabled:opacity-40"
           >
             {busy ? t('dialogs.newTab.opening') : t('dialogs.newTab.open')}
           </button>
@@ -363,7 +361,7 @@ function DialogBody({
   );
 }
 
-// ¿Esta instalado el CLI `agy` (E3)? Solo se pregunta cuando el proveedor elegido lo necesita, y se
+// ¿Está instalado el CLI `agy`? Solo se pregunta cuando el proveedor elegido lo necesita, y se
 // re-pregunta al volver a elegirlo (el usuario puede instalarlo con Mage abierto). null = sin respuesta
 // todavia o proveedor que no lo necesita; un fallo de IPC se trata como "no instalado" y el aviso lo
 // explica (nunca se asume que existe algo que no se ha podido comprobar).
@@ -393,7 +391,7 @@ function useAgyInstalled(needed: boolean): boolean | null {
 function Field({ label, children }: { readonly label: string; readonly children: React.ReactNode }): React.JSX.Element {
   return (
     <label className="flex flex-col gap-[6px]">
-      <span className="text-[10.5px] font-bold tracking-[.06em] text-mg-ter">{label.toUpperCase()}</span>
+      <span className="text-ui-sm font-medium text-mg-ter">{label}</span>
       {children}
     </label>
   );

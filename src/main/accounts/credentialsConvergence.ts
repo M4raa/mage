@@ -1,31 +1,13 @@
-// Convergencia de credenciales entre una cuenta y su PERFIL PRIVADO (M2.6 / grupo G).
-//
-// POR QUE EXISTE ESTE MODULO. El perfil privado usa el MISMO login que su cuenta (misma identidad,
-// misma facturacion). La primera implementacion compartia el fichero con un HARD LINK, sobre la
-// premisa de que el CLI reescribe `.credentials.json` in-place sobre el mismo inode. Esa premisa es
-// FALSA y se comprobo en la maquina del usuario (2026-07-31): el CLI persiste con tmp+rename, el
-// `rename` sustituye la entrada de directorio y el hard link muere SIN error ni aviso. Medido: el
-// file-id del fichero cambio de 0x..240000000d95c7 a 0x..1e00000026eb13 tras una sesion, los dos
-// lados quedaron con inodos y contenidos distintos, y el privado arrastraba un token caducado 3 dias.
-//
-// Por eso ya no se comparte el fichero: se CONVERGE en cada arranque de conversacion privada,
-// copiando el lado bueno sobre el otro. En ninguna direccion fija (S2): si es la sesion privada la
-// que refresco el token, imponer la direccion cuenta->perfil destruiria un refresh token rotado y
-// bueno, dejando la cuenta entera sin login.
-//
-// POR QUE NO DECIDE POR FECHA. "Gana el LastWriteTime mas reciente" es INSUFICIENTE, y tambien se
-// comprobo: cuando el CLI no puede refrescar (refresh token caducado) reescribe el fichero VACIANDO
-// el bloque OAuth (accessToken: "", refreshToken: "", expiresAt: 0) y conservando la metadata. Ese
-// fichero inservible es el MAS RECIENTE de los dos, asi que un criterio por fecha lo copiaria sobre
-// el token bueno y dejaria la cuenta sin login. Se decide por VIGENCIA del token y solo entre lados
-// utilizables; la fecha nunca entra en juego.
-//
-// SEGURIDAD: aqui no viaja ningun token. El lado se describe solo con metadata (existe, mtime,
-// expiresAt, si los tokens estan presentes); los valores nunca se leen ni se emiten.
+// Lector del estado de un fichero de credenciales (`.credentials.json`) reducido a metadata: lo usan `adoptLogin` y
+// `resolveLoginStatus` para decidir sin tocar el token. Un fichero con el bloque OAuth vaciado (accessToken "",
+// refreshToken "", expiresAt 0), que es lo que deja el CLI cuando no puede refrescar, es el mas reciente y a la vez
+// inservible: por eso se decide por vigencia del token y nunca por fecha de modificacion. El CLI persiste con
+// tmp+rename: un hard link entre ficheros de credenciales moriria sin error ni aviso (medido).
+// SEGURIDAD: aqui no viaja ningun token; el lado se describe con metadata (existe, expiresAt, si hay tokens).
+// ver docs/arquitectura/cuentas.md
 
-// Estado de un lado (dir de la cuenta o del perfil privado) reducido a lo que decide la convergencia.
-// NO incluye el mtime a proposito: la fecha no participa en la decision (ver cabecera), y arrastrar
-// metadata que nadie consulta solo invita a volver a decidir por ella.
+// Estado de un lado (dir de una cuenta) reducido a lo que decide el login. No incluye el mtime a proposito: la fecha
+// no participa en la decision.
 export interface CredentialsSide {
   readonly path: string;
   readonly exists: boolean;

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { posix, win32 } from 'node:path';
 import { localized, UserFacingError } from '@shared/i18n/localizedText';
 
-// Dónde escucha el host local (F2.6, H6 de la devolución 13). Windows: named pipe. Linux y macOS: socket Unix en
+// Dónde escucha el host local. Windows: named pipe. Linux y macOS: socket Unix en
 // `$XDG_RUNTIME_DIR/mage/<hash>.sock` o, sin esa variable, en `<userData>/run/`. La ruta de un socket Unix tiene
 // un tope de ~104 bytes (macOS) a ~108 (Linux): se valida aquí con un error claro en vez de dejar que `listen`
 // falle con un `EINVAL` que no dice nada.
@@ -16,7 +16,7 @@ export const TOKEN_FILE_NAME = 'host-token';
 // Dónde escucha el host, para que un cliente local lo encuentre sin recalcular el hash (no es secreto).
 export const ENDPOINT_FILE_NAME = 'host-endpoint';
 // Con qué modo arrancó el host (`gui` o `headless`): lo lee la segunda instancia que pierde el lock para decir la
-// verdad a quien pidió la interfaz gráfica (§3.4). Tampoco es secreto.
+// verdad a quien pidió la interfaz gráfica. Tampoco es secreto.
 export const MODE_FILE_NAME = 'host-mode';
 
 export interface HostEndpoint {

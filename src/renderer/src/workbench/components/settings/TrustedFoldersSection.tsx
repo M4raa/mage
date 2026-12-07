@@ -9,13 +9,11 @@ import { describeError } from '../../describeError';
 import { AREA_CLASS, BUTTON_CLASS, FormField, Note, SettingsPage } from './SettingsKit';
 import { folderRowView, isTrustedFolderListed, parseHomeDir, visibleTrustedFolders } from './trustedFoldersModel';
 
-// Carpetas autorizadas para lanzar un agente. Existe por una razón concreta: sin marcha atrás, una lista de confianza es
-// una puerta de un solo sentido —se autoriza una carpeta al vuelo, en un diálogo, y ya no hay dónde deshacerlo—.
-//
-// Solo lista lo que se autorizó EN MAGE. Lo que el usuario aceptara en el diálogo del propio CLI también cuenta a la hora
-// de no volver a preguntar, pero no se pinta aquí y menos se borra: ese fichero es del CLI, Mage no lo escribe. Las
-// carpetas temporales de Mage tampoco salen: siguen siendo de confianza (main las admite por su raíz) pero no las elige
-// el usuario.
+// Sin esta lista, la confianza sería una puerta de un solo sentido: se autoriza una carpeta al vuelo, en un diálogo,
+// y ya no hay dónde deshacerlo. Solo lista lo autorizado en Mage: lo que el usuario aceptara en el diálogo del
+// propio CLI también cuenta para no volver a preguntar, pero ese fichero es del CLI y Mage no lo escribe. Las
+// carpetas temporales de Mage tampoco salen: siguen siendo de confianza (main las admite por su raíz) pero no las
+// elige el usuario.
 
 interface FolderDraft {
   readonly path: string;
@@ -68,7 +66,7 @@ function folderForm(t: Translate, { item, draft, setDraft }: { readonly item: st
   if (item === null) return <NewFolderField draft={draft} setDraft={setDraft} />;
   return (
     <FormField labelKey="settings.trustedFolders.field.path" hint={t('settings.trustedFolders.revokeNote')}>
-      <code data-trusted-folder-path="true" className="break-all font-mono text-[11.5px] text-mg-body">{item}</code>
+      <code data-trusted-folder-path="true" className="break-all font-mono text-ui-lg text-mg-body">{item}</code>
     </FormField>
   );
 }
@@ -151,7 +149,7 @@ export function TrustedFoldersSection(): React.JSX.Element {
     <SettingsPage wide>
       {homeError !== null && <Note kind="err">{homeError}</Note>}
       <RecordList spec={spec} />
-      <p className="text-[11px] leading-[1.5] text-mg-ter">
+      <p className="text-ui-md leading-[1.5] text-mg-ter">
         {t('settings.trustedFolders.cliNote')} {t('settings.trustedFolders.scratchNote')}
       </p>
     </SettingsPage>

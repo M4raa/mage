@@ -1,4 +1,4 @@
-// Enlace verificado del cliente de terminal con el host de Mage (F7.1): antes de enviar el `hello` o el token, el
+// Enlace verificado del cliente de terminal con el host de Mage: antes de enviar el `hello` o el token, el
 // cliente comprueba que quien escucha en el pipe o el socket ES el host, con un reto HMAC-SHA256 del token
 // (`host.challenge`). Sin dependencias: solo `node:*`, porque lo ejecutará el Electron de la app en modo Node
 // (`ELECTRON_RUN_AS_NODE`) y el asar no lleva `node_modules`. Toda la E/S llega por `deps` (inyección).

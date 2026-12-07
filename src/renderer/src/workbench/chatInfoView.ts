@@ -1,4 +1,4 @@
-import type { GitSnapshot } from '@shared/git';
+import type { GitRepoState, GitSnapshot } from '@shared/git';
 import type { GhPullRequest, GhSnapshot } from '@shared/gh';
 import type { IconName } from './components/Icon';
 import { t } from '../i18n/uiLanguage';
@@ -38,9 +38,9 @@ export function isInside(path: string, parent: string, caseInsensitive = true): 
   return b.every((segment, i) => segment === a[i]);
 }
 
-// Etiqueta de la carpeta de trabajo. Una conversacion "sin friccion" arranca en un subdirectorio del
-// scratchpad con nombre de UUID, y ahi el ultimo segmento no dice NADA (es lo que se veia: `aa691438-
-// 9c76-4efe-…`). En ese caso la etiqueta es "Scratchpad", y la ruta entera sigue en el tooltip.
+// Etiqueta de la carpeta de trabajo. Una conversación «sin fricción» arranca en un subdirectorio del scratchpad con
+// nombre de UUID, donde el último segmento no dice NADA. En ese caso la etiqueta es «Scratchpad», y la ruta entera
+// sigue en el tooltip.
 export function folderChip(cwd: string, scratchDir: string | readonly string[] | null): ChatChip | null {
   if (cwd.trim().length === 0) return null;
   const enScratch = (typeof scratchDir === 'string' ? [scratchDir] : scratchDir ?? []).some(root => root.length > 0 && isInside(cwd, root));
@@ -52,15 +52,20 @@ export function folderChip(cwd: string, scratchDir: string | readonly string[] |
   };
 }
 
-// Etiqueta de la rama (P-026 3.5). Sin repo, sin git o sin confianza, no hay etiqueta. Con la HEAD
+// Cómo va la rama frente a su rama remota: sin ella, con una que ya no existe, o los commits por delante y por
+// detrás. La usan el tooltip de la rama y la cabecera del panel Git.
+export function gitSyncText(snapshot: GitRepoState): string {
+  if (snapshot.upstream === null) return t('chat.git.noUpstream');
+  if (snapshot.upstreamGone) return t('chat.git.syncGone', { upstream: snapshot.upstream });
+  return t('chat.git.sync', { ahead: snapshot.ahead, behind: snapshot.behind, upstream: snapshot.upstream });
+}
+
+// Etiqueta de la rama. Sin repo, sin git o sin confianza, no hay etiqueta. Con la HEAD
 // suelta se enseña el commit, que es lo unico que la identifica.
 export function gitChip(snapshot: GitSnapshot | undefined): ChatChip | null {
   if (snapshot?.kind !== 'repo') return null;
   const label = snapshot.branch ?? snapshot.headShort ?? 'HEAD';
-  const sync =
-    snapshot.upstream === null
-      ? t('chat.git.noUpstream')
-      : t('chat.git.sync', { ahead: snapshot.ahead, behind: snapshot.behind, upstream: snapshot.upstream });
+  const sync = gitSyncText(snapshot);
   const title = snapshot.detached ? t('chat.git.detachedTitle', { branch: label, sync }) : t('chat.git.branchTitle', { branch: label, sync });
   return { icon: 'branch', label, title };
 }
@@ -71,7 +76,7 @@ export interface DiffChip {
   readonly title: string;
 }
 
-// Cambios sin confirmar, como en la captura del punto 12: `+N −M` en verde y rojo. Solo con el arbol
+// Cambios sin confirmar: `+N −M` en verde y rojo. Solo con el arbol
 // sucio; los ficheros sin seguir no tienen lineas que contar y van al tooltip.
 export function diffChip(snapshot: GitSnapshot | undefined): DiffChip | null {
   if (snapshot?.kind !== 'repo' || !snapshot.dirty) return null;
@@ -83,7 +88,7 @@ export function diffChip(snapshot: GitSnapshot | undefined): DiffChip | null {
   };
 }
 
-// --- Barra de PR/CI (grupo D, como Claude Desktop) -------------------------------------------------
+// --- Barra de PR y CI -------------------------------------------------
 
 export interface PrBarView {
   readonly label: string; // "#7 · Borrador"
@@ -128,7 +133,7 @@ export interface GhNoticeView {
 
 const GH_INSTALL_URL = 'https://cli.github.com';
 
-// DA-3: sin gh o sin sesion, un chip apagado que lo explica, descartable para siempre (Ajustes lo repone).
+// Sin gh o sin sesión, un chip apagado que lo explica, descartable para siempre (Ajustes lo repone).
 export function ghNoticeView(snapshot: GhSnapshot | undefined, dismissed: boolean): GhNoticeView | null {
   if (dismissed || snapshot?.kind !== 'off') return null;
   if (snapshot.reason === 'no-gh') return { label: t('chat.gh.noGh'), title: t('chat.gh.noGhTitle'), url: GH_INSTALL_URL };

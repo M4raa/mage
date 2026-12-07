@@ -1,4 +1,4 @@
-// F0.5c: una primitiva síncrona por proceso; el supervisor externo impone el plazo real.
+// Una primitiva síncrona por proceso; el supervisor externo impone el plazo real.
 // Solo texto y bóveda desechables. Nunca ejecutar sobre un HOME/perfil del usuario.
 const { app, safeStorage } = require('electron');
 const fs = require('node:fs');
@@ -29,21 +29,21 @@ app.whenReady().then(() => {
   emit({ phase: 'ready', readyMs: performance.now() - began, isolated: app.getPath('userData') === profile });
   measure('backend', () => safeStorage.getSelectedStorageBackend());
   if (action === 'availability') measure(action, () => safeStorage.isEncryptionAvailable());
-  else if (action === 'encrypt') measure(action, () => safeStorage.encryptString('F0.5c synthetic fixture').length);
-  else if (action === 'decrypt') measure(action, () => safeStorage.decryptString(fs.readFileSync(process.env.MAGE_F0_CIPHER)) === 'F0.5c synthetic fixture');
+  else if (action === 'encrypt') measure(action, () => safeStorage.encryptString('synthetic fixture').length);
+  else if (action === 'decrypt') measure(action, () => safeStorage.decryptString(fs.readFileSync(process.env.MAGE_F0_CIPHER)) === 'synthetic fixture');
   else if (action === 'fixture') measure(action, () => {
-    const cipher = safeStorage.encryptString('F0.5c synthetic fixture');
+    const cipher = safeStorage.encryptString('synthetic fixture');
     fs.writeFileSync(process.env.MAGE_F0_CIPHER, cipher, { mode: 0o600 });
-    return safeStorage.decryptString(cipher) === 'F0.5c synthetic fixture';
+    return safeStorage.decryptString(cipher) === 'synthetic fixture';
   });
   else if (action === 'warm-lock') {
-    const cipher = safeStorage.encryptString('F0.5c synthetic fixture');
+    const cipher = safeStorage.encryptString('synthetic fixture');
     execFileSync('dbus-send', ['--session', '--print-reply', '--reply-timeout=1500',
       '--dest=org.freedesktop.secrets', '/org/freedesktop/secrets', 'org.freedesktop.Secret.Service.Lock',
       'array:objpath:' + process.env.MAGE_F0_COLLECTION], { timeout: 2000 });
     measure('cached-availability', () => safeStorage.isEncryptionAvailable());
-    measure('cached-encrypt', () => safeStorage.encryptString('F0.5c synthetic fixture').length);
-    measure('cached-decrypt', () => safeStorage.decryptString(cipher) === 'F0.5c synthetic fixture');
+    measure('cached-encrypt', () => safeStorage.encryptString('synthetic fixture').length);
+    measure('cached-decrypt', () => safeStorage.decryptString(cipher) === 'synthetic fixture');
   }
   else throw new Error(`Acción desconocida: ${action}`);
   app.exit(0);

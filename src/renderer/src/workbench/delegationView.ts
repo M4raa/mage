@@ -1,6 +1,7 @@
 import type { DelegationCard } from '@shared/delegationCards';
 import type { AccountConversation } from './sidebarModel';
 import { conversationIdOfTab } from './conversationId';
+import { backgroundOfConversation, type BackgroundSession } from './backgroundWork';
 import type { Block, Tab } from './types';
 
 // Modelo de vista de la tarjeta de una subsesión creada con `mage_create_session`. PURO, con la misma idea que
@@ -22,6 +23,16 @@ export type SubsessionTarget =
   | { readonly kind: 'tab'; readonly tabId: string }
   | { readonly kind: 'history'; readonly entry: AccountConversation }
   | { readonly kind: 'missing' };
+
+// ¿Está cerrada la subsesión? Sí cuando no tiene pestaña ni sesión viva en segundo plano: la tarjeta del chat la
+// pinta con borde discontinuo (sigue abriéndola desde el historial, pero ya no hay nada vivo detrás).
+export function isSubsessionClosed(
+  conversationId: string,
+  state: { readonly tabs: readonly Tab[]; readonly sessionIdByChat: Readonly<Record<string, string>>; readonly history: readonly AccountConversation[]; readonly backgroundSessions: Readonly<Record<string, BackgroundSession>> },
+): boolean {
+  if (backgroundOfConversation(state.backgroundSessions, conversationId)?.hostSession !== undefined) return false;
+  return findSubsession(conversationId, state).kind !== 'tab';
+}
 
 export function findSubsession(
   conversationId: string,

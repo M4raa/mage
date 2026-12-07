@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { parseStructuredPatch } from './diffLines';
 
-// Hunk LITERAL medido en una transcripcion real (PLAN-MEJORA §0.2, M2): los 141 hunks de ese fichero
-// traen oldStart/oldLines/newStart/newLines.
+// Hunk LITERAL medido en una transcripción real: todos los hunks de ese fichero traen
+// oldStart/oldLines/newStart/newLines.
 const REAL_HUNK = {
   oldStart: 13,
   oldLines: 7,

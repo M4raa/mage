@@ -1,17 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createTranslator } from './i18n/translator';
-import { renderLocalized } from './i18n/localizedText';
-import {
-  agyLinkedPaths,
-  agyMcpServerNames,
-  isValidAgyRule,
-  parseAgyMcpRule,
-  setAgyCommandVerdict,
-  toAgyPermissionRules,
-  validateAgyCommand,
-  validateAgyLinkPath,
-  validateAgyMcpTool,
-} from './agyRules';
+import { agyMcpRuleOf, agyMcpRuleVerdict, parseAgyMcpRule, setAgyCommandVerdict, toAgyPermissionRules, validateAgyCommand } from './agyRules';
 
 describe('validateAgyCommand', () => {
   it('validateAgyCommand_prefijoRegex_devuelveClaveYPrefijo', () => {
@@ -59,66 +47,24 @@ describe('toAgyPermissionRules', () => {
   it('toAgyPermissionRules_vacias_vacias', () => {
     expect(toAgyPermissionRules({ allow: [], deny: [] })).toEqual({ allow: [], deny: [] });
   });
-});
 
-describe('validateAgyLinkPath', () => {
-  it('validateAgyLinkPath_rutaAbsoluta_devuelveClaveYTextoEnCastellano', () => {
-    const checked = validateAgyLinkPath('/etc');
-
-    expect(checked).toEqual({ ok: false, message: { key: 'settings.agy.linkPathNotRelative' } });
-    expect(checked.ok ? '' : renderLocalized(createTranslator('es'), checked.message)).toBe('Escríbela relativa a tu carpeta de usuario, p. ej. .aws');
-  });
-
-  it.each([
-    ['.aws', '.aws'],
-    ['.config\\gcloud', '.config/gcloud'],
-    ['./.kube/', '.kube'],
-  ])('validateAgyLinkPath_relativa_%s_normaliza', (input, expected) => {
-    expect(validateAgyLinkPath(input)).toEqual({ ok: true, path: expected });
-  });
-
-  it.each(['', 'C:\\Users\\u\\.aws', '/etc', '~/.aws', '../otro', '.gemini', '.gemini/antigravity-cli', '.gemini\\antigravity-cli\\brain'])(
-    'validateAgyLinkPath_invalida_%s_laRechaza',
-    (input) => {
-      expect(validateAgyLinkPath(input).ok).toBe(false);
-    },
-  );
-});
-
-describe('agyLinkedPaths', () => {
-  it('agyLinkedPaths_sinExtra_lasDeSerie', () => {
-    expect(agyLinkedPaths([], true)).toEqual(['.gemini/config', '.ssh']);
-  });
-
-  it('agyLinkedPaths_conRepetidasEInvalidas_lasQuitaSinDistinguirMayusculasEnWindows', () => {
-    expect(agyLinkedPaths(['.SSH', '.aws', '..', '.aws/'], true)).toEqual(['.gemini/config', '.ssh', '.aws']);
-  });
-
-  it('agyLinkedPaths_sensibleAMayusculas_conservaLasDistintas', () => {
-    expect(agyLinkedPaths(['.SSH'], false)).toEqual(['.gemini/config', '.ssh', '.SSH']);
+  // agy lee sus reglas de ruta como prefijos: la de `C:\repo` le abriria tambien `C:\repo2`. Las aplica solo Mage.
+  it('toAgyPermissionRules_reglaDeCarpeta_noVaAlSettingsDeAgy', () => {
+    expect(toAgyPermissionRules({ allow: ['edit(C:\\repo)', 'git status'], deny: ['edit(/repo/secretos)'] })).toEqual({ allow: ['command(git status)'], deny: [] });
   });
 });
 
-describe('reglas MCP (fase 3)', () => {
-  it('validateAgyMcpTool_servidorYHerramienta_devuelveLaReglaDeAgy', () => {
-    expect(validateAgyMcpTool(' github ', ' create_issue ')).toEqual({ ok: true, rule: 'mcp(github/create_issue)' });
+describe('setAgyCommandVerdict con reglas de carpeta', () => {
+  it('setAgyCommandVerdict_reglaDeCarpeta_laGuardaNormalizada', () => {
+    expect(setAgyCommandVerdict({ allow: [], deny: [] }, ' edit(C:/repo/) ', 'allow')).toEqual({ allow: ['edit(C:\\repo)'], deny: [] });
   });
 
-  it('validateAgyMcpTool_comodin_valeParaTodasLasDelServidor', () => {
-    expect(validateAgyMcpTool('github', '*')).toEqual({ ok: true, rule: 'mcp(github/*)' });
+  it('setAgyCommandVerdict_reglaDeCarpetaRelativa_lanzaConElValor', () => {
+    expect(() => setAgyCommandVerdict({ allow: [], deny: [] }, 'edit(repo)', 'allow')).toThrow(/edit\(repo\)/);
   });
+});
 
-  it.each([
-    ['', 'tool'],
-    ['srv', ''],
-    ['*', 'tool'],
-    ['a/b', 'tool'],
-    ['srv', 'con espacio'],
-    ['srv', 'x)'],
-  ])('validateAgyMcpTool_invalido_%s_%s_loRechazaConMotivo', (server, tool) => {
-    expect(validateAgyMcpTool(server, tool)).toMatchObject({ ok: false, message: { key: expect.stringContaining('settings.agy.mcp') as unknown as string } });
-  });
-
+describe('reglas MCP', () => {
   it('parseAgyMcpRule_reglaMcp_devuelveServidorYHerramienta', () => {
     expect(parseAgyMcpRule('mcp(magespike/mage_echo)')).toEqual({ server: 'magespike', tool: 'mage_echo' });
   });
@@ -127,30 +73,42 @@ describe('reglas MCP (fase 3)', () => {
     expect(parseAgyMcpRule(rule)).toBeNull();
   });
 
-  it('isValidAgyRule_comandoYMcp_validos_yRegexNo', () => {
-    expect([isValidAgyRule('git status'), isValidAgyRule('mcp(s/t)'), isValidAgyRule('regex:.*')]).toEqual([true, true, false]);
-  });
-
   it('setAgyCommandVerdict_reglaMcp_laGuardaTalCual', () => {
     expect(setAgyCommandVerdict({ allow: [], deny: ['mcp(s/t)'] }, 'mcp(s/t)', 'allow')).toEqual({ allow: ['mcp(s/t)'], deny: [] });
   });
 
+  it.each([
+    ['exacta permitida', { allow: ['mcp(s/t)'], deny: [] }, 'allow'],
+    ['comodín permitido', { allow: ['mcp(s/*)'], deny: [] }, 'allow'],
+    ['exacta denegada gana al comodín', { allow: ['mcp(s/*)'], deny: ['mcp(s/t)'] }, 'deny'],
+    ['comodín denegado gana a la exacta', { allow: ['mcp(s/t)'], deny: ['mcp(s/*)'] }, 'deny'],
+    ['otra herramienta', { allow: ['mcp(s/otra)'], deny: [] }, null],
+    ['otro servidor', { allow: ['mcp(x/t)', 'mcp(x/*)'], deny: [] }, null],
+    ['un comando con el mismo texto no cuenta', { allow: ['s/t'], deny: [] }, null],
+    ['sin reglas', { allow: [], deny: [] }, null],
+  ] as const)('agyMcpRuleVerdict_%s', (_case, rules, verdict) => {
+    expect(agyMcpRuleVerdict(rules, { server: 's', tool: 't' })).toBe(verdict);
+  });
+
+  it('agyMcpRuleOf_herramientaExacta_devuelveLaReglaQueLaCasa', () => {
+    const rule = agyMcpRuleOf({ server: 'mage', tool: 'mage_create_session' });
+
+    expect(rule).toBe('mcp(mage/mage_create_session)');
+    expect(parseAgyMcpRule(rule ?? '')).toEqual({ server: 'mage', tool: 'mage_create_session' });
+  });
+
+  it.each([
+    ['servidor con espacio', { server: 'mi servidor', tool: 't' }],
+    ['herramienta con barra', { server: 's', tool: 'a/b' }],
+    ['herramienta con paréntesis', { server: 's', tool: 't)' }],
+    ['comodín', { server: 's', tool: '*' }],
+    ['servidor vacío', { server: '', tool: 't' }],
+    ['herramienta vacía', { server: 's', tool: '' }],
+  ] as const)('agyMcpRuleOf_%s_null', (_case, call) => {
+    expect(agyMcpRuleOf(call)).toBeNull();
+  });
+
   it('toAgyPermissionRules_mezcla_soloEnvuelveLosComandos', () => {
     expect(toAgyPermissionRules({ allow: ['git status', 'mcp(s/*)'], deny: ['mcp(s/t)'] })).toEqual({ allow: ['command(git status)', 'mcp(s/*)'], deny: ['mcp(s/t)'] });
-  });
-
-  it('agyMcpServerNames_soloLosQueCargaAgy_ordenadosYSinRepetir', () => {
-    const rows = [
-      { name: 'zeta', providers: ['agy'] },
-      { name: 'solo-claude', providers: ['claude'] },
-      { name: 'alfa', providers: ['claude', 'agy'] },
-      { name: 'alfa', providers: ['agy'] },
-      { name: 'con espacio', providers: ['agy'] },
-    ];
-    expect(agyMcpServerNames(rows)).toEqual(['alfa', 'zeta']);
-  });
-
-  it('agyMcpServerNames_vacio_vacio', () => {
-    expect(agyMcpServerNames([])).toEqual([]);
   });
 });

@@ -1,13 +1,25 @@
 import { z } from 'zod';
 import type { AgyUsageBucket, AgyUsageGroup, AgyUsageSnapshot } from '@shared/usage';
 
-// Uso de la suscripcion de agy para el panel de Uso (M9). MEDIDO en agy 1.2.14 (`spike/agy-spike.mjs
-// --persistent`, sonda 5): `agy --output-format json --print /usage` es GRATIS (`num_turns: 0`, uso a
-// cero, el `remaining_fraction` no cambia entre dos llamadas) y trae `command.data.groups[]`:
+// Uso de la suscripcion de agy para el panel de Uso. Medido en agy 1.2.14 (`spike/agy-spike.mjs --persistent`):
+// `agy --output-format json --print /usage` es gratis (`num_turns: 0`, uso a cero, el `remaining_fraction` no cambia
+// entre dos llamadas) y trae `command.data.groups[]`:
 //   {name, description, buckets: [{id, name, window: "weekly"|"5h", remaining_fraction: 0..1, reset_time}]}
-// Dos grupos: Gemini y «Claude y GPT». El texto redondea; el JSON no.
+// En 1.2.14 eran dos grupos (Gemini y «Claude y GPT»); la cuenta gratuita de 1.5.24 trae solo el de Gemini y solo con el
+// cubo semanal (sin el de 5 h). El texto redondea; el JSON no.
+// Desde 1.5.22 existe `agy usage --json` (mismo JSON, medido en 1.5.24 con la cuenta gratuita). Sin sesión sale con
+// código 1, stdout vacío y en stderr «Error: Please sign in to view account usage…».
 
+// El `/usage` por `--print`: lo usa el inicio de sesión de una cuenta, que necesita que agy arranque como un turno, y la
+// lectura del uso con un agy anterior a 1.5.22, que no tiene el subcomando.
 export const AGY_USAGE_ARGS: readonly string[] = ['--output-format', 'json', '--print', '/usage'];
+
+// Leer el uso: el subcomando, sin turno ni modelo.
+export const AGY_USAGE_JSON_ARGS: readonly string[] = ['usage', '--json'];
+
+// Justo tras caducar el token de la cuenta, agy puede decir «Please sign in» una vez y renovarlo a la siguiente (visto
+// en 1.5.24): un solo reintento antes de darlo por error.
+const SIGN_IN_PATTERN = /please sign in/i;
 
 const BucketSchema = z
   .object({
@@ -51,16 +63,43 @@ function toBucket(raw: unknown): AgyUsageBucket[] {
 }
 
 export interface AgyUsageDeps {
-  // stdout de `agy <AGY_USAGE_ARGS>`; lanza si no hay agy o falla.
-  readonly runUsage: () => Promise<string>;
+  // stdout de `agy <args>` (`AGY_USAGE_JSON_ARGS` o, en un agy sin ese subcomando, `AGY_USAGE_ARGS`); lanza (con lo que
+  // agy diga) si no hay agy o falla.
+  readonly runUsage: (args: readonly string[]) => Promise<string>;
   readonly now: () => number;
+}
+
+const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+
+// Un agy anterior a 1.5.22 no tiene el subcomando `usage`. Medido en 1.5.25 con un subcomando que no existe: sale con 2, sin
+// stdout y con `Error: unexpected argument "<palabra>". Prompts are read only from -p/--print…`, sin tocar la red. Una
+// version vieja con otro texto no se reconoceria: el panel enseñaria ese error, no un uso a cero.
+const NO_USAGE_SUBCOMMAND_PATTERN = /unexpected argument "usage"|(unknown|unrecognized|invalid) (sub)?command/i;
+
+// El subcomando y, si agy no lo tiene, el `--print /usage` de siempre: la misma salida.
+async function fetchUsage(deps: AgyUsageDeps): Promise<string> {
+  try {
+    return await deps.runUsage(AGY_USAGE_JSON_ARGS);
+  } catch (err) {
+    if (!NO_USAGE_SUBCOMMAND_PATTERN.test(messageOf(err))) throw err;
+    return deps.runUsage(AGY_USAGE_ARGS);
+  }
+}
+
+async function readGroups(deps: AgyUsageDeps): Promise<readonly AgyUsageGroup[]> {
+  try {
+    return parseAgyUsage(await fetchUsage(deps));
+  } catch (err) {
+    if (!SIGN_IN_PATTERN.test(messageOf(err))) throw err;
+    return parseAgyUsage(await fetchUsage(deps));
+  }
 }
 
 export async function readAgyUsage(deps: AgyUsageDeps): Promise<AgyUsageSnapshot> {
   try {
-    return { status: 'ok', groups: parseAgyUsage(await deps.runUsage()), fetchedAt: deps.now() };
+    return { status: 'ok', groups: await readGroups(deps), fetchedAt: deps.now() };
   } catch (err) {
     // No es un `catch` mudo: el motivo viaja al panel, que lo enseña.
-    return { status: 'unavailable', reason: err instanceof Error ? err.message : String(err), fetchedAt: deps.now() };
+    return { status: 'unavailable', reason: messageOf(err), fetchedAt: deps.now() };
   }
 }

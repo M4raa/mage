@@ -8,7 +8,7 @@ import type { TurnRecorder } from './runtimeSession';
 
 // Escribe la conversacion del runtime propio en el MISMO JSONL que el CLI de Claude
 // (`transcripts/schemas.ts`): asi el historial, los titulos, `transcriptToBlocks` y el Inspector
-// funcionan sin cambios. Vive en `userData/runtime/projects/<cwd>/<id>.jsonl` (ficha D3): de Mage, fuera
+// funcionan sin cambios. Vive en `userData/runtime/projects/<cwd>/<id>.jsonl`: de Mage, fuera
 // del `projects/` de las cuentas de Claude y de sus junctions.
 //
 // Una linea por mensaje del usuario, una `assistant` por vuelta del modelo (texto, pensamiento y
@@ -24,7 +24,7 @@ export interface TranscriptWriterDeps {
   readonly now: () => number;
   readonly newId: () => string;
   readonly log?: SessionLogFn;
-  // M6: la primera vez que falla el disco se avisa a la sesion (la conversacion sigue, pero no se podra
+  // La primera vez que falla el disco se avisa a la sesion (la conversacion sigue, pero no se podra
   // reabrir y el usuario tiene que saberlo).
   readonly onWriteFailure?: (message: LocalizedText) => void;
 }

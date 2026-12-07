@@ -12,7 +12,7 @@ const tools: LoopTools & { names(): readonly string[] } = {
   run: async () => ({ isError: false, output: 'contenido' }),
 };
 
-it('A07_errorEnLote_esperaLaLecturaHermanaYCierraLaEdicionNoEjecutada', async () => {
+it('errorEnLote_esperaLaLecturaHermanaYCierraLaEdicionNoEjecutada', async () => {
   const history: ChatMessage[] = [{ role: 'user', content: 'lee' }];
   const events: LoopEvent[] = [];
   let entered: () => void = () => undefined;
@@ -42,7 +42,7 @@ it('A07_errorEnLote_esperaLaLecturaHermanaYCierraLaEdicionNoEjecutada', async ()
   expect(events.filter(e => e.kind === 'tool_result').map(e => e.id)).toEqual(['bad', 'slow', 'unstarted']);
 });
 
-it('A07_errorEnPermiso_cierraLasToolCallsAntesDelSiguienteTurno', async () => {
+it('errorEnPermiso_cierraLasToolCallsAntesDelSiguienteTurno', async () => {
     const history: ChatMessage[] = [{ role: 'user', content: 'lee' }];
     let n = 0;
     const client: ChatClient = {

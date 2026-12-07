@@ -1,15 +1,10 @@
-// Modelo PURO (sin React, sin IPC) del contenido de settings-common.json (los servidores MCP tienen el
-// suyo en `@shared/mcp`, P-028: su texto ya no llega al renderer).
-// Existe para que la UI por bloques (hooks y reglas de permisos) no tenga que
-// manipular JSON a mano en medio de un componente: aqui se entra desde el TEXTO crudo que devuelve
-// `loadSharedConfig` y se sale con el TEXTO crudo que espera `saveSharedConfig`.
-//
-// El fichero en disco sigue siendo el MISMO JSON que lee el CLI: lo que cambia es como se edita. Por
-// eso todo serializador parte del texto actual y solo SUSTITUYE su clave, preservando cualquier otra.
+// Modelo puro (sin React ni IPC) de settings-common.json (los servidores MCP tienen el suyo en `@shared/mcp`).
+// Se entra con el texto crudo de `loadSharedConfig` y se sale con el que espera `saveSharedConfig`. El fichero
+// es el mismo JSON que lee el CLI: todo serializador parte del texto actual y solo sustituye su clave,
+// preservando cualquier otra.
 
 import { t } from '../../../i18n/uiLanguage';
 
-// --- Hooks y permisos (settings-common.json) ----------------------------------------------------
 
 export interface HookDraft {
   readonly event: string;
@@ -127,7 +122,6 @@ export function replaceRow<T>(rows: readonly T[], index: number, matches: (row: 
   return replacement === null ? rows.filter((_, position) => position !== index) : rows.map((candidate, position) => (position === index ? replacement : candidate));
 }
 
-// --- Familias de reglas ---------------------------------------------------------------------------
 
 export interface RuleLike {
   readonly pattern: string;
@@ -198,7 +192,6 @@ export function groupRuleFamilies<R extends RuleLike>(rules: readonly R[]): Rule
   return entries;
 }
 
-// --- Utilidades comunes -------------------------------------------------------------------------
 
 interface JsonObjectParse {
   readonly value: Record<string, unknown> | null;
@@ -230,7 +223,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-// Tipo tecnico (`array` o el de `typeof`); el articulo lo pone el mensaje del catalogo.
+// Tipo técnico (`array` o el de `typeof`); el artículo lo pone el mensaje del catálogo.
 function describeType(value: unknown): string {
   return Array.isArray(value) ? 'array' : typeof value;
 }

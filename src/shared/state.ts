@@ -1,4 +1,4 @@
-// Estado del workspace que persiste entre arranques (M2.5): la lista de pestañas abiertas y cuál era
+// Estado del workspace que persiste entre arranques: la lista de pestañas abiertas y cuál era
 // la activa. NO guarda el contenido de las conversaciones (eso vive en las transcripciones del CLI en
 // disco) ni credenciales/tokens. Se serializa a JSON bajo app.getPath('userData').
 //
@@ -26,9 +26,9 @@ export type PersistedWorkspace = Readonly<Omit<z.infer<typeof Schema.WORKSPACE_S
   readonly tabs: readonly PersistedTab[];
 };
 
-// Arbol de division del centro (I11). Se re-exporta el tipo de `stateSchema.ts` (no se declara aqui a
-// mano) por la misma razon que `PersistedTab`: un campo no puede existir en el TIPO sin existir en el
-// esquema Zod que de verdad valida lo que se lee/escribe en disco.
+// Árbol de división del centro. Se re-exporta el tipo de `stateSchema.ts` (no se declara a mano) por la misma
+// razón que `PersistedTab`: un campo no puede existir en el TIPO sin existir en el esquema Zod que valida lo
+// que se lee y escribe en disco.
 export type SplitLayout = Schema.SplitLayoutShape;
 
 // Versión del esquema persistido. Subir al cambiar la forma de PersistedWorkspace de forma

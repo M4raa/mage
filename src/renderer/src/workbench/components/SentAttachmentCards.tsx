@@ -31,7 +31,7 @@ export function SentAttachmentCards({ files }: { readonly files: readonly SentAt
           title={file.path}
           disabled={cwd === null}
           onClick={() => cwd !== null && openFileInPanel(tabId, fileDocId(file.path, cwd))}
-          className="inline-flex items-center gap-[6px] rounded-[8px] border border-mg-border-subtle px-[8px] py-[4px] text-[12px] hover:bg-mg-hover disabled:opacity-60"
+          className="inline-flex items-center gap-[6px] rounded-mg-card border border-mg-border-subtle px-[8px] py-[4px] text-ui-base hover:bg-mg-hover disabled:opacity-60"
         >
           <Icon name={iconFor(file.name)} size={14} />
           <span className="font-mono">{file.name}</span>

@@ -2,7 +2,7 @@ import { addDetails, EMPTY_DETAIL, HOURS_PER_DAY, type DayDetail, type DayKey, t
 import { pricingKey } from '@shared/modelPricing';
 import type { LocalTime, ParsedChunk, ParseState } from './usageHistory';
 
-// Consumo de Codex a partir de sus registros (`<CODEX_HOME>/sessions/AAAA/MM/DD/rollout-*.jsonl`, P-039 F2). PURO.
+// Consumo de Codex a partir de sus registros (`<CODEX_HOME>/sessions/AAAA/MM/DD/rollout-*.jsonl`). Puro.
 //
 // MEDIDO en los registros del usuario (codex-cli 0.16x, 14 registros, 453 respuestas):
 //   - `token_usage_record` trae el uso de UNA respuesta (`payload.usage`) con su `response_id`, sin repetir. La entrada

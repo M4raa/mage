@@ -1,11 +1,12 @@
-// Catalogo central de acciones REBINDABLES (D5, PLAN-D5-KEYBINDINGS.md §2/§3.1). Modulo PURO: registro
-// estatico, sin DOM. Las teclas FIJAS (§2.1: Escape de dialogo/popover, focus trap, roving tablist,
-// autocompletado "/", confirmar/cancelar edicion en linea) NO pasan por aqui — son contrato de
-// accesibilidad y los componentes las siguen manejando directamente, intocables por el usuario.
+// Catálogo central de acciones REBINDABLES. Módulo PURO: registro estático, sin DOM. Las teclas FIJAS (Escape de
+// diálogo o popover, trampa de foco, tablist con tabindex móvil, autocompletado «/», confirmar o cancelar la edición en
+// línea) NO pasan por aquí: son contrato de accesibilidad y los componentes las manejan directamente, intocables por
+// el usuario.
 
 import { PANEL_REGISTRY } from '../panels/panelRegistry';
 import { t } from '../../i18n/uiLanguage';
 import { NEXT_NEEDING_ACTION_ID, NEXT_NEEDING_DEFAULT_KEYS } from './nextNeedingShortcut';
+import { SIDEBAR_SEARCH_ACTION_ID, SIDEBAR_SEARCH_DEFAULT_KEYS } from './sidebarSearchShortcut';
 
 // Zonas de la UI que puede tener el foco, apiladas de mas a menos especifica por el caller (resolver.ts
 // itera esa pila buscando la primera con una accion para la tecla pulsada).
@@ -16,24 +17,24 @@ export type KeybindingScope = 'prompt' | 'global';
 // significado de la accion (§3.2).
 export interface GuardContext {
   readonly promptTextEmpty: boolean; // input del prompt vacio (tras trim)
-  readonly permissionPending: boolean; // hay un permiso pendiente en la pestana activa
+  readonly permissionPending: boolean; // hay un permiso pendiente en la pestaña activa
   // La peticion pendiente es una PREGUNTA (AskUserQuestion): se contesta en su tarjeta, nunca con 1/2/3.
   readonly questionPending: boolean;
-  readonly turnRunning: boolean; // la pestana activa tiene un turno en marcha (streaming o necesita permiso)
+  readonly turnRunning: boolean; // la pestaña activa tiene un turno en marcha (streaming o necesita permiso)
   readonly dialogOrPopoverOpen: boolean; // algun dialogo/popover de la app esta abierto
   // El foco esta en CUALQUIER campo de texto editable (no solo el prompt): usado por
   // permission.cycleMode para no robarle Shift+Tab a la navegacion nativa de otros inputs.
   readonly focusInEditableText: boolean;
 }
 
-// Los atajos de permiso solo aplican a un permiso de verdad: con una pregunta pendiente, `1` la
-// contestaba vacia y `3` la denegaba sin que el usuario la hubiera leido (P-026, 1.4).
+// Los atajos de permiso solo aplican a un permiso de verdad: con una pregunta pendiente, `1` la contestaría vacía y
+// `3` la denegaría sin que el usuario la hubiera leído.
 const canAnswerPermission = (ctx: GuardContext): boolean => ctx.permissionPending && !ctx.questionPending;
 
 export interface KeybindingAction {
   readonly id: string; // "dominio.accion", estable (se persiste en los overrides)
-  readonly label: string; // etiqueta para la UI de Configuracion
-  readonly category: string; // agrupacion en la lista de Configuracion
+  readonly label: string; // etiqueta para la UI de Ajustes
+  readonly category: string; // agrupacion en la lista de Ajustes
   readonly scope: KeybindingScope;
   readonly defaultKeys: string | null; // combinacion por defecto en formato canonico; null = sin default
   readonly rebindable: boolean;
@@ -42,7 +43,7 @@ export interface KeybindingAction {
 }
 
 // Definicion de una accion tal como se escribe aqui: etiqueta y categoria como CLAVES del catalogo de textos.
-type ActionLabelKey = 'menu.action.promptSend' | 'menu.action.promptSendNow' | 'menu.action.promptIndent' | 'menu.action.promptOutdent' | 'menu.action.promptCyclePermissionMode' | 'menu.action.conversationNew' | 'menu.action.windowNew' | 'menu.action.tabClose' | 'menu.action.tabReopenClosed' | 'menu.action.tabNext' | 'menu.action.tabPrevious' | 'menu.action.sessionInterrupt' | 'menu.action.sessionCompact' | 'menu.action.appOpenSettings' | 'menu.action.appToggleSidebar' | 'menu.action.appToggleInspector' | 'menu.action.permissionAllow' | 'i3.menu.action.permissionAllowSession' |'menu.action.permissionAllowAlways' | 'menu.action.permissionDeny' | 'menu.action.permissionCycleMode' | 'menu.action.sidebarFocusSearch' | 'menu.action.conversationNextNeeding';
+type ActionLabelKey = 'menu.action.promptSend' | 'menu.action.promptSendNow' | 'menu.action.promptDictate' | 'menu.action.promptIndent' | 'menu.action.promptOutdent' | 'menu.action.promptCyclePermissionMode' | 'menu.action.conversationNew' | 'menu.action.windowNew' | 'menu.action.tabClose' | 'menu.action.tabReopenClosed' | 'menu.action.tabNext' | 'menu.action.tabPrevious' | 'menu.action.sessionInterrupt' | 'menu.action.sessionCompact' | 'menu.action.appOpenSettings' | 'menu.action.appToggleSidebar' | 'menu.action.appToggleInspector' | 'menu.action.permissionAllow' | 'i3.menu.action.permissionAllowSession' |'menu.action.permissionAllowAlways' | 'menu.action.permissionDeny' | 'menu.action.permissionCycleMode' | 'menu.action.sidebarFocusSearch' | 'menu.action.conversationNextNeeding' | 'menu.action.chatFind';
 type ActionCategoryKey = 'menu.category.prompt' | 'menu.category.app' | 'menu.category.session' | 'menu.category.permission' | 'menu.category.panels';
 interface ActionDefinition extends Omit<KeybindingAction, 'label' | 'category'> {
   readonly labelKey: ActionLabelKey;
@@ -50,7 +51,7 @@ interface ActionDefinition extends Omit<KeybindingAction, 'label' | 'category'> 
 }
 
 // `label` y `category` son GETTERS: se traducen al LEERLOS, no al importar el modulo (el idioma aun no se conoce) y
-// siguen siendo un `string` para quien las lee (Configuracion, el menu, la bienvenida).
+// siguen siendo un `string` para quien las lee (Ajustes, el menu, la bienvenida).
 function localizeAction(definition: ActionDefinition): KeybindingAction {
   const { labelKey, categoryKey, ...rest } = definition;
   return {
@@ -88,10 +89,12 @@ const ACTION_DEFINITIONS: readonly ActionDefinition[] = [
     // hoy, ahora expresado como prioridad de guard en vez de un if anidado en el componente.
     guard: (ctx) => ctx.promptTextEmpty,
   },
+  // Id NUEVO al final de su bloque. Dictar no envía nunca: el texto entra en el cursor, igual que con el botón del micrófono.
+  { id: 'prompt.dictate', labelKey: 'menu.action.promptDictate', categoryKey: 'menu.category.prompt', scope: 'prompt', defaultKeys: 'CmdOrCtrl+Shift+M', rebindable: true },
   // prompt.continueList (Shift+Enter) NO entra en el catalogo a proposito (§2.2): es la convencion
   // universal de "salto de linea" de cualquier editor; permitir rebindarla confunde mas de lo que ahorra.
 
-  // --- Aplicacion / sesion (§2.3): hoy solo con raton o inexistentes. ---
+  // --- Aplicación y sesión: hoy solo con ratón o inexistentes. ---
   { id: 'conversation.new', labelKey: 'menu.action.conversationNew', categoryKey: 'menu.category.app', scope: 'global', defaultKeys: 'CmdOrCtrl+N', rebindable: true },
   // Id NUEVO al final de su bloque: las preferencias de atajo se guardan POR id, asi que añadir no
   // rompe nada de lo ya persistido (lo que si rompe es renombrar o reordenar — ver la skill tocar-main).
@@ -144,7 +147,10 @@ const ACTION_DEFINITIONS: readonly ActionDefinition[] = [
     rebindable: true,
   },
   // Enfoca el buscador del lateral de conversaciones (abre el panel si está oculto).
-  { id: 'sidebar.focusSearch', labelKey: 'menu.action.sidebarFocusSearch', categoryKey: 'menu.category.app', scope: 'global', defaultKeys: 'CmdOrCtrl+K', rebindable: true },
+  { id: SIDEBAR_SEARCH_ACTION_ID, labelKey: 'menu.action.sidebarFocusSearch', categoryKey: 'menu.category.app', scope: 'global', defaultKeys: SIDEBAR_SEARCH_DEFAULT_KEYS, rebindable: true },
+  // Busca dentro de la conversación del panel enfocado. Ajustes tiene su propio Ctrl+F, local a su diálogo (con un modal
+  // abierto el resolutor global no corre).
+  { id: 'chat.find', labelKey: 'menu.action.chatFind', categoryKey: 'menu.category.app', scope: 'global', defaultKeys: 'CmdOrCtrl+F', rebindable: true },
   // Salta a la siguiente conversación que te necesita (permiso primero, luego «tu turno»), en bucle.
   { id: NEXT_NEEDING_ACTION_ID, labelKey: 'menu.action.conversationNextNeeding', categoryKey: 'menu.category.app', scope: 'global', defaultKeys: NEXT_NEEDING_DEFAULT_KEYS, rebindable: true },
   {
@@ -197,10 +203,10 @@ const ACTION_DEFINITIONS: readonly ActionDefinition[] = [
     // prompt.outdent/prompt.cyclePermissionMode (scope 'prompt'), sin cambios.
     guard: (ctx) => !ctx.focusInEditableText,
   },
-  // --- Paneles (F6/I10b): 'conversations'/'permissions' ya tienen su atajo con nombre propio arriba
-  // (app.toggleSidebar/app.toggleInspector, con menu y CmdOrCtrl+B/I); el resto del registro de F6 se
-  // queda sin ninguno. Generado desde PANEL_REGISTRY (no una lista escrita a mano) para que un panel
-  // nuevo aparezca aqui solo, sin otra copia de sus ids que mantener sincronizada.
+  // --- Paneles: 'conversations' y 'permissions' ya tienen su atajo con nombre propio arriba (app.toggleSidebar y
+  // app.toggleInspector, con menú y CmdOrCtrl+B/I); el resto del registro se queda sin ninguno. Generado desde
+  // PANEL_REGISTRY (no una lista escrita a mano) para que un panel nuevo aparezca aquí solo, sin otra copia de sus ids
+  // que mantener sincronizada.
 ];
 
 const PANEL_TOGGLE_ACTIONS: readonly KeybindingAction[] = PANEL_REGISTRY.filter((p) => p.id !== 'conversations' && p.id !== 'permissions').map(

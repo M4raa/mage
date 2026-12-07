@@ -63,7 +63,7 @@ function harness(options: { index?: Partial<ConversationIdentityIndex>; emitOnSt
 const state = (value: 'idle' | 'running'): MageEvent => ({ kind: 'session_state', state: value });
 const init = (sessionId: string): MageEvent => ({ kind: 'session_init', sessionId, model: 'm', tools: [], mcpServers: [], slashCommands: [], skills: [], plugins: [], pluginErrors: [] });
 
-describe('SessionCoordinator — secuencia e identidades (F2.1)', () => {
+describe('SessionCoordinator — secuencia e identidades', () => {
   it('relay_variosEventos_secuenciaMonotonaConHoraYConversacion', () => {
     const h = harness();
     const id = h.create();
@@ -243,7 +243,7 @@ describe('SessionCoordinator — secuencia e identidades (F2.1)', () => {
   });
 });
 
-describe('SessionCoordinator — cola de mensajes en main (F2.2)', () => {
+describe('SessionCoordinator — cola de mensajes en main', () => {
   const result: MageEvent = { kind: 'result', result: { isError: false, subtype: 'success', numTurns: 1 } };
   const kinds = (h: ReturnType<typeof harness>) => h.received.map((p) => p.event.kind);
 
@@ -288,6 +288,38 @@ describe('SessionCoordinator — cola de mensajes en main (F2.2)', () => {
     h.emit(id, { kind: 'permission_request', request: { requestId: 'r', toolUseId: 't', toolName: 'Bash', input: {}, description: null, isQuestion: false } } as unknown as MageEvent);
 
     expect(h.coordinator.send({ sessionId: id, text: 'x', commandId: 'c' }).status).toBe('queued');
+  });
+
+  it('send_deMageConLaSesionLibre_anunciaElMensajeALosClientes', () => {
+    const h = harness();
+    const id = h.create();
+
+    const receipt = h.coordinator.send({ sessionId: id, text: 'respuesta de una subsesión', commandId: 'c1', announce: true });
+
+    expect(receipt.status).toBe('accepted');
+    expect(h.received.filter((payload) => payload.event.kind === 'injected_message_sent').map((payload) => payload.event)).toEqual([
+      { kind: 'injected_message_sent', text: 'respuesta de una subsesión' },
+    ]);
+  });
+
+  it('send_deMageConUnTurnoEnMarcha_esperaEnLaColaYNoLoAnuncia', () => {
+    const h = harness();
+    const id = h.create();
+    h.coordinator.send({ sessionId: id, text: 'turno en marcha', commandId: 'c0' });
+
+    const receipt = h.coordinator.send({ sessionId: id, text: 'respuesta de una subsesión', commandId: 'c1', announce: true });
+
+    expect(receipt.status).toBe('queued');
+    expect(kinds(h)).not.toContain('injected_message_sent');
+  });
+
+  it('send_delRendererSinAnnounce_noAnunciaNada', () => {
+    const h = harness();
+    const id = h.create();
+
+    h.coordinator.send({ sessionId: id, text: 'lo escribió el usuario', commandId: 'c1' });
+
+    expect(kinds(h)).not.toContain('injected_message_sent');
   });
 
   it('result_conCola_sacaSoloElPrimeroYLoAnuncia', () => {
@@ -425,7 +457,7 @@ describe('SessionCoordinator — cola de mensajes en main (F2.2)', () => {
   });
 });
 
-describe('SessionCoordinator — permisos, preguntas y elicitations: contestar una vez (F2.3)', () => {
+describe('SessionCoordinator — permisos, preguntas y elicitations: contestar una vez', () => {
   const permission = (requestId: string): MageEvent =>
     ({ kind: 'permission_request', request: { requestId, toolUseId: `t-${requestId}`, toolName: 'Write', input: { file_path: 'a.txt' }, description: null } }) as unknown as MageEvent;
   const elicitation = (requestId: string): MageEvent =>
@@ -542,7 +574,7 @@ describe('SessionCoordinator — permisos, preguntas y elicitations: contestar u
   });
 });
 
-describe('SessionCoordinator — respuestas automáticas en main (F2.4, H1 de la devolución 14)', () => {
+describe('SessionCoordinator — respuestas automáticas en main', () => {
   const request = (requestId: string, toolName: string, input: Record<string, unknown>, extra: Record<string, unknown> = {}): MageEvent =>
     ({ kind: 'permission_request', request: { requestId, toolUseId: `t-${requestId}`, toolName, input, description: null, requiresUserInteraction: false, displayName: null, ...extra } }) as unknown as MageEvent;
   const forcePush = (requestId = 'r1') => request(requestId, 'Bash', { command: 'git push --force' });
@@ -626,7 +658,7 @@ describe('SessionCoordinator — respuestas automáticas en main (F2.4, H1 de la
   });
 
   it('permissionRequest_reglaDeWritePeroLlegaBash_seAnunciaYNoSeContesta', () => {
-    // H1b de la devolución 15: la regla es POR HERRAMIENTA; otra herramienta sigue preguntando.
+    // La regla es POR HERRAMIENTA; otra herramienta sigue preguntando.
     const h = harness({ rules: { 'conv-s1': ['Write'] } });
     const id = h.create({ provider: 'codex', resumeSessionId: 's1' });
 
@@ -653,7 +685,7 @@ describe('SessionCoordinator — respuestas automáticas en main (F2.4, H1 de la
   });
 
   it('answerPermission_motorLanza_anunciaLaCancelacion', () => {
-    // H4: los demás clientes cierran su tarjeta aunque el motor rechace la respuesta.
+    // Los demás clientes cierran su tarjeta aunque el motor rechace la respuesta.
     const h = harness();
     const id = h.create();
     h.emit(id, request('r1', 'Write', {}));
@@ -664,7 +696,7 @@ describe('SessionCoordinator — respuestas automáticas en main (F2.4, H1 de la
   });
 });
 
-describe('SessionCoordinator — cierre y segundo plano en main (F2.4)', () => {
+describe('SessionCoordinator — cierre y segundo plano en main', () => {
   const result: MageEvent = { kind: 'result', result: { isError: false, subtype: 'success', numTurns: 1 } };
   const bashRequest: MageEvent = { kind: 'permission_request', request: { requestId: 'r1', toolUseId: 't1', toolName: 'Bash', input: { command: 'mkdir carpeta' }, description: null, requiresUserInteraction: false, displayName: null } };
 
@@ -754,7 +786,7 @@ describe('SessionCoordinator — cierre y segundo plano en main (F2.4)', () => {
   });
 });
 
-describe('SessionCoordinator — bloqueo de la conversación en segundo plano (#55, F2.8)', () => {
+describe('SessionCoordinator — bloqueo de la conversación en segundo plano', () => {
   const result: MageEvent = { kind: 'result', result: { isError: false, subtype: 'success', numTurns: 1 } };
   const withHold = () => {
     const hold = { hold: vi.fn(), release: vi.fn() };
@@ -813,7 +845,7 @@ describe('SessionCoordinator — bloqueo de la conversación en segundo plano (#
   });
 });
 
-describe('SessionCoordinator — varios clientes por sesión (F2.6, H2 de la devolución 14)', () => {
+describe('SessionCoordinator — varios clientes por sesión', () => {
   const request = (requestId: string, toolName = 'Write'): MageEvent =>
     ({ kind: 'permission_request', request: { requestId, toolUseId: `t-${requestId}`, toolName, input: {}, description: null, requiresUserInteraction: false, displayName: null } }) as unknown as MageEvent;
   const listener = () => {
@@ -1031,7 +1063,7 @@ describe('SessionCoordinator — varios clientes por sesión (F2.6, H2 de la dev
   });
 });
 
-describe('SessionCoordinator — directo y cola (F4.1, F4.2)', () => {
+describe('SessionCoordinator — directo y cola', () => {
   const C1 = '11111111-1111-4111-8111-111111111111';
   const C2 = '22222222-2222-4222-8222-222222222222';
   const result: MageEvent = { kind: 'result', result: { isError: false, subtype: 'success', numTurns: 1 } };

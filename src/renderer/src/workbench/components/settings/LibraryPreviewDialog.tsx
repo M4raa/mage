@@ -6,8 +6,8 @@ import { describeError } from '../../describeError';
 import { blockKey, canInstallKeyed, componentKey, keyedFieldsFor } from './libraryModel';
 import { MCP_BUTTON_CLASS, MCP_DIALOG_PANEL_CLASS, MCP_DIALOG_SCRIM_CLASS, MCP_PRIMARY_BUTTON_CLASS, stopEscape } from './mcpStyles';
 
-// Vista previa de una instalación (P-U8): lo que se escribiría y lo que se ejecutaría, ANTES de instalar.
-// El botón «Instalar» vive solo aquí. Pedir la vista previa no escribe ni ejecuta nada.
+// Muestra lo que se escribiría y lo que se ejecutaría antes de instalar. El botón «Instalar» vive solo aquí.
+// Pedir la vista previa no escribe ni ejecuta nada.
 
 const LIST_SEPARATOR = ', ';
 
@@ -50,9 +50,9 @@ export function LibraryPreviewDialog({ entry, account, busy, onInstall, onClose 
         onKeyDown={stopEscape(onClose)}
         className={MCP_DIALOG_PANEL_CLASS}
       >
-        <div className="text-[12.5px] font-bold text-mg-text">{title}</div>
+        <div className="text-ui-xl font-bold text-mg-text">{title}</div>
         {state.kind === 'error' && (
-          <div role="alert" className="text-[10.5px] text-mg-danger">
+          <div role="alert" className="text-ui-sm text-mg-danger">
             {state.text}
           </div>
         )}
@@ -86,9 +86,9 @@ function KeyedFields({ fields, values, onChange }: KeyedFieldsProps): React.JSX.
   const t = useT();
   return (
     <section data-library-keyed-form className="flex flex-col gap-[6px]">
-      <p className="text-[10.5px] text-mg-sec">{t('library.keyed.explain')}</p>
+      <p className="text-ui-sm text-mg-sec">{t('library.keyed.explain')}</p>
       {fields.map((name) => (
-        <label key={name} className="flex flex-col gap-[2px] text-[10.5px] text-mg-sec">
+        <label key={name} className="flex flex-col gap-[2px] text-ui-sm text-mg-sec">
           {name}
           <input
             type="password"
@@ -98,7 +98,7 @@ function KeyedFields({ fields, values, onChange }: KeyedFieldsProps): React.JSX.
             aria-label={t('library.keyed.fieldAria', { name })}
             value={values[name] ?? ''}
             onChange={(e) => onChange({ ...values, [name]: e.target.value })}
-            className="rounded-[5px] border border-mg-border-subtle bg-mg-panel px-[7px] py-[3px] font-mono text-[11px] text-mg-body"
+            className="rounded-[5px] border border-mg-border-subtle bg-mg-panel px-[7px] py-[3px] font-mono text-ui-md text-mg-body"
           />
         </label>
       ))}
@@ -126,7 +126,7 @@ function PreviewBody({ preview }: { readonly preview: LibraryPreviewView }): Rea
   return (
     <>
       {preview.block !== null && (
-        <p role="status" className="text-[11px] text-mg-warn-text">
+        <p role="status" className="text-ui-md text-mg-warn-text">
           {t('library.preview.blocked', { reason: t(blockKey(preview.block)) })}
         </p>
       )}
@@ -137,8 +137,8 @@ function PreviewBody({ preview }: { readonly preview: LibraryPreviewView }): Rea
           <li key={`${component.engine}:${component.kind}`}>{describeComponent(component)}</li>
         ))}
       </PreviewSection>
-      {preview.runsCode && <p className="text-[10.5px] text-mg-warn-text">{t('library.runsCode')}</p>}
-      <p className="text-[10px] text-mg-sec">{t('library.preview.nothingRun')}</p>
+      {preview.runsCode && <p className="text-ui-sm text-mg-warn-text">{t('library.runsCode')}</p>}
+      <p className="text-ui-xs text-mg-sec">{t('library.preview.nothingRun')}</p>
     </>
   );
 
@@ -152,7 +152,7 @@ function PreviewFiles({ files }: { readonly files: LibraryPreviewView['files'] }
   return (
     <PreviewSection title={t('library.preview.files')}>
       {files.map((file) => (
-        <li key={file.absPath} data-library-preview-file={file.absPath} className="break-all font-mono text-[10.5px]">
+        <li key={file.absPath} data-library-preview-file={file.absPath} className="break-all font-mono text-ui-sm">
           {t('library.preview.fileLine', { path: file.absPath, bytes: formatInteger(file.bytes) })}
         </li>
       ))}
@@ -164,10 +164,10 @@ function PreviewCommands({ preview }: { readonly preview: LibraryPreviewView }):
   const t = useT();
   return (
     <PreviewSection title={t('library.preview.commands')}>
-      <li className="break-all text-[10.5px] text-mg-sec">{t('library.preview.env', { name: preview.envVar, value: preview.accountDir })}</li>
+      <li className="break-all text-ui-sm text-mg-sec">{t('library.preview.env', { name: preview.envVar, value: preview.accountDir })}</li>
       {preview.commands.map((command) => (
         <li key={command}>
-          <code data-library-preview-command className="break-all font-mono text-[10.5px]">
+          <code data-library-preview-command className="break-all font-mono text-ui-sm">
             {command}
           </code>
         </li>
@@ -179,8 +179,8 @@ function PreviewCommands({ preview }: { readonly preview: LibraryPreviewView }):
 function PreviewSection({ title, children }: { readonly title: string; readonly children: React.ReactNode }): React.JSX.Element {
   return (
     <section className="flex flex-col gap-[3px]">
-      <span className="text-[10px] font-semibold uppercase tracking-[.06em] text-mg-ter">{title}</span>
-      <ul className="flex flex-col gap-[2px] text-[11px] text-mg-body">{children}</ul>
+      <span className="text-ui-xs font-medium text-mg-ter">{title}</span>
+      <ul className="flex flex-col gap-[2px] text-ui-md text-mg-body">{children}</ul>
     </section>
   );
 }

@@ -1,6 +1,8 @@
 // Comprueba el CÓDIGO DE PRODUCCIÓN de la migración (los escritores de `src/main/conversations/nativeWriters.ts` y la
 // escritura SQLite de agy) contra los CLI reales: cada destino reanuda la conversación escrita por Mage y su modelo
-// recibe el historial. Claude y Codex no gastan nada (servidores falsos); agy gasta UN turno de suscripción (autorizado).
+// recibe el historial. Claude y Codex no gastan nada (servidores falsos, con la guarda de `scripts/lib/codexNetGuard.mjs`:
+// un intento de salida PARA la prueba con código 2). SALE A INTERNET A PROPÓSITO el caso agy: gasta UN turno de
+// suscripción (autorizado) y no lleva guarda.
 // Uso: node spike/migration-writers-e2e.mjs [claude|codex|agy ...]   (sin argumentos: los tres)
 import { createRequire } from 'node:module';
 import { spawn, spawnSync } from 'node:child_process';
@@ -10,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
+import { codexBinary, codexOfflineArgs, startEgressGuard } from '../scripts/lib/codexNetGuard.mjs';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const requireFromRepo = createRequire(join(repo, 'package.json'));
@@ -26,6 +29,8 @@ const w = await import(pathToFileURL(bundle).href);
 
 const secret = 'CIRUELA';
 const cwd = mkdtempSync(join(tmpdir(), 'mage-e2e-cwd-'));
+const guard = await startEgressGuard();
+guard.cleanOnTrip(cwd, workdir);
 const conversation = {
   cwd, title: 'e2e',
   items: [
@@ -53,6 +58,7 @@ async function withFakeAnthropic(handler) {
 async function claudeCase() {
   const profile = mkdtempSync(join(tmpdir(), 'mage-e2e-claude-'));
   cleanups.push(profile);
+  guard.cleanOnTrip(profile);
   const sessionId = randomUUID();
   let n = 0;
   const text = w.claudeTranscriptText(conversation, { sessionId, newId: () => randomUUID(), clock });
@@ -71,9 +77,10 @@ async function claudeCase() {
     n += 1;
   });
   try {
-    const env = { ...process.env, CLAUDE_CONFIG_DIR: profile, ANTHROPIC_BASE_URL: `http://127.0.0.1:${port}`, ANTHROPIC_API_KEY: 'sk-ant-api03-mage-fake' };
+    const env = guard.env({ ...process.env, CLAUDE_CONFIG_DIR: profile, ANTHROPIC_BASE_URL: `http://127.0.0.1:${port}`, ANTHROPIC_API_KEY: 'sk-ant-api03-mage-fake' });
     for (const name of ['ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN']) delete env[name];
     const child = spawn('claude', ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--resume', sessionId, '--model', 'haiku'], { cwd, env, windowsHide: true });
+    guard.watch(child);
     let out = '';
     child.stdout.on('data', (c) => { out += c; });
     child.stderr.resume();
@@ -84,6 +91,7 @@ async function claudeCase() {
       child.on('exit', () => { clearInterval(watch); clearTimeout(timer); done(); });
     });
     const turn = bodies.find((b) => JSON.stringify(b.messages ?? []).includes(secret));
+    guard.unwatch(child);
     return { provider: 'claude', ok: turn !== undefined && JSON.stringify(turn.messages).includes('tool_use') && JSON.stringify(turn.messages).includes('a.txt'), detail: `${n} peticiones` };
   } finally {
     server.close();
@@ -93,10 +101,12 @@ async function claudeCase() {
 async function codexCase() {
   const home = mkdtempSync(join(tmpdir(), 'mage-e2e-codex-'));
   cleanups.push(home);
+  guard.cleanOnTrip(home);
   const threadId = randomUUID();
   const rel = w.codexRolloutRelativePath(threadId, clock.baseMs);
   mkdirSync(dirname(join(home, ...rel)), { recursive: true });
-  writeFileSync(join(home, ...rel), w.codexRolloutText(conversation, { threadId, clock }));
+  // Codex reanuda con el proveedor del hilo: el rollout declara el falso, como la migración declara el de la cuenta.
+  writeFileSync(join(home, ...rel), w.codexRolloutText(conversation, { threadId, modelProvider: 'mage-fake', clock }));
   const bodies = [];
   const server = createServer((req, res) => {
     let raw = '';
@@ -105,9 +115,13 @@ async function codexCase() {
   });
   await new Promise((done) => server.listen(0, '127.0.0.1', done));
   const port = server.address().port;
-  const env = { ...process.env, CODEX_HOME: home, MAGE_FAKE_KEY: 'k' };
+  // El `openai` integrado también al falso (`OPENAI_BASE_URL` no basta en 0.164.0: hace falta `openai_base_url`) y sin
+  // plugins, que al arrancar sincronizan desde github.com: todo en `codexOfflineArgs`.
+  const env = guard.env({ ...process.env, CODEX_HOME: home, MAGE_FAKE_KEY: 'k' });
   for (const name of ['OPENAI_API_KEY', 'CODEX_API_KEY']) delete env[name];
-  const child = spawn('codex', ['app-server', '-c', `model_providers.mage-fake={name="Fake",base_url="http://127.0.0.1:${port}/v1",env_key="MAGE_FAKE_KEY",wire_api="responses"}`, '-c', 'model_provider="mage-fake"'], { env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  const offline = codexOfflineArgs({ openaiBaseUrl: `http://127.0.0.1:${port}/v1` });
+  const child = spawn(codexBinary(), ['app-server', '-c', `model_providers.mage-fake={name="Fake",base_url="http://127.0.0.1:${port}/v1",env_key="MAGE_FAKE_KEY",wire_api="responses"}`, '-c', 'model_provider="mage-fake"', ...offline], { env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  guard.watch(child);
   const replies = new Map();
   let buffer = '';
   child.stdout.setEncoding('utf8');
@@ -135,6 +149,7 @@ async function codexCase() {
     const input = JSON.stringify(bodies[0]?.input ?? []);
     return { provider: 'codex', ok: input.includes(secret) && input.includes('function_call') && input.includes('a.txt'), detail: 'thread/resume ok' };
   } finally {
+    guard.unwatch(child);
     spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
     server.closeAllConnections();
     server.close();
@@ -156,7 +171,9 @@ const wanted = process.argv.slice(2).length > 0 ? process.argv.slice(2) : ['clau
 try {
   for (const name of wanted) results.push(await ({ claude: claudeCase, codex: codexCase, agy: agyCase })[name]());
 } finally {
+  guard.close();
   for (const dir of [...cleanups, cwd, workdir]) rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
 }
 for (const r of results) console.log(`${r.ok ? '✓' : '✗'} ${r.provider}: ${r.detail}`);
-process.exit(results.every((r) => r.ok) ? 0 : 1);
+console.log('intentos de salida fuera de loopback (claude y codex):', guard.attempts.length);
+process.exit(results.every((r) => r.ok) && guard.attempts.length === 0 ? 0 : 1);

@@ -100,8 +100,8 @@ describe('createMcpConnector', () => {
     expect(JSON.stringify(result)).toContain('delegation_depth_exceeded');
   });
 
-  // P-038: las `mage_browser_*` vuelven (en la 0.1.4 estaban apagadas: la vista aparcada no se pintaba y ni el clic, ni
-  // la escritura ni la captura llegaban; lo arregla `backgroundThrottling: false`, medido con spike/browser-agent-e2e.mjs).
+  // Las `mage_browser_*` están disponibles (la vista aparcada se pintaba sin clic, escritura ni captura; lo evita
+  // `backgroundThrottling: false`, medido con spike/browser-agent-e2e.mjs).
   it('open_knownCallerWithBrowser_sessionAndBrowserTools', async () => {
     const browserFor = vi.fn(() => ({}) as BrowserToolsPort);
     const client = await connect(makeDeps({ browserFor }), CREDENTIAL);
@@ -122,6 +122,35 @@ describe('createMcpConnector', () => {
 
     expect(tools.map((tool) => tool.name).sort()).toEqual(TOOLS);
     expect(browserFor).not.toHaveBeenCalled();
+  });
+
+  // agy arranca los MCP de la sesión durante `session/new`: la conexión se abre antes de que Mage sepa su conversación.
+  it('open_callerWithoutConversationYet_bindsOnFirstCall', async () => {
+    const real = makeDeps().createPort('x')!;
+    let known = false;
+    const createPort = vi.fn(() => (known ? real : null));
+    const browserFor = vi.fn(() => ({}) as BrowserToolsPort);
+    const client = await connect(makeDeps({ createPort, browserFor }), CREDENTIAL);
+    known = true;
+
+    const result = await client.callTool({ name: 'mage_list_sessions', arguments: {} });
+    const again = await client.callTool({ name: 'mage_list_sessions', arguments: {} });
+    const { tools } = await client.listTools();
+
+    expect(result.isError).not.toBe(true);
+    expect(JSON.stringify(result)).not.toContain('mage_external_caller');
+    expect(again.isError).not.toBe(true);
+    expect(createPort).toHaveBeenCalledTimes(1);
+    expect(tools.filter((tool) => tool.name.startsWith('mage_browser_'))).toHaveLength(7);
+  });
+
+  it('open_callerWithoutConversation_toolsRejectUntilKnown', async () => {
+    const client = await connect(makeDeps({ createPort: () => null }), CREDENTIAL);
+
+    const result = await client.callTool({ name: 'mage_list_sessions', arguments: {} });
+
+    expect(result.isError).toBe(true);
+    expect(JSON.stringify(result)).toContain('mage_external_caller');
   });
 
   it('close_beforeServerStarts_noThrow', () => {

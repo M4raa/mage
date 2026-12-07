@@ -1,4 +1,4 @@
-// Spike de F4.4/F4.5/F4.6 (carril K, punto de control K10): rewind, Reintentar, Divergir y keep-alive de Claude con el código REAL de
+// Spike: rewind, Reintentar, Divergir y keep-alive de Claude con el código REAL de
 // Mage (spike/rewind-claude-entry.ts, empaquetado aquí con esbuild) contra el CLI REAL de Claude y un servidor Anthropic FALSO.
 //   node spike/rewind-claude.mjs --build-only       solo empaqueta la entrada (comprueba que compila; sin CLI)
 //   node spike/rewind-claude.mjs [--out <fichero>]  lanza `claude` varias veces contra el servidor falso

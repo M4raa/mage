@@ -27,7 +27,9 @@ import type { ConversationPrefs, DelegationRecord } from '@shared/conversationIn
 import type { CreatorFacts } from './launchCard';
 import { PendingLaunches } from './pendingLaunches';
 import { sessionResultMessage } from '@shared/systemWrappers';
+import type { AgyUsageSnapshot } from '@shared/usage';
 
+const noAgyUsage = vi.fn(async (): Promise<AgyUsageSnapshot> => ({ status: 'unavailable', reason: 'sin agy', fetchedAt: 0 }));
 const CWD = resolve('/work/proj');
 const FAKE_CODEX = fileURLToPath(new URL('../../../scripts/fake-codex-app-server.mjs', import.meta.url));
 const REQUEST = '11111111-1111-4111-8111-111111111111';
@@ -51,6 +53,7 @@ function setup(options: {
   views?: DelegationView[]; snapshot?: ConversationSnapshot; launch?: HostSessionsPortDeps['launch']; accounts?: HostSessionsPortDeps['accounts'];
   log?: Partial<HostSessionsPortDeps['log']>; creator?: SessionSettings | null; catalog?: readonly ProviderModel[];
   facts?: CreatorFacts | null; pending?: PendingLaunches; index?: ReturnType<typeof fakeIndex>; ownerAlive?: boolean; usage?: HostSessionsPortDeps['usage'];
+  projects?: readonly { id: string; cwd: string | null; sessionIds: readonly string[] }[];
 } = {}) {
   const views = options.views ?? [view()];
   const listeners: SessionListener[] = [];
@@ -77,7 +80,7 @@ function setup(options: {
       announce: vi.fn((sessionId: string, event: MageEvent) => { announced.push({ sessionId, event }); }),
     },
     accounts: options.accounts ?? (() => [{ id: 'acc1', provider: 'claude' }, { id: 'acc2', provider: 'codex' }, { id: 'acc3', provider: 'codex' }]),
-    projects: () => [{ id: 'p1', cwd: CWD }, { id: 'p2', cwd: null }],
+    projects: () => options.projects ?? [{ id: 'p1', cwd: CWD, sessionIds: [] }, { id: 'p2', cwd: null, sessionIds: [] }],
     launch: options.launch ?? vi.fn(() => 'child-s'),
     setTimer: vi.fn((fn: () => void, ms: number) => { timers.push({ fn, ms }); return cancelTimer; }),
     creatorSettings: vi.fn(() => options.creator ?? null),
@@ -86,9 +89,10 @@ function setup(options: {
     creatorFacts: vi.fn(() => options.facts ?? null),
     pending: options.pending ?? new PendingLaunches(),
     newId: vi.fn(() => 'pend-1'),
-    usage: options.usage ?? { accounts: () => [], read: vi.fn(async () => null) },
+    usage: options.usage ?? { accounts: () => [], read: vi.fn(async () => null), readAgy: noAgyUsage },
     setResumeOnReset: vi.fn(),
     closer: { register: vi.fn(), closeNow: vi.fn() },
+    logWarn: vi.fn(),
   };
   return { port: new HostSessionsPort(deps), deps, listeners, announced, answers, timers, cancelTimer };
 }
@@ -119,19 +123,19 @@ describe('HostSessionsPort.getUsage', () => {
   ];
   it('getUsage_unaCuentaFalla_noTumbaLasDemas', async () => {
     const read = vi.fn(async (id: string) => { if (id === 'acc1') throw new Error('HTTP 401'); return info(12.4); });
-    const { port } = setup({ usage: { accounts: () => accounts, read } });
+    const { port } = setup({ usage: { accounts: () => accounts, read, readAgy: noAgyUsage } });
     const entries = await port.getUsage({ accountIds: ['acc1', 'acc2'] });
     expect(entries[0]).toMatchObject({ accountId: 'acc1', fiveHour: null, weekly: null, error: 'usage_unavailable: HTTP 401' });
     expect(entries[1]).toMatchObject({ accountId: 'acc2', fiveHour: { percent: 12 }, weekly: { percent: 3 } });
     expect(entries[1]).not.toHaveProperty('error');
   });
   it('getUsage_cuentaDeApi_ventanasNull', async () => {
-    const { port } = setup({ usage: { accounts: () => accounts, read: async () => info(0) } });
+    const { port } = setup({ usage: { accounts: () => accounts, read: async () => info(0), readAgy: noAgyUsage } });
     expect(await port.getUsage({ accountIds: ['api1'] })).toEqual([{ accountId: 'api1', provider: 'claude', name: 'api', billing: 'api-key', fiveHour: null, weekly: null }]);
   });
   it('getUsage_cuentaDesconocida_noSale', async () => {
     const read = vi.fn(async () => info(1));
-    const { port } = setup({ usage: { accounts: () => accounts, read } });
+    const { port } = setup({ usage: { accounts: () => accounts, read, readAgy: noAgyUsage } });
     expect(await port.getUsage({ accountIds: ['nope'] })).toEqual([]);
     expect(read).not.toHaveBeenCalled();
   });
@@ -139,8 +143,44 @@ describe('HostSessionsPort.getUsage', () => {
     expect(await setup().port.getUsage({ accountIds: [] })).toEqual([]);
   });
   it('getUsage_resetsAtEnIso', async () => {
-    const { port } = setup({ usage: { accounts: () => accounts, read: async () => info(10) } });
+    const { port } = setup({ usage: { accounts: () => accounts, read: async () => info(10), readAgy: noAgyUsage } });
     expect((await port.getUsage({ accountIds: ['acc1'] }))[0]?.fiveHour?.resetsAt).toBe('2026-11-19T15:00:00.000Z');
+  });
+
+  describe('cuentas de agy', () => {
+    const agyAccounts = [
+      { id: 'agy1', provider: 'agy', name: 'agy-gemini', billing: 'subscription' as const },
+      { id: 'agy2', provider: 'agy', name: 'agy-clave', billing: 'api-key' as const },
+    ];
+    const weeklySnapshot: AgyUsageSnapshot = { status: 'ok', fetchedAt: 1, groups: [{ name: 'Gemini Models', buckets: [{ id: 'gemini-weekly', name: 'w', window: 'weekly', usedPercent: 7, resetsAt: Date.UTC(2026, 11, 11, 11, 34, 42) }] }] };
+
+    it('getUsage_agyPorSuscripcion_semanalDelCuboDeGeminiYSinCincoHoras', async () => {
+      const readAgy = vi.fn(async () => weeklySnapshot);
+      const { port } = setup({ usage: { accounts: () => agyAccounts, read: vi.fn(async () => null), readAgy } });
+
+      expect(await port.getUsage({ accountIds: ['agy1'] })).toEqual([
+        { accountId: 'agy1', provider: 'agy', name: 'agy-gemini', billing: 'subscription', fiveHour: null, weekly: { percent: 7, resetsAt: '2026-12-11T11:34:42.000Z' } },
+      ]);
+      expect(readAgy).toHaveBeenCalledExactlyOnceWith('agy1');
+    });
+
+    it('getUsage_agyPorClave_ventanasNullSinLanzarAgy', async () => {
+      const readAgy = vi.fn(async () => weeklySnapshot);
+      const { port } = setup({ usage: { accounts: () => agyAccounts, read: vi.fn(async () => null), readAgy } });
+
+      expect(await port.getUsage({ accountIds: ['agy2'] })).toEqual([{ accountId: 'agy2', provider: 'agy', name: 'agy-clave', billing: 'api-key', fiveHour: null, weekly: null }]);
+      expect(readAgy).not.toHaveBeenCalled();
+    });
+
+    it('getUsage_agySinSesion_errorConElMotivoYLasDemasSiguen', async () => {
+      const readAgy = vi.fn(async (): Promise<AgyUsageSnapshot> => ({ status: 'unavailable', reason: 'Error: Please sign in', fetchedAt: 1 }));
+      const { port } = setup({ usage: { accounts: () => [...accounts, ...agyAccounts], read: async () => info(12), readAgy } });
+
+      const entries = await port.getUsage({ accountIds: ['agy1', 'acc1'] });
+
+      expect(entries[0]).toMatchObject({ accountId: 'agy1', weekly: null, error: 'usage_unavailable: Error: Please sign in' });
+      expect(entries[1]).toMatchObject({ accountId: 'acc1', fiveHour: { percent: 12 } });
+    });
   });
 });
 
@@ -150,7 +190,7 @@ describe('HostSessionsPort.createSession: resumeOnReset', () => {
     { id: 'api1', provider: 'claude', name: 'api', billing: 'api-key' as const },
     { id: 'acc2', provider: 'codex', name: '.codex', billing: 'subscription' as const },
   ];
-  const withAccounts = { accounts: () => accounts, read: async () => null };
+  const withAccounts = { accounts: () => accounts, read: async () => null, readAgy: noAgyUsage };
   const target = (accountId: string, provider: 'claude' | 'codex') => ({ projectId: 'p1', accountId, provider, cwd: CWD });
   it('createSession_claudePorSuscripcion_enciendeLaOpcionEnLaSesionLanzada', async () => {
     const { port, deps } = setup({ snapshot: snap('child-c'), usage: withAccounts });
@@ -204,11 +244,42 @@ describe('HostSessionsPort.resolveCreationTarget', () => {
     const { port } = setup({ accounts: () => [{ id: 'acc1', provider: 'claude' }] });
     await expect(port.resolveCreationTarget({ provider: 'codex', cwd: CWD })).rejects.toThrow('no_account: codex');
   });
-  it('resolveCreationTarget_cwdOfProject_projectId', async () => {
-    expect(await setup().port.resolveCreationTarget({ provider: 'claude', cwd: CWD })).toMatchObject({ projectId: 'p1' });
+  it('resolveCreationTarget_creadoraEnUnProyectoYOtraCarpeta_heredaSuProyecto', async () => {
+    const { port } = setup({ projects: [{ id: 'p1', cwd: CWD, sessionIds: [] }, { id: 'p2', cwd: null, sessionIds: ['caller-c'] }] });
+
+    const target = await port.resolveCreationTarget({ provider: 'claude', cwd: resolve('/elsewhere') });
+
+    expect(target.projectId).toBe('p2');
   });
-  it('resolveCreationTarget_otherCwd_none', async () => {
-    expect(await setup().port.resolveCreationTarget({ provider: 'claude', cwd: resolve('/elsewhere') })).toMatchObject({ projectId: NO_PROJECT_ID });
+  it('resolveCreationTarget_creadoraConSuSesionVivaEnElProyecto_heredaSuProyecto', async () => {
+    const { port } = setup({ projects: [{ id: 'p2', cwd: null, sessionIds: ['caller-s'] }] });
+
+    const target = await port.resolveCreationTarget({ provider: 'codex', cwd: CWD });
+
+    expect(target.projectId).toBe('p2');
+  });
+  it('resolveCreationTarget_creadoraSinProyectoEnLaCarpetaDeUno_sinProyecto', async () => {
+    const { port } = setup({ projects: [{ id: 'p1', cwd: CWD, sessionIds: ['otra-c'] }] });
+
+    const target = await port.resolveCreationTarget({ provider: 'claude', cwd: CWD });
+
+    expect(target.projectId).toBe(NO_PROJECT_ID);
+  });
+  it('resolveCreationTarget_creadoraEsSubsesionDeUnProyecto_heredaElQueHeredoElla', async () => {
+    const creator = view({ child: child({ conversationId: 'caller-c', projectId: 'p2' }) });
+    const { port } = setup({ views: [creator], projects: [{ id: 'p2', cwd: null, sessionIds: [] }] });
+
+    const target = await port.resolveCreationTarget({ provider: 'claude', cwd: CWD });
+
+    expect(target.projectId).toBe('p2');
+  });
+  it('resolveCreationTarget_creadoraEsSubsesionDeUnProyectoBorrado_sinProyecto', async () => {
+    const creator = view({ child: child({ conversationId: 'caller-c', projectId: 'borrado' }) });
+    const { port } = setup({ views: [creator], projects: [] });
+
+    const target = await port.resolveCreationTarget({ provider: 'claude', cwd: CWD });
+
+    expect(target.projectId).toBe(NO_PROJECT_ID);
   });
 });
 
@@ -265,6 +336,16 @@ describe('HostSessionsPort.createSession', () => {
     const sendOrder = vi.mocked(deps.coordinator.send).mock.invocationCallOrder[0] as number;
     expect(modeOrder).toBeLessThan(sendOrder);
   });
+  it('createSession_deAgyAAgy_lanzaConSuModeloYSuModoDesdeElArranque', async () => {
+    const creator = { provider: 'agy', model: 'gemini-4-hydrogen-medium', permissionMode: 'acceptEdits' };
+    const accounts = () => [{ id: 'acc1', provider: 'claude' }, { id: 'agy1', provider: 'agy' }];
+    const { port, deps } = setup({ snapshot: snap('child-c'), creator, accounts });
+    const target = await port.resolveCreationTarget({ provider: 'agy', accountId: 'agy1', cwd: CWD });
+    await port.createSession(command({ target, effort: 'medium' }));
+    expect(deps.launch).toHaveBeenCalledWith(
+      expect.objectContaining({ provider: 'agy', accountId: 'agy1', model: 'gemini-4-hydrogen-medium', permissionMode: 'acceptEdits' }), expect.anything(), expect.anything());
+    expect(deps.setPermissionMode).not.toHaveBeenCalled();
+  });
   it('createSession_launchLanzaErrorComun_launchFailedConElMotivo', async () => {
     const launch = vi.fn((): string => { throw new Error('No hay modelo por defecto para codex: indica uno'); });
 
@@ -288,7 +369,7 @@ describe('HostSessionsPort.createSession', () => {
 
     expect(vi.mocked(deps.launch).mock.calls[0]?.[0]).not.toHaveProperty('model');
   });
-  // Hasta 0.1.4 `resolveLaunchParams` rechazaba el modelo vacío y la hija nunca nacía (`launch_failed`). Cadena real:
+  // El modelo vacío no impide que la hija nazca (no acaba en `launch_failed`). Cadena real:
   // puerto MCP -> resolveHostLaunchParams -> SessionManager -> CodexAdapter -> app-server falso.
   it('createSession_codexSinModeloContraElAppServerFalso_laHijaNaceSinModelo', async () => {
     // Arrange
@@ -320,11 +401,24 @@ describe('HostSessionsPort.createSession', () => {
       manager.stopAll();
     }
   });
-  it('createSession_modeloFueraDelCatalogo_rechazaSinLanzar', async () => {
+  it('createSession_modeloFueraDelCatalogo_lanzaConEseModeloYLoAnotaEnElLog', async () => {
     const { port, deps } = setup({ snapshot: snap('child-c'), catalog: [{ id: 'sonnet', label: 'Sonnet' }] });
-    await expect(port.createSession(command({ model: 'otro' }))).rejects.toThrow(/^invalid_model: otro/);
-    expect(deps.launch).not.toHaveBeenCalled();
+    await port.createSession(command({ model: 'otro' }));
     expect(deps.modelCatalog).toHaveBeenCalledWith('acc1');
+    expect(deps.launch).toHaveBeenCalledWith(expect.objectContaining({ model: 'otro' }), expect.anything(), expect.anything());
+    expect(deps.logWarn).toHaveBeenCalledWith(expect.stringContaining('catálogo'), { model: 'otro', accountId: 'acc1', provider: 'claude' });
+  });
+  it('createSession_modeloEnElCatalogo_noAnotaNada', async () => {
+    const { port, deps } = setup({ snapshot: snap('child-c'), catalog: [{ id: 'sonnet', label: 'Sonnet' }] });
+    await port.createSession(command({ model: 'sonnet' }));
+    expect(deps.launch).toHaveBeenCalledTimes(1);
+    expect(deps.logWarn).not.toHaveBeenCalled();
+  });
+  it('createSession_idDeModeloMalformado_rechazaSinLanzar', async () => {
+    const { port, deps } = setup({ snapshot: snap('child-c'), catalog: [{ id: 'sonnet', label: 'Sonnet' }] });
+    await expect(port.createSession(command({ model: 'sonnet\n--x' }))).rejects.toThrow(/^invalid_model: "sonnet\\n--x"/);
+    expect(deps.launch).not.toHaveBeenCalled();
+    expect(deps.logWarn).not.toHaveBeenCalled();
   });
   it('createSession_trustRequired_policyError', async () => {
     const launch = () => { throw new TrustRequiredError(CWD); };
@@ -664,11 +758,20 @@ describe('HostSessionsPort tarjeta Lanzar', () => {
     });
     expect(pending.find('pend-1')).toBeNull();
   });
-  it('lanzar_modeloFueraDelCatalogo_rechazaYSigueEsperando', async () => {
+  it('lanzar_modeloFueraDelCatalogo_loLanzaYLoAnotaEnElLog', async () => {
+    const pending = new PendingLaunches();
+    const { port, deps } = setup({ facts: HUMAN, creator, catalog: CATALOG, snapshot: snap('child-c'), pending });
+    await port.createSession(command());
+    await pending.launch('pend-1', { model: 'gpt-5' });
+    expect(deps.launch).toHaveBeenCalledWith(expect.objectContaining({ model: 'gpt-5' }), expect.anything(), 'Haz algo');
+    expect(deps.logWarn).toHaveBeenCalledWith(expect.stringContaining('catálogo'), { model: 'gpt-5', accountId: 'acc1', provider: 'claude' });
+    expect(pending.find('pend-1')).toBeNull();
+  });
+  it('lanzar_idDeModeloMalformado_rechazaYSigueEsperando', async () => {
     const pending = new PendingLaunches();
     const { port, deps } = setup({ facts: HUMAN, creator, catalog: CATALOG, pending });
     await port.createSession(command());
-    await expect(pending.launch('pend-1', { model: 'gpt-5' })).rejects.toThrow('invalid_model: gpt-5');
+    await expect(pending.launch('pend-1', { model: 'gpt\n5' })).rejects.toThrow('invalid_model: "gpt\\n5"');
     expect(deps.launch).not.toHaveBeenCalled();
     expect(pending.find('pend-1')?.status).toBe('pending');
   });
@@ -686,7 +789,7 @@ describe('HostSessionsPort tarjeta Lanzar', () => {
     // Act
     pending.cancel('pend-1');
     // Assert
-    expect(deps.coordinator.send).toHaveBeenCalledWith({ sessionId: 'caller-s', text: sessionResultMessage({ title: 'Hija', conversationId: 'pend-1', text: NOT_LAUNCHED_TEXT }) });
+    expect(deps.coordinator.send).toHaveBeenCalledWith({ sessionId: 'caller-s', text: sessionResultMessage({ title: 'Hija', conversationId: 'pend-1', text: NOT_LAUNCHED_TEXT }), announce: true });
     expect(announced.map((entry) => entry.event)).toContainEqual({ kind: 'delegation_launch_settled', childId: 'pend-1', outcome: { launched: false } });
     expect(deps.launch).not.toHaveBeenCalled();
     expect((await port.getStatus('pend-1')).state).toBe('interrupted');
@@ -744,7 +847,7 @@ describe('HostSessionsPort tarjeta Lanzar', () => {
 describe('HostSessionsPort.createSession: detached', () => {
   const HUMAN: CreatorFacts = { isTaskRun: false, creatorChain: [], ultracode: false };
   const accounts = [{ id: 'acc1', provider: 'claude', name: '.claude', billing: 'subscription' as const }];
-  const withAccounts = { accounts: () => accounts, read: async () => null };
+  const withAccounts = { accounts: () => accounts, read: async () => null, readAgy: noAgyUsage };
 
   it('createSession_detached_lanzaSinCreadoraNiRegistroNiCierre', async () => {
     // Arrange
@@ -861,7 +964,7 @@ describe('HostSessionsPort.setResumeOnReset: sobre la propia sesión', () => {
     { id: 'acc2', provider: 'codex', name: '.codex', billing: 'subscription' as const },
   ];
   const as = (accountId: string) => {
-    const harness = setup({ usage: { accounts: () => accounts, read: async () => null } });
+    const harness = setup({ usage: { accounts: () => accounts, read: async () => null, readAgy: noAgyUsage } });
     return { ...harness, port: new HostSessionsPort({ ...harness.deps, caller: { sessionId: 'caller-s', conversationId: 'caller-c', accountId } }) };
   };
 

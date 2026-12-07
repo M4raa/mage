@@ -3,7 +3,7 @@ import { parseDeliverables, parsePlan, type TaskPlanStep, type TaskRecord } from
 import { conversationIdOfTab } from '../conversationId';
 import type { Block, ChatStatus, Tab } from '../types';
 
-// Modelo puro de las tareas en el renderer (R3): qué conversación es de una tarea, qué plan y qué entregables
+// Modelo puro de las tareas en el renderer: qué conversación es de una tarea, qué plan y qué entregables
 // anunció el agente, en qué fase está y cuándo toca comprobar. Sin React ni store.
 
 const TITLE_MAX_CHARS = 80;

@@ -1,13 +1,12 @@
 import { formatBytes } from './attachments';
 import type { ImageAttachment } from './ipc';
 
-// Referencias a las imagenes pegadas en el prompt (P-026 3.2, D13). Con cinco imagenes y «fijate en
-// esta», el modelo no sabia cual: ahora pegar deja un token `[Imagen N]` donde esta el cursor, y al
-// enviar cada imagen viaja JUSTO DETRAS de su token. MEDIDO (S3, CLI 2.1.283, `engine-spike --images`):
-// el CLI respeta el orden [texto, img, texto, img, texto] —haiku contesto bien a «¿de que color es la
-// Imagen 2?»— y lo guarda asi en el `.jsonl`. N es la posicion en `attachments`, en base 1.
+// Referencias a las imágenes pegadas en el prompt: pegar deja un token `[Imagen N]` donde está el cursor, y al
+// enviar cada imagen viaja JUSTO DETRÁS de su token. Medido (CLI 2.1.283, `engine-spike --images`): el CLI
+// respeta el orden [texto, img, texto, img, texto] y lo guarda así en el `.jsonl`. N es la posición en
+// `attachments`, en base 1.
 //
-// PURO y compartido: el renderer inserta y renumera tokens; main (claudeAdapter) monta el mensaje.
+// Compartido: el renderer inserta y renumera tokens; main (claudeAdapter) monta el mensaje.
 
 export function imageToken(n: number): string {
   if (!Number.isInteger(n) || n < 1) throw new Error(`Numero de imagen invalido: ${JSON.stringify(n)}`);
@@ -53,7 +52,7 @@ export function removeImageToken(text: string, n: number): string {
 }
 
 // Suma `offset` a cada token (la imagen n pasa a ser la n+offset): al juntar mensajes en un solo borrador,
-// las imagenes del segundo van detras de las del primero (0.1.1 R2, punto 30).
+// las imágenes del segundo van detrás de las del primero.
 export function shiftImageTokens(text: string, offset: number): string {
   if (!Number.isInteger(offset) || offset < 0) throw new Error(`Desplazamiento de imagen invalido: ${JSON.stringify(offset)}`);
   if (offset === 0) return text;
@@ -65,7 +64,7 @@ function highestImageToken(text: string): number {
   return findImageTokens(text).reduce((max, token) => Math.max(max, token.n), 0);
 }
 
-// Al copiar un mensaje (U51): cada `[Imagen N]` cuya ruta `paths[N-1]` existe pasa a `[Imagen N](<ruta>)`, con la
+// Al copiar un mensaje: cada `[Imagen N]` cuya ruta `paths[N-1]` existe pasa a `[Imagen N](<ruta>)`, con la
 // ruta literal; los demás (pegadas, sin ruta, N fuera de rango) se quedan igual.
 export function withImagePaths(text: string, paths: readonly (string | null)[]): string {
   return text.replace(TOKEN_PATTERN, (token, digits: string) => {
@@ -89,7 +88,7 @@ export function withoutImageTokens(text: string): string {
 export type UserContentBlock =
   | { readonly type: 'text'; readonly text: string }
   | { readonly type: 'image'; readonly source: { readonly type: 'base64'; readonly media_type: string; readonly data: string } }
-  // PDF (menciones @, Q05; forma medida en B4): sin marca visible en el texto.
+  // PDF (menciones @): sin marca visible en el texto.
   | { readonly type: 'document'; readonly source: { readonly type: 'base64'; readonly media_type: 'application/pdf'; readonly data: string } };
 
 // El contenido del mensaje: el texto partido por los tokens y cada imagen justo detras del PRIMER token

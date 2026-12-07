@@ -120,6 +120,69 @@ describe('ModelCatalog.listModels', () => {
   });
 });
 
+describe('ModelCatalog.offersChat', () => {
+  // `fetch` falso que contesta a `/v1/chat/completions` con `status` y `body` (o lanza `error`) y apunta la petición.
+  function chatFetch(answer: { readonly status?: number; readonly body?: string; readonly error?: Error }) {
+    const seen: { readonly url: string; readonly init: RequestInit | undefined }[] = [];
+    const fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      seen.push({ url: typeof input === 'string' ? input : input.toString(), init });
+      if (answer.error !== undefined) throw answer.error;
+      return new Response(answer.body ?? '', { status: answer.status ?? 200 });
+    }) as typeof globalThis.fetch;
+    return { catalog: new ModelCatalog({ fetch, now: () => 0 }), seen };
+  }
+
+  it.each([404, 405])('offersChat_rutaQueNoExiste_%i_false', async (status) => {
+    expect(await chatFetch({ status }).catalog.offersChat(ENDPOINT)).toBe(false);
+  });
+
+  it.each([400, 401, 422])('offersChat_rutaQueValidaLaPeticionVacia_%i_true', async (status) => {
+    expect(await chatFetch({ status, body: '{"error":{"message":"model is required"}}' }).catalog.offersChat(ENDPOINT)).toBe(true);
+  });
+
+  it('offersChat_respuestaDeChat_true', async () => {
+    expect(await chatFetch({ body: '{"choices":[]}' }).catalog.offersChat(ENDPOINT)).toBe(true);
+  });
+
+  it('offersChat_200ConUnErrorDeValidacion_true', async () => {
+    expect(await chatFetch({ body: '{"error":"messages is required"}' }).catalog.offersChat(ENDPOINT)).toBe(true);
+  });
+
+  it('offersChat_200ConOtraForma_false', async () => {
+    expect(await chatFetch({ body: '{"label":"neutral","score":0.5}' }).catalog.offersChat(ENDPOINT)).toBe(false);
+  });
+
+  it('offersChat_200QueNoEsJson_false', async () => {
+    expect(await chatFetch({ body: '<html>hola</html>' }).catalog.offersChat(ENDPOINT)).toBe(false);
+  });
+
+  it('offersChat_errorDelServidor_null', async () => {
+    expect(await chatFetch({ status: 503 }).catalog.offersChat(ENDPOINT)).toBeNull();
+  });
+
+  it('offersChat_redCaida_null', async () => {
+    expect(await chatFetch({ error: new TypeError('fetch failed') }).catalog.offersChat(ENDPOINT)).toBeNull();
+  });
+
+  it('offersChat_tiempoAgotado_null', async () => {
+    expect(await chatFetch({ error: new DOMException('timeout', 'TimeoutError') }).catalog.offersChat(ENDPOINT)).toBeNull();
+  });
+
+  it('offersChat_otroFallo_lanza', async () => {
+    await expect(chatFetch({ error: new RangeError('raro') }).catalog.offersChat(ENDPOINT)).rejects.toThrow('raro');
+  });
+
+  it('offersChat_peticionVaciaConLaClaveYUnTope', async () => {
+    const { catalog, seen } = chatFetch({ status: 400 });
+
+    await catalog.offersChat({ ...ENDPOINT, apiKey: 'sk-1' });
+
+    expect(seen[0]?.url).toBe('http://127.0.0.1:1234/v1/chat/completions');
+    expect(seen[0]?.init).toMatchObject({ method: 'POST', body: '{}', headers: { authorization: 'Bearer sk-1', 'content-type': 'application/json' } });
+    expect(seen[0]?.init?.signal).toBeInstanceOf(AbortSignal);
+  });
+});
+
 describe('serverRoot', () => {
   it('root_urlWithV1AndSlash_stripsBoth', () => {
     expect([serverRoot('http://h:1/v1'), serverRoot('http://h:1/v1/'), serverRoot('http://h:1')]).toEqual(['http://h:1', 'http://h:1', 'http://h:1']);

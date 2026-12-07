@@ -8,8 +8,8 @@ import { localized, UserFacingError } from '@shared/i18n/localizedText';
 import { resolveTranscriptPath } from '../transcripts/transcriptPath';
 import { pathEquals } from '../os/pathUtils';
 
-// Borra y mueve conversaciones EN DISCO (#2 de AJUSTES): reubica/elimina el `.jsonl` de la sesion (y
-// su carpeta de subagentes) bajo el projects/ de la cuenta. Solo FS con DI -> testeable.
+// Borra y mueve conversaciones en disco: reubica o elimina el `.jsonl` de la sesion (y su carpeta de subagentes) bajo el
+// projects/ de la cuenta, con FS inyectado.
 
 export interface ConversationAdminDeps {
   readonly exists: (path: string) => boolean;
@@ -17,10 +17,9 @@ export interface ConversationAdminDeps {
   readonly removeDir: (path: string) => void; // recursivo
   readonly ensureDir: (path: string) => void; // mkdir -p del directorio destino
   readonly move: (from: string, to: string) => void; // rename (mismo volumen)
-  // Ruta REAL (sigue enlaces). `projects/` es un junction COMPARTIDO entre cuentas, asi que dos rutas
-  // distintas pueden ser el mismo fichero.
+  // Ruta real (sigue enlaces): `projects/` es un junction compartido entre cuentas y dos rutas pueden ser el mismo fichero.
   readonly realpath: (path: string) => string;
-  // Raiz de las transcripciones del runtime propio (P-032): no son de ninguna cuenta.
+  // Raiz de las transcripciones del runtime propio: no son de ninguna cuenta.
   readonly runtimeRoot?: string;
 }
 
@@ -51,9 +50,8 @@ export class ConversationAdminService {
     const srcFile = resolveTranscriptPath(srcDir, params.cwd, params.sessionId);
     const destFile = resolveTranscriptPath(destDir, params.cwd, params.sessionId);
     if (srcFile === destFile) return { configDir: destDir }; // mismo destino: nada que mover
-    // Conversacion COMPARTIDA entre cuentas (P-026 2.7): `projects/` es un junction a la misma carpeta
-    // en todas, asi que el «destino» es el mismo fichero y `assertFreeDestination` lanzaba «El destino
-    // ya existe». No hay nada que mover: basta con reabrirla bajo la otra cuenta.
+    // Conversacion compartida entre cuentas: `projects/` es un junction a la misma carpeta en todas, el «destino» es el
+    // mismo fichero y `assertFreeDestination` lanzaria «El destino ya existe». No hay nada que mover: basta reabrirla bajo la otra cuenta.
     if (this.isSameFile(srcFile, destFile)) return { configDir: destDir };
 
     // Una conversacion del runtime propio no vive en ninguna cuenta: tampoco hay nada que mover.

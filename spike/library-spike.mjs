@@ -1,16 +1,17 @@
-// Punto de control (a) de la biblioteca de capacidades (carril P). Recorre el ciclo instalar, desactivar, activar, actualizar y
+// Spike de la biblioteca de capacidades. Recorre el ciclo instalar, desactivar, activar, actualizar y
 // quitar con el CÓDIGO DE PRODUCCIÓN de `LibraryService` (spike/library-entry.ts, empaquetado aquí con esbuild) contra los CLI
 // REALES de Claude Code y Codex, con un config dir y un CODEX_HOME DESECHABLES bajo `os.tmpdir()`. Mide por primera vez, de
 // punta a punta: M1 `claude plugin marketplace add <url>#v2.2.3` fija la versión; M2 `codex plugin marketplace add --ref`;
 // M3 `claude plugin install ecc@ecc` y `codex plugin add ecc@ecc`; M4 `claude mcp add` con un nombre ocupado falla y no lo
-// sobrescribe (D-P6); M5 `cmd /c npx …` como servidor MCP en Windows; M6 lo instalado se ve en la sesión SIGUIENTE (D-P7).
+// sobrescribe; M5 `cmd /c npx …` como servidor MCP en Windows; M6 lo instalado se ve en la sesión SIGUIENTE.
 // Uso:  node spike/library-spike.mjs [claude|codex ...] [--turn]     (sin motores, los dos; --turn gasta UN turno por motor)
 //       node spike/library-spike.mjs --build-only                    (compila e importa la entrada; no toca ningún CLI)
 // Turnos (solo con --turn): Claude (haiku) necesita `MAGE_SPIKE_ANTHROPIC_API_KEY` (una clave de API DESECHABLE; se pone como
 // ANTHROPIC_API_KEY solo en el entorno de ese hijo y nunca se imprime); Codex (gpt-6-luna, esfuerzo low) necesita
 // `MAGE_SPIKE_CODEX_HOME` (un CODEX_HOME desechable con `codex login` hecho, bajo `os.tmpdir()`; el ciclo de Codex se hace en ESE
 // home y la sesión que lo prepara es quien lo borra). Sin esas variables, el turno de ese motor sale como SKIP y el resto corre.
-// El plugin ECC se descarga de GitHub y context7 se instala con npx: hace falta red.
+// SALE A INTERNET A PROPÓSITO, sin guarda de red: el plugin ECC se descarga de GitHub y context7 se instala con npx (hace
+// falta red), y con `--turn` se mandan turnos REALES.
 // Escrito contra Claude Code 2.1.314 y Codex 0.164.0. Líneas: PASS|FAIL <motor> <id>[: detalle], INFO, SKIP y RESUMEN.
 // Salida: 0 si no hay ningún FAIL, 1 si lo hay, 2 si la guarda de carpetas rechaza el montaje.
 import { spawn } from 'node:child_process';

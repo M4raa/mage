@@ -2,7 +2,7 @@ import type { SessionLogFn } from '../engine/agentSession';
 
 // Cierre de las subsesiones (las que una conversación crea con `mage_create_session`). Una delegada terminada se quedaba
 // viva horas, y si su proceso moría Mage lo relanzaba: con muchas seguidas se agotaba la memoria del equipo. Por defecto
-// (`onDone: 'close'`) main la cierra unos minutos después de entregar su resultado; `keepAlive` la deja como antes.
+// (`onDone: 'close'`) main la cierra unos minutos después de entregar su resultado; `keepAlive` la deja abierta.
 
 export type OnDone = 'close' | 'keepAlive';
 export const DEFAULT_ON_DONE: OnDone = 'close';

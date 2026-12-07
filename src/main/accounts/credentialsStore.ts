@@ -7,12 +7,9 @@ import type { ClaudeAiOauth } from './oauthFlow';
 // SEGURIDAD: escribe el token en disco (es su cometido) pero NUNCA lo loguea ni lo devuelve.
 // DI de FS -> testable con mocks; escritura atomica (tmp+rename) delegada al caller.
 //
-// Desde la Fase 9.2 su UNICO llamante es la RENOVACION de sesion del panel de Uso (decision D7): el
-// login ya no pasa por aqui, lo hace el CLI. Escribia tambien el bloque `oauthAccount` de
-// `.claude.json` (`mergeOauthAccount`, borrado): dependia de consultar el perfil con un token recien
-// obtenido, y Mage ya no obtiene ninguno. Si algun dia hace falta el email de la cuenta y el CLI no
-// lo hubiera escrito, la respuesta NO es resucitar ese writer, es `auth status --json` — que esta
-// medido y ya trae `email` y `orgName`.
+// Su unico llamante es la renovacion de sesion del panel de Uso: el login lo hace el CLI. No escribe `oauthAccount`
+// en `.claude.json`: si hace falta el email de la cuenta y el CLI no lo escribio, se pide con `auth status --json`
+// (trae `email` y `orgName`, medido).
 
 const CREDENTIALS_FILE = '.credentials.json';
 

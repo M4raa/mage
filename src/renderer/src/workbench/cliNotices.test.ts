@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { localized } from '@shared/i18n/localizedText';
 import { noticeTextFor } from './cliNotices';
 
 describe('noticeTextFor', () => {
@@ -14,8 +15,9 @@ describe('noticeTextFor', () => {
     expect(noticeTextFor({ kind: 'compacted', trigger: 'lo-que-sea' })).toContain('manual');
   });
 
-  it('noticeTextFor_modoDePermiso_traduceElVocabulario', () => {
-    expect(noticeTextFor({ kind: 'permission_mode', mode: 'acceptEdits' })).toBe('Modo de permiso: auto-editar');
+  // Con el nombre del modo de su proveedor (el de Claude: «Accept edits»), no con uno inventado por Mage.
+  it('noticeTextFor_modoDePermiso_nombreDelModo', () => {
+    expect(noticeTextFor({ kind: 'permission_mode', mode: 'acceptEdits' })).toBe('Modo de permiso: Aceptar ediciones');
   });
 
   it('noticeTextFor_modoDePermisoDesconocido_pintaElCrudo', () => {
@@ -24,7 +26,7 @@ describe('noticeTextFor', () => {
   });
 
   it('noticeTextFor_rateLimit_textoDeMageSinElDelCli', () => {
-    // P-028, 20: el texto del CLI (en ingles) va al tooltip, no a la linea.
+    // El texto del CLI (en inglés) va al tooltip, no a la linea.
     const summary = "You've hit your session limit · resets 3pm (Europe/Madrid)";
 
     expect(noticeTextFor({ kind: 'rate_limit', summary, resetsAtMs: null })).toBe('Límite de uso alcanzado');
@@ -34,6 +36,12 @@ describe('noticeTextFor', () => {
     const resetsAtMs = new Date(2026, 8, 29, 15, 0).getTime();
 
     expect(noticeTextFor({ kind: 'rate_limit', summary: '', resetsAtMs })).toMatch(/^Límite de uso alcanzado · se restablece a las .*15.*00/);
+  });
+
+  it('noticeTextFor_mediaRemoved_textoTraducido', () => {
+    const text = noticeTextFor({ kind: 'notice', localized: localized('events.cli.mediaRemoved') });
+
+    expect(text).toBe('Claude no pudo leer un adjunto y lo quitó; el turno sigue sin él');
   });
 
   it('noticeTextFor_hookNotification_noVaAlHilo', () => {

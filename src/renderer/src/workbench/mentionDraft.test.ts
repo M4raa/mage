@@ -2,7 +2,15 @@ import { describe, expect, it } from 'vitest';
 import type { MentionCandidate } from '@shared/mentions';
 import type { CreatedFile } from './createdFilesView';
 import type { MentionResolution } from '@shared/mentions';
-import { addMention, applyResolution, failedMentions, conversationMatches, insertMention, mentionQueryAt, mentionRows, reconcileMentions, removeMentionToken } from './mentionDraft';
+import { addMention, applyResolution, failedMentions, conversationMatches, insertMention, mentionQueryAt, mentionRows, mentionTokenSpan, reconcileMentions, removeMentionToken } from './mentionDraft';
+
+describe('mentionTokenSpan', () => {
+  it('mentionTokenSpan_tokenCompleto_daDesdeElArrobaHastaSuFinal', () => {
+    expect(mentionTokenSpan('lee @src/a.ts ya', 'src/a.ts')).toEqual({ from: 4, to: 13 });
+  });
+  it('mentionTokenSpan_prefijoDeOtroToken_null', () => expect(mentionTokenSpan('lee @src/ab.ts', 'src/a')).toBeNull());
+  it('mentionTokenSpan_sinToken_null', () => expect(mentionTokenSpan('nada', 'src/a.ts')).toBeNull());
+});
 
 const candidate = (relPath: string): MentionCandidate => ({ relPath, absPath: `/p/${relPath}`, kind: 'text', bytes: 1 });
 const created = (path: string, failed = false): CreatedFile => ({ path, name: path, dir: '', blockId: 'b', failed });
@@ -93,7 +101,12 @@ describe('mentionRows', () => {
   });
 });
 
-const resolution = (outcomes: MentionResolution['outcomes'], text = '', attachments: MentionResolution['attachments'] = []): MentionResolution => ({ text, attachments, outcomes });
+const resolution = (
+  outcomes: MentionResolution['outcomes'],
+  text = '',
+  attachments: MentionResolution['attachments'] = [],
+  documents: MentionResolution['documents'] = [],
+): MentionResolution => ({ text, attachments, documents, outcomes });
 
 describe('failedMentions', () => {
   it('failedMentions_missingAndOutside_listed', () => {
@@ -114,10 +127,29 @@ describe('failedMentions', () => {
 describe('applyResolution', () => {
   it('applyResolution_appendsTextAndAttachments', () => {
     const own = { mediaType: 'image/png' as const, data: 'AAAA' };
-    const extra = { mediaType: 'application/pdf' as const, data: 'BBBB' };
+    const extra = { mediaType: 'image/webp' as const, data: 'BBBB' };
 
-    const result = applyResolution('mira @a.md', [own], resolution([], ' BLOQUE', [extra]));
+    const result = applyResolution({ text: 'mira @a.md', attachments: [own], documents: [] }, resolution([], ' BLOQUE', [extra]));
 
-    expect(result).toEqual({ text: 'mira @a.md BLOQUE', attachments: [own, extra] });
+    expect(result).toEqual({ text: 'mira @a.md BLOQUE', attachments: [own, extra], documents: [] });
+  });
+
+  it('applyResolution_conDocumentos_losAñadeAlFinalSinTocarLosAdjuntos', () => {
+    const before = { path: '/p/previo.docx', name: 'previo.docx' };
+    const mentioned = { path: '/p/a.pdf', name: 'a.pdf' };
+
+    const result = applyResolution({ text: 'mira', attachments: [], documents: [before] }, resolution([], '', [], [mentioned]));
+
+    expect(result.documents).toEqual([before, mentioned]);
+    expect(result.attachments).toEqual([]);
+  });
+
+  it('applyResolution_juntaDocumentsDeMencionesYFichas', () => {
+    const fichas = [{ path: '/f/uno.pdf', name: 'uno.pdf' }, { path: '/f/dos.docx', name: 'dos.docx' }];
+    const menciones = [{ path: '/p/tres.pdf', name: 'tres.pdf' }, { path: '/p/cuatro.xlsx', name: 'cuatro.xlsx' }];
+
+    const result = applyResolution({ text: 'mira', attachments: [], documents: fichas }, resolution([], '', [], menciones));
+
+    expect(result.documents.map((document) => document.name)).toEqual(['uno.pdf', 'dos.docx', 'tres.pdf', 'cuatro.xlsx']);
   });
 });

@@ -7,7 +7,7 @@ import { resolveToolPath } from './pathGuard';
 import type { ReadLedger } from './editTools';
 
 // Las tres herramientas de LECTURA del runtime propio: Read, Glob y Grep. Asincronas, con topes (un
-// arbol enorme no bloquea el hilo de main) y sin dependencias (ficha D6).
+// arbol enorme no bloquea el hilo de main) y sin dependencias.
 
 export const READ_MAX_LINES = 2_000;
 export const READ_MAX_BYTES = 5 * 1024 * 1024;
@@ -16,11 +16,10 @@ export const GREP_MAX_MATCHES = 200;
 export const GREP_MAX_FILES = 5_000;
 export const GREP_MAX_FILE_BYTES = 1024 * 1024;
 const BINARY_SNIFF_BYTES = 8_000;
-// A5: la expresion la escribe el modelo y corre en el hilo de `main`. Cada linea se recorta antes de
-// probarla y cada fichero tiene un tope de tiempo: `vm` con `timeout` corta una expresion catastrofica
-// (`(a+)+$` sobre una linea larga) en vez de congelar la app (medido en Node 24.16: corta a los 210 ms
-// con un tope de 200). ponytail: tope por fichero en el mismo hilo; si hiciera falta mas, Grep a un
-// `utilityProcess`.
+// La expresion la escribe el modelo y corre en el hilo de `main`. Cada linea se recorta antes de probarla y cada
+// fichero tiene un tope de tiempo: `vm` con `timeout` corta una expresion catastrofica (`(a+)+$` sobre una linea larga)
+// en vez de congelar la app (medido en Node 24.16: con un tope de 200 ms corta a los 210). El tope es por fichero y en
+// el mismo hilo; con mas necesidad, Grep iria a un `utilityProcess`.
 export const GREP_MAX_LINE_CHARS = 2_000;
 export const GREP_FILE_TIMEOUT_MS = 500;
 const GREP_SHOWN_LINE_CHARS = 300;
@@ -42,9 +41,9 @@ export interface ReadToolsFs {
 export interface ReadToolsDeps {
   readonly fs: ReadToolsFs;
   readonly platform: string;
-  // Sigue enlaces al clasificar los resultados de Glob/Grep (A3); ausente = lexico.
+  // Sigue enlaces al clasificar los resultados de Glob y Grep; ausente = lexico.
   readonly realpath?: (path: string) => string | null;
-  // Lo que `Read` deja apuntado para que `Write` sepa que se leyo (D5 de P-033).
+  // Lo que `Read` deja apuntado para que `Write` sepa que se leyo.
   readonly ledger?: ReadLedger;
 }
 
@@ -188,7 +187,7 @@ async function runGrep(input: z.infer<typeof GREP_INPUT>, ctx: ToolContext, deps
 }
 
 // Un fichero suelto o los ficheros del directorio (con el filtro `glob`), hasta GREP_MAX_FILES.
-// ponytail: recorre en Node con topes; si un repo grande lo hace notar, `@vscode/ripgrep` (ficha D6 b).
+// Recorre en Node con topes; un repo grande podria pedir `@vscode/ripgrep`.
 async function grepTargets(root: string, glob: string | undefined, ctx: ToolContext, deps: ReadToolsDeps): Promise<string[]> {
   const stats = await statOrNull(deps.fs, root);
   if (stats === null) return [];

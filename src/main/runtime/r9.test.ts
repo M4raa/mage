@@ -63,7 +63,7 @@ const KNOWN = (name: string): boolean => ['Read', 'Glob', 'Bash'].includes(name)
 
 describe('parseTextToolCalls', () => {
   it('callsOf_nativeToolsAndFencedPackageJson_noCall', () => {
-    // A1: un manifest citado (`name` de paquete) o un nombre que no es herramienta no es una llamada.
+    // Un manifest citado (`name` de paquete) o un nombre que no es herramienta no es una llamada.
     expect(parseTextToolCalls('Este es:\n```json\n{"name": "mage", "version": "0.1.2"}\n```', KNOWN)).toEqual([]);
     expect(parseTextToolCalls('<tool_call>{"name": "Borrar", "arguments": {}}</tool_call>', KNOWN)).toEqual([]);
   });

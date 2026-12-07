@@ -1,7 +1,7 @@
 import { Icon } from './Icon';
 import { LaunchCard } from './LaunchCard';
 import { useWorkbenchStore } from '../workbenchStore';
-import type { DelegationCardView } from '../delegationView';
+import { isSubsessionClosed, type DelegationCardView } from '../delegationView';
 import { useOpenSubsession } from '../useOpenSubsession';
 import { useT } from '../../i18n/uiLanguage';
 
@@ -18,13 +18,18 @@ function SubsessionCard({ card }: { readonly card: DelegationCardView }): React.
   const open = useOpenSubsession();
   const t = useT();
   const title = card.title.length > 0 ? card.title : t('chat.sessionResult.unnamed');
+  // Con la subsesión ya cerrada (sin pestaña ni sesión viva) el borde es discontinuo.
+  const closed = useWorkbenchStore((s) =>
+    isSubsessionClosed(card.conversationId, { tabs: s.tabs, sessionIdByChat: s.sessionIdByChat, history: s.allConversationHistory, backgroundSessions: s.backgroundSessions }),
+  );
   return (
     <div className="flex justify-start">
       <button
         type="button"
         data-delegation-card={card.conversationId}
+        {...(closed ? { 'data-delegation-closed': 'true' } : {})}
         onClick={() => open(card.conversationId)}
-        className="flex max-w-[340px] min-w-0 items-center gap-[8px] rounded-[8px] border border-mg-border-subtle bg-mg-block px-[11px] py-[7px] text-left text-[12px] hover:bg-mg-hover"
+        className={`flex h-[36px] max-w-[340px] min-w-0 items-center gap-[8px] rounded-mg-card border bg-mg-block px-[12px] text-left text-ui-base hover:bg-mg-hover ${closed ? 'border-dashed border-mg-border-emph' : 'border-mg-border'}`}
       >
         <span className="min-w-0 flex-1 truncate text-mg-body" title={title}>{title}</span>
         <Icon name="chevron" size={11} />

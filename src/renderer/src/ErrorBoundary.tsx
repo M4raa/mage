@@ -49,12 +49,12 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
           // variables CSS estan en :root y conmutan con data-theme, asi que el error se ve bien en ambos.
           background: 'var(--color-mg-window)',
           color: 'var(--color-mg-body)',
-          fontFamily: 'ui-monospace, Menlo, monospace',
-          fontSize: '12px',
+          fontFamily: 'var(--font-mono)',
+          fontSize: 'var(--text-ui-base)',
           lineHeight: 1.6,
         }}
       >
-        <h1 style={{ color: 'var(--color-mg-text)', fontSize: '14px', fontWeight: 700, marginBottom: '12px' }}>
+        <h1 style={{ color: 'var(--color-mg-text)', fontSize: 'var(--text-ui-2xl)', fontWeight: 700, marginBottom: '12px' }}>
           {t('app.errorBoundary.title')}
         </h1>
         <p style={{ color: 'var(--color-mg-danger)', marginBottom: '12px' }}>{error.message}</p>

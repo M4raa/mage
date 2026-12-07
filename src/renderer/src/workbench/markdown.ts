@@ -287,8 +287,7 @@ function parseInlineInto(text: string): MdInline[] {
   let i = 0;
   while (i < text.length) {
     const ch = text[i] ?? '';
-    // CommonMark solo escapa PUNTUACION ASCII. Con «\ + cualquier cosa», `C:\Users\x` se pintaba como
-    // `C:Usersx` en todos los mensajes (P-026, 1.3).
+    // CommonMark solo escapa PUNTUACIÓN ASCII. Con «\ + cualquier cosa», `C:\Users\x` se pintaría como `C:Usersx`.
     if (ch === '\\' && ESCAPABLE.test(text[i + 1] ?? '')) {
       plain += text[i + 1];
       i += 2;

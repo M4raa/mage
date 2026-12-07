@@ -39,7 +39,7 @@ const artifact = (publishedAtMs: number): ArtifactRecord => ({
   publishedAtMs,
 });
 
-describe('ConversationIndexStore — preferencias (2.1)', () => {
+describe('ConversationIndexStore — preferencias', () => {
   it('loadPrefs_sessionDesconocida_devuelveNull', () => {
     expect(memoryStore().loadPrefs(SESSION)).toBeNull();
   });
@@ -59,7 +59,7 @@ describe('ConversationIndexStore — preferencias (2.1)', () => {
   });
 
   it('savePrefs_provider_seGuardaYSeConservaEnLosParciales', () => {
-    // P-032 R4: el proveedor decide con que runtime se reabre la conversacion.
+    // El proveedor decide con que runtime se reabre la conversacion.
     const store = memoryStore();
     store.savePrefs(SESSION, { model: 'qwen', provider: 'custom:ollama' });
 
@@ -163,7 +163,133 @@ describe('ConversationIndexStore — preferencias (2.1)', () => {
   });
 });
 
-describe('ConversationIndexStore — artifacts (2.4)', () => {
+describe('ConversationIndexStore — tramos de una conversación migrada', () => {
+  it('recordMigration_conTramo_loAnadeTrasLosDelOrigen', () => {
+    const store = memoryStore();
+    store.recordMigration('origen-1', 'medio-1', { provider: 'claude', untilMs: 100 });
+
+    store.recordMigration('medio-1', 'destino-1', { provider: 'codex', untilMs: 200 });
+
+    expect(store.loadPrefs('destino-1')?.answeredBy).toEqual([{ provider: 'claude', untilMs: 100 }, { provider: 'codex', untilMs: 200 }]);
+  });
+
+  it('recordMigration_sinTramo_conservaLosDelOrigen', () => {
+    const store = memoryStore();
+    store.recordMigration('origen-1', 'medio-1', { provider: 'claude', untilMs: 100 });
+
+    store.recordMigration('medio-1', 'destino-1', null);
+
+    expect(store.loadPrefs('destino-1')?.answeredBy).toEqual([{ provider: 'claude', untilMs: 100 }]);
+  });
+
+  it('recordMigration_sinTramoNiTramosDelOrigen_noEscribeNada', () => {
+    const write = vi.fn();
+    const store = new ConversationIndexStore(buildDeps({ exists: () => false, writeFile: write }));
+
+    store.recordMigration('origen-1', 'destino-1', null);
+
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it('savePrefs_noTocaLosTramos', () => {
+    const store = memoryStore();
+    store.recordMigration('origen-1', 'destino-1', { provider: 'agy', untilMs: 5 });
+
+    store.savePrefs('destino-1', { model: 'gpt-5.2', answeredBy: [] });
+
+    expect(store.loadPrefs('destino-1')).toEqual({ model: 'gpt-5.2', answeredBy: [{ provider: 'agy', untilMs: 5 }] });
+  });
+});
+
+describe('ConversationIndexStore — copias ligeras', () => {
+  const ORIGIN = { sessionId: 'original-1', accountDir: 'C:\\Users\\u\\.claude', provider: 'claude' as const, title: 'Login', transcriptPath: 'C:\\datos\\light-copies\\original-1-5.md' };
+
+  it('recordLightCopy_yLightCopyOf_sobrevivenAlCicloCompleto', () => {
+    const store = memoryStore();
+
+    store.recordLightCopy('copia-1', ORIGIN);
+
+    expect(store.lightCopyOf('copia-1')).toEqual(ORIGIN);
+    expect(store.lightCopyOf('original-1')).toBeUndefined();
+  });
+
+  it('recordMigration_deUnaCopia_laMigradaSigueSiendoCopia', () => {
+    const store = memoryStore();
+    store.recordLightCopy('copia-1', ORIGIN);
+
+    store.recordMigration('copia-1', 'migrada-1', null);
+
+    expect(store.lightCopyOf('migrada-1')).toEqual(ORIGIN);
+  });
+
+  it('recordLightCopy_idVacio_lanzaConElValor', () => {
+    expect(() => memoryStore().recordLightCopy('', ORIGIN)).toThrow('""');
+  });
+
+  it('lightCopyOf_entradaConMarcaMalFormada_laIgnora', () => {
+    const store = new ConversationIndexStore(buildDeps({
+      readFile: () => JSON.stringify({ version: 2, artifacts: {}, conversations: { 'copia-1': { lightCopyOf: { sessionId: 7 } } } }),
+    }));
+
+    expect(store.lightCopyOf('copia-1')).toBeUndefined();
+  });
+});
+
+describe('ConversationIndexStore — carpeta del puente de agy', () => {
+  it('recordAgyBridge_yAgyBridgeOf_sobrevivenAlCicloCompleto', () => {
+    const store = memoryStore();
+
+    store.recordAgyBridge('conv-1', 'clave-1');
+
+    expect(store.agyBridgeOf('conv-1')).toBe('clave-1');
+    expect(store.agyBridgeOf('conv-2')).toBeNull();
+  });
+
+  it('recordAgyBridge_conservaLasPreferencias', () => {
+    const store = memoryStore();
+    store.savePrefs('conv-1', { model: 'gemini-4-hydrogen-medium' });
+
+    store.recordAgyBridge('conv-1', 'clave-1');
+
+    expect(store.loadPrefs('conv-1')).toEqual({ model: 'gemini-4-hydrogen-medium' });
+  });
+
+  // El borrado y la limpieza del arranque comparan con el id de agy (el de su fichero de conversación).
+  it('agyBridgeEntries_entradaConSesionNativa_devuelveElIdNativo', () => {
+    const store = memoryStore();
+    const { conversationId } = store.resolveConversation({ provider: 'agy', accountDir: 'C:\\agy', nativeId: 'nativo-1' });
+    store.recordAgyBridge('nativo-1', 'clave-1');
+    store.recordAgyBridge('conv-2', 'clave-2');
+
+    expect(store.agyBridgeOf(conversationId)).toBe('clave-1');
+    expect(store.agyBridgeEntries()).toEqual([{ conversationId: 'nativo-1', key: 'clave-1' }, { conversationId: 'conv-2', key: 'clave-2' }]);
+  });
+
+  it('forgetConversation_olvidaSuClave', () => {
+    const store = memoryStore();
+    store.recordAgyBridge('conv-1', 'clave-1');
+
+    store.forgetConversation('conv-1');
+
+    expect(store.agyBridgeEntries()).toEqual([]);
+  });
+
+  it('recordAgyBridge_idOClaveVacios_lanzaConElValor', () => {
+    expect(() => memoryStore().recordAgyBridge('', 'clave-1')).toThrow('""');
+    expect(() => memoryStore().recordAgyBridge('conv-1', '')).toThrow('""');
+  });
+
+  it('agyBridgeOf_claveMalFormada_laIgnora', () => {
+    const store = new ConversationIndexStore(buildDeps({
+      readFile: () => JSON.stringify({ version: 2, artifacts: {}, conversations: { 'conv-1': { agyBridge: 7, model: 'm' } } }),
+    }));
+
+    expect(store.agyBridgeOf('conv-1')).toBeNull();
+    expect(store.loadPrefs('conv-1')).toEqual({ model: 'm' });
+  });
+});
+
+describe('ConversationIndexStore — artifacts', () => {
   it('recordArtifact_yLoadArtifact_sobrevivenAlCicloCompleto', () => {
     const store = memoryStore();
 
@@ -184,9 +310,8 @@ describe('ConversationIndexStore — artifacts (2.4)', () => {
   });
 
   it('recordArtifact_mismaUrlOtraCuenta_NO_cambiaDeDueno', () => {
-    // EL invariante de producto de 2.4: un artifact pertenece a QUIEN LO PUBLICO. Abrir la conversacion
-    // con otra cuenta no lo hereda — si lo hiciera, se abriria con la sesion equivocada, que es justo el
-    // fallo que este punto viene a arreglar. El registro solo lo escribe quien VE la publicacion.
+    // Un artifact pertenece a quien lo publico. Abrir la conversacion con otra cuenta no lo hereda: se abriria con la
+    // sesion equivocada. El registro solo lo escribe quien ve la publicacion.
     const store = memoryStore();
     store.recordArtifact('https://claude.ai/a/1', { ...artifact(1_000), accountDir: 'C:\\Users\\u\\.claude' });
 
@@ -208,7 +333,7 @@ describe('ConversationIndexStore — artifacts (2.4)', () => {
   });
 });
 
-// F2.1: identidades separadas en el índice v2. Disco en memoria con varios ficheros (el índice y su
+// Identidades separadas en el índice v2. Disco en memoria con varios ficheros (el índice y su
 // respaldo), para comprobar la migración desde v1.
 function memoryDisk(initial: Record<string, string> = {}) {
   const files = new Map(Object.entries(initial));
@@ -223,7 +348,7 @@ function memoryDisk(initial: Record<string, string> = {}) {
 const CODEX_REF = { provider: 'codex', accountDir: '/home/u/.codex', nativeId: 'thread-1' };
 const V1_FILE = JSON.stringify({ version: 1, conversations: { [SESSION]: { model: 'opus', effort: 'high' } }, artifacts: {} });
 
-describe('ConversationIndexStore — identidades y migración v2 (F2.1)', () => {
+describe('ConversationIndexStore — identidades y migración v2', () => {
   it('read_ficheroV1_conservaLasPreferencias', () => {
     const { store } = memoryDisk({ [FILE]: V1_FILE });
 
@@ -346,7 +471,7 @@ describe('ConversationIndexStore — identidades y migración v2 (F2.1)', () => 
   });
 });
 
-describe('ConversationIndexStore — delegación (H3)', () => {
+describe('ConversationIndexStore — delegación', () => {
   const record = { createdBy: { conversationId: 'parent', requestId: 'req-1', at: '2026-11-03T10:00:00.000Z' }, creatorChain: ['root', 'parent'] };
 
   it('recordDelegation_thenDelegationOf_roundTrip', () => {
@@ -501,8 +626,8 @@ describe('ConversationIndexStore — sesiones del host', () => {
   });
 });
 
-// P-038 (lag): el historial del lateral pregunta por cientos de conversaciones en cada refresco; antes cada pregunta
-// releía y revalidaba el fichero entero en el hilo de main.
+// El historial del lateral pregunta por cientos de conversaciones en cada refresco: cada pregunta no debe releer ni
+// revalidar el fichero entero en el hilo de main.
 describe('ConversationIndexStore — lectura una sola vez', () => {
   it('loadPrefs_muchasConsultas_leeElDiscoUnaVez', () => {
     let content = '';

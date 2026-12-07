@@ -1,4 +1,4 @@
-// U17: funciones PURAS (sin E/S) con las que la ventana principal convierte una sesión viva creada por el
+// Funciones PURAS (sin E/S) con las que la ventana principal convierte una sesión viva creada por el
 // host (terminal o MCP) en una pestaña: decide si ya está ligada, si reutiliza una pestaña restaurada de
 // esa conversación o si crea otra, construye la `Tab` y traduce la instantánea de main a estado de pestaña.
 import type { MageEvent } from '@shared/events';

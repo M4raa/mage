@@ -4,9 +4,9 @@ import type { MageApi } from '@shared/ipc';
 import type { ResolvedUiLanguage } from '@shared/i18n/language';
 import { COMPILED_CATALOGS, createTranslator, type Translate } from '@shared/i18n/translator';
 
-// Idioma de la interfaz en el renderer (F3.1). Lo resuelve main; aquí vive el traductor activo. Al cambiar, los
-// componentes que usan `useT()` se vuelven a pintar sin reiniciar. Lo que no es React usa `t()`, que lee el activo en
-// el momento de la llamada (un texto ya guardado en un store no se repinta solo: eso es trabajo de F3.2).
+// Idioma de la interfaz en el renderer. Lo resuelve main; aquí vive el traductor activo. Al cambiar, los componentes
+// que usan `useT()` se vuelven a pintar sin reiniciar. Lo que no es React usa `t()`, que lee el activo en el momento de
+// la llamada (un texto ya guardado en un store no se repinta solo).
 
 interface UiLanguageState {
   readonly resolved: ResolvedUiLanguage;

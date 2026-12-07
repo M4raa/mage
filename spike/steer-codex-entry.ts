@@ -1,6 +1,7 @@
-// Spike de F4.1: el directo de Codex con el código REAL de Mage (CodexAdapter) contra el CLI real. CODEX_HOME desechable con
+// Spike: el directo de Codex con el código REAL de Mage (CodexAdapter) contra el CLI real. CODEX_HOME desechable con
 // sesión iniciada (lo prepara quien verifica; nunca el del usuario) y carpeta temporal con un repositorio git.
-// Gasta 5 turnos de modelo (gpt-6-luna/low). Lo empaqueta y lo lanza `steer-codex.mjs`. La salida solo lleva outcomes,
+// Gasta 5 turnos de modelo (gpt-6-luna/low): SALE A INTERNET A PROPÓSITO, sin guarda de red. Lo empaqueta y lo lanza
+// `steer-codex.mjs`. La salida solo lleva outcomes,
 // códigos, tipos y recuentos, nunca texto.
 import { execFileSync, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -8,7 +9,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { CodexAdapter } from '../src/main/engine/codexAdapter';
-import { resolveCodexBinary } from '../src/main/os/codexBinaryResolver';
+import { codexResolverDeps, resolveCodexBinary as resolveCodexBinaryWith } from '../src/main/os/codexBinaryResolver';
+
+// Un spike corre sin empaquetar: vale MAGE_CODEX_BIN.
+const resolveCodexBinary = (): string => resolveCodexBinaryWith(codexResolverDeps(false));
 import type { MageEvent } from '@shared/events';
 
 const MODEL = 'gpt-6-luna';

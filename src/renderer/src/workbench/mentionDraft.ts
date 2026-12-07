@@ -1,10 +1,10 @@
-import type { ImageAttachment } from '@shared/ipc';
+import type { DocumentRef, ImageAttachment } from '@shared/ipc';
 import type { MentionCandidate, MentionKind, MentionResolution } from '@shared/mentions';
 import { planDelivery, type DeliveryPlan } from '@shared/mentionDelivery';
 import { rankPaths } from '@shared/rankPaths';
 import type { CreatedFile } from './createdFilesView';
 
-// Menciones @ en el borrador (Q06). Todo puro: la caja de texto y el popover solo llaman aqui.
+// Menciones @ en el borrador. Todo puro: la caja de texto y el popover solo llaman aqui.
 
 const WHITESPACE = /\s/;
 const WINDOWS_DRIVE = /^[a-zA-Z]:/;
@@ -50,6 +50,12 @@ function findToken(text: string, relPath: string): number {
     if (startsOk && endsOk) return from;
   }
   return -1;
+}
+
+// Donde está el token `@ruta` completo (desde su `@` hasta su último carácter), o null si no está.
+export function mentionTokenSpan(text: string, relPath: string): { readonly from: number; readonly to: number } | null {
+  const from = findToken(text, relPath);
+  return from < 0 ? null : { from, to: from + mentionToken(relPath).length };
 }
 
 // Misma referencia si no cambia nada (evita un set de store por cada tecla).
@@ -120,11 +126,19 @@ export function failedMentions(resolution: MentionResolution): ReadonlyMap<strin
   return failed;
 }
 
-// Lo que sale hacia el modelo: el texto del usuario + lo que main anade, y sus imagenes + los adjuntos de main.
-export function applyResolution(
-  text: string,
-  attachments: readonly ImageAttachment[],
-  resolution: MentionResolution,
-): { readonly text: string; readonly attachments: readonly ImageAttachment[] } {
-  return { text: `${text}${resolution.text}`, attachments: [...attachments, ...resolution.attachments] };
+// Lo que sale hacia main al enviar: texto, imagenes (base64) y documentos por ruta (main los lee del disco).
+export interface OutgoingMessage {
+  readonly text: string;
+  readonly attachments: readonly ImageAttachment[];
+  readonly documents: readonly DocumentRef[];
+}
+
+// Lo que sale hacia el modelo: el texto del usuario + lo que main anade, sus imagenes + las de las menciones, y sus
+// documentos + los de las menciones (PDF y Office, por su ruta real).
+export function applyResolution(message: OutgoingMessage, resolution: MentionResolution): OutgoingMessage {
+  return {
+    text: `${message.text}${resolution.text}`,
+    attachments: [...message.attachments, ...resolution.attachments],
+    documents: [...message.documents, ...resolution.documents],
+  };
 }

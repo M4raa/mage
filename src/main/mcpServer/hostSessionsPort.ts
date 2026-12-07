@@ -1,4 +1,4 @@
-import { isAbsolute, resolve } from 'node:path';
+import { isAbsolute } from 'node:path';
 import { buildUpdatedInput, parseAskUserQuestion } from '@shared/askUserQuestion';
 import type { AskQuestion } from '@shared/askUserQuestion';
 import type { PendingRequest, SendReceipt } from '@shared/coordination';
@@ -8,7 +8,7 @@ import type { ProviderModel } from '@shared/providers';
 import type { SessionCoordinator } from '../coordination/sessionCoordinator';
 import type { ConversationIndexStore } from '../state/conversationIndexStore';
 import { TrustRequiredError, UnknownAccountError } from '../host/hostErrors';
-import type { HostCreateRequest } from '../host/hostProtocol';
+import type { HostLaunchRequest } from '../host/hostProtocol';
 import { resolveDelegatedSettings } from './delegatedSettings';
 import type { DelegatedSettings, SessionSettings } from './delegatedSettings';
 import { DEFAULT_ON_DONE } from './delegatedCloser';
@@ -16,8 +16,8 @@ import type { DelegatedCloser } from './delegatedCloser';
 import type { DelegatedRelaunch, DelegationLog, DelegationView } from './delegationLog';
 import { sessionResultMessage } from '@shared/systemWrappers';
 import { supportsResumeOnReset } from '@shared/resumeOnReset';
-import type { UsageInfo } from '@shared/usage';
-import { failedUsageEntry, usageEntryOf } from './accountUsage';
+import type { AgyUsageSnapshot, UsageInfo } from '@shared/usage';
+import { agyUsageEntryOf, failedUsageEntry, usageEntryOf } from './accountUsage';
 import type { UsageAccount } from './accountUsage';
 import { MagePolicyError, MageValidationError } from './errors';
 import { needsLaunchCard } from './launchCard';
@@ -28,7 +28,7 @@ import type { AskCreatorInput, AskCreatorOutput, CancelInput, CancelOutput, Clos
 import type { CreateSessionCommand, CreationRequest, CreationTarget, MageSessionsPort, SessionMetadata } from './sessionsPort';
 
 // El puerto REAL del MCP en main: UNO por conexión, con la sesión que llama ya resuelta. Solo ve a sus
-// descendientes (D-M8, M-U3): lo que otra conversación creó, o lo que creó un descendiente, es `not_found`.
+// descendientes: lo que otra conversación creó, o lo que creó un descendiente, es `not_found`.
 
 export const CONVERSATION_ID_TIMEOUT_MS = 15_000;
 export const NO_PROJECT_ID = 'none';
@@ -39,19 +39,22 @@ export interface HostSessionsPortDeps {
   readonly log: Pick<DelegationLog, 'watch' | 'get' | 'list' | 'messagesAfter' | 'readMessages' | 'recordInstruction' | 'recordQuestion' | 'settleQuestion' | 'reopen'>;
   readonly index: Pick<ConversationIndexStore, 'recordDelegation' | 'delegationOf' | 'nativeRefOf' | 'loadPrefs' | 'savePrefs'>;
   readonly coordinator: Pick<SessionCoordinator, 'subscribe' | 'snapshot' | 'send' | 'interrupt' | 'answerPermission' | 'announce' | 'ownerOf'>;
-  // Cuentas de Claude y Codex de Mage (M-U4: también las de API).
+  // Cuentas de Mage de los proveedores en que se puede delegar (también las de API).
   readonly accounts: () => readonly { readonly id: string; readonly provider: string }[];
-  readonly projects: () => readonly { readonly id: string; readonly cwd: string | null }[];
+  // Los proyectos del usuario con las conversaciones que guarda cada uno (`chatProjects` de los ajustes).
+  readonly projects: () => readonly { readonly id: string; readonly sessionIds: readonly string[] }[];
   // Lanza por la frontera del host (`resolveHostLaunchParams` + `launchHostSession(…, 'mcp', createdBy)`); devuelve el sessionId.
   // `title` es el nombre de la subsesión (el que dio la creadora, o la primera línea del prompt).
   // Con `resumeSessionId` reanuda esa conversación (`--resume`) en vez de abrir una nueva.
   // `createdBy` null = una conversación independiente (`detached`): nace sin vínculo con su creadora.
-  readonly launch: (request: HostCreateRequest, createdBy: { readonly conversationId: string; readonly sessionId: string } | null, title: string, resumeSessionId?: string) => string;
+  readonly launch: (request: HostLaunchRequest, createdBy: { readonly conversationId: string; readonly sessionId: string } | null, title: string, resumeSessionId?: string) => string;
   readonly setTimer: (fn: () => void, ms: number) => () => void;
   // Lo que main sabe de la creadora (`SessionSettingsRegistry`); null si no la tiene anotada.
   readonly creatorSettings: () => SessionSettings | null;
   // Catálogo de modelos cacheado de una cuenta (vacío si nunca se midió).
   readonly modelCatalog: (accountId: string) => readonly ProviderModel[];
+  // Un aviso al log de main (un modelo pedido que el catálogo no anuncia).
+  readonly logWarn: (message: string, data: Record<string, unknown>) => void;
   // El modo de Codex se fija tras lanzar y antes del primer mensaje (el adapter lo guarda para el siguiente turno).
   readonly setPermissionMode: (sessionId: string, mode: string) => void;
   // Lo que main sabe de la creadora para decidir si hace falta la tarjeta «Lanzar» (null = desconocida).
@@ -70,6 +73,8 @@ export interface HostSessionsPortDeps {
 export interface UsageSource {
   readonly accounts: () => readonly UsageAccount[];
   readonly read: (accountId: string) => Promise<UsageInfo | null>;
+  // El `/usage` de agy de una cuenta de suscripción (`readAgyUsageCached` de main): nunca lanza, un fallo es un `unavailable`.
+  readonly readAgy: (accountId: string) => Promise<AgyUsageSnapshot>;
 }
 
 // Lo que recibe la creadora cuando el usuario descarta la tarjeta (lo lee el modelo: castellano, como el resto).
@@ -83,10 +88,20 @@ export class HostSessionsPort implements MageSessionsPort {
   async resolveCreationTarget(input: CreationRequest): Promise<CreationTarget> {
     const { provider, accountId, cwd } = input;
     if (!isAbsolute(cwd)) throw new MagePolicyError(`invalid_cwd: ${cwd}`);
-    const target = path(cwd);
-    // ponytail: igualdad exacta de ruta, sin mayúsculas/minúsculas de Windows ni enlaces; afinar si hace falta.
-    const project = this.deps.projects().find((candidate) => candidate.cwd !== null && path(candidate.cwd) === target);
-    return { projectId: project?.id ?? NO_PROJECT_ID, accountId: this.pickAccount(provider, accountId), provider, cwd };
+    return { projectId: this.creatorProjectId(), accountId: this.pickAccount(provider, accountId), provider, cwd };
+  }
+
+  // Una subsesión es del proyecto de su creadora, no del de su carpeta. La creadora está en un proyecto si este guarda
+  // su conversación (en Codex y agy, el id del hilo) o su sesión viva, por si el proyecto aún guarda ese id; si es a su
+  // vez una subsesión, se queda con el que heredó, mientras ese proyecto exista.
+  private creatorProjectId(): string {
+    const { caller, log } = this.deps;
+    const projects = this.deps.projects();
+    const own = projects.find((project) => project.sessionIds.includes(caller.conversationId) || project.sessionIds.includes(caller.sessionId));
+    if (own !== undefined) return own.id;
+    const inherited = log.get(caller.conversationId)?.child.projectId;
+    const stillExists = inherited !== undefined && projects.some((project) => project.id === inherited);
+    return stillExists ? inherited : NO_PROJECT_ID;
   }
 
   // Sin modelo o sin esfuerzo, y con el usuario delante, la sesión no arranca: espera a su tarjeta «Lanzar».
@@ -134,7 +149,7 @@ export class HostSessionsPort implements MageSessionsPort {
     const pending = this.deps.coordinator.snapshot(sessionId).pending;
     const question = pending.find(isQuestionPermission);
     if (question !== undefined) return this.answerQuestion(view, question, input);
-    // Una pregunta de coordinación no da a la creadora poder para aprobar lo que es del usuario (F11).
+    // Una pregunta de coordinación no da a la creadora poder para aprobar lo que es del usuario.
     if (pending.some((item) => item.kind === 'elicitation')) return { receipt: 'rejected', reason: 'elicitation_requires_user' };
     if (pending.length > 0) return { receipt: 'rejected', reason: 'permission_requires_user' };
     return this.deliver(view, input);
@@ -158,7 +173,7 @@ export class HostSessionsPort implements MageSessionsPort {
     return { closed: true };
   }
 
-  // U26: solo una delegada (está en el registro) pregunta a su creadora; cualquier otra sesión, `not_delegated`.
+  // Solo una delegada (está en el registro) pregunta a su creadora; cualquier otra sesión, `not_delegated`.
   async askCreator(input: AskCreatorInput): Promise<AskCreatorOutput> {
     const { caller, log } = this.deps;
     const view = log.get(caller.conversationId);
@@ -217,18 +232,24 @@ export class HostSessionsPort implements MageSessionsPort {
 
   private async usageOf(account: UsageAccount): Promise<UsageAccountEntry> {
     try {
+      if (account.provider === 'agy' && account.billing === 'subscription') return agyUsageEntryOf(account, await this.deps.usage.readAgy(account.id));
       return usageEntryOf(account, await this.deps.usage.read(account.id));
     } catch (error) {
       return failedUsageEntry(account, error);
     }
   }
 
-  // Modelo, esfuerzo y modo con que nacería: lo pedido (o lo elegido en la tarjeta) validado contra el catálogo de la cuenta.
+  // Modelo, esfuerzo y modo con que nacería: lo pedido (o lo elegido en la tarjeta). Un modelo que el catálogo de la cuenta
+  // no anuncia se acepta y se anota en el log; solo se rechaza un id que no puede serlo.
   private settingsFor(cmd: Delegation, choice: LaunchChoice): DelegatedSettings {
-    return resolveDelegatedSettings({
+    const settings = resolveDelegatedSettings({
       creator: this.deps.creatorSettings(), targetProvider: cmd.target.provider,
       requested: { model: choice.model, effort: choice.effort, permissionMode: cmd.permissionMode }, catalog: this.deps.modelCatalog(cmd.target.accountId),
     });
+    if (settings.modelNotInCatalog === true) {
+      this.deps.logWarn('Sesión delegada con un modelo que el catálogo de la cuenta no anuncia', { model: settings.model, accountId: cmd.target.accountId, provider: cmd.target.provider });
+    }
+    return settings;
   }
 
   // El camino de creación de siempre; devuelve el id real de la conversación. `launchId`: el que ya tiene la creadora.
@@ -296,8 +317,8 @@ export class HostSessionsPort implements MageSessionsPort {
     return { conversationId: id, state: 'awaiting_launch' };
   }
 
-  // ponytail: la entrada del índice de una pendiente ya lanzada se queda (unos cien bytes); tras reiniciar contesta
-  // `interrupted`, que es lo que es. Borrarla al lanzar si algún día pesa.
+  // La entrada del índice de una pendiente ya lanzada se queda (unos cien bytes); tras reiniciar contesta
+  // `interrupted`, que es lo que es.
   private async launchPending(id: string, cmd: Delegation, choice: LaunchChoice): Promise<void> {
     const settings = this.settingsFor(cmd, choice);
     const conversationId = await this.start(cmd, settings, id);
@@ -314,7 +335,7 @@ export class HostSessionsPort implements MageSessionsPort {
     if (coordinator.ownerOf(caller.sessionId) === undefined) return;
     coordinator.announce(caller.sessionId, { kind: 'delegation_launch_settled', childId: id, outcome: { launched: false } });
     if (detached) return;
-    coordinator.send({ sessionId: caller.sessionId, text: sessionResultMessage({ title, conversationId: id, text: NOT_LAUNCHED_TEXT }) });
+    coordinator.send({ sessionId: caller.sessionId, text: sessionResultMessage({ title, conversationId: id, text: NOT_LAUNCHED_TEXT }), announce: true });
   }
 
   // Una descendiente sin sesión viva: esperando a lanzarse, descartada, o pendiente de antes de reiniciar Mage.
@@ -363,7 +384,7 @@ export class HostSessionsPort implements MageSessionsPort {
   }
 
   // `creator`: la sesión que la creó (al reabrir una cerrada no es la llamante, que puede ser una antepasada).
-  private launchTranslated(request: HostCreateRequest, creator: { readonly conversationId: string; readonly sessionId: string } | null, title: string, resumeSessionId?: string): string {
+  private launchTranslated(request: HostLaunchRequest, creator: { readonly conversationId: string; readonly sessionId: string } | null, title: string, resumeSessionId?: string): string {
     try {
       return resumeSessionId === undefined ? this.deps.launch(request, creator, title) : this.deps.launch(request, creator, title, resumeSessionId);
     } catch (error) {
@@ -418,7 +439,7 @@ export class HostSessionsPort implements MageSessionsPort {
     this.deps.coordinator.announce(sessionId, event);
   }
 
-  // M-U3: solo las descendientes de la llamante; para las demás, la misma respuesta que si no existieran.
+  // Solo las descendientes de la llamante; para las demás, la misma respuesta que si no existieran.
   private descendant(conversationId: string): DelegationView {
     const view = this.deps.log.get(conversationId);
     if (view === null || !this.isDescendant(view)) throw new MagePolicyError(`not_found: ${conversationId}`);
@@ -430,7 +451,7 @@ export class HostSessionsPort implements MageSessionsPort {
   }
 }
 
-// M-U2: un cliente que no es una sesión lanzada por Mage no tiene herramientas de Mage.
+// Un cliente que no es una sesión lanzada por Mage no tiene herramientas de Mage.
 export class ExternalSessionsPort implements MageSessionsPort {
   listSessions(): Promise<never> { return reject(); }
   resolveCreationTarget(): Promise<never> { return reject(); }
@@ -449,14 +470,15 @@ function reject(): Promise<never> {
   return Promise.reject(new MagePolicyError('mage_external_caller: las herramientas de Mage solo funcionan desde una sesión lanzada por Mage'));
 }
 
-// Claude recibe el modo como flag de arranque; Codex no (se fija con `setPermissionMode` tras lanzar).
-function launchRequestOf(cmd: CreateSessionCommand, settings: DelegatedSettings): HostCreateRequest {
+// Claude y agy reciben el modo en el arranque; Codex no (se fija con `setPermissionMode` tras lanzar).
+function launchRequestOf(cmd: CreateSessionCommand, settings: DelegatedSettings): HostLaunchRequest {
   const { target, requestId } = cmd;
+  const mode = settings.permissionMode;
   return {
     commandId: requestId, provider: target.provider, accountId: target.accountId, cwd: target.cwd, trust: { acknowledged: false },
     ...(settings.model === undefined ? {} : { model: settings.model }),
     ...(settings.effort === undefined ? {} : { effort: settings.effort }),
-    ...(target.provider === 'claude' && isPermissionMode(settings.permissionMode) ? { permissionMode: settings.permissionMode } : {}),
+    ...(target.provider !== 'codex' && isPermissionMode(mode) ? { permissionMode: mode } : {}),
   };
 }
 
@@ -465,7 +487,6 @@ function launchFailed(error: unknown): MagePolicyError {
   return new MagePolicyError(`launch_failed: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
 }
 
-const path = (value: string): string => resolve(value);
 const titleOf = (prompt: string): string => (prompt.split('\n')[0] ?? '').trim().slice(0, MAX_SESSION_TITLE_CHARS);
 function isQuestionPermission(pending: PendingRequest): pending is PendingRequest & { kind: 'permission' } {
   return pending.kind === 'permission' && parseAskUserQuestion(pending.request.input) !== null;

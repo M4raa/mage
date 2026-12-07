@@ -45,33 +45,47 @@ function permission(overrides: Partial<PermissionRequest> = {}): PermissionReque
 
 describe('appendDelta', () => {
   it('appendDelta_noStreaming_createsAgentBlock', () => {
-    const { blocks, streamingId } = appendDelta([], null, 'hola', 'a1');
+    const { blocks, streamingId } = appendDelta([], null, 'hola', { id: 'a1' });
 
     expect(streamingId).toBe('a1');
     expect(blocks).toEqual([{ kind: 'agent', id: 'a1', runs: [{ code: false, text: 'hola' }], streaming: true }]);
   });
 
   it('appendDelta_streaming_appendsToExistingRun', () => {
-    const first = appendDelta([], null, 'hola', 'a1');
+    const first = appendDelta([], null, 'hola', { id: 'a1' });
 
-    const second = appendDelta(first.blocks, first.streamingId, ' mundo', 'a2');
+    const second = appendDelta(first.blocks, first.streamingId, ' mundo', { id: 'a2' });
 
     expect(second.streamingId).toBe('a1'); // sigue el mismo bloque, no crea otro
     const agent = second.blocks[0] as Extract<Block, { kind: 'agent' }>;
     expect(agent.runs).toEqual([{ code: false, text: 'hola mundo' }]);
   });
 
+  it('appendDelta_bloqueNuevo_guardaLaHoraDeApertura', () => {
+    const { blocks } = appendDelta([], null, 'hola', { id: 'a1', atMs: 1_700_000_000_000 });
+
+    expect((blocks[0] as Extract<Block, { kind: 'agent' }>).atMs).toBe(1_700_000_000_000);
+  });
+
+  it('appendDelta_deltaSiguiente_conservaLaHoraDeApertura', () => {
+    const first = appendDelta([], null, 'hola', { id: 'a1', atMs: 1_700_000_000_000 });
+
+    const second = appendDelta(first.blocks, first.streamingId, ' mundo', { id: 'a2', atMs: 1_700_000_999_000 });
+
+    expect((second.blocks[0] as Extract<Block, { kind: 'agent' }>).atMs).toBe(1_700_000_000_000);
+  });
+
   it('appendDelta_deltaVacioSinStreaming_noCreaBloqueFantasma', () => {
-    const { blocks, streamingId } = appendDelta([], null, '', 'a1');
+    const { blocks, streamingId } = appendDelta([], null, '', { id: 'a1' });
 
     expect(blocks).toEqual([]);
     expect(streamingId).toBeNull();
   });
 
   it('appendDelta_deltaVacioConStreaming_noRompeElBloqueEnCurso', () => {
-    const first = appendDelta([], null, 'hola', 'a1');
+    const first = appendDelta([], null, 'hola', { id: 'a1' });
 
-    const second = appendDelta(first.blocks, first.streamingId, '', 'a2');
+    const second = appendDelta(first.blocks, first.streamingId, '', { id: 'a2' });
 
     expect(second.streamingId).toBe('a1');
     expect(second.blocks).toHaveLength(1);
@@ -80,7 +94,7 @@ describe('appendDelta', () => {
 
 describe('closeStreaming', () => {
   it('closeStreaming_marksNotStreaming', () => {
-    const { blocks, streamingId } = appendDelta([], null, 'x', 'a1');
+    const { blocks, streamingId } = appendDelta([], null, 'x', { id: 'a1' });
 
     const closed = closeStreaming(blocks, streamingId);
 
@@ -325,8 +339,7 @@ describe('appendUserBlock / appendErrorBlock', () => {
   });
 
   it('appendUserBlock_conAdjuntos_losConserva', () => {
-    // La ruta VIVA aun no manda imagenes (es de la Fase E), pero el bloque tiene que ser el mismo que
-    // construye la ruta hidratada desde la transcripcion.
+    // El bloque tiene que ser el mismo que construye la ruta hidratada desde la transcripción.
     const attachments = [{ mediaType: 'image/png', data: 'AAAA' }] as const;
 
     const blocks = appendUserBlock([], { id: 'u1', text: 'mira', time: '14:31', attachments, nativeId: null });
@@ -518,8 +531,8 @@ describe('pendingToolName', () => {
   });
 });
 
-// Uso de UN turno (E3): hoy solo lo reporta `agy`. Es la unica forma de ver su gasto, porque el panel
-// de Uso lee el historial de la cuenta de Claude y no sabe nada de otros proveedores.
+// Uso de UN turno: hoy solo lo reporta `agy`. Es la única forma de ver su gasto, porque el panel de Uso lee el
+// historial de la cuenta de Claude y no sabe nada de otros proveedores.
 describe('turnUsageText', () => {
   const full: TurnUsage = {
     inputTokens: 17533,
@@ -725,6 +738,17 @@ describe('subagentes y pensamiento (2.5)', () => {
   });
 });
 
+describe('appendToolUse y los ficheros que toca', () => {
+  it('appendToolUse_applyPatch_guardaSusToques', () => {
+    const input = { changes: [{ path: '/p/n.ts', kind: { type: 'add' }, diff: '' }] };
+
+    const blocks = appendToolUse([], { toolUseId: 't1', toolName: 'apply_patch', input }, 'b1');
+
+    const block = blocks[0];
+    expect(block?.kind === 'tool' ? block.fileTouches : null).toEqual([{ path: '/p/n.ts', action: 'created' }]);
+  });
+});
+
 describe('tarjeta de permiso en el chat (2.3b)', () => {
   const carta = { id: 'b1', requestId: 'r1', toolName: 'Write', prompt: 'El agente quiere escribir en el proyecto:', target: 'Write a.ts', summary: '+2 −0' };
 
@@ -765,7 +789,7 @@ describe('tarjeta de permiso en el chat (2.3b)', () => {
   });
 });
 
-// P-028: como se pinta la salida de un comando local.
+// Cómo se pinta la salida de un comando local.
 describe('commandOutputLayout', () => {
   it('commandOutputLayout_unaLinea_line', () => {
     expect(commandOutputLayout('Session renamed to: X')).toBe('line');

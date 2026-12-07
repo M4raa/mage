@@ -16,6 +16,10 @@
 //   node spike/mcp-providers-spike.mjs --agy      # solo agy
 //   node spike/mcp-providers-spike.mjs --codex    # solo codex
 //   node spike/mcp-providers-spike.mjs --claude   # solo la expansion de ${VAR} en --mcp-config
+//
+// La parte de codex lleva la guarda de `scripts/lib/codexNetGuard.mjs` (nada sale de la maquina: un intento PARA la prueba
+// con codigo 2); por eso su servidor remoto de prueba es de loopback y el `app/list` se mide con `features.apps` apagada.
+// Las partes de agy y claude NO llevan guarda: no se ha medido si esos CLI salen a Internet en estas llamadas.
 
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -23,10 +27,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import http from 'node:http';
 import path from 'node:path';
+import { codexBinary, codexOfflineArgs, startEgressGuard, startRefusingServer } from '../scripts/lib/codexNetGuard.mjs';
 
+const guard = await startEgressGuard();
+const sink = await startRefusingServer();
 const CONFIG = {
   agy: process.platform === 'win32' ? 'agy.exe' : 'agy',
-  codex: 'codex',
+  codex: codexBinary(),
   timeoutMs: 30_000,
   appServerTimeoutMs: 20_000,
 };
@@ -87,10 +94,11 @@ function measureAgy() {
 
 function measureCodex() {
   const home = isolatedHome('codex');
-  const env = { ...process.env, CODEX_HOME: home };
+  guard.cleanOnTrip(home);
+  const env = guard.env({ ...process.env, CODEX_HOME: home });
   console.log(`\n== ${run(CONFIG.codex, ['--version'], env).stdout} (CODEX_HOME=${home})`);
   run(CONFIG.codex, ['mcp', 'add', '--env', 'VG_KEY=vg-secret', 'vg-local', '--', 'node', 'server.js'], env);
-  run(CONFIG.codex, ['mcp', 'add', 'vg-remote', '--url', 'https://vg.invalid/mcp', '--bearer-token-env-var', 'VG_TOKEN'], env);
+  run(CONFIG.codex, ['mcp', 'add', 'vg-remote', '--url', `${sink.base}/mcp`, '--bearer-token-env-var', 'VG_TOKEN'], env);
   console.log('  config.toml:', fs.readFileSync(path.join(home, 'config.toml'), 'utf8').replace(/\n/g, ' | '));
   console.log('  list --json:', run(CONFIG.codex, ['mcp', 'list', '--json'], env).stdout.replace(/\s+/g, ' '));
   // Inyeccion por sesion sin escribir nada: -c con valores TOML y los secretos por variable.
@@ -98,7 +106,7 @@ function measureCodex() {
     '-c', 'mcp_servers.vg-injected.command="node"',
     '-c', 'mcp_servers.vg-injected.args=["x.js","--flag"]',
     '-c', 'mcp_servers.vg-injected.env_vars=["MAGE_MCP_VG_INJECTED_KEY"]',
-    '-c', 'mcp_servers.vg-http.url="https://vg.invalid/h"',
+    '-c', `mcp_servers.vg-http.url="${sink.base}/h"`,
     '-c', 'mcp_servers.vg-http.env_http_headers={"X-K"="MAGE_MCP_VG_HTTP_X_K"}',
   ];
   console.log('  -c + list  :', run(CONFIG.codex, [...overrides, 'mcp', 'list', '--json'], env).stdout.replace(/\s+/g, ' '));
@@ -114,7 +122,7 @@ function measureCodex() {
   const dotted = run(CONFIG.codex, ['-c', 'mcp_servers."a.b".command="node"', 'mcp', 'list', '--json'], env);
   console.log('  nombre con punto:', dotted.status === 0 ? 'aceptado' : (dotted.stderr.split('\n').find((l) => l.includes('invalid')) ?? dotted.stderr).trim());
   // Claves de OAuth que escribe `codex mcp add --oauth-client-id/--oauth-resource`.
-  run(CONFIG.codex, ['mcp', 'add', 'vg-oauth', '--url', 'https://vg.invalid/o', '--oauth-client-id', 'cid', '--oauth-resource', 'https://res'], env);
+  run(CONFIG.codex, ['mcp', 'add', 'vg-oauth', '--url', `${sink.base}/o`, '--oauth-client-id', 'cid', '--oauth-resource', 'https://res'], env);
   const toml = fs.readFileSync(path.join(home, 'config.toml'), 'utf8');
   console.log('  oauth en toml:', /oauth_resource = /.test(toml) && /\[mcp_servers\.vg-oauth\.oauth\]\s*\nclient_id = /.test(toml));
   return measureAppServer(env).finally(() => removeHome(home));
@@ -124,7 +132,8 @@ function measureCodex() {
 // app/list. Sin sesion de ChatGPT: app/list sale vacio.
 function measureAppServer(env) {
   return new Promise((resolve) => {
-    const child = spawn(CONFIG.codex, ['app-server'], { env, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
+    const child = spawn(CONFIG.codex, ['app-server', ...codexOfflineArgs({ openaiBaseUrl: sink.url })], { env, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
+    guard.watch(child);
     const pending = new Map();
     let buffer = '';
     const timer = setTimeout(() => finish('plazo agotado'), CONFIG.appServerTimeoutMs);
@@ -132,6 +141,7 @@ function measureAppServer(env) {
       clearTimeout(timer);
       if (why) console.log('  app-server:', why);
       // Se espera a que muera: en Windows su carpeta sigue bloqueada mientras vive.
+      guard.unwatch(child);
       child.once('exit', () => resolve());
       child.kill();
     };
@@ -228,4 +238,7 @@ if (only.length === 0 || only.includes('--claude')) await measureClaude();
 const after = REAL_FILES.map(hashOf);
 const untouched = before.every((hash, i) => hash === after[i]);
 console.log(`\nConfiguracion real intacta: ${untouched} (${REAL_FILES.map((f, i) => `${path.basename(f)}=${before[i]?.slice(0, 12) ?? 'ausente'}`).join(', ')})`);
+console.log(`Intentos de salida fuera de loopback (codex): ${guard.attempts.length}`);
+guard.close();
+sink.close();
 if (!untouched) process.exitCode = 1;

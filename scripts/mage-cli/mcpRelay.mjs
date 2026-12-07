@@ -1,4 +1,4 @@
-// Relevo stdio <-> host de `mage mcp` (D-M5): Claude y Codex lo lanzan como servidor MCP por stdio y este
+// Relevo stdio <-> host de `mage mcp`: Claude y Codex lo lanzan como servidor MCP por stdio y este
 // proceso pasa cada línea al túnel `mcp.message` del host (1.5) y devuelve lo que el host contesta. stdout lleva
 // SOLO mensajes MCP (una línea JSON cada uno); todo aviso va a stderr. Nunca arranca Mage: si no hay host, sale.
 // Sin dependencias: solo `node:*`; toda la E/S llega por parámetros.

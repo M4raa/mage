@@ -1,14 +1,10 @@
 import { z } from 'zod';
 
-// Esquemas Zod del formato NDJSON PERSISTIDO en ~/.claude*/projects/**/*.jsonl. DISTINTO del
-// protocolo stream-json EN VIVO (ver ../engine/schemas.ts): aunque comparten los tipos user/
-// assistant/system, la version persistida anade metadatos de historial (uuid/parentUuid/
-// isSidechain/timestamp/cwd/gitBranch/version) y trae >10 tipos propios de la persistencia (mode,
-// permission-mode, file-history-snapshot, attachment, ai-title, last-prompt, queue-operation,
-// custom-title, agent-name...) que NO existen en el stream en vivo. NO unificar ambos esquemas.
-//
-// Verificado contra un archivo real (~9MB/2238 lineas) en vez de solo la documentacion del protocolo: los
-// ejemplos de cada tipo estan documentados junto a su schema.
+// Esquemas Zod del formato NDJSON persistido en ~/.claude*/projects/**/*.jsonl, distinto del protocolo stream-json en
+// vivo (../engine/schemas.ts): comparten los tipos user, assistant y system, pero el persistido añade metadatos de
+// historial (uuid, parentUuid, isSidechain, timestamp, cwd, gitBranch, version) y mas de diez tipos propios (mode,
+// permission-mode, file-history-snapshot, attachment, ai-title, last-prompt, queue-operation, custom-title,
+// agent-name…). No unificar ambos esquemas. Verificado contra un archivo real (~9 MB, 2238 lineas); cada schema lleva un ejemplo.
 
 // Envelope minimo comun a CUALQUIER linea. `.passthrough()`: nunca rompe por campos extra/futuros.
 // `type` es z.string() (NUNCA z.enum cerrado): apareceran tipos nuevos que no podemos prever.
@@ -18,9 +14,8 @@ export const TranscriptLineEnvelopeSchema = z
     uuid: z.string().nullish(),
     parentUuid: z.string().nullish(),
     isSidechain: z.boolean().optional(),
-    // Marca de "linea inyectada por el CLI para su contabilidad" (aviso de imagen pegada,
-    // <system-reminder>). MEDIDO en transcripciones reales: aparece como true y tambien como false, y
-    // la mayoria de las lineas no lo traen. Aditivo y opcional: no invalida ninguna linea existente.
+    // Marca de «linea inyectada por el CLI para su contabilidad» (aviso de imagen pegada, `<system-reminder>`): aparece
+    // como true y como false, y la mayoria de las lineas no la traen (medido). Opcional: no invalida ninguna linea.
     isMeta: z.boolean().optional(),
     timestamp: z.string().optional(),
     sessionId: z.string().optional(),

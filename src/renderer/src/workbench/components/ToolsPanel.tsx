@@ -6,13 +6,10 @@ import { BUILTIN_GROUP, filterTools, groupToolsByOrigin } from '../toolsView';
 import { Hint } from './TranscriptHint';
 import type { SessionExtensions } from '../types';
 
-// Panel "Herramientas": lo que la sesion REALMENTE puede usar, agrupado por origen (nativas y luego un
-// grupo por servidor MCP).
-//
-// El dato ya llegaba: el CLI manda la lista completa en el `session_init` y Mage se quedaba solo con el
-// numero — que ademas no leia nadie. Es la misma clase de dato que el panel de MCP y el de comandos:
-// la sesion es la unica fuente fiable de lo que se cargo de verdad, porque ni el modelo ni la
-// configuracion en disco saben lo que acabo entrando.
+// Lo que la sesión realmente puede usar, agrupado por origen (nativas y luego un grupo por servidor MCP). El CLI
+// manda la lista completa en el `session_init`; como en el panel de MCP y el de comandos, la sesión es la única
+// fuente fiable de lo que se cargó de verdad, porque ni el modelo ni la configuración en disco saben lo que acabó
+// entrando.
 const EMPTY: readonly string[] = [];
 
 export function ToolsPanel(): React.JSX.Element {
@@ -39,23 +36,23 @@ export function ToolsPanel(): React.JSX.Element {
           onChange={(e) => setQuery(e.target.value)}
           aria-label={t('chat.tools.searchAria')}
           placeholder={t('chat.tools.searchPlaceholder')}
-          className="min-w-0 flex-1 rounded-[6px] border border-mg-border-ctrl bg-mg-code p-[4px_8px] text-[11px] text-mg-text placeholder:text-mg-muted"
+          className="min-w-0 flex-1 rounded-mg-ctl border border-mg-border-ctrl bg-mg-code p-[4px_8px] text-ui-md text-mg-text placeholder:text-mg-muted"
         />
-        <span className="flex-none text-[10px] text-mg-muted">{tools.length}</span>
+        <span className="flex-none text-ui-xs text-mg-muted">{tools.length}</span>
       </div>
       <div className="flex min-h-0 flex-col gap-[10px] overflow-y-auto p-[10px]">
         {groups.length === 0 ? (
-          <div className="text-[11px] text-mg-muted">{t('chat.tools.noMatch', { query })}</div>
+          <div className="text-ui-md text-mg-muted">{t('chat.tools.noMatch', { query })}</div>
         ) : (
           groups.map((group) => (
             <section key={group.origin} className="flex flex-col gap-[2px]">
-              <div className="text-[9.5px] font-bold uppercase tracking-[.07em] text-mg-ter">
+              <div className="text-ui-2xs font-medium text-mg-ter">
                 {group.origin === BUILTIN_GROUP ? t('chat.tools.builtinGroup') : group.origin} ({group.tools.length})
               </div>
               {group.tools.map((tool) => (
                 // `title` con el nombre COMPLETO: dentro de un grupo de MCP se pinta el corto, y el
                 // largo es el que hace falta para una regla de permisos o un `--allowedTools`.
-                <div key={tool.name} title={tool.name} className="rounded-[6px] p-[3px_6px] font-mono text-[11px] text-mg-body hover:bg-mg-hover">
+                <div key={tool.name} title={tool.name} className="rounded-mg-ctl p-[3px_6px] font-mono text-ui-md text-mg-body hover:bg-mg-hover">
                   {tool.label}
                 </div>
               ))}
@@ -68,15 +65,15 @@ export function ToolsPanel(): React.JSX.Element {
   );
 }
 
-// Plugins y skills que cargo ESTA sesion (P-026 2.6). Mismo motivo que las herramientas: la sesion es la
-// unica fuente fiable, y es lo que permite ver que una conversacion privada no traia las skills de los
-// plugins de la cuenta. Plegados: son listas largas (155 skills en la cuenta del usuario, medido).
+// Plugins y skills que cargó esta sesión. Mismo motivo que las herramientas: la sesión es la única fuente fiable, y
+// permite ver que una conversación privada no traía las skills de los plugins de la cuenta. Plegados: son listas
+// largas (155 skills en una cuenta real, medido).
 function ExtensionsSection({ extensions }: { readonly extensions: SessionExtensions }): React.JSX.Element {
   const t = useT();
   return (
     <section data-session-extensions="true" className="flex flex-col gap-[6px] border-t border-mg-border-subtle pt-[8px]">
       {extensions.pluginErrors.length > 0 && (
-        <div role="alert" className="rounded-[6px] border border-mg-danger-border bg-mg-danger-bg p-[6px_8px] text-[10.5px] text-mg-danger">
+        <div role="alert" className="rounded-mg-ctl border border-mg-danger-border bg-mg-danger-bg p-[6px_8px] text-ui-sm text-mg-danger">
           {extensions.pluginErrors.map((error) => (
             <div key={error}>{error}</div>
           ))}
@@ -100,12 +97,12 @@ function ExtensionList({
 }): React.JSX.Element {
   return (
     <details data-extension-list={id}>
-      <summary className="cursor-pointer text-[9.5px] font-bold uppercase tracking-[.07em] text-mg-ter">
+      <summary className="cursor-pointer text-ui-2xs font-medium text-mg-ter">
         {title} ({items.length})
       </summary>
       <div className="mt-[3px] flex flex-col gap-[2px]">
         {items.map((item) => (
-          <div key={item.key} title={item.tip} className="truncate rounded-[6px] p-[2px_6px] font-mono text-[11px] text-mg-body">
+          <div key={item.key} title={item.tip} className="truncate rounded-mg-ctl p-[2px_6px] font-mono text-ui-md text-mg-body">
             {item.label}
           </div>
         ))}

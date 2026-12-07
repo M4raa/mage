@@ -97,9 +97,13 @@ describe('toAccountView', () => {
   });
 });
 
-describe('accentos elegidos por el usuario (PERS-3) y marca de proveedor (P-028, 2)', () => {
+describe('acentos elegidos por el usuario y marca de proveedor', () => {
   it('toAccountView_conOverride_usaElAcentoElegido', () => {
     expect(toAccountView(info({}), 4).accent.base).toBe('var(--mg-accent-4-base)');
+  });
+
+  it('toAccountView_conOverride_acentoLlevaSuFondoMacizo', () => {
+    expect(toAccountView(info({}), 4).accent.solid).toBe('var(--mg-accent-4-solid)');
   });
 
   it('applyAccentOverrides_soloCambiaLasCuentasConColorPropio', () => {
@@ -134,7 +138,7 @@ describe('accentos elegidos por el usuario (PERS-3) y marca de proveedor (P-028,
     expect(providerLabel('agy')).toBe('agy');
   });
 });
-describe('R46 — avatares', () => {
+describe('avatares', () => {
   it('applyAccentOverrides_otraCuentaDelanteAlAnadir_colorDeLaExistenteNoCambia', () => {
     const existing = toAccountView(info({ configDir: '/fixture/.claude-work', name: '.claude-work', email: 'otro@example.invalid' }));
     const added = toAccountView(info({ configDir: '/fixture/.claude-aaa', name: '.claude-aaa' }));
@@ -147,7 +151,7 @@ describe('R46 — avatares', () => {
   });
 });
 
-describe('assignMissingAccents (#46, H3)', () => {
+describe('assignMissingAccents', () => {
   it('assignMissingAccents_seisCuentasSinGuardar_seisColoresDistintos', () => {
     const ids = ['a', 'b', 'c', 'd', 'e', 'f'];
 
@@ -200,7 +204,7 @@ describe('aliasFromConfigDir', () => {
   });
 });
 
-describe('applyAccountOverrides y visibleAccounts (P-038 V16)', () => {
+describe('applyAccountOverrides y visibleAccounts', () => {
   const info = (configDir: string, name: string) => ({ configDir, name, isMain: false, providerId: 'claude', authKind: 'subscription', email: null, org: null, loginStatus: 'ok' }) as unknown as Parameters<typeof toAccountView>[0];
 
   it('applyAccountOverrides_conAliasYSinEl_ponYVuelveAlDeLaCarpeta', () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Translate } from '@shared/i18n/translator';
-import { canOfferRewind, divergeTitle, rewindPointOf, unavailableText, type RewindOfferInput } from './rewindActions';
+import { divergeTitle, lastUserMessageId, offeredRewindActions, rewindPointOf, unavailableText, type RewindOfferInput } from './rewindActions';
 import type { Block } from './types';
 
 const user = (id: string, text: string, nativeId: string | null = null): Block => ({ kind: 'user', id, text, time: '', attachments: [], nativeId });
@@ -12,6 +12,7 @@ const offer = (over: Partial<RewindOfferInput> = {}): RewindOfferInput => ({
   readOnly: false,
   isWrapper: false,
   nativeIdKnown: true,
+  isLastUserMessage: true,
   ...over,
 });
 
@@ -40,33 +41,77 @@ describe('rewindPointOf', () => {
   });
 });
 
-describe('canOfferRewind', () => {
-  it('canOfferRewind_claudeWithNativeId_true', () => {
-    expect(canOfferRewind(offer())).toBe(true);
+describe('offeredRewindActions', () => {
+  const ALL = ['retry', 'diverge', 'rewind'];
+
+  it('offeredRewindActions_claudeWithNativeId_all', () => {
+    expect(offeredRewindActions(offer())).toEqual(ALL);
   });
 
-  it('canOfferRewind_agy_false', () => {
-    expect(canOfferRewind(offer({ provider: 'agy' }))).toBe(false);
+  it('offeredRewindActions_claudeWithoutNativeId_none', () => {
+    expect(offeredRewindActions(offer({ nativeIdKnown: false }))).toEqual([]);
   });
 
-  it('canOfferRewind_claudeWithoutNativeId_false', () => {
-    expect(canOfferRewind(offer({ nativeIdKnown: false }))).toBe(false);
+  it('offeredRewindActions_codexWithoutNativeId_all', () => {
+    expect(offeredRewindActions(offer({ provider: 'codex', nativeIdKnown: false }))).toEqual(ALL);
   });
 
-  it('canOfferRewind_codexWithoutNativeId_true', () => {
-    expect(canOfferRewind(offer({ provider: 'codex', nativeIdKnown: false }))).toBe(true);
+  it('offeredRewindActions_claudeNotLastMessage_all', () => {
+    expect(offeredRewindActions(offer({ isLastUserMessage: false }))).toEqual(ALL);
   });
 
-  it('canOfferRewind_readOnly_false', () => {
-    expect(canOfferRewind(offer({ readOnly: true }))).toBe(false);
+  // agy solo bifurca, y la conversacion entera: se ofrece en el ultimo mensaje y en ningun otro.
+  it('offeredRewindActions_agyLastMessage_onlyDiverge', () => {
+    expect(offeredRewindActions(offer({ provider: 'agy', nativeIdKnown: false }))).toEqual(['diverge']);
   });
 
-  it('canOfferRewind_noLiveSession_false', () => {
-    expect(canOfferRewind(offer({ hasLiveSession: false }))).toBe(false);
+  it('offeredRewindActions_agyEarlierMessage_none', () => {
+    expect(offeredRewindActions(offer({ provider: 'agy', isLastUserMessage: false }))).toEqual([]);
   });
 
-  it('canOfferRewind_wrapper_false', () => {
-    expect(canOfferRewind(offer({ isWrapper: true }))).toBe(false);
+  it('offeredRewindActions_otherProvider_none', () => {
+    expect(offeredRewindActions(offer({ provider: 'ollama' }))).toEqual([]);
+  });
+
+  it.each(['claude', 'codex', 'agy'])('offeredRewindActions_readOnly_none_%s', (provider) => {
+    expect(offeredRewindActions(offer({ provider, readOnly: true }))).toEqual([]);
+  });
+
+  it.each(['claude', 'codex', 'agy'])('offeredRewindActions_noLiveSession_none_%s', (provider) => {
+    expect(offeredRewindActions(offer({ provider, hasLiveSession: false }))).toEqual([]);
+  });
+
+  it.each(['claude', 'codex', 'agy'])('offeredRewindActions_wrapper_none_%s', (provider) => {
+    expect(offeredRewindActions(offer({ provider, isWrapper: true }))).toEqual([]);
+  });
+});
+
+describe('lastUserMessageId', () => {
+  it('lastUserMessageId_twoMessages_theSecond', () => {
+    expect(lastUserMessageId([user('a', 'uno'), system('s'), user('b', 'dos')])).toBe('b');
+  });
+
+  it('lastUserMessageId_noBlocks_null', () => {
+    expect(lastUserMessageId([])).toBeNull();
+  });
+
+  it('lastUserMessageId_noUserBlocks_null', () => {
+    expect(lastUserMessageId([system('s')])).toBeNull();
+  });
+
+  // Un resultado de subsesion, un comando con barra o una salida de comando no son un mensaje del usuario: no llevan el boton.
+  it.each([
+    ['sessionResult', '<mage-session-result name="x" id="y">hecho</mage-session-result>'],
+    ['slashCommand', '/compact'],
+    ['commandName', '<command-name>/clear</command-name>'],
+  ])('lastUserMessageId_%s_skipsToThePreviousMessage', (_name, text) => {
+    expect(lastUserMessageId([user('a', 'uno'), user('b', text)])).toBe('a');
+  });
+
+  it('lastUserMessageId_slashCommandWithImage_isStillAMessage', () => {
+    const withImage: Block = { kind: 'user', id: 'b', text: '/compact', time: '', attachments: [{ mediaType: 'image/png', data: 'x' }], nativeId: null };
+
+    expect(lastUserMessageId([user('a', 'uno'), withImage])).toBe('b');
   });
 });
 

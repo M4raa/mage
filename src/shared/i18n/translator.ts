@@ -4,9 +4,9 @@ import { messages as esMessages } from './catalogs/es.json?lingui';
 import type { UiLanguage } from './language';
 import type { MessageArgs, MessageKey } from './messageKeys.generated';
 
-// El envoltorio ÚNICO sobre la biblioteca (Lingui; si hubiera que cambiarla, solo cambia este
-// fichero). Lo usan main y renderer y, en F7, la terminal. Los catálogos llegan YA compilados por
-// `@lingui/vite-plugin` (sufijo `?lingui`): en el build no viaja ningún compilador de mensajes.
+// El envoltorio ÚNICO sobre Lingui (si hubiera que cambiarla, solo cambia este fichero). Lo usan main y
+// renderer. Los catálogos llegan YA compilados por `@lingui/vite-plugin` (sufijo `?lingui`): en el build no
+// viaja ningún compilador de mensajes.
 
 export type Translate = <K extends MessageKey>(key: K, ...args: MessageArgs<K>) => string;
 
@@ -15,8 +15,7 @@ export const COMPILED_CATALOGS: Readonly<Record<UiLanguage, Messages>> = { es: e
 // `@lingui/core` decodifica `\xHH` y `\uHHHH` en el texto YA interpolado (medido en 6.10.1): una ruta de Windows como
 // `C:\x86tools` salía como `C:` + un carácter de control + `tools`. Las barras de los VALORES se sustituyen por una
 // marca antes de interpolar y se restauran después. Los mensajes del catálogo no pueden llevar esas secuencias
-// (`pnpm i18n:check` lo rechaza).
-// ponytail: un valor que ya contenga U+E000 (uso privado) saldría con barras; si llegara a pasar, otra marca.
+// (`pnpm i18n:check` lo rechaza). Un valor que ya contenga U+E000 (uso privado) saldría con barras.
 const BACKSLASH_MARK = '\uE000';
 
 type Values = Readonly<Record<string, unknown>> | undefined;

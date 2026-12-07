@@ -14,9 +14,9 @@
 // Uso: `pnpm dist:win` o `pnpm dist:linux`, luego `pnpm smoke:packaged`.
 // `--executable=/ruta/mage` comprueba tambien la instalacion .deb o un AppImage real.
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { chromium } from 'playwright-core';
 
 const CDP_PORT = 9333;
@@ -37,6 +37,14 @@ mkdirSync(outDir, { recursive: true });
 const expectedVersion = JSON.parse(readFileSync(join(process.cwd(), 'package.json'), 'utf8')).version;
 
 const esperar = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// Los avisos de terceros (con el texto MIT dentro) y los de Chromium, en la carpeta del ejecutable.
+function noticeFilesNextTo(executable) {
+  const dir = dirname(executable);
+  const notices = join(dir, 'THIRD-PARTY-NOTICES.md');
+  const terceros = existsSync(notices) && readFileSync(notices, 'utf8').includes('Permission is hereby granted');
+  const chromium = existsSync(join(dir, 'LICENSES.chromium.html'));
+  return { ok: terceros && chromium, terceros, chromium };
+}
 const paginasReales = (ctx) => (ctx?.pages() ?? []).filter((p) => !p.url().startsWith('devtools://'));
 
 const perfil = mkdtempSync(join(tmpdir(), 'mage-smoke-'));
@@ -83,14 +91,15 @@ try {
   console.log('OK empaquetado:', JSON.stringify(arranque));
   await page.screenshot({ path: join(outDir, 'arranque.png') });
 
-  // La pantalla de Acerca de debe poder leer las licencias DENTRO del paquete instalado.
+  // «Acerca de» enlaza las licencias del tag de esta versión, y los dos ficheros de avisos viajan junto al ejecutable
+  // (un AppImage los lleva dentro de su imagen: ahí no se miran en disco).
   const about = await page.evaluate(() => window.mage.getAbout());
-  // F3.3b: `notices` es un LocalizedText; el texto de THIRD-PARTY-NOTICES.txt va en `values.detail`.
-  const noticesText = typeof about.notices === 'string' ? about.notices : (about.notices?.values?.detail ?? '');
-  if (about.versions.app !== expectedVersion || !noticesText.includes('Permission is hereby granted') || about.chromiumLicensesPath === null) {
-    throw new Error(`Version o licencias incompletas en el paquete: ${JSON.stringify({ versions: about.versions, chromium: about.chromiumLicensesPath })}`);
+  const expectedLicensesUrl = `https://github.com/M4raa/mage/blob/v${expectedVersion}/THIRD-PARTY-NOTICES.md`;
+  const avisos = exe.endsWith('.AppImage') ? null : noticeFilesNextTo(realpathSync(exe));
+  if (about.versions.app !== expectedVersion || about.licensesUrl !== expectedLicensesUrl || (avisos !== null && !avisos.ok)) {
+    throw new Error(`Version o licencias incompletas en el paquete: ${JSON.stringify({ versions: about.versions, licensesUrl: about.licensesUrl, avisos })}`);
   }
-  console.log('OK version y licencias:', JSON.stringify(about.versions));
+  console.log('OK version y licencias:', JSON.stringify({ versions: about.versions, avisos }));
 
   // --- 2. Multiventana --------------------------------------------------------------------------
   const ventanasAntes = paginasReales(ctx).length;

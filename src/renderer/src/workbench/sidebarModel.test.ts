@@ -7,6 +7,8 @@ import type { Tab } from './types';
 import {
   accountToOpenWith,
   descendantRows,
+  planLocate,
+  rowHoldsTab,
   foldedGlyph,
   makeGlyphOf,
   needsTray,
@@ -28,8 +30,11 @@ import {
   nestDelegatedRows,
   normalizeFolderKey,
   orderProjectGroups,
+  pinProjectsFirst,
+  quickProjectGroups,
   withNewProjectKeys,
   type ProjectGroup,
+  type SidebarGroups,
   projectSummary,
   providerMonogram,
   type AccountConversation,
@@ -71,7 +76,6 @@ const historyRow = (over: Partial<ConversationSummary> = {}, accountId = 'acc-a'
 const groupCtx = (over: Partial<GroupContext> = {}): GroupContext => ({
   projects: [],
   pinnedIds: new Set(),
-  scratchRoots: [],
   sessionIdByChat: {},
   projectOrder: [],
   ...over,
@@ -285,9 +289,10 @@ describe('nestDelegatedRows', () => {
   it('groupSidebarRows_hijaDeOtraCarpeta_noSeReparteYViajaEnChildrenOf', () => {
     const rows = [historyRow({ sessionId: 'madre' }), historyRow({ sessionId: 'hija', cwd: 'C:\\vg\\otra', createdByConversationId: 'madre' })];
 
-    const groups = groupSidebarRows(rows, groupCtx());
+    const groups = groupSidebarRows(rows, groupCtx({ projects: [project({ sessionIds: ['madre'] })] }));
 
     expect(groups.projects.flatMap((group) => group.rows)).toHaveLength(1);
+    expect(groups.unassigned).toEqual([]);
     expect(groups.childrenOf.get('madre')).toHaveLength(1);
   });
 });
@@ -302,51 +307,97 @@ describe('groupSidebarRows', () => {
     expect(groups.projects).toEqual([]);
   });
 
-  it('groupSidebarRows_userProjectWithCwd_absorbsFolder', () => {
-    const user = project({ cwd: 'C:\\vg' });
+  it('groupSidebarRows_pinnedProject_goesFirstAmongProjectsKeepingTheManualOrderInside', () => {
+    const projects = [project({ id: 'p1', name: 'Uno' }), project({ id: 'p2', name: 'Dos' }), project({ id: 'p3', name: 'Tres' })];
+    const order = ['p:p1', 'p:p2', 'p:p3'];
 
-    const groups = groupSidebarRows([historyRow()], groupCtx({ projects: [user] }));
+    const groups = groupSidebarRows([], groupCtx({ projects, projectOrder: order, pinnedProjectIds: new Set(['p3', 'p2']) }));
+
+    expect(groups.projects.map((group) => group.key)).toEqual(['p:p2', 'p:p3', 'p:p1']);
+  });
+
+  it('groupSidebarRows_noPinnedProjects_keepsTheManualOrder', () => {
+    const projects = [project({ id: 'p1' }), project({ id: 'p2' })];
+
+    const groups = groupSidebarRows([], groupCtx({ projects, projectOrder: ['p:p2', 'p:p1'] }));
+
+    expect(groups.projects.map((group) => group.key)).toEqual(['p:p2', 'p:p1']);
+  });
+
+  it('groupSidebarRows_pinnedProjectWithoutRows_staysFirstAndCountsZero', () => {
+    const projects = [project({ id: 'p1' }), project({ id: 'p2' })];
+
+    const groups = groupSidebarRows([], groupCtx({ projects, projectOrder: ['p:p1', 'p:p2'], pinnedProjectIds: new Set(['p2']) }));
+
+    expect(groups.projects.map((group) => group.key)).toEqual(['p:p2', 'p:p1']);
+    expect(projectCounts(groups, {}).get('p:p2')).toBe(0);
+  });
+
+  it('pinProjectsFirst_noneOrEmptySet_returnsSameOrder', () => {
+    const groups = [{ key: 'p:a', project: project({ id: 'a' }), rows: [] }, { key: 'p:b', project: project({ id: 'b' }), rows: [] }];
+
+    expect(pinProjectsFirst(groups, undefined).map((group) => group.key)).toEqual(['p:a', 'p:b']);
+    expect(pinProjectsFirst(groups, new Set()).map((group) => group.key)).toEqual(['p:a', 'p:b']);
+  });
+
+  it('groupSidebarRows_conversacionEnLaCarpetaDelProyectoCreadaFuera_vaSuelta', () => {
+    const user = project({ cwd: 'C:\\vg\\proyecto-a' });
+    const row = historyRow();
+
+    const groups = groupSidebarRows([row], groupCtx({ projects: [user] }));
 
     expect(groups.projects).toHaveLength(1);
-    expect(groups.projects[0]).toMatchObject({ key: 'p:p1', name: 'Mi proyecto', projectId: 'p1' });
-    expect(groups.projects[0]?.rows).toHaveLength(1);
+    expect(groups.projects[0]?.rows).toEqual([]);
+    expect(groups.unassigned).toEqual([row]);
   });
 
-  it('groupSidebarRows_scratchCwd_goesUnassigned', () => {
-    const row = historyRow({ cwd: 'C:\\tmp\\scratch\\abc' });
+  it('groupSidebarRows_conversacionCreadaEnElProyecto_vaAlProyectoAunqueSuCarpetaSeaOtra', () => {
+    const user = project({ cwd: 'C:\\vg\\nexus', sessionIds: ['s1'] });
+    const row = historyRow({ sessionId: 's1', cwd: 'C:\\vg\\otra' });
 
-    const groups = groupSidebarRows([row, historyRow({ sessionId: 'e', cwd: '' })], groupCtx({ scratchRoots: ['C:\\tmp\\scratch'] }));
+    const groups = groupSidebarRows([row], groupCtx({ projects: [user] }));
 
-    expect(groups.unassigned).toHaveLength(2);
-    expect(groups.projects).toEqual([]);
+    expect(groups.projects).toHaveLength(1);
+    expect(groups.projects[0]?.key).toBe('p:p1');
+    expect(groups.projects[0]?.project).toBe(user);
+    expect(groups.projects[0]?.rows).toEqual([row]);
+    expect(groups.unassigned).toEqual([]);
   });
 
-  it('groupSidebarRows_twoFoldersSameName_twoGroups', () => {
+  it('groupSidebarRows_scratchpadCreadaEnElProyecto_vaAlProyecto', () => {
+    const user = project({ cwd: 'C:\\vg\\nexus', sessionIds: ['s1'] });
+    const row = historyRow({ sessionId: 's1', cwd: 'C:\\tmp\\scratch\\abc' });
+
+    const groups = groupSidebarRows([row], groupCtx({ projects: [user] }));
+
+    expect(groups.projects[0]?.rows).toEqual([row]);
+    expect(groups.unassigned).toEqual([]);
+  });
+
+  it('groupSidebarRows_conversacionesSinProyecto_vanSueltasSeaCualSeaSuCarpeta', () => {
     const rows = [historyRow({ sessionId: 'a', cwd: 'C:\\x\\app' }), historyRow({ sessionId: 'b', cwd: 'D:\\y\\app' })];
 
     const groups = groupSidebarRows(rows, groupCtx());
 
-    expect(groups.projects.map((group) => group.key)).toEqual(['d:c:/x/app', 'd:d:/y/app']);
-    expect(groups.projects.map((group) => group.name)).toEqual(['app', 'app']);
+    expect(groups.projects).toEqual([]);
+    expect(groups.unassigned).toEqual(rows);
   });
 
-  it('groupSidebarRows_emptyUserProject_sigueElOrdenGuardado', () => {
-    const empty = project({ id: 'p2', name: 'Vacio' });
+  it('groupSidebarRows_clavesDeCarpetaHeredadas_seIgnoran', () => {
+    const projects = [project({ id: 'p1', name: 'Uno' }), project({ id: 'p2', name: 'Vacio' })];
     const rows = [historyRow({ cwd: 'C:\\x\\app' })];
 
-    const groups = groupSidebarRows(rows, groupCtx({ projects: [empty], projectOrder: ['p:p2', 'd:c:/x/app'] }));
+    const groups = groupSidebarRows(rows, groupCtx({ projects, projectOrder: ['d:c:/x/app', 'p:p2', 'p:p1'] }));
 
-    expect(groups.projects.map((group) => group.key)).toEqual(['p:p2', 'd:c:/x/app']);
-    expect(groups.projects[0]?.rows).toEqual([]);
+    expect(groups.projects.map((group) => group.key)).toEqual(['p:p2', 'p:p1']);
+    expect(groups.unassigned).toEqual(rows);
   });
 });
 
 // Un grupo con una sola fila de la recencia dada (0 = grupo vacío).
 const groupAt = (key: string, recency: number): ProjectGroup => ({
   key,
-  name: key,
-  cwd: null,
-  projectId: null,
+  project: project({ id: key, name: key }),
   rows: recency === 0 ? [] : [historyRow({ sessionId: key, updatedAtMs: recency })],
 });
 const keysOf = (groups: readonly ProjectGroup[]): string[] => groups.map((group) => group.key);
@@ -385,6 +436,32 @@ describe('orderProjectGroups', () => {
   });
 });
 
+describe('quickProjectGroups', () => {
+  const all = [groupAt('a', 100), groupAt('b', 300), groupAt('c', 200), groupAt('d', 0), groupAt('e', 50), groupAt('f', 400)];
+
+  it('quickProjectGroups_conUnFijado_primeroElFijadoYDespuesLosMasRecientesHastaCinco', () => {
+    expect(keysOf(quickProjectGroups(all, new Set(['e']), 5))).toEqual(['e', 'f', 'b', 'c', 'a']);
+  });
+
+  it('quickProjectGroups_masFijadosQueElTope_soloFijadosEnSuOrden', () => {
+    expect(keysOf(quickProjectGroups(all, new Set(['a', 'b', 'c', 'd', 'e', 'f']), 5))).toEqual(['a', 'b', 'c', 'd', 'e']);
+  });
+
+  it('quickProjectGroups_mismaRecencia_conservaElOrdenManual', () => {
+    const tied = [groupAt('x', 0), groupAt('y', 0), groupAt('z', 0)];
+
+    expect(keysOf(quickProjectGroups(tied, new Set(), 5))).toEqual(['x', 'y', 'z']);
+  });
+
+  it('quickProjectGroups_sinProyectos_vacio', () => {
+    expect(quickProjectGroups([], new Set(), 5)).toEqual([]);
+  });
+
+  it('quickProjectGroups_topeNoPositivo_lanzaConElValor', () => {
+    expect(() => quickProjectGroups(all, new Set(), 0)).toThrow(/0/);
+  });
+});
+
 describe('withNewProjectKeys', () => {
   it('withNewProjectKeys_sinNuevas_mismaReferencia', () => {
     const order = ['a', 'b'];
@@ -394,6 +471,11 @@ describe('withNewProjectKeys', () => {
 
   it('withNewProjectKeys_nuevas_alPrincipio', () => {
     expect(withNewProjectKeys(['a'], ['x', 'a', 'y'])).toEqual(['x', 'y', 'a']);
+  });
+
+  it('withNewProjectKeys_clavesDeCarpetaHeredadas_seQuitan', () => {
+    expect(withNewProjectKeys(['d:c:/x/app', 'p:a'], ['p:a'])).toEqual(['p:a']);
+    expect(withNewProjectKeys(['p:a', 'd:c:/x/app'], ['p:b'])).toEqual(['p:b', 'p:a']);
   });
 });
 
@@ -416,6 +498,10 @@ describe('moveProjectKey', () => {
     const order = ['a', 'b'];
 
     expect(moveProjectKey(order, 'z', 'a')).toBe(order);
+  });
+
+  it('moveProjectKey_clavesDeCarpetaHeredadas_seQuitan', () => {
+    expect(moveProjectKey(['p:a', 'd:c:/x/app', 'p:b'], 'p:b', 'p:a')).toEqual(['p:b', 'p:a']);
   });
 });
 
@@ -479,6 +565,51 @@ describe('applySidebarFilter', () => {
 
     expect(idsOf(result.rows)).toEqual(['a']);
     expect(idsOf(result.archived)).toEqual(['b']);
+  });
+
+  it('applySidebarFilter_contentMatch_keepsRowWhoseTitleDoesNotMatch', () => {
+    const rows = [
+      historyRow({ sessionId: 'a', title: 'Arreglar login' }),
+      historyRow({ sessionId: 'b', title: 'Otra cosa' }),
+      historyRow({ sessionId: 'c', title: 'Una más' }),
+    ];
+
+    const result = applySidebarFilter(rows, { ...EMPTY_SIDEBAR_FILTER, query: 'login' }, fctx({ contentMatchIds: new Set(['c']) }));
+
+    expect(idsOf(result.rows)).toEqual(['a', 'c']);
+  });
+
+  it('applySidebarFilter_contentMatchOnTab_usesTheConversationIdOfTheTab', () => {
+    const rows = [tabRow('t1', 'Sin relación'), tabRow('t2', 'Tampoco')];
+
+    const result = applySidebarFilter(rows, { ...EMPTY_SIDEBAR_FILTER, query: 'login' }, fctx({ contentMatchIds: new Set(['sess-1']), sessionIdByChat: { t1: 'sess-1' } }));
+
+    expect(idsOf(result.rows)).toEqual(['t1']);
+  });
+
+  it('applySidebarFilter_contentMatchOnArchived_goesToArchived', () => {
+    const rows = [historyRow({ sessionId: 'a', title: 'Otra cosa' })];
+
+    const result = applySidebarFilter(rows, { ...EMPTY_SIDEBAR_FILTER, query: 'login' }, fctx({ archivedIds: new Set(['a']), contentMatchIds: new Set(['a']) }));
+
+    expect(idsOf(result.rows)).toEqual([]);
+    expect(idsOf(result.archived)).toEqual(['a']);
+  });
+
+  it('applySidebarFilter_contentMatchesWithEmptyQuery_areIgnored', () => {
+    const rows = [historyRow({ sessionId: 'a', title: 'Una' }), historyRow({ sessionId: 'b', title: 'Otra' })];
+
+    const result = applySidebarFilter(rows, EMPTY_SIDEBAR_FILTER, fctx({ contentMatchIds: new Set(['a']) }));
+
+    expect(idsOf(result.rows)).toEqual(['a', 'b']);
+  });
+
+  it('applySidebarFilter_titleWithAccentAndQueryWithout_matches', () => {
+    const rows = [historyRow({ sessionId: 'a', title: 'Configuración del módulo' }), historyRow({ sessionId: 'b', title: 'Otra' })];
+
+    const result = applySidebarFilter(rows, { ...EMPTY_SIDEBAR_FILTER, query: 'CONFIGURACION' }, fctx());
+
+    expect(idsOf(result.rows)).toEqual(['a']);
   });
 
   it('applySidebarFilter_hiddenCount_countsScopeAndQueryButNotArchived', () => {
@@ -783,10 +914,8 @@ describe('needsTray y nextNeeding', () => {
 
 describe('projectNameOfRow', () => {
   it('projectNameOfRow_scratchRow_returnsNull', () => {
-    const ctx = groupCtx({ scratchRoots: ['C:\\tmp\\mage'] });
-
-    expect(projectNameOfRow(historyRow({ cwd: 'C:\\tmp\\mage\\abc' }), ctx)).toBeNull();
-    expect(projectNameOfRow(historyRow({ cwd: '' }), ctx)).toBeNull();
+    expect(projectNameOfRow(historyRow({ cwd: 'C:\\tmp\\mage\\abc' }), groupCtx())).toBeNull();
+    expect(projectNameOfRow(historyRow({ cwd: '' }), groupCtx())).toBeNull();
   });
 
   it('projectNameOfRow_userProject_returnsItsName', () => {
@@ -795,21 +924,22 @@ describe('projectNameOfRow', () => {
     expect(projectNameOfRow(historyRow({ sessionId: 's1' }), ctx)).toBe('Mi proyecto');
   });
 
-  it('projectNameOfRow_folderRow_returnsFolderName', () => {
-    expect(projectNameOfRow(historyRow({ cwd: 'C:\\vg\\proyecto-a' }), groupCtx())).toBe('proyecto-a');
+  it('projectNameOfRow_conversacionSinProyecto_returnsNull', () => {
+    expect(projectNameOfRow(historyRow({ cwd: 'C:\\vg\\proyecto-a' }), groupCtx())).toBeNull();
   });
 });
 
 describe('projectCounts', () => {
-  const FOLDER_KEY = 'd:c:/vg/proyecto-a';
+  const PROJECT_KEY = 'p:p1';
 
   it('projectCounts_pinnedRow_notCounted', () => {
     const rows = [historyRow({ sessionId: 'a' }), historyRow({ sessionId: 'b' }), historyRow({ sessionId: 'fijada' })];
-    const groups = groupSidebarRows(rows, groupCtx({ pinnedIds: new Set(['fijada']) }));
+    const projects = [project({ sessionIds: ['a', 'b', 'fijada'] })];
+    const groups = groupSidebarRows(rows, groupCtx({ projects, pinnedIds: new Set(['fijada']) }));
 
     const counts = projectCounts(groups, {});
 
-    expect(counts.get(FOLDER_KEY)).toBe(2);
+    expect(counts.get(PROJECT_KEY)).toBe(2);
   });
 
   it('projectCounts_subsessions_counted', () => {
@@ -818,11 +948,11 @@ describe('projectCounts', () => {
       historyRow({ sessionId: 'hija', createdByConversationId: 'madre' }),
       historyRow({ sessionId: 'nieta', createdByConversationId: 'hija' }),
     ];
-    const groups = groupSidebarRows(rows, groupCtx());
+    const groups = groupSidebarRows(rows, groupCtx({ projects: [project({ sessionIds: ['madre'] })] }));
 
     const counts = projectCounts(groups, {});
 
-    expect(counts.get(FOLDER_KEY)).toBe(3);
+    expect(counts.get(PROJECT_KEY)).toBe(3);
   });
 
   it('projectCounts_emptyProject_isZero', () => {
@@ -831,5 +961,77 @@ describe('projectCounts', () => {
     const counts = projectCounts(groups, {});
 
     expect(counts.get('p:p1')).toBe(0);
+  });
+});
+
+describe('planLocate', () => {
+  const LIVE: Readonly<Record<string, string>> = { 't-madre': 'madre', 't-hija': 'hija', 't-nieta': 'nieta', 't-sola': 'sola' };
+  const tabRow = (id: string, over: Partial<Tab> = {}): SidebarRow => ({ kind: 'tab', tab: tab({ id, ...over }), accountId: 'acc-a' });
+  const nested = (): SidebarRow[] => [
+    tabRow('t-madre'),
+    tabRow('t-hija', { createdBy: { conversationId: 'madre' } as Tab['createdBy'] }),
+    tabRow('t-nieta', { createdBy: { conversationId: 'hija' } as Tab['createdBy'] }),
+  ];
+
+  it('planLocate_conversacionEnUnProyecto_devuelveLaClaveDeSuTarjeta', () => {
+    const groups = groupSidebarRows([tabRow('t-sola')], groupCtx({ sessionIdByChat: LIVE, projects: [project({ sessionIds: ['sola'] })] }));
+
+    const plan = planLocate(groups, [], 't-sola', LIVE);
+
+    expect(plan).toEqual({ area: 'project', projectKey: groups.projects[0]?.key, coveringIds: [] });
+  });
+
+  it('planLocate_conversacionFijada_areaPinned', () => {
+    const groups = groupSidebarRows([tabRow('t-sola')], groupCtx({ sessionIdByChat: LIVE, pinnedIds: new Set(['sola']) }));
+
+    expect(planLocate(groups, [], 't-sola', LIVE)).toEqual({ area: 'pinned', projectKey: null, coveringIds: [] });
+  });
+
+  it('planLocate_sinProyecto_areaUnassigned', () => {
+    const groups: SidebarGroups = { pinned: [], projects: [], unassigned: [tabRow('t-sola')], childrenOf: new Map() };
+
+    expect(planLocate(groups, [], 't-sola', LIVE)).toEqual({ area: 'unassigned', projectKey: null, coveringIds: [] });
+  });
+
+  it('planLocate_subsesionAnidada_listaLasFilasQueHayQueDesplegar', () => {
+    const groups = groupSidebarRows(nested(), groupCtx({ sessionIdByChat: LIVE, projects: [project({ sessionIds: ['madre'] })] }));
+
+    const plan = planLocate(groups, [], 't-nieta', LIVE);
+
+    expect(plan.area).toBe('project');
+    expect(plan.projectKey).toBe(groups.projects[0]?.key);
+    expect(plan.coveringIds).toEqual(['madre', 'hija']);
+  });
+
+  it('planLocate_conversacionArchivada_areaArchived', () => {
+    const groups: SidebarGroups = { pinned: [], projects: [], unassigned: [], childrenOf: new Map() };
+
+    expect(planLocate(groups, [tabRow('t-sola')], 't-sola', LIVE)).toEqual({ area: 'archived', projectKey: null, coveringIds: [] });
+  });
+
+  it('planLocate_pestanaSinFila_missing', () => {
+    const groups = groupSidebarRows([tabRow('t-sola')], groupCtx({ sessionIdByChat: LIVE }));
+
+    expect(planLocate(groups, [], 't-otra', LIVE).area).toBe('missing');
+  });
+});
+
+describe('rowHoldsTab', () => {
+  const LIVE: Readonly<Record<string, string>> = { 't-madre': 'madre', 't-hija': 'hija' };
+  const madre: SidebarRow = { kind: 'tab', tab: tab({ id: 't-madre' }), accountId: 'acc-a' };
+  const hija: SidebarRow = { kind: 'tab', tab: tab({ id: 't-hija' }), accountId: 'acc-a' };
+  const childrenOf = new Map<string, readonly SidebarRow[]>([['madre', [hija]]]);
+
+  it('rowHoldsTab_laPropiaFila_true', () => {
+    expect(rowHoldsTab(madre, 't-madre', childrenOf, LIVE)).toBe(true);
+  });
+
+  it('rowHoldsTab_unaDescendiente_true', () => {
+    expect(rowHoldsTab(madre, 't-hija', childrenOf, LIVE)).toBe(true);
+  });
+
+  it('rowHoldsTab_otraPestana_false', () => {
+    expect(rowHoldsTab(madre, 't-otra', childrenOf, LIVE)).toBe(false);
+    expect(rowHoldsTab(hija, 't-madre', childrenOf, LIVE)).toBe(false);
   });
 });

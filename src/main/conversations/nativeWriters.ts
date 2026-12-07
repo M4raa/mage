@@ -6,21 +6,23 @@ import { bytesFieldOf, concatBytes, textFieldOf, varintField } from './protobufW
 // `agy-resume-synth-spike.mjs`): se escribe lo MÍNIMO que cada CLI acepta, sin copiar nada de otra conversación.
 
 const SYNTHETIC_MODEL = 'mage-import';
-const STEP_SECONDS = 1;
+// Lo mínimo para que las horas sean estrictamente crecientes. Un paso mayor (era 1 s) dejaba lo migrado en el futuro
+// cuando varios mensajes comparten hora, y una respuesta nueva justo después de migrar quedaba antes que ellos.
+const STEP_MS = 1;
 const TOOL_ARGS_MAX_CHARS = 200;
 const TOOL_OUTPUT_MAX_CHARS = 600;
 
 export interface WriterClock {
-  // Instante de la primera línea cuando la conversación no trae marcas de tiempo; las siguientes avanzan 1 s.
+  // Instante de la primera línea cuando la conversación no trae marcas de tiempo; las siguientes avanzan `STEP_MS`.
   readonly baseMs: number;
 }
 
-// Marca de tiempo de cada elemento: la suya si la tiene y, si no, la anterior + 1 s (nunca retrocede).
+// Marca de tiempo de cada elemento: la suya si la tiene y es posterior a la anterior; si no, la anterior + `STEP_MS`.
 function timestamps(items: readonly NeutralItem[], clock: WriterClock): number[] {
   const out: number[] = [];
   let previous: number | null = null;
   for (const item of items) {
-    const next: number = item.atMs !== null && (previous === null || item.atMs > previous) ? item.atMs : (previous ?? clock.baseMs - STEP_SECONDS * 1000) + STEP_SECONDS * 1000;
+    const next: number = item.atMs !== null && (previous === null || item.atMs > previous) ? item.atMs : (previous ?? clock.baseMs - STEP_MS) + STEP_MS;
     out.push(next);
     previous = next;
   }
@@ -65,8 +67,17 @@ export function claudeTranscriptText(conversation: NeutralConversation, context:
 
 export interface CodexWriteContext {
   readonly threadId: string;
+  // El de la cuenta destino, el mismo con el que Mage la lanza: Codex reanuda con el del hilo, no con el configurado.
+  readonly modelProvider: string;
   readonly clock: WriterClock;
 }
+
+// La firma que lleva el `session_meta` de lo que escribe la migración: ningún hilo que crea Codex la tiene (el CLI pone su
+// propio originador, y el app-server, con el `clientInfo` de Mage, pone el origen `vscode` y la versión real). Es lo que
+// permite reconocer en `codexRolloutRepair.ts` un rollout escrito por Mage (medido en `spike/codex-session-meta-spike.mjs`).
+export const CODEX_WRITER_ORIGINATOR = 'mage';
+export const CODEX_WRITER_SOURCE = 'cli';
+export const CODEX_WRITER_CLI_VERSION = '0.160.0';
 
 const pad = (value: number): string => String(value).padStart(2, '0');
 
@@ -83,14 +94,19 @@ export function codexRolloutText(conversation: NeutralConversation, context: Cod
   let ordinal = 0;
   const line = (type: string, payload: unknown, at: number): string => JSON.stringify({ timestamp: new Date(at).toISOString(), ordinal: ordinal++, type, payload });
   const lines = [line('session_meta', { id: context.threadId, session_id: context.threadId, timestamp: new Date(context.clock.baseMs).toISOString(), cwd: conversation.cwd,
-    originator: 'mage', cli_version: '0.160.0', source: 'cli', model_provider: 'openai' }, context.clock.baseMs)];
-  const message = (role: string, partType: string, text: string, at: number): string => line('response_item', { type: 'message', role, content: [{ type: partType, text }] }, at);
+    originator: CODEX_WRITER_ORIGINATOR, cli_version: CODEX_WRITER_CLI_VERSION, source: CODEX_WRITER_SOURCE, model_provider: context.modelProvider }, context.clock.baseMs)];
   conversation.items.forEach((item, index) => {
     const at = stamps[index]!;
     if (item.kind === 'tool') {
       lines.push(line('response_item', { type: 'function_call', call_id: item.id, name: item.name, arguments: JSON.stringify(item.input) }, at));
       lines.push(line('response_item', { type: 'function_call_output', call_id: item.id, output: item.isError ? `Error: ${item.output}` : item.output }, at));
-    } else lines.push(message(item.kind, item.kind === 'user' ? 'input_text' : 'output_text', item.text, at));
+      return;
+    }
+    // El modelo recibe los `response_item`; la API de turnos de Codex (`thread/read`, `thread/turns/list`) se arma con el
+    // `event_msg` de cada mensaje. Con ellos el modelo recibe lo mismo (ver docs/arquitectura/conversaciones.md#invariantes-y-trampas).
+    const user = item.kind === 'user';
+    lines.push(line('response_item', { type: 'message', role: item.kind, content: [{ type: user ? 'input_text' : 'output_text', text: item.text }] }, at));
+    lines.push(line('event_msg', user ? { type: 'user_message', message: item.text, images: [] } : { type: 'agent_message', message: item.text }, at));
   });
   return lines.join('\n') + '\n';
 }

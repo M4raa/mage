@@ -7,7 +7,7 @@ import { completeArtifactPublication, parseArtifactDraft } from '@shared/artifac
 import { completeDelegation, parseDelegationDraft } from '@shared/delegationCards';
 import { planTextField, SUBAGENT_TOOL_NAMES } from './toolSummary';
 import { noticeTextFor } from './cliNotices';
-import { fileTouchesField } from './fileTouches';
+import { fileTouchesField } from '@shared/fileTouches';
 import { rateLimitLine } from './rateLimit';
 import { t } from '../i18n/uiLanguage';
 import { classifySystemWrapper } from '@shared/systemWrappers';
@@ -15,11 +15,10 @@ import { EMPTY_SUBAGENT_RUN, withSubagentRun, withSubagentUpdate } from './engin
 import { formatClockTime } from '../i18n/format';
 import { countThinkingEntries, hasThinkingBlock } from '@shared/thinkingBlocks';
 
-// Reconstruye los bloques del chat (M2.5b) a partir de una transcripcion persistida ya cargada, para
-// que una conversacion REANUDADA no arranque con el panel principal vacio. PURO (datos -> datos,
-// testeable): recorre las entradas en orden emitiendo bloques user/agent/tool y rellenando cada tool
-// con su tool_result (emparejado por tool_use_id). Reutiliza los helpers de toolView. Los ids son
-// DETERMINISTAS (derivados del indice de la entrada) — nada de Date.now/random aqui.
+// Reconstruye los bloques del chat a partir de una transcripción persistida ya cargada, para que una conversación
+// REANUDADA no arranque con el panel principal vacío. PURO (datos → datos): recorre las entradas en orden emitiendo
+// bloques user, agent y tool, y rellena cada tool con su tool_result (emparejado por tool_use_id). Reutiliza los
+// helpers de toolView. Los ids son DETERMINISTAS (derivados del índice de la entrada): sin Date.now ni random.
 
 export function transcriptToBlocks(entries: readonly TranscriptEntry[], thinking: readonly string[] = []): readonly Block[] {
   const blocks: Block[] = [];
@@ -30,23 +29,22 @@ export function transcriptToBlocks(entries: readonly TranscriptEntry[], thinking
   const thinkingCursor: ThinkingCursor = { texts: thinking, index: thinking.length - countThinkingEntries(entries) };
 
   for (const entry of entries) {
-    // Entradas inyectadas por el CLI para su contabilidad (aviso de imagen pegada,
-    // <system-reminder>): no son conversacion y hasta ahora se pintaban como burbujas del usuario.
-    // `=== true` a proposito: el campo tambien viene como false, y tratar su ausencia como meta
-    // esconderia la mayoria de los mensajes reales.
+    // Entradas inyectadas por el CLI para su contabilidad (aviso de imagen pegada, <system-reminder>): no son
+    // conversación y no se pintan como burbujas del usuario. `=== true` a propósito: el campo también viene como
+    // false, y tratar su ausencia como meta escondería la mayoría de los mensajes reales.
     if (entry.isMeta) continue;
     if (entry.kind === 'user') {
       appendUserOrResult(entry, blocks, toolIndexById);
     } else if (entry.kind === 'assistant') {
       appendAssistant(entry, blocks, toolIndexById, thinkingCursor);
     } else if (entry.kind === 'system') {
-      // Las lineas `system` del CLI se tiraban enteras, asi que un `/compact` DESAPARECIA al reanudar
-      // la conversacion. Ahora las que son avisos vuelven al hilo como linea de sistema (2.5).
+      // Las líneas `system` del CLI que son avisos vuelven al hilo como línea de sistema (si no, un `/compact`
+      // desaparecería al reanudar la conversación).
       appendSystemNotice(entry, blocks);
     } else if (entry.kind === 'attachment') {
       closeSubagentFromQueuedNotice(entry.raw, blocks, toolIndexById);
     }
-    // metadata/unknown: no aportan al hilo de conversacion -> se ignoran.
+    // metadata/unknown: no aportan al hilo de conversación y se ignoran.
   }
   return blocks;
 }
@@ -85,7 +83,7 @@ function appendUserOrResult(entry: TranscriptEntry, blocks: Block[], toolIndexBy
   // desaparecia del hilo.
   if (text.length === 0 && attachments.length === 0) return;
   if (attachments.length === 0 && appendWrapperNotice(entry, text, blocks, toolIndexById)) return;
-  blocks.push({ kind: 'user', id: blockId(entry.index, 0), text, time: formatTime(entry.timestampMs), attachments, nativeId: nativeIdOf(entry.uuid) });
+  blocks.push({ kind: 'user', id: blockId(entry.index, 0), text, time: formatTime(entry.timestampMs), ...atMsOf(entry), attachments, nativeId: nativeIdOf(entry.uuid) });
 }
 
 const CODEX_UUID_PREFIX = 'codex-';
@@ -97,17 +95,17 @@ export function nativeIdOf(uuid: string | null): string | null {
   return uuid.startsWith(CODEX_UUID_PREFIX) ? uuid.slice(CODEX_UUID_PREFIX.length) : uuid;
 }
 
-// Envoltorios de sistema que el CLI guarda como mensaje del usuario (P-026, D20): los avisos y los
-// recordatorios no se pintan, y la salida de un comando o el aviso de una tarea en segundo plano son una
-// linea de sistema. Devuelve true si la entrada ya esta resuelta. Un COMANDO y una TAREA PROGRAMADA
-// siguen siendo del usuario: se quedan como bloque `user` y `BlockChat` los pinta como chip y tarjeta.
+// Envoltorios de sistema que el CLI guarda como mensaje del usuario: los avisos y los recordatorios no se pintan, y
+// la salida de un comando o el aviso de una tarea en segundo plano son una línea de sistema. Devuelve true si la
+// entrada ya está resuelta. Un COMANDO y una TAREA PROGRAMADA siguen siendo del usuario: se quedan como bloque
+// `user` y `BlockChat` los pinta como chip y tarjeta.
 function appendWrapperNotice(entry: TranscriptEntry, text: string, blocks: Block[], toolIndexById: ReadonlyMap<string, number> = NO_TOOL_INDEX): boolean {
   const wrapper = classifySystemWrapper(text);
   switch (wrapper.kind) {
     case 'caveat':
     case 'reminder':
       return true;
-    // El MISMO bloque que en directo (P-028): al reabrir, `/context` se lee igual que cuando se lanzo.
+    // El MISMO bloque que en directo: al reabrir, `/context` se lee igual que cuando se lanzó.
     case 'command-output':
       if (wrapper.output.length > 0) {
         blocks.push({ kind: 'command-output', id: blockId(entry.index, 0), command: precedingCommandName(blocks), text: wrapper.output });
@@ -122,9 +120,9 @@ function appendWrapperNotice(entry: TranscriptEntry, text: string, blocks: Block
   }
 }
 
-// El aviso de fin de un subagente en segundo plano CIERRA su bloque (P-028 37a). Si llego con el turno
-// principal en marcha, el CLI no lo guarda como mensaje sino como adjunto `queued_command` (medido en
-// la sesion 206a3694): se lee de ahi tambien, sin pintar linea (no la hubo en vivo).
+// El aviso de fin de un subagente en segundo plano CIERRA su bloque. Si llegó con el turno principal en marcha, el
+// CLI no lo guarda como mensaje sino como adjunto `queued_command` (medido): se lee de ahí también, sin pintar línea
+// (no la hubo en vivo).
 const NO_TOOL_INDEX: ReadonlyMap<string, number> = new Map();
 type TaskNotice = Extract<ReturnType<typeof classifySystemWrapper>, { kind: 'task-notification' }>;
 
@@ -173,14 +171,19 @@ interface ThinkingCursor {
 
 function appendAssistant(entry: TranscriptEntry, blocks: Block[], toolIndexById: Map<string, number>, thinking: ThinkingCursor): void {
   // El aviso de limite que el CLI persiste como `assistant` con `error: "rate_limit"` no es una respuesta
-  // del agente: se pinta como la misma linea de sistema que en vivo, con su texto en el tooltip (P-028, 20).
+  // del agente: se pinta como la misma línea de sistema que en vivo, con su texto en el tooltip.
   if (isRecord(entry.raw) && entry.raw.error === 'rate_limit') {
     const tip = assistantText(entry.raw).trim();
     blocks.push({ kind: 'system', id: blockId(entry.index, 0), text: rateLimitLine(), ...(tip.length === 0 ? {} : { tip }) });
     return;
   }
   // Error de la API (401, 500…): el CLI lo persiste como `assistant` sintético con `isApiErrorMessage: true`. No lo dijo
-  // el agente: se pinta como el mismo bloque de error que en vivo.
+  // el agente: se pinta como el mismo bloque de error que en vivo. Salvo `media_removed` (el CLI quitó un documento y el turno
+  // siguió): línea de aviso, como en vivo. El campo persistido no está medido, por eso se aceptan `apiError` y `api_error`.
+  if (isRecord(entry.raw) && entry.raw.isApiErrorMessage === true && isMediaRemoved(entry.raw)) {
+    blocks.push({ kind: 'system', id: blockId(entry.index, 0), text: t('events.cli.mediaRemoved') });
+    return;
+  }
   if (isRecord(entry.raw) && entry.raw.isApiErrorMessage === true) {
     blocks.push({ kind: 'error', id: blockId(entry.index, 0), message: t('events.cli.apiError', { detail: assistantText(entry.raw).trim() }) });
     return;
@@ -202,7 +205,7 @@ function appendAssistant(entry: TranscriptEntry, blocks: Block[], toolIndexById:
   }
   const text = assistantText(entry.raw);
   if (text.trim().length > 0) {
-    blocks.push({ kind: 'agent', id: blockId(entry.index, slot++), runs: [{ code: false, text }], streaming: false });
+    blocks.push({ kind: 'agent', id: blockId(entry.index, slot++), runs: [{ code: false, text }], streaming: false, ...atMsOf(entry) });
   }
   for (const use of extractToolUses(entry)) {
     // Un subagente NO es una tool mas: tiene su propio bloque, con su transcripcion aparte.
@@ -254,7 +257,7 @@ function appendSystemNotice(entry: TranscriptEntry, blocks: Block[]): void {
   // lineas `system/local_command`, con los MISMOS envoltorios que en una linea de usuario.
   if (raw.subtype === 'local_command' && typeof raw.content === 'string') {
     if (!appendWrapperNotice(entry, raw.content, blocks) && classifySystemWrapper(raw.content).kind === 'command') {
-      blocks.push({ kind: 'user', id: blockId(entry.index, 0), text: raw.content, time: formatTime(entry.timestampMs), attachments: [], nativeId: null });
+      blocks.push({ kind: 'user', id: blockId(entry.index, 0), text: raw.content, time: formatTime(entry.timestampMs), ...atMsOf(entry), attachments: [], nativeId: null });
     }
     return;
   }
@@ -332,10 +335,21 @@ function blockId(entryIndex: number, slot: number): string {
   return `${TRANSCRIPT_BLOCK_ID_PREFIX}${entryIndex}-${slot}`;
 }
 
+// La marca de la entrada, solo si la trae: un bloque sin hora no pinta nada.
+function atMsOf(entry: TranscriptEntry): { readonly atMs?: number } {
+  return entry.timestampMs === null ? {} : { atMs: entry.timestampMs };
+}
+
 // Hora local HH:MM del bloque de usuario (presentacion). Vacio si la entrada no trae timestamp.
 function formatTime(timestampMs: number | null): string {
   if (timestampMs === null) return '';
   return formatClockTime(timestampMs);
+}
+
+const MEDIA_REMOVED = 'media_removed';
+
+function isMediaRemoved(raw: Record<string, unknown>): boolean {
+  return raw.apiError === MEDIA_REMOVED || raw.api_error === MEDIA_REMOVED;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

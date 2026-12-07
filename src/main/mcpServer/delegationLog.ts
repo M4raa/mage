@@ -3,11 +3,11 @@ import { sessionResultMessage } from '@shared/systemWrappers';
 import type { ConversationSnapshot } from '@shared/coordination';
 import type { MageEvent } from '@shared/events';
 import type { SequencedSessionEvent, SessionCoordinator } from '../coordination/sessionCoordinator';
-import type { HostCreateRequest } from '../host/hostProtocol';
+import type { HostLaunchRequest } from '../host/hostProtocol';
 import type { OnDone } from './delegatedCloser';
 import type { CreatedBy, PublicMessage, SessionState } from './types';
 
-// Registro de delegaciones de main (D-M11): sigue a cada sesión que una conversación crea por el MCP y guarda,
+// Registro de delegaciones de main: sigue a cada sesión que una conversación crea por el MCP y guarda,
 // por delegada, su estado público, sus mensajes y su contador de turnos. Es UNO para todas las conexiones: el
 // puerto de cada conexión lo consulta y filtra por descendencia. La delegada se sigue con una suscripción más
 // del coordinador; `closeFromWindow` descuenta esa suscripción (`watchCount`) para que cerrar la ventana de la
@@ -34,7 +34,7 @@ export interface DelegatedSession {
   readonly relaunch?: DelegatedRelaunch;
 }
 export interface DelegatedRelaunch {
-  readonly request: HostCreateRequest;
+  readonly request: HostLaunchRequest;
   // El modo de permisos de Codex no va en el arranque: se fija tras lanzar.
   readonly permissionMode: string;
   readonly onDone: OnDone;
@@ -68,16 +68,16 @@ interface Entry {
   closed: boolean;
   retired: boolean;
   lastAssistant: string | null;
-  // Secuencia del último mensaje del asistente y hasta dónde lo leyó ya la creadora con mage_read_result (P-038 V13):
+  // Secuencia del último mensaje del asistente y hasta dónde lo leyó ya la creadora con mage_read_result:
   // si ya lo leyó, el aviso de fin de turno sobra (le abría un turno de más).
   lastAssistantSeq: number;
   readUpTo: number;
-  // U26: la delegada preguntó a su creadora con `mage_ask_creator`; `turnEnded` marca que el turno que preguntó ya acabó.
+  // La delegada preguntó a su creadora con `mage_ask_creator`; `turnEnded` marca que el turno que preguntó ya acabó.
   awaiting: { turnEnded: boolean } | null;
   readonly unsubscribe: () => void;
 }
 
-// Un evento de estos DESPUÉS del result del turno que preguntó es un turno nuevo: la pregunta queda contestada (U26).
+// Un evento de estos DESPUÉS del result del turno que preguntó es un turno nuevo: la pregunta queda contestada.
 const TURN_START_KINDS: ReadonlySet<MageEvent['kind']> = new Set(['request_started', 'stream_delta', 'thinking_delta', 'tool_use', 'assistant_text', 'queued_message_sent']);
 
 export function mcpStateOf(input: {
@@ -97,7 +97,7 @@ export function mcpStateOf(input: {
   }
 }
 function isQuestionRequest(pending: ConversationSnapshot['pending'][number]): boolean {
-  // Una elicitation (Codex pide así la aprobación de cada herramienta MCP) la contesta el usuario, no la creadora (D-M8): es un permiso.
+  // Una elicitation (Codex pide así la aprobación de cada herramienta MCP) la contesta el usuario, no la creadora: es un permiso.
   if (pending.kind === 'elicitation') return false;
   return parseAskUserQuestion(pending.request.input) !== null;
 }
@@ -156,7 +156,7 @@ export class DelegationLog {
     this.push(this.require(sessionId), 'user', text);
   }
 
-  // U26: la delegada pregunta a su creadora. Sin creadora viva no se registra nada.
+  // La delegada pregunta a su creadora. Sin creadora viva no se registra nada.
   recordQuestion(sessionId: string, text: string): 'recorded' | 'creator_closed' {
     const entry = this.require(sessionId);
     if (this.deps.coordinator.ownerOf(entry.child.creatorSessionId) === undefined) return 'creator_closed';
@@ -166,7 +166,7 @@ export class DelegationLog {
     return 'recorded';
   }
 
-  // U26: la creadora contesta (mage_send). true si había una pregunta esperando: entonces es su respuesta, y ya no espera.
+  // La creadora contesta (mage_send). true si había una pregunta esperando: entonces es su respuesta, y ya no espera.
   settleQuestion(sessionId: string): boolean {
     const entry = this.require(sessionId);
     if (entry.awaiting === null) return false;
@@ -247,13 +247,17 @@ export class DelegationLog {
     return alreadyRead || this.deps.coordinator.ownerOf(entry.child.creatorSessionId) !== undefined;
   }
 
-  // P-038 V13: la respuesta de la delegada le llega a la creadora como MENSAJE (a la cola si está trabajando; si no,
+  // La respuesta de la delegada le llega a la creadora como MENSAJE (a la cola si está trabajando; si no,
   // abre turno), así continúa sola en vez de quedarse «esperando» hasta que el usuario escriba. Con la creadora
   // cerrada no hay a quién.
   private deliverToCreator(entry: Entry, text: string): void {
     const { coordinator } = this.deps;
     if (coordinator.ownerOf(entry.child.creatorSessionId) === undefined) return;
-    coordinator.send({ sessionId: entry.child.creatorSessionId, text: sessionResultMessage({ title: entry.child.title, conversationId: entry.child.launchId ?? entry.child.conversationId, text }) });
+    coordinator.send({
+      sessionId: entry.child.creatorSessionId,
+      text: sessionResultMessage({ title: entry.child.title, conversationId: entry.child.launchId ?? entry.child.conversationId, text }),
+      announce: true,
+    });
   }
 
   private onClosed(entry: Entry): void {
@@ -294,7 +298,7 @@ export class DelegationLog {
     if (entry.messages.length > MAX_MESSAGES_PER_SESSION) entry.messages.shift();
   }
 
-  // ponytail: tope de MAX_DELEGATIONS; si todas siguen abiertas no se borra ninguna y el registro crece hasta que cierren.
+  // Tope de MAX_DELEGATIONS; si todas siguen abiertas no se borra ninguna y el registro crece hasta que cierren.
   private evictOldest(): void {
     if (this.entries.size <= MAX_DELEGATIONS) return;
     for (const [sessionId, entry] of this.entries) {

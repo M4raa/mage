@@ -1,4 +1,4 @@
-// Punto 42 de la 0.1.6: mide `claude plugin install|disable|enable|uninstall <p>@<m> --scope user` de punta a punta con el
+// Mide `claude plugin install|disable|enable|uninstall <p>@<m> --scope user` de punta a punta con el
 // CODIGO DE PRODUCCION de Mage (pluginActionCommand, buildNativeEnv, execFileRunner y los lectores de overview/pluginFiles)
 // contra el CLI real. Todo en un directorio DESECHABLE bajo os.tmpdir(): CLAUDE_CONFIG_DIR (`config`), HOME y USERPROFILE
 // (`home`) y un marketplace LOCAL (`market`) creado aqui. Sin login, sin turnos y sin enlaces. Nunca imprime `.claude.json`
@@ -29,7 +29,9 @@ async function build() {
     "export * from './src/main/capabilities/nativeCommands.ts';",
     "export * from './src/main/capabilities/nativeRunner.ts';",
     "export * from './src/main/capabilities/overview/pluginFiles.ts';",
-    "export { resolveClaudeBinary } from './src/main/os/claudeBinaryResolver.ts';",
+    // Un spike corre sin empaquetar: vale MAGE_CLAUDE_BIN.
+    "import { claudeResolverDeps, resolveClaudeBinary as claudeWith } from './src/main/os/claudeBinaryResolver.ts';",
+    'export const resolveClaudeBinary = () => claudeWith(claudeResolverDeps(false));',
   ].join(' ');
   await esbuild.build({
     stdin: { contents, resolveDir: repo, loader: 'ts' },

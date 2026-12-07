@@ -13,9 +13,8 @@ import {
   type McpWriteResult,
 } from '@shared/mcp';
 
-// Lógica pura del formulario de un servidor común (el detalle de la lista de Servidores): el borrador, «Dónde se carga»,
-// la validación y el guardado en dos operaciones. Los valores de `env` y `headers` guardados llegan ENMASCARADOS
-// (`value: null`) y nunca se ven: se conservan si no se tocan y se sustituyen con «Cambiar» (escribir uno nuevo).
+// Los valores de `env` y `headers` guardados llegan enmascarados (`value: null`) y nunca se ven: se conservan si no
+// se tocan y se sustituyen con «Cambiar» (escribir uno nuevo).
 
 // «Dónde se carga»: todos los compatibles, o solo los destinos elegidos. Lo comparten los comunes y las extensiones.
 export interface ScopeDraft {

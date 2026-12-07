@@ -7,14 +7,18 @@ import {
   accountPoints,
   barHeightPx,
   budgetMeter,
+  capLineY,
   dayLabel,
+  limitDaysOf,
   modelPoints,
   niceCeil,
+  peakPolyline,
   peakSlot,
   projectLabel,
   rankedRows,
   stackDaily,
   tokenSplitOf,
+  weeklyPeaksOf,
   windowMeter,
   type SeriesPoint,
 } from './usageCharts';
@@ -335,6 +339,18 @@ describe('windowMeter', () => {
     expect(under).toMatchObject({ usedPct: 0, remainingPct: 100, severity: 'ok' });
   });
 
+  it('windowMeter_conUmbralesDeLaSemanal_avisaAlTope', () => {
+    // Arrange / Act
+    const meter = windowMeter({ utilization: 72, resetsAt: null }, { warn: 70, crit: 95 });
+    // Assert
+    expect(meter).toMatchObject({ usedPct: 72, severity: 'warn' });
+  });
+
+  it('windowMeter_sinUmbrales_usaLosDeSiempre', () => {
+    // Arrange / Act / Assert
+    expect(windowMeter({ utilization: 72, resetsAt: null }).severity).toBe('ok');
+  });
+
   it('windowMeter_noNumerico_lanza', () => {
     // Arrange / Act / Assert
     expect(() => windowMeter({ utilization: Number.NaN, resetsAt: null })).toThrow('NaN');
@@ -387,5 +403,79 @@ describe('dayLabel', () => {
   it('dayLabel_formatoRaro_lanza', () => {
     // Arrange / Act / Assert
     expect(() => dayLabel('ayer', 'es-ES')).toThrow('ayer');
+  });
+});
+
+describe('capLineY', () => {
+  it('capLineY_70_isAt70PercentOfHeight', () => {
+    // Arrange / Act / Assert: la y se mide desde arriba; el 70 % queda a 60 de un lienzo de 200
+    expect(capLineY(70, 200)).toBe(60);
+  });
+
+  it('capLineY_0And100_areTheBaselineAndTheTop', () => {
+    expect(capLineY(0, 200)).toBe(200);
+    expect(capLineY(100, 200)).toBe(0);
+  });
+
+  it('capLineY_aboveRange_clampsToTheTop', () => {
+    expect(capLineY(130, 200)).toBe(0);
+    expect(capLineY(-5, 200)).toBe(200);
+  });
+
+  it('capLineY_notFinite_throwsWithTheValue', () => {
+    expect(() => capLineY(Number.NaN, 200)).toThrow('NaN');
+  });
+});
+
+describe('peakPolyline', () => {
+  it('peakPolyline_nullDays_skipsPoints', () => {
+    // Arrange: tres días de un lienzo de 30×100 y el del medio sin lectura
+    const peaks = [10, null, 50];
+    // Act
+    const points = peakPolyline(peaks, 30, 100);
+    // Assert: cada punto en el centro de su columna
+    expect(points).toBe('5.0,90.0 25.0,50.0');
+  });
+
+  it('peakPolyline_empty_returnsEmpty', () => {
+    expect(peakPolyline([], 30, 100)).toBe('');
+  });
+
+  it('peakPolyline_allNull_returnsEmpty', () => {
+    expect(peakPolyline([null, null], 30, 100)).toBe('');
+  });
+
+  it('peakPolyline_invalidSize_throwsWithTheValue', () => {
+    expect(() => peakPolyline([10], 0, 100)).toThrow('0');
+    expect(() => peakPolyline([10], 30, Number.NaN)).toThrow('NaN');
+  });
+});
+
+describe('weeklyPeaksOf', () => {
+  const period = ['2026-12-01', '2026-12-02', '2026-12-03'];
+
+  it('weeklyPeaksOf_windowsWithPeaks_alignsThemToThePeriod', () => {
+    // Arrange
+    const windows = [{ day: '2026-12-01', fiveHourMax: 5, sevenDayMax: 40 }, { day: '2026-12-03', fiveHourMax: 5, sevenDayMax: null }];
+    // Act / Assert
+    expect(weeklyPeaksOf(windows, period)).toEqual([40, null, null]);
+  });
+
+  it('weeklyPeaksOf_noPeakInThePeriod_returnsNull', () => {
+    expect(weeklyPeaksOf([], period)).toBeNull();
+    expect(weeklyPeaksOf([{ day: '2026-11-01', fiveHourMax: 5, sevenDayMax: 90 }], period)).toBeNull();
+  });
+});
+
+describe('limitDaysOf', () => {
+  it('limitDaysOf_daysWithHitsInThePeriod_areIncluded', () => {
+    // Arrange
+    const hit = { ...dayDetail('2026-12-02', {}), limits: { fiveHour: 1, weekly: 0, other: 0 } };
+    const outside = { ...dayDetail('2026-11-02', {}), limits: { fiveHour: 0, weekly: 2, other: 0 } };
+    const quiet = dayDetail('2026-12-03', {});
+    // Act
+    const days = limitDaysOf([hit, outside, quiet], ['2026-12-01', '2026-12-02', '2026-12-03']);
+    // Assert
+    expect([...days]).toEqual(['2026-12-02']);
   });
 });

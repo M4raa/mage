@@ -56,7 +56,7 @@ export function ProviderFormFields({ providerId, draft, savedApiKey, onChange, u
           placeholder={savedApiKey ? t('settings.providers.form.savedKeyPlaceholder') : t('settings.providers.form.apiKeyPlaceholder')}
         />
         {savedApiKey && (
-          <label className="flex items-center gap-[6px] text-[11px] text-mg-sec">
+          <label className="flex items-center gap-[6px] text-ui-md text-mg-sec">
             <input type="checkbox" checked={draft.forgetApiKey} onChange={(e) => onChange({ forgetApiKey: e.target.checked })} />
             {t('settings.providers.form.forgetKey')}
           </label>
@@ -111,7 +111,7 @@ function ConnectionTest({ providerId, draft, onChange }: Pick<FieldsProps, 'prov
         </button>
       </div>
       {status !== null && (
-        <div role="status" data-runtime-probe-status="true" className="text-[11px] leading-[1.45] text-mg-sec">
+        <div role="status" data-runtime-probe-status="true" className="text-ui-md leading-[1.45] text-mg-sec">
           {status}
         </div>
       )}
@@ -137,10 +137,10 @@ export function ProviderForm({ idSuffix, providerId = null, draft, savedApiKey, 
   const errorId = `provider-error-${idSuffix}`;
   const t = useT();
   return (
-    <div className="flex flex-col gap-[12px] rounded-[9px] border border-mg-border-ctrl bg-mg-code p-[12px]">
+    <div className="flex flex-col gap-[12px] rounded-mg-card border border-mg-border-ctrl bg-mg-code p-[12px]">
       <ProviderFormFields providerId={providerId} draft={draft} savedApiKey={savedApiKey} onChange={onChange} urlErrorId={error === null ? undefined : errorId} />
       {error !== null && (
-        <div id={errorId} role="alert" className="text-[11px] text-mg-danger">
+        <div id={errorId} role="alert" className="text-ui-md text-mg-danger">
           {error}
         </div>
       )}

@@ -10,12 +10,12 @@ import {
 } from './planReferences';
 import type { Block } from './types';
 
-// Indice de referencias de UNA pestana (F5.6, #31): las anclas de sus documentos asociados (los .md
-// creados o citados, leidos de disco, y los planes del modo plan, que ya estan en los bloques).
+// Índice de referencias de UNA pestaña: las anclas de sus documentos asociados (los .md creados o citados, leídos de
+// disco, y los planes del modo plan, que ya están en los bloques).
 //
-// Se relee cuando cambia la lista de rutas o cuando la pestana vuelve a `idle` (fin de turno: el agente
-// pudo editar un documento). Durante el streaming no se hace nada: los bloques cambian en cada delta y
-// recorrer todos los mensajes por delta seria coste cuadratico.
+// Se relee cuando cambia la lista de rutas o cuando la pestaña vuelve a `idle` (fin de turno: el agente pudo editar un
+// documento). Durante el streaming no se hace nada: los bloques cambian en cada delta y recorrer todos los mensajes
+// por delta tendría coste cuadrático.
 
 export type ReferenceIndex = ReadonlyMap<string, readonly DocAnchor[]>;
 

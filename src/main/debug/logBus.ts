@@ -27,7 +27,7 @@ export class LogBus {
 
   // Publica una entrada. `data` se redacta y se congela dentro de la entrada resultante.
   publish(source: LogSource, level: LogLevel, message: string, data?: unknown): LogEntry {
-    // Sin suscriptores, un `debug` no se clona NI se retiene (P6). En produccion `listeners` esta
+    // Sin suscriptores, un `debug` no se clona NI se retiene. En producción `listeners` esta
     // siempre vacio —la ventana de debug solo existe en dev—, y aqui pasa CADA evento del motor,
     // incluidos todos los `stream_delta` y todos los `tool_result`. `redact` devuelve los primitivos
     // tal cual, asi que el buffer de 2.000 entradas quedaba reteniendo los strings completos de cada

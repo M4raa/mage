@@ -76,7 +76,7 @@ describe('probeProvider', () => {
   });
 
   it('probeProvider_claudeConCatalogoSondeado_devuelveSusModelos', async () => {
-    // P-026 2.4: el catalogo sale del `initialize` del CLI, que main cachea por cuenta.
+    // El catalogo sale del `initialize` del CLI, que main cachea por cuenta.
     const models = [{ id: 'opus', label: 'Opus 5.5' }];
     const result = await probeProvider(
       { providerId: 'claude', baseUrl: null },
@@ -179,7 +179,7 @@ describe('probeProvider', () => {
   });
 
   it('probeProvider_retiradoDelGateway_noTieneEndpoint', async () => {
-    // P-032 R6: `openai` ya no es de serie; sin URL base no hay nada que sondear.
+    // `openai` no es de serie: sin URL base no hay nada que sondear.
     const result = await probeProvider({ providerId: 'openai', baseUrl: null }, deps());
 
     expect(result.models).toBeNull();
@@ -193,7 +193,7 @@ describe('probeProvider', () => {
   });
 
   it('probeProvider_proveedorDelUsuarioConClave_laSacaDeLaBovedaPorSuId', async () => {
-    // La clave ya no viaja en la peticion: main la lee de la boveda con el id del proveedor.
+    // La clave no viaja en la peticion: main la lee de la boveda con el id del proveedor.
     const asked: string[] = [];
     let usedKey = '';
     await probeProvider(
@@ -296,6 +296,8 @@ describe('probeProvider — codex', () => {
 
     // `endpoint === null` es la senal UNICA con la que Proveedores decide no mostrar un proveedor.
     expect(result.endpoint).toBeNull();
-    expect(shown(result.error)).toContain('MAGE_CODEX_BIN');
+    expect(shown(result.error)).toContain('Codex');
+    // La variable de prueba no vale con la app instalada: el aviso no la sugiere.
+    expect(shown(result.error)).not.toContain('MAGE_CODEX_BIN');
   });
 });

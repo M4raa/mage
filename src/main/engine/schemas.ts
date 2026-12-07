@@ -1,9 +1,8 @@
 import { z } from 'zod';
 
-// Esquemas Zod del protocolo stream-json del CLI (la FRONTERA de confianza). Reimplementados
-// desde el protocolo (spec), no copiados del fuente propietario. Solo validamos con rigor los
-// mensajes de cuyos campos DEPENDEMOS (permisos, result, cancelacion); los stream_event —de forma
-// muy variable— se extraen defensivamente en normalize.ts sin esquema estricto.
+// Esquemas Zod del protocolo stream-json del CLI: la frontera de confianza, reimplementada desde el protocolo. Solo se
+// valida con rigor lo de lo que depende Mage (permisos, result, cancelacion); los stream_event, muy variables, se
+// extraen a la defensiva en normalize.ts. ver docs/arquitectura/motor.md#frontera-del-protocolo
 
 // system/init: banner de arranque de sesion.
 export const InitSchema = z.object({
@@ -12,23 +11,19 @@ export const InitSchema = z.object({
   session_id: z.string(),
   model: z.string(),
   tools: z.array(z.unknown()).optional(),
-  // Servidores MCP que la sesion REALMENTE cargo, con su estado. Forma verificada contra el stream
-  // del CLI 2.1.220: [{ name, status }] con status 'connected' | 'pending' | ... Este evento es el
-  // UNICO sitio donde el estado de MCP se puede observar de verdad (preguntarle al modelo si tiene
-  // una herramienta o llamar a `claude mcp list` no observan la sesion: dan respuestas falsas).
-  // Informativo, no crítico: si llega con forma rara se descarta a [] en vez de tumbar el arranque.
+  // Servidores MCP que la sesion realmente cargo, con su estado (`[{ name, status }]`, medido en 2.1.220): es el
+  // unico sitio donde se observa de verdad (preguntar al modelo o `claude mcp list` dan respuestas falsas).
+  // Informativo: con forma rara se descarta a [] en vez de tumbar el arranque.
   mcp_servers: z
     .array(z.object({ name: z.string(), status: z.string() }))
     .catch([])
     .optional(),
-  // Comandos '/' reales de la sesion (array de nombres), incluidos los del proyecto y los que
-  // aportan plugins/skills. Misma tolerancia: es dato informativo.
+  // Comandos «/» reales de la sesion (nombres), incluidos los del proyecto, plugins y skills. Misma tolerancia.
   slash_commands: z.array(z.string()).catch([]).optional(),
-  // Modo de permiso con el que arranco la sesion (P-026 2.3). Informativo: forma rara -> se ignora.
+  // Modo de permiso con el que arranco la sesion. Informativo: con forma rara se ignora.
   permissionMode: z.string().optional().catch(undefined),
-  // Skills y plugins cargados (P-026 2.6), medidos en 2.1.283. Informativos y tolerantes: una forma nueva
-  // degrada el panel del Inspector, nunca el arranque. `plugin_errors` no esta medido (no llego sin
-  // errores): se acepta cualquier elemento y se traduce a texto al normalizar.
+  // Skills y plugins cargados (medidos en 2.1.283). Informativos y tolerantes: una forma nueva degrada el panel del
+  // Inspector, nunca el arranque. `plugin_errors` no esta medido (no llego sin errores): se acepta cualquier elemento.
   skills: z.array(z.string()).catch([]).optional(),
   plugins: z
     .array(z.object({ name: z.string(), source: z.string().optional() }).passthrough())
@@ -44,8 +39,7 @@ export const SessionStateSchema = z.object({
   state: z.enum(['idle', 'running', 'requires_action']),
 });
 
-// system/compact_boundary: marca de compactacion del contexto (M2.4). El CLI lo emite tras
-// compactar (manual via /compact o automatica). Laxo: compact_metadata/trigger con fallback.
+// system/compact_boundary: marca de compactacion del contexto, tras `/compact` o automatica. Laxo: compact_metadata y trigger opcionales.
 export const CompactBoundarySchema = z.object({
   type: z.literal('system'),
   subtype: z.literal('compact_boundary'),
@@ -66,10 +60,9 @@ export const CanUseToolSchema = z.object({
       input: z.record(z.string(), z.unknown()),
       tool_use_id: z.string(),
       description: z.string().nullish(),
-      // MEDIDO en el control_request de AskUserQuestion: marca las peticiones que esperan una
-      // RESPUESTA humana y no un permiso. Opcional: la mayoria de las tools no lo traen.
+      // Marca las peticiones que esperan una respuesta humana y no un permiso (medido en AskUserQuestion). Opcional.
       requires_user_interaction: z.boolean().optional(),
-      // Nombre para humanos que da el CLI. `nullish`: viene ausente o null segun la tool.
+      // Nombre para humanos que da el CLI; ausente o null segun la tool.
       display_name: z.string().nullish(),
     })
     .passthrough(),
@@ -102,11 +95,9 @@ export const ToolResultUserSchema = z.object({
     .passthrough(),
 });
 
-// control_response del control_request `get_context_usage` (D3). Forma VERIFICADA en vivo contra el
-// CLI 2.1.220 (no solo contra el fuente: la respuesta real trae ademas `autocompactSource`, que no
-// figura en el esquema del fuente leido). Se validan solo los campos que Mage usa; el resto
-// (`gridRows`, colores de la TUI, `memoryFiles`, `mcpTools`) se ignora deliberadamente.
-// `passthrough` en las categorias: el CLI puede anadir campos y eso no debe invalidar la respuesta.
+// control_response del control_request `get_context_usage`, medido en vivo contra el CLI 2.1.220 (la respuesta real
+// trae ademas `autocompactSource`). Se validan solo los campos que Mage usa; el resto (`gridRows`, colores de la TUI,
+// `memoryFiles`, `mcpTools`) se ignora. `passthrough` en las categorias: un campo nuevo no debe invalidar la respuesta.
 export const ContextUsageSchema = z.object({
   totalTokens: z.number(),
   maxTokens: z.number(),
@@ -122,12 +113,9 @@ export const ContextUsageSchema = z.object({
   ),
 });
 
-// `rate_limit_event` del stream (Fase 9, S3). LAXO a proposito, como el resto de la frontera: el
-// protocolo no es un contrato estable, asi que solo se exige el tipo de lo que se consume y todo lo
-// demas pasa. Un campo que llegue con otra forma deja su ventana fuera; nunca tumba el turno.
-//
-// `unifiedWindows` NO aparece en la documentacion publicada del protocolo: se descubrio midiendo, y es donde
-// vive de verdad el `utilization` (ver normalize.ts).
+// `rate_limit_event` del stream. Laxo como el resto de la frontera: solo se exige el tipo de lo que se consume y un
+// campo con otra forma deja su ventana fuera sin tumbar el turno. `unifiedWindows` no esta en la documentacion
+// publicada del protocolo: se descubrio midiendo y ahi vive el `utilization` (ver normalize.ts).
 const RateLimitWindowSchema = z
   .object({
     utilization: z.number().nullish(),
@@ -155,12 +143,9 @@ export const RateLimitEventSchema = z
   })
   .passthrough();
 
-// control_request `hook_callback`: el CLI avisa de que un hook REGISTRADO por nosotros ha disparado
-// (D2). Forma verificada en vivo contra el CLI 2.1.220. `input` varia por evento (trae session_id,
-// cwd, prompt, last_assistant_message, message...), asi que solo se exige `hook_event_name` y el resto
-// pasa tal cual: es dato de seguimiento, no un contrato del que dependamos campo a campo.
-// IMPORTANTE: el CLI ESPERA una respuesta a este control_request; si no llega, la sesion se bloquea
-// hasta el timeout que se declaro al registrar el hook.
+// control_request `hook_callback`: el CLI avisa de que un hook registrado por Mage ha disparado (medido en 2.1.220).
+// `input` varia por evento (session_id, cwd, prompt, last_assistant_message, message…): solo se exige
+// `hook_event_name`. El CLI espera una respuesta; si no llega, la sesion se bloquea hasta el timeout declarado.
 export const HookCallbackSchema = z.object({
   type: z.literal('control_request'),
   request_id: z.string(),
@@ -177,11 +162,9 @@ export const HookCallbackSchema = z.object({
   }),
 });
 
-// Respuesta del control_request `initialize`: trae los comandos "/" reales CON descripcion (el
-// `system/init` solo da los nombres) y los SUBAGENTES declarados. El resto (output_style...) se sigue
-// ignorando. Tolerante en los dos arrays: `.catch([])` es lo que impide que un campo nuevo o con forma
-// rara del CLI tumbe el catalogo entero — el caso que de verdad hay que evitar aqui es perder los 159
-// comandos porque `agents` cambio de forma en una version del CLI.
+// Respuesta del control_request `initialize`: trae los comandos «/» reales con descripcion (el `system/init` solo da
+// los nombres) y los subagentes declarados; el resto (output_style…) se ignora. `.catch([])` en los dos arrays evita
+// que un campo nuevo o con forma rara tumbe el catalogo entero.
 export const InitializeResponseSchema = z.object({
   commands: z
     .array(
@@ -207,11 +190,11 @@ export const InitializeResponseSchema = z.object({
         .passthrough(),
     )
     .catch([]),
-  // Modo de permiso en el que esta la sesion (MEDIDO en 2.1.283: `default` sin `--permission-mode`, o
-  // el de la cuenta). Llega ANTES de cualquier turno, asi que es lo que adopta una pestaña nueva.
+  // Modo de permiso en el que esta la sesion (`default` sin `--permission-mode`, o el de la cuenta; medido en 2.1.283).
+  // Llega antes de cualquier turno: es lo que adopta una pestaña nueva.
   current_permission_mode: z.string().optional().catch(undefined),
-  // Catalogo de modelos de la cuenta (P-026 2.4). MEDIDO en 2.1.283: `value`, `displayName`,
-  // `description`, `resolvedModel`, `supportsEffort`… y NINGUN `disabled`. Tolerante como los demas.
+  // Catalogo de modelos de la cuenta (medido en 2.1.283: `value`, `displayName`, `description`, `resolvedModel`,
+  // `supportsEffort`…, sin `disabled`). Tolerante como los demas.
   models: z
     .array(z.object({ value: z.string().min(1), displayName: z.string().optional() }).passthrough())
     .catch([]),
@@ -222,8 +205,11 @@ export const ResultSchema = z.object({
   type: z.literal('result'),
   subtype: z.string(),
   is_error: z.boolean().optional(),
+  // Por qué acabó el turno (medido en 2.1.333: `completed`, y `aborted_streaming` cuando el usuario lo paró). Un valor
+  // ausente, no textual o que no se conoce se lee como «sin dato»: no rompe el `result`.
+  terminal_reason: z.string().optional().catch(undefined),
   num_turns: z.number().nullish(),
-  // Id de la conversación del `result`. MEDIDO en 2.1.319: tras `/clear` ya es el nuevo.
+  // Id de la conversación del `result`; tras `/clear` ya es el nuevo (medido en 2.1.319).
   session_id: z.string().min(1).optional().catch(undefined),
   // Medido con claude 2.1.292 y ANTHROPIC_API_KEY contra el servidor local del spike de uso API.
   usage: z.object({
@@ -232,7 +218,7 @@ export const ResultSchema = z.object({
     cache_creation_input_tokens: z.number().int().nonnegative().optional(),
     cache_read_input_tokens: z.number().int().nonnegative().optional(),
     output_tokens_details: z.object({ thinking_tokens: z.number().int().nonnegative().optional() }).passthrough().optional(),
-    // Desglose por TTL de la caché que pidió el CLI. Medido en 2.1.314, sin cambios en 2.1.318 (`evidencias-048/salidas/a1-s1.json`, `resultUsage`).
+    // Desglose por TTL de la caché que pidió el CLI (medido en 2.1.314, sin cambios en 2.1.318).
     cache_creation: z.object({
       ephemeral_1h_input_tokens: z.number().int().nonnegative().optional(),
       ephemeral_5m_input_tokens: z.number().int().nonnegative().optional(),
@@ -241,26 +227,24 @@ export const ResultSchema = z.object({
   total_cost_usd: z.union([z.number().nonnegative(), z.string()]).optional(),
 });
 
-// Comando LOCAL del CLI (P-028, grupo C). MEDIDO contra 2.1.284 (`/rename`, `/context`, `/mcp`...): no
-// hay deltas; llega UN `assistant` con `message.model: "<synthetic>"`, el texto en `content` y
-// `local_command_run: {command, args}`. Tolerante: es render, nunca tumba la conversacion.
+// Comando local del CLI (`/rename`, `/context`, `/mcp`…, medido en 2.1.284): no hay deltas; llega un `assistant` con
+// `message.model: "<synthetic>"`, el texto en `content` y `local_command_run: {command, args}`. Tolerante: es render.
 export const LocalCommandRunSchema = z
   .object({ command: z.string().catch(''), args: z.string().catch('') })
   .passthrough()
   .catch({ command: '', args: '' });
 
-// `conversation_reset` (P-028, `/clear`). MEDIDO contra 2.1.284 con `spike/engine-spike.mjs --clear`:
-// `{type, new_conversation_id, trigger: "clear", user_message_uuid, timestamp, uuid, session_id}`, con
-// `session_id` todavia el VIEJO; despues llegan un `system/init` y un `result` con el id nuevo, y el CLI
-// escribe un `.jsonl` nuevo. Estricto en el id: sin el, Mage seguiria leyendo la transcripcion vieja.
+// `conversation_reset` (`/clear`, medido en 2.1.284 con `spike/engine-spike.mjs --clear`): `{type, new_conversation_id,
+// trigger: "clear", user_message_uuid, timestamp, uuid, session_id}` con `session_id` aun el viejo; despues llegan un
+// `system/init` y un `result` con el id nuevo y el CLI escribe otro `.jsonl`. Estricto en el id: sin el, Mage seguiria
+// leyendo la transcripcion vieja.
 export const ConversationResetSchema = z
   .object({ type: z.literal('conversation_reset'), new_conversation_id: z.string().min(1) })
   .passthrough();
 
-// `command_lifecycle` (F4.1). MEDIDO contra 2.1.311 con servidor falso: un mensaje de usuario con `uuid`
-// escrito durante un turno produce `queued`, luego `started` (antes del `result` si se absorbio en ese
-// turno, despues si abrio uno propio) y `completed`; `cancelled` si se retiro. Tolerante en `state`: un
-// estado nuevo se ignora en vez de romper.
+// `command_lifecycle` (medido en 2.1.311 con servidor falso): un mensaje de usuario con `uuid` escrito durante un turno
+// produce `queued`, luego `started` (antes del `result` si se absorbio, despues si abrio turno propio) y `completed`;
+// `cancelled` si se retiro. Un `state` nuevo se ignora.
 export const CommandLifecycleSchema = z
   .object({ type: z.literal('command_lifecycle'), command_uuid: z.string().min(1), state: z.string() })
   .passthrough();
@@ -269,8 +253,8 @@ export type InitEvent = z.infer<typeof InitSchema>;
 export type CanUseToolEvent = z.infer<typeof CanUseToolSchema>;
 export type ResultEvent = z.infer<typeof ResultSchema>;
 
-// system/background_tasks_changed (P-038 V2), MEDIDO en 2.1.319: la lista ENTERA de tareas vivas en segundo plano
-// cada vez que cambia. Tolerante: una entrada sin `task_id` se descarta (`catch` a null) y no tumba la lista.
+// system/background_tasks_changed: la lista entera de tareas vivas en segundo plano cada vez que cambia (medido en
+// 2.1.319). Una entrada sin `task_id` se descarta y no tumba la lista.
 const BackgroundTaskEntrySchema = z
   .object({
     task_id: z.string().min(1),

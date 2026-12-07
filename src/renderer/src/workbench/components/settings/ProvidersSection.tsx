@@ -15,17 +15,12 @@ import {
   type ApiKeyUpdate,
   type ProviderEntry,
 } from '../../models';
-import {
-  CODEX_BUILTIN_PROFILES,
-  agyPermissionSteps,
-  codexPermissionSteps,
-  defaultPermissionModeAccountLabel,
-  effortStepLabel,
-  permissionModeLabel,
-} from '../../stepSliderModel';
+import { defaultPermissionModeAccountLabel, effortStepLabel, permissionModeLabelFor } from '../../stepSliderModel';
 import { useT } from '../../../i18n/uiLanguage';
 import { useWorkbenchStore } from '../../workbenchStore';
 import { ProviderLogo } from '../ProviderLogo';
+import { nothingForProviderText, useProviderFilter } from './ProviderFilterBar';
+import { filterByProvider, showsProvider } from './providerFilterModel';
 import { ProviderCliDetail } from './ProviderCliDetail';
 import { ProviderEndpointForm } from './ProviderEndpointForm';
 import {
@@ -41,9 +36,8 @@ import { useProviderProbeStore, type ProbeState } from './providerProbeStore';
 import { RecordList, type RecordListSpec, type RecordRowView } from './RecordList';
 import { SegmentedField, SettingsField, SettingsGroup, SettingsPage } from './SettingsKit';
 
-// Sección «Proveedores y modelos»: cada proveedor —de serie o del usuario— es un registro con todo lo suyo. Los CLI
-// (Claude Code, Codex, agy) son ajustes simples que se aplican al momento; los endpoints propios se editan con
-// Guardar/Cancelar y se quitan con confirmación (la clave de su bóveda no vuelve, así que sin Deshacer).
+// Los CLI son ajustes simples que se aplican al momento; los endpoints propios se editan con Guardar/Cancelar y se
+// quitan con confirmación (la clave de su bóveda no vuelve, así que sin Deshacer).
 
 interface ProviderListDeps {
   readonly entries: readonly ProviderEntry[];
@@ -52,7 +46,6 @@ interface ProviderListDeps {
   readonly defaults: Readonly<Record<string, string>>;
   readonly toolAccess: Readonly<Record<string, readonly ToolAccessRule[]>>;
   readonly claudePermission: DefaultPermissionMode;
-  readonly codexProfiles: readonly string[] | null;
   readonly saveProvider: (provider: CustomProvider, apiKeyUpdate: ApiKeyUpdate) => Promise<void>;
   readonly removeProvider: (id: string) => void;
   readonly setDefaultModel: (providerId: string, model: string) => void;
@@ -62,14 +55,12 @@ interface ProviderListDeps {
 
 // El permiso con el que arrancan los chats nuevos, tal como lo dice la fila. «Automático» = el de siempre del CLI.
 function permissionLabel(entry: ProviderEntry, deps: ProviderListDeps): string {
-  if (entry.id === 'claude') return deps.claudePermission === '' ? defaultPermissionModeAccountLabel() : permissionModeLabel(deps.claudePermission);
+  if (entry.id === 'claude') return deps.claudePermission === '' ? defaultPermissionModeAccountLabel() : permissionModeLabelFor(entry.id, deps.claudePermission);
   const value = defaultPermissionForProvider(deps.defaults, entry.id);
   if (value === '') return deps.t('settings.providers.automatic');
-  const steps = entry.id === CODEX_PROVIDER_ID ? codexPermissionSteps(deps.codexProfiles ?? CODEX_BUILTIN_PROFILES) : agyPermissionSteps;
-  return steps.find((step) => step.value === value)?.label ?? value;
+  return permissionModeLabelFor(entry.id, value);
 }
 
-// Fila de un CLI: `modelo · esfuerzo · permiso`, con «sin preguntar» en ámbar si el permiso es «Omitir».
 function cliRow(entry: ProviderEntry, deps: ProviderListDeps): RecordRowView {
   const models = offeredModels(entry, deps.probes[entry.id]?.result ?? null);
   const modelId = defaultModelForProvider(deps.defaults, entry.id);
@@ -91,7 +82,6 @@ function cliRow(entry: ProviderEntry, deps: ProviderListDeps): RecordRowView {
   };
 }
 
-// Fila de un endpoint propio: la URL y sus modelos o, si no responde, el error en rojo.
 function endpointRow(entry: ProviderEntry, deps: ProviderListDeps): RecordRowView {
   const probe = deps.probes[entry.id] ?? null;
   const reason = probe === null || probe.loading ? null : (probe.failure ?? probeErrorText(probe.result?.error ?? null));
@@ -109,7 +99,6 @@ async function saveEndpoint(deps: ProviderListDeps, draft: EndpointDraft, editin
   return result.provider.id;
 }
 
-// Guardar de un endpoint que ya existe: el endpoint y, con él, su modelo por defecto y su acceso a herramientas.
 async function saveEndpointWithExtras(deps: ProviderListDeps, draft: EndpointDraft, editingId: string): Promise<string> {
   const extras = parseEndpointExtras(draft);
   if (!extras.ok) throw new Error(extras.errors.map((error) => renderLocalized(deps.t, error)).join(' '));
@@ -165,7 +154,6 @@ export function ProvidersSection(): React.JSX.Element {
   const customProviders = useWorkbenchStore((s) => s.settings.customProviders);
   const defaults = useWorkbenchStore((s) => s.settings.defaultModelByProvider);
   const claudePermission = useWorkbenchStore((s) => s.settings.defaultPermissionMode);
-  const codexProfiles = useWorkbenchStore((s) => s.permissionModes?.codex ?? null);
   const saveProvider = useWorkbenchStore((s) => s.saveCustomProvider);
   const removeProvider = useWorkbenchStore((s) => s.removeCustomProvider);
   const toolAccess = useWorkbenchStore((s) => s.settings.runtimeToolAccess);
@@ -173,11 +161,14 @@ export function ProvidersSection(): React.JSX.Element {
   const setToolAccess = useWorkbenchStore((s) => s.setRuntimeToolAccess);
   const probes = useProviderProbeStore((s) => s.probes);
   const entries = useMemo(() => providerEntries(customProviders), [customProviders]);
-  const listed = entries.filter((entry) => isProviderListed(entry, probes[entry.id] ?? null));
-  const spec = providerListSpec({
-    entries: listed, customProviders, probes, defaults, toolAccess, claudePermission, codexProfiles,
+  const filter = useProviderFilter();
+  const listed = filterByProvider(entries.filter((entry) => isProviderListed(entry, probes[entry.id] ?? null)), filter, (entry) => entry.id);
+  const base = providerListSpec({
+    entries: listed, customProviders, probes, defaults, toolAccess, claudePermission,
     saveProvider, removeProvider, setDefaultModel, setToolAccess, t,
   });
+  // Con «Otros» y sin endpoints vale el vacío de siempre, que explica cómo añadir uno.
+  const spec = filter === 'all' || filter === 'other' || listed.length > 0 ? base : { ...base, empty: { title: nothingForProviderText(t, filter) } };
   // `data-providers-probing`: mientras algún proveedor sigue sondeándose (o aún no se ha lanzado), la lista puede
   // cambiar —un CLI que no está se esconde al resolverse—; verify:gui espera a que valga «false» para medir.
   const probing = entries.some((entry) => probes[entry.id] === undefined || probes[entry.id]?.loading === true);
@@ -186,7 +177,7 @@ export function ProvidersSection(): React.JSX.Element {
       <div data-providers-probing={probing ? 'true' : 'false'}>
         <RecordList spec={spec} />
       </div>
-      <RuntimeShellGroup />
+      {showsProvider(filter, 'other') && <RuntimeShellGroup />}
     </SettingsPage>
   );
 }

@@ -1,11 +1,11 @@
 import { z } from 'zod';
 
-// UNICA declaracion de la forma con la que se ESCRIBE el layout de paneles (F6, panels-layout.json).
-// Los tipos (`ZoneState`, `StripeState`, `PanelLayoutState` en `panelLayout.ts`) se DERIVAN de aqui.
+// ÚNICA declaración de la forma con la que se ESCRIBE el layout de paneles (panels-layout.json). Los tipos
+// (`ZoneState`, `StripeState`, `PanelLayoutState` en `panelLayout.ts`) se DERIVAN de aquí.
 //
-// Modulo aparte por el mismo motivo que `stateSchema.ts`: `panelLayout.ts` exporta funciones y
-// constantes que el renderer usa en RUNTIME, asi que declarar el esquema alli metaria Zod en el
-// bundle del renderer. Aqui el import de `panelLayout.ts` es de SOLO TIPO y TypeScript lo borra.
+// Módulo aparte por el mismo motivo que `stateSchema.ts`: `panelLayout.ts` exporta funciones y constantes que
+// el renderer usa en ejecución, así que declarar el esquema allí metería Zod en su bundle. Aquí el import de
+// `panelLayout.ts` es de SOLO TIPO.
 //
 // Esquema ESTRICTO a proposito (a diferencia del envelope LAXO de lectura, que vive en
 // `main/state/panelLayoutStore.ts`): lo que llega a `save()` ya paso por

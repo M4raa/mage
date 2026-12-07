@@ -1,5 +1,4 @@
-// Modelo PURO de la página Plugins: lo que dice la fila de un plugin instalado, si se puede quitar desde aquí y la
-// categoría y el orden de «Descubrir». El texto buscado lo filtra la lista de registros (`RecordList`).
+// El texto buscado lo filtra la lista de registros (`RecordList`).
 import type { DiscoverPluginView, InstalledPluginView, PluginComponentsView } from '@shared/capabilities';
 
 export const DISCOVER_SORTS = ['installs', 'name'] as const;

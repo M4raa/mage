@@ -1,6 +1,7 @@
-// Modelo PURO del lateral de conversaciones de TODAS las cuentas (D6): fusión de los historiales,
+// Modelo PURO del lateral de conversaciones de TODAS las cuentas: fusión de los historiales,
 // agrupación (Fijadas, Proyectos y Sin proyecto), filtros y glifos de estado de fila. Sin store
 // ni IPC: el componente solo pinta lo que sale de aquí.
+import { foldForSearch } from '@shared/conversationSearch';
 import type { ConversationSummary } from '@shared/conversations';
 import type { ChatProject } from '@shared/settings';
 import type { Tab, ChatStatus } from './types';
@@ -56,10 +57,6 @@ export function sidebarRowId(row: SidebarRow, sessionIdByChat: Readonly<Record<s
 
 export function providerOfRow(row: SidebarRow): string {
   return row.kind === 'tab' ? row.tab.provider : (row.item.providerId ?? DEFAULT_PROVIDER);
-}
-
-function cwdOfRow(row: SidebarRow): string {
-  return row.kind === 'tab' ? row.tab.cwd : row.item.cwd;
 }
 
 // Pestañas abiertas + historial de todas las cuentas, por recencia. Una conversación abierta se enseña con su
@@ -173,11 +170,10 @@ export function recentFolderProjects(
     .map(({ cwd, name, count }) => ({ cwd, name, count }));
 }
 
+// Un grupo es siempre un proyecto creado a mano: las conversaciones sin proyecto van a `unassigned`.
 export interface ProjectGroup {
   readonly key: string;
-  readonly name: string;
-  readonly cwd: string | null;
-  readonly projectId: string | null;
+  readonly project: ChatProject;
   readonly rows: SidebarRow[];
 }
 
@@ -228,10 +224,11 @@ export function nestDelegatedRows(rows: readonly SidebarRow[], sessionIdByChat: 
 export interface GroupContext {
   readonly projects: readonly ChatProject[];
   readonly pinnedIds: ReadonlySet<string>;
-  readonly scratchRoots: readonly string[];
   readonly sessionIdByChat: Readonly<Record<string, string>>;
-  // Orden manual de las carpetas (claves de grupo).
+  // Orden manual de los proyectos (claves de grupo).
   readonly projectOrder: readonly string[];
+  // Ids de los proyectos fijados (ausente = ninguno).
+  readonly pinnedProjectIds?: ReadonlySet<string>;
 }
 
 function isPinnedRow(row: SidebarRow, ctx: GroupContext): boolean {
@@ -240,32 +237,41 @@ function isPinnedRow(row: SidebarRow, ctx: GroupContext): boolean {
   return id !== undefined && ctx.pinnedIds.has(id);
 }
 
-function isScratchRow(row: SidebarRow, scratchRoots: readonly string[]): boolean {
-  const cwd = cwdOfRow(row);
-  return cwd.trim().length === 0 || scratchRoots.some((root) => root.length > 0 && isInside(cwd, root));
+// Los proyectos fijados primero, cada grupo en el orden que ya tenía (el manual).
+export function pinProjectsFirst(groups: readonly ProjectGroup[], pinnedProjectIds: ReadonlySet<string> | undefined): ProjectGroup[] {
+  if (pinnedProjectIds === undefined || pinnedProjectIds.size === 0) return [...groups];
+  return [...groups.filter((group) => pinnedProjectIds.has(group.project.id)), ...groups.filter((group) => !pinnedProjectIds.has(group.project.id))];
 }
 
-// Grupo de proyecto de una fila compartida, o null si va a «Sin proyecto».
+// Grupo de proyecto de una fila compartida, o null si va a «Sin proyecto». Solo hay grupos de los proyectos que creó
+// el usuario: una conversación sin proyecto va suelta, sea cual sea su carpeta.
 function projectGroupFor(row: SidebarRow, ctx: GroupContext): Omit<ProjectGroup, 'rows'> | null {
   const project = projectForRow(row, ctx.projects, ctx.sessionIdByChat);
-  if (project !== undefined) return { key: `p:${project.id}`, name: project.name, cwd: project.cwd, projectId: project.id };
-  if (isScratchRow(row, ctx.scratchRoots)) return null;
-  const cwd = cwdOfRow(row);
-  return { key: `d:${normalizeFolderKey(cwd)}`, name: folderProjectName(cwd), cwd, projectId: null };
+  if (project === undefined) return null;
+  return { key: `p:${project.id}`, project };
 }
 
-// Nombre del proyecto al que iría una fila (el del usuario o el de su carpeta), o null si va a «Sin proyecto».
+// Nombre del proyecto de una fila, o null si va a «Sin proyecto».
 export function projectNameOfRow(row: SidebarRow, ctx: GroupContext): string | null {
-  return projectGroupFor(row, ctx)?.name ?? null;
+  return projectGroupFor(row, ctx)?.project.name ?? null;
 }
 
 function groupRecency(group: ProjectGroup): number {
   return Math.max(0, ...group.rows.map(rowRecency));
 }
 
-// Orden de las carpetas: solo lo cambia el usuario al arrastrar. Los grupos cuya clave aún no está en `order`
-// (carpetas nuevas, hasta que se guardan) van PRIMERO, por recencia descendente; después los guardados, en el
-// orden de `order`. Los proyectos vacíos del usuario siguen la misma regla.
+// Las claves `d:<carpeta>` son de cuando cada carpeta con conversaciones salía como proyecto: no casan con ningún
+// grupo (se ignoran al leer) y se quitan al escribir. Sin ninguna devuelve la MISMA referencia.
+const LEGACY_FOLDER_KEY_PREFIX = 'd:';
+
+export function withoutLegacyFolderKeys(keys: readonly string[]): readonly string[] {
+  if (!keys.some((key) => key.startsWith(LEGACY_FOLDER_KEY_PREFIX))) return keys;
+  return keys.filter((key) => !key.startsWith(LEGACY_FOLDER_KEY_PREFIX));
+}
+
+// Orden de los proyectos: solo lo cambia el usuario al arrastrar. Los grupos cuya clave aún no está en `order`
+// (proyectos nuevos, hasta que se guardan) van PRIMERO, por recencia descendente; después los guardados, en el
+// orden de `order`.
 export function orderProjectGroups(groups: readonly ProjectGroup[], order: readonly string[]): ProjectGroup[] {
   const position = new Map(order.map((key, index) => [key, index]));
   const fresh = groups.filter((group) => !position.has(group.key)).sort((a, b) => groupRecency(b) - groupRecency(a));
@@ -273,18 +279,33 @@ export function orderProjectGroups(groups: readonly ProjectGroup[], order: reado
   return [...fresh, ...saved];
 }
 
-// `order` con las claves de `keys` que le faltan AÑADIDAS AL PRINCIPIO, en el orden en que llegan. Sin ninguna
-// que falte devuelve la MISMA referencia (para no guardar en bucle).
-export function withNewProjectKeys(order: readonly string[], keys: readonly string[]): readonly string[] {
-  const known = new Set(order);
-  const missing = [...new Set(keys)].filter((key) => !known.has(key));
-  return missing.length === 0 ? order : [...missing, ...order];
+// Accesos rápidos a proyectos: los fijados primero, en su orden, y después los de conversación más reciente (a igual
+// recencia, en el orden manual), hasta `limit`.
+export function quickProjectGroups(groups: readonly ProjectGroup[], pinnedProjectIds: ReadonlySet<string>, limit: number): ProjectGroup[] {
+  if (!Number.isInteger(limit) || limit <= 0) throw new Error(`El tope de accesos a proyectos debe ser un entero positivo; llegó ${limit}`);
+  const pinned = groups.filter((group) => pinnedProjectIds.has(group.project.id));
+  const recent = groups
+    .filter((group) => !pinnedProjectIds.has(group.project.id))
+    .map((group, index) => ({ group, index, recency: groupRecency(group) }))
+    .sort((a, b) => b.recency - a.recency || a.index - b.index)
+    .map(({ group }) => group);
+  return [...pinned, ...recent].slice(0, limit);
 }
 
-// Pone `key` justo antes de `beforeKey` (null = al final). Si `key` no está o ya es `beforeKey`, devuelve `order`.
+// `order` sin claves heredadas y con las de `keys` que le faltan AÑADIDAS AL PRINCIPIO, en el orden en que llegan. Sin
+// nada que cambiar devuelve la MISMA referencia (para no guardar en bucle).
+export function withNewProjectKeys(order: readonly string[], keys: readonly string[]): readonly string[] {
+  const current = withoutLegacyFolderKeys(order);
+  const known = new Set(current);
+  const missing = [...new Set(keys)].filter((key) => !known.has(key));
+  return missing.length === 0 ? current : [...missing, ...current];
+}
+
+// Pone `key` justo antes de `beforeKey` (null = al final), sin claves heredadas. Si `key` no está o ya es
+// `beforeKey`, devuelve `order`.
 export function moveProjectKey(order: readonly string[], key: string, beforeKey: string | null): readonly string[] {
   if (key === beforeKey || !order.includes(key)) return order;
-  const rest = order.filter((candidate) => candidate !== key);
+  const rest = withoutLegacyFolderKeys(order).filter((candidate) => candidate !== key);
   const at = beforeKey === null ? -1 : rest.indexOf(beforeKey);
   return at < 0 ? [...rest, key] : [...rest.slice(0, at), key, ...rest.slice(at)];
 }
@@ -302,10 +323,7 @@ export function groupSidebarRows(rows: readonly SidebarRow[], ctx: GroupContext)
   const pinned: SidebarRow[] = [];
   const unassigned: SidebarRow[] = [];
   const groups = new Map<string, ProjectGroup>(
-    ctx.projects.map((project) => [
-      `p:${project.id}`,
-      { key: `p:${project.id}`, name: project.name, cwd: project.cwd, projectId: project.id, rows: [] },
-    ]),
+    ctx.projects.map((project) => [`p:${project.id}`, { key: `p:${project.id}`, project, rows: [] }]),
   );
   // Solo las de primer nivel se reparten por grupos: una subsesión sale siempre bajo su creadora, sea cual sea su carpeta.
   const { top, childrenOf } = nestDelegatedRows(rows, ctx.sessionIdByChat);
@@ -318,7 +336,8 @@ export function groupSidebarRows(rows: readonly SidebarRow[], ctx: GroupContext)
     if (target === null) unassigned.push(row);
     else addToProjectGroup(groups, target, row);
   }
-  return { pinned, projects: orderProjectGroups([...groups.values()], ctx.projectOrder), unassigned, childrenOf };
+  const projects = pinProjectsFirst(orderProjectGroups([...groups.values()], ctx.projectOrder), ctx.pinnedProjectIds);
+  return { pinned, projects, unassigned, childrenOf };
 }
 
 // Conversaciones de cada proyecto por clave de grupo: las filas del grupo más sus subsesiones a cualquier profundidad.
@@ -349,6 +368,8 @@ export interface FilterContext {
   readonly needsYou: (row: SidebarRow) => boolean;
   readonly archivedIds: ReadonlySet<string>;
   readonly sessionIdByChat: Readonly<Record<string, string>>;
+  // Conversaciones cuyo CONTENIDO coincide con la búsqueda (la respuesta de main, que llega después de la de los títulos).
+  readonly contentMatchIds?: ReadonlySet<string>;
 }
 
 export interface FilteredRows {
@@ -368,8 +389,12 @@ function matchesScope(row: SidebarRow, scope: SidebarScope, ctx: FilterContext):
 // Separa las archivadas de las demás. Las archivadas NO cuentan como «ocultas»; lo que quitan el selector y la
 // búsqueda sí.
 export function applySidebarFilter(rows: readonly SidebarRow[], filter: SidebarFilter, ctx: FilterContext): FilteredRows {
-  const needle = filter.query.trim().toLowerCase();
-  const matchesQuery = (row: SidebarRow): boolean => needle.length === 0 || rowTitle(row).toLowerCase().includes(needle);
+  const needle = foldForSearch(filter.query).trim();
+  const matchesContent = (row: SidebarRow): boolean => {
+    const id = sidebarRowId(row, ctx.sessionIdByChat);
+    return id !== undefined && ctx.contentMatchIds?.has(id) === true;
+  };
+  const matchesQuery = (row: SidebarRow): boolean => needle.length === 0 || foldForSearch(rowTitle(row)).includes(needle) || matchesContent(row);
   const isArchived = (row: SidebarRow): boolean => {
     const id = sidebarRowId(row, ctx.sessionIdByChat);
     return id !== undefined && ctx.archivedIds.has(id);
@@ -484,6 +509,75 @@ export function descendantRows(
   };
   visit(row);
   return found;
+}
+
+// Dónde está una conversación abierta en el lateral y qué hay que desplegar para verla.
+export interface LocatePlan {
+  readonly area: 'pinned' | 'project' | 'unassigned' | 'archived' | 'missing';
+  // Clave de la tarjeta de proyecto que la contiene (solo con `area` = 'project').
+  readonly projectKey: string | null;
+  // Ids de las filas que la cubren, de la de primer nivel a su creadora directa: hay que desplegarlas.
+  readonly coveringIds: readonly string[];
+}
+
+// Filas que cubren a la conversación `tabId` desde `row` hacia abajo (`row` incluida, ella no): `[]` si `row` es ella,
+// null si no está bajo `row`. Termina aunque hubiera un ciclo.
+function coveringRowsOf(
+  row: SidebarRow,
+  tabId: string,
+  childrenOf: ReadonlyMap<string, readonly SidebarRow[]>,
+  sessionIdByChat: Readonly<Record<string, string>>,
+  seen: Set<string> = new Set(),
+): readonly SidebarRow[] | null {
+  if (row.kind === 'tab' && row.tab.id === tabId) return [];
+  const id = sidebarRowId(row, sessionIdByChat);
+  if (id === undefined || seen.has(id)) return null;
+  seen.add(id);
+  for (const child of childrenOf.get(id) ?? []) {
+    const below = coveringRowsOf(child, tabId, childrenOf, sessionIdByChat, seen);
+    if (below !== null) return [row, ...below];
+  }
+  return null;
+}
+
+export function rowHoldsTab(
+  row: SidebarRow,
+  tabId: string,
+  childrenOf: ReadonlyMap<string, readonly SidebarRow[]>,
+  sessionIdByChat: Readonly<Record<string, string>>,
+): boolean {
+  return coveringRowsOf(row, tabId, childrenOf, sessionIdByChat) !== null;
+}
+
+// Dónde está la pestaña `tabId` en el lateral y qué hay que desplegar para verla. Una pestaña sin fila (la lanzó una
+// tarea, o aún no se pintó) es `missing`.
+export function planLocate(
+  groups: SidebarGroups,
+  archived: readonly SidebarRow[],
+  tabId: string,
+  sessionIdByChat: Readonly<Record<string, string>>,
+): LocatePlan {
+  const coveringOf = (row: SidebarRow): readonly SidebarRow[] | null => coveringRowsOf(row, tabId, groups.childrenOf, sessionIdByChat);
+  const idsOf = (rows: readonly SidebarRow[]): readonly string[] => rows.flatMap((row) => sidebarRowId(row, sessionIdByChat) ?? []);
+  const holder = (rows: readonly SidebarRow[]): readonly SidebarRow[] | null => {
+    for (const row of rows) {
+      const covering = coveringOf(row);
+      if (covering !== null) return covering;
+    }
+    return null;
+  };
+  const planFor = (area: LocatePlan['area'], projectKey: string | null, covering: readonly SidebarRow[]): LocatePlan => ({ area, projectKey, coveringIds: idsOf(covering) });
+  const pinned = holder(groups.pinned);
+  if (pinned !== null) return planFor('pinned', null, pinned);
+  for (const group of groups.projects) {
+    const inGroup = holder(group.rows);
+    if (inGroup !== null) return planFor('project', group.key, inGroup);
+  }
+  const loose = holder(groups.unassigned);
+  if (loose !== null) return planFor('unassigned', null, loose);
+  const stored = holder(archived);
+  if (stored !== null) return planFor('archived', null, stored);
+  return { area: 'missing', projectKey: null, coveringIds: [] };
 }
 
 // Glifo de una creadora PLEGADA: el más fuerte entre el suyo y los de sus descendientes (permiso > error >

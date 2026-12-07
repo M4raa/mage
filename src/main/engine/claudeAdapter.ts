@@ -1,14 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import type { ImageAttachment } from '@shared/ipc';
-import { base64ByteLength, ERROR_FORMAT_LOCALE, validateAttachment } from '@shared/attachments';
+import { base64ByteLength, ERROR_FORMAT_LOCALE, validateMessageAttachments } from '@shared/attachments';
 import { buildUserContentBlocks } from '@shared/imageRefs';
 import type { MageEvent, PermissionDecision, PermissionScope } from '@shared/events';
 import { localized } from '@shared/i18n/localizedText';
 import { isUuid } from '@shared/sessionInput';
 import { withExternalActionAsk } from '@shared/externalActionAsk';
 import { parseElicitationRequest, type ElicitationAnswer } from '@shared/elicitation';
-import { resolveClaudeBinary } from '../os/claudeBinaryResolver';
-import { normalizeRawEvent } from './normalize';
+import { claudeResolverDeps, resolveClaudeBinary } from '../os/claudeBinaryResolver';
+import { EXECUTION_ERROR_SUBTYPE, INTERRUPTED_SUBTYPE, normalizeRawEvent } from './normalize';
 import { allowRulesOf, allowScopesFor, formatRule, updatedPermissionsFor, type ClaudeRule } from './claudePermissionRules';
 import { CommandLifecycleSchema } from './schemas';
 import type { AuthModel, EngineRequest, LaunchParams, PermissionRef, ProviderAdapter, SpawnPlan, SteerEncoding } from './providerAdapter';
@@ -16,11 +16,9 @@ import { MAGE_MCP_CALLER_ENV } from '../host/mcpCallers';
 import { decideTestAnthropicBaseUrl, scrubAgentEnv, TEST_ANTHROPIC_BASE_URL_ENV } from '../os/agentEnv';
 import { claudeSharedLaunch, refuseClaudeMcpConfig, type ClaudeMcpConfigWriter } from '../config/mcpProviderTranslate';
 
-// Argumentos fijos del CLI headless stream-json (confirmados en el spike M1.0).
-// --output-format stream-json EXIGE --verbose. --permission-prompt-tool stdio activa el
-// round-trip de permisos por stdin/stdout.
-// Exportados para el sondeo de modelos (P-026 2.4): tiene que lanzar el CLI EXACTAMENTE igual que una
-// sesion, o mediria otra cosa.
+// Argumentos fijos del CLI headless stream-json: `--output-format stream-json` exige `--verbose` y
+// `--permission-prompt-tool stdio` activa el round-trip de permisos por stdin/stdout. Se exportan porque el sondeo
+// de modelos debe lanzar el CLI exactamente como una sesion.
 export const BASE_ARGS = [
   '-p',
   '--input-format',
@@ -31,16 +29,13 @@ export const BASE_ARGS = [
   '--permission-prompt-tool',
   'stdio',
   '--include-partial-messages',
-  // P-026 2.3 (D9): sin este flag el CLI rechaza `set_permission_mode bypassPermissions` («the session
-  // was not launched with --dangerously-skip-permissions», medido en 2.1.283). Solo HABILITA el modo
-  // «Omitir permisos» del ciclo: la sesion sigue arrancando en el modo que toque (medido: `default`).
+  // Sin este flag el CLI rechaza `set_permission_mode bypassPermissions` (medido en 2.1.283). Solo habilita el modo
+  // «Omitir permisos» del ciclo: la sesion sigue arrancando en el modo que toque.
   '--allow-dangerously-skip-permissions',
 ] as const;
 
-// Hooks que Mage registra al arrancar (D2). Todos son de OBSERVACION del ciclo de vida: dan
-// seguimiento fiable de lo que hace la sesion sin deducirlo del texto del modelo. Nombres del
-// protocolo (HOOK_EVENTS del CLI). Deliberadamente FUERA: PreToolUse/PostToolUse (ruta critica de cada
-// tool, ya cubierta por tool_use/tool_result del stream) y todo lo que pueda alterar decisiones.
+// Hooks que Mage registra al arrancar: solo de observacion del ciclo de vida. Quedan fuera PreToolUse y PostToolUse
+// (ruta critica de cada tool, ya cubierta por el stream) y todo lo que pueda alterar decisiones.
 const OBSERVED_HOOK_EVENTS = [
   'UserPromptSubmit',
   'Notification',
@@ -50,35 +45,35 @@ const OBSERVED_HOOK_EVENTS = [
   'SessionEnd',
 ] as const;
 
-// Un solo callback id: el evento ya viene identificado en `input.hook_event_name`, asi que no hace
-// falta un id por evento para saber quien disparo.
+// Un solo callback id: el evento ya viene identificado en `input.hook_event_name`.
 const HOOK_CALLBACK_ID = 'mage-observer';
 
-// Tope que el CLI espera nuestra respuesta antes de seguir por su cuenta. Corto a proposito: un hook
-// de observacion nunca debe retrasar una conversacion.
+// Tope que el CLI espera la respuesta antes de seguir; corto a proposito: un hook de observacion no debe retrasar la conversacion.
 const HOOK_TIMEOUT_SECONDS = 5;
 
-// Dependencias inyectables del adapter (testear el plan de spawn sin tocar el FS ni el entorno).
+// Dependencias inyectables del adapter, para probar el plan de spawn sin tocar el FS ni el entorno.
 export interface ClaudeAdapterDeps {
-  readonly resolveBinary?: () => string; // por defecto resolveClaudeBinary
+  readonly resolveBinary?: () => string; // por defecto resolveClaudeBinary, con MAGE_CLAUDE_BIN solo si `isPackaged` es falso
   // Escribe el fichero de `--mcp-config` de la cuenta (con los secretos, en la carpeta de Mage): lo pone main.
   readonly writeMcpConfig?: ClaudeMcpConfigWriter; // por defecto refuseClaudeMcpConfig
-  // Clave de API de la cuenta SI Y SOLO SI es una cuenta de Claude por API (grupo E); null para las de
-  // suscripcion. La lee main de su boveda: nunca viene del renderer.
+  // Clave de API de la cuenta solo si es una cuenta de Claude por API; null para las de suscripcion. La lee main de su
+  // boveda, nunca viene del renderer.
   readonly resolveApiKey?: (accountDir: string) => string | null; // por defecto () => null
-  // T6: valor crudo de MAGE_TEST_ANTHROPIC_BASE_URL y si la app esta empaquetada. Por defecto: sin variable y
-  // EMPAQUETADA (lo seguro: nunca redirige).
+  // Instrucciones globales que el CLI no lee en esta cuenta (el CLAUDE.md global de la principal, en una cuenta
+  // alternativa); null = nada que añadir. Por defecto () => null.
+  readonly resolveGlobalInstructions?: (accountDir: string) => string | null;
+  // Valor crudo de MAGE_TEST_ANTHROPIC_BASE_URL y si la app esta empaquetada. Por defecto sin variable y empaquetada:
+  // lo seguro, nunca redirige.
   readonly testBaseUrl?: () => string | undefined;
   readonly isPackaged?: () => boolean;
   readonly log?: (level: 'warn', message: string, data?: unknown) => void;
 }
 
-// Adapter de Claude: unica implementacion de ProviderAdapter en el MVP. Conoce el comando, sus
-// flags, el NDJSON de entrada y el protocolo de permisos; nada de esto escapa de aqui.
+// Adapter de Claude: conoce el comando, sus flags, el NDJSON de entrada y el protocolo de permisos; nada de esto
+// escapa de aqui. ver docs/arquitectura/motor.md#cada-adapter-en-una-línea
 export class ClaudeAdapter implements ProviderAdapter {
-  // El login lo hace el propio CLI (Fase 9): Mage orquesta `claude auth login` y NUNCA ve el token.
-  // `loginArgs` esta MEDIDO contra el binario 2.1.270 (`spike/cli-login-spike.mjs`), no leido del
-  // `--help`. El layout es el que usaba AccountService cableado por dentro hasta 9.1.
+  // El login lo hace el propio CLI: Mage orquesta `claude auth login` y nunca ve el token. `loginArgs` esta medido
+  // contra el binario 2.1.270 (`spike/cli-login-spike.mjs`), no leido del `--help`.
   readonly auth: AuthModel = {
     kind: 'cli-oauth',
     login: {
@@ -94,45 +89,46 @@ export class ClaudeAdapter implements ProviderAdapter {
   private readonly resolveBinary: () => string;
   private readonly writeMcpConfig: ClaudeMcpConfigWriter;
   private readonly resolveApiKey: (accountDir: string) => string | null;
+  private readonly resolveGlobalInstructions: (accountDir: string) => string | null;
   private readonly testBaseUrl: () => string | undefined;
   private readonly isPackaged: () => boolean;
   private readonly log: ClaudeAdapterDeps['log'];
 
   constructor(deps: ClaudeAdapterDeps = {}) {
-    this.resolveBinary = deps.resolveBinary ?? resolveClaudeBinary;
+    this.resolveBinary = deps.resolveBinary ?? (() => resolveClaudeBinary(claudeResolverDeps(this.isPackaged())));
     this.writeMcpConfig = deps.writeMcpConfig ?? refuseClaudeMcpConfig;
     this.resolveApiKey = deps.resolveApiKey ?? (() => null);
+    this.resolveGlobalInstructions = deps.resolveGlobalInstructions ?? (() => null);
     this.testBaseUrl = deps.testBaseUrl ?? (() => undefined);
-    this.isPackaged = deps.isPackaged ?? (() => true); // lo seguro: sin dato, nunca redirige
+    this.isPackaged = deps.isPackaged ?? (() => true);
     this.log = deps.log;
   }
 
   buildSpawnPlan(params: LaunchParams): SpawnPlan {
-    this.steers.clear(); // proceso nuevo: los directos del anterior murieron con el
+    // Proceso nuevo: los directos, las peticiones al motor y los permisos del anterior murieron con el.
+    this.steers.clear();
     this.awaitingSubmit.clear();
-    this.engineRequests.clear(); // y las peticiones al motor sin respuesta tambien
-    this.permissionRules.clear(); // y sus permisos abiertos
-    // Reanudar (`--resume <id>`) continua la conversacion existente y sigue escribiendo en su misma
-    // transcripcion; arrancar (`--session-id <id>`) crea una nueva con el id dado. Mutuamente
-    // excluyentes: el CLI no acepta ambos.
+    this.engineRequests.clear();
+    this.permissionRules.clear();
+    // Reanudar (`--resume <id>`) continua la conversacion y escribe en su misma transcripcion; arrancar
+    // (`--session-id <id>`) crea una nueva con ese id. Son excluyentes.
     const args = [...BASE_ARGS, ...sessionArgsOf(params)];
     // Modelo vacío = sin `--model`: el CLI elige el suyo (una delegada sin modelo conocido).
     if (params.model.length > 0) args.push('--model', params.model);
     // Nombre de la conversación (medido en 2.1.319): `custom-title` antes del primer mensaje, sin modelo.
     if (params.title !== undefined) args.push('-n', params.title);
-    // Effort opcional (M2.4): solo se anade si viene (ya validado en la frontera); sin el, default CLI.
+    // Esfuerzo opcional, ya validado en la frontera; sin el, el del CLI.
     if (params.effort !== undefined && params.effort.length > 0) args.push('--effort', params.effort);
-    // Tope de gasto opcional (M2.4): centavos enteros -> dolares con 2 decimales SOLO en la frontera
-    // del argumento del CLI (internamente el dinero nunca es float). Ya validado (>0) aguas arriba.
+    // Tope de gasto opcional: centavos enteros, convertidos a dolares con 2 decimales solo para el argumento.
     if (params.maxBudgetUsdCents !== undefined) args.push('--max-budget-usd', centsToUsd(params.maxBudgetUsdCents));
-    // Modo de permiso inicial opcional (M2.6): --permission-mode <mode>. Sin el, el CLI arranca en el
-    // modo configurado de la cuenta y Mage lo adopta (P-026 2.3). Con el, incluido `default`: un Manual
-    // elegido a mano no lo cambia el `defaultMode` de la cuenta.
+    // Modo de permiso inicial opcional. Sin el, el CLI arranca en el de la cuenta y Mage lo adopta; con el, incluido
+    // `default`, el `defaultMode` de la cuenta no puede cambiar un Manual elegido a mano.
     if (params.permissionMode !== undefined && params.permissionMode.length > 0) {
       args.push('--permission-mode', params.permissionMode);
     }
-    // Un solo `--append-system-prompt`: las instrucciones del proyecto y el aviso de Mage (P-038), juntos.
-    const appended = [params.projectInstructions ?? '', params.shared?.systemNotice ?? ''].filter((text) => text.length > 0).join('\n\n');
+    // Un solo `--append-system-prompt`: las instrucciones globales que el CLI no lee en esta cuenta, las del proyecto y
+    // el aviso de Mage, juntos y de lo general a lo particular.
+    const appended = [this.resolveGlobalInstructions(params.accountDir) ?? '', params.projectInstructions ?? '', params.shared?.systemNotice ?? ''].filter((text) => text.length > 0).join('\n\n');
     if (appended.length > 0) args.push('--append-system-prompt', appended);
     // Lo comun (MCP compartidos y extensiones, hooks y permisos) traducido a flags de Claude.
     // Ultracode (medido en 2.1.319: `--settings {"ultracode":true}` hace que el CLI inyecte `ultra_effort_enter`).
@@ -140,35 +136,32 @@ export class ClaudeAdapter implements ProviderAdapter {
     const launchSettings = withExternalActionAsk(params.ultracode === true ? { ultracode: true } : {}, params.permissionMode);
     const shared = claudeSharedLaunch(params.shared, params.accountDir, this.writeMcpConfig, launchSettings);
     args.push(...shared.args);
-    // Env del hijo: se fija la cuenta y se SANEA (scrubAgentEnv), que borra toda credencial heredada. El
-    // invariante de facturacion vive en un solo sitio: ver src/main/os/agentEnv.ts. Segunda excepcion
-    // escrita alli: la clave de una cuenta de Claude por API se pone DESPUES del saneado y solo en el hijo
-    // de esa cuenta; las de suscripcion no reciben ninguna.
+    // Entorno del hijo: se fija la cuenta y se sanea con `scrubAgentEnv` (ver os/agentEnv.ts). La clave de una cuenta
+    // por API se pone despues del saneado y solo en el hijo de esa cuenta; las de suscripcion no reciben ninguna.
     const apiKey = this.resolveApiKey(params.accountDir);
     const testEndpoint = decideTestAnthropicBaseUrl({ value: this.testBaseUrl(), isPackaged: this.isPackaged(), isApiKeyAccount: apiKey !== null });
     if (testEndpoint.kind === 'ignored') this.log?.('warn', `${TEST_ANTHROPIC_BASE_URL_ENV} ignorada`, { reason: testEndpoint.reason });
     const env: NodeJS.ProcessEnv = {
       ...scrubAgentEnv(process.env),
       [FILE_CHECKPOINTING_ENV]: 'true',
-      // La herramienta Artifact de Claude Code, siempre disponible (medido en 2.1.309: en modo SDK el CLI la
-      // apaga salvo con este valor verdadero). Va DESPUÉS del env heredado: manda esto, no lo que se exportara.
+      // La herramienta Artifact: en modo SDK el CLI la apaga salvo con este valor (medido en 2.1.309). Va despues del
+      // entorno heredado: manda esto.
       CLAUDE_CODE_ARTIFACT: '1',
       CLAUDE_CONFIG_DIR: params.accountDir,
       ...shared.env,
       ...(apiKey === null ? {} : { [ANTHROPIC_API_KEY_ENV]: apiKey }),
-      // D-M6: identidad de esta sesion ante `mage mcp`, tambien DESPUES del saneado.
+      // Identidad de esta sesion ante `mage mcp`, tambien despues del saneado.
       ...(params.shared?.mageCaller === undefined ? {} : { [MAGE_MCP_CALLER_ENV]: params.shared.mageCaller.credential }),
       ...(testEndpoint.kind === 'use' ? { ANTHROPIC_BASE_URL: testEndpoint.url } : {}),
     };
     return { command: this.resolveBinary(), args, env };
   }
 
-  // SIN adjuntos, el payload es EXACTAMENTE el de siempre (`content` string), que es la forma minima
-  // viable validada en el spike. Con adjuntos pasa a array de bloques, que es como el protocolo lleva
-  // imagenes: [{type:'text'}, {type:'image', source:{type:'base64', media_type, data}}].
-  // `parent_tool_use_id`: clave requerida, nullable.
+  // Sin adjuntos el `content` es un string; con adjuntos, un array de bloques (`{type:'text'}` e
+  // `{type:'image', source:{type:'base64', media_type, data}}`). `parent_tool_use_id` es clave requerida, nullable.
   // Con `messageId` (un UUID) el mensaje lleva `uuid`: el CLI lo usa como id propio (rewind, directos).
   encodeUserMessage(text: string, attachments: readonly ImageAttachment[] = [], messageId?: string): unknown {
+    this.interruptSent = false;
     if (messageId === undefined) return this.encodeUserPayload(text, attachments);
     if (!isUuid(messageId)) throw new Error(`El id de un mensaje de Claude tiene que ser un UUID: ${JSON.stringify(messageId)}`);
     return { ...this.encodeUserPayload(text, attachments), uuid: messageId };
@@ -178,19 +171,17 @@ export class ClaudeAdapter implements ProviderAdapter {
     if (attachments.length === 0) {
       return { type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null };
     }
-    // Segunda validacion, la de verdad: esto es lo que llega por IPC. `data.length` NO es el tamaño
-    // (base64 abulta ~4/3), asi que se decodifica el tamaño real.
-    for (const attachment of attachments) {
-      validateAttachment({ mediaType: attachment.mediaType, byteLength: base64ByteLength(attachment.data) }, ERROR_FORMAT_LOCALE);
-    }
-    // Cada imagen justo detras de su token `[Imagen N]` (P-026 3.2; MEDIDO en S3: el CLI respeta el orden
-    // intercalado). Nunca un bloque de texto vacio: un mensaje de SOLO imagen tambien vale.
+    // Segunda validacion, la de verdad: cada adjunto con el tope de su tipo (imagen 5 MiB, PDF 20 MiB), el numero y el
+    // peso total. `data.length` no es el tamaño (base64 abulta ~4/3): se decodifica el tamaño real.
+    validateMessageAttachments(attachments.map((attachment) => ({ mediaType: attachment.mediaType, byteLength: base64ByteLength(attachment.data) })), ERROR_FORMAT_LOCALE);
+    // Cada imagen justo detras de su token `[Imagen N]` (el CLI respeta el orden intercalado, medido). Nunca un bloque
+    // de texto vacio: un mensaje de solo imagen tambien vale.
     const content = buildUserContentBlocks(text, attachments);
     return { type: 'user', message: { role: 'user', content }, parent_tool_use_id: null };
   }
 
-  // Directo (F4.1): el mensaje normal con `uuid`; el CLI lo mete en el turno en marcha o abre uno propio,
-  // y lo cuenta con `command_lifecycle` (ver normalizeSteer).
+  // Directo: el mensaje normal con `uuid`; el CLI lo mete en el turno en marcha o abre uno propio y lo cuenta con
+  // `command_lifecycle` (ver normalizeSteer).
   encodeSteer(messageId: string, text: string, attachments: readonly ImageAttachment[] = []): SteerEncoding {
     if (!isUuid(messageId)) throw new Error(`El id de un directo de Claude tiene que ser un UUID: ${JSON.stringify(messageId)}`);
     const payload = this.encodeUserMessage(text, attachments, messageId);
@@ -198,12 +189,10 @@ export class ClaudeAdapter implements ProviderAdapter {
     return { kind: 'write', payload };
   }
 
-  // `updatedInput` REESCRIBE el input de la tool: por ahi viajan las respuestas de AskUserQuestion
-  // (2.3). Sin el, `{}` — que NO es un bug: el fuente del CLI dice que significa "usa el input
-  // original" y es lo que mandan sus clientes moviles. El campo del payload es `toolUseID`, con la D y
-  // la ID en mayusculas; escribirlo `toolUseId` compila igual y el CLI no lo reconoce.
-  // Con alcance («esta sesión» o «siempre») van además las reglas que el CLI sugirió para ESTA llamada (ver
-  // claudePermissionRules.ts); el destino lo pone el alcance.
+  // `updatedInput` reescribe el input de la tool (por ahi viajan las respuestas de AskUserQuestion); `{}` significa
+  // «usa el input original», no es un bug. El campo del payload es `toolUseID` (la D y la ID en mayusculas): con
+  // `toolUseId` compila igual y el CLI no lo reconoce. Con alcance («esta sesión» o «siempre») van ademas las reglas
+  // que el CLI sugirio para esta llamada (ver claudePermissionRules.ts); el destino lo pone el alcance.
   encodePermissionResponse(ref: PermissionRef, decision: PermissionDecision): unknown {
     const open = this.permissionRules.get(ref.requestId);
     this.permissionRules.delete(ref.requestId);
@@ -223,47 +212,39 @@ export class ClaudeAdapter implements ProviderAdapter {
   }
 
   encodeInterrupt(): unknown {
+    this.interruptSent = true;
     return { type: 'control_request', request_id: randomUUID(), request: { subtype: 'interrupt' } };
   }
 
-  // Cambio de modelo en caliente (protocolo confirmado contra el fuente del CLI 2.1.214): el CLI
-  // responde control_response success y el nuevo modelo aplica al SIGUIENTE turno.
+  // Cambio de modelo en caliente: el CLI responde success y el modelo nuevo aplica al siguiente turno.
   encodeSetModel(model: string): unknown {
     if (model.trim().length === 0) throw new Error(`Modelo vacio para set_model: ${JSON.stringify(model)}`);
     return { type: 'control_request', request_id: randomUUID(), request: { subtype: 'set_model', model } };
   }
 
-  // Cambio de modo de permiso en caliente (protocolo confirmado contra el fuente del CLI): el CLI
-  // responde control_response success {mode} y emite system/status con el nuevo permissionMode.
+  // Cambio de modo de permiso en caliente: el CLI responde success `{mode}` y emite system/status con el nuevo permissionMode.
   encodeSetPermissionMode(mode: string): unknown {
     if (mode.trim().length === 0) throw new Error(`Modo de permiso vacio para set_permission_mode: ${JSON.stringify(mode)}`);
     return { type: 'control_request', request_id: randomUUID(), request: { subtype: 'set_permission_mode', mode } };
   }
 
-  // Para UN subagente (0.1.1 R2, punto 29). MEDIDO en 2.1.285 (`engine-spike --subagent-bg --stop-task`):
-  // `stop_task {task_id}` con el `agentId` del lanzamiento (es el `task_id` de `system/task_started`)
-  // contesta success {} y el CLI emite `task_updated killed` + `task_notification stopped` de ESE; los
-  // demas siguen y terminan, y el hilo principal no se corta.
+  // Para un subagente: `stop_task {task_id}` con el `agentId` del lanzamiento (el `task_id` de `system/task_started`)
+  // contesta success y el CLI emite `task_updated killed` y `task_notification stopped` de ese; los demas siguen y el
+  // hilo principal no se corta (medido en 2.1.285, `engine-spike --subagent-bg --stop-task`).
   encodeStopTask(taskId: string): unknown {
     if (taskId.trim().length === 0) throw new Error(`task_id vacio para stop_task: ${JSON.stringify(taskId)}`);
     return { type: 'control_request', request_id: randomUUID(), request: { subtype: 'stop_task', task_id: taskId } };
   }
 
-  // Desglose de la ventana de contexto (D3). Protocolo verificado EN VIVO contra el CLI 2.1.220: el
-  // request no lleva campos y el CLI contesta control_response success con {categories, totalTokens,
-  // maxTokens, percentage, ...}. Se puede pedir sin haber mandado ningun turno (no gasta suscripcion).
+  // Desglose de la ventana de contexto: el request no lleva campos y el CLI contesta success con `{categories,
+  // totalTokens, maxTokens, percentage, …}`. Se puede pedir sin ningun turno (no gasta suscripcion).
   encodeGetContextUsage(): unknown {
     return { type: 'control_request', request_id: randomUUID(), request: { subtype: 'get_context_usage' } };
   }
 
-  // Registro de hooks al arrancar (D2). Verificado EN VIVO contra el CLI 2.1.220: el CLI responde
-  // success (con el catalogo de comandos, ver normalize) y a partir de ahi manda un control_request
-  // hook_callback por cada disparo. Detalles del diseno:
-  //  - Solo hooks de OBSERVACION (ciclo de vida). No se registran PreToolUse/PostToolUse: van en la
-  //    ruta critica de cada tool y el stream ya da tool_use/tool_result, asi que solo anadirian
-  //    latencia y riesgo de bloquear la conversacion si algo va mal en la respuesta.
-  //  - `timeout` explicito por matcher: si Mage no contestara, el CLI espera ESE tiempo y sigue, en
-  //    vez de quedarse colgado indefinidamente.
+  // Registro de hooks al arrancar: el CLI responde success (con el catalogo de comandos, ver normalize) y manda un
+  // control_request hook_callback por cada disparo. Solo hooks de observacion (ver OBSERVED_HOOK_EVENTS) y con
+  // `timeout` explicito por matcher: si Mage no contestara, el CLI espera ese tiempo y sigue.
   encodeInitialize(): unknown {
     const matchers = OBSERVED_HOOK_EVENTS.map(() => [
       { hookCallbackIds: [HOOK_CALLBACK_ID], timeout: HOOK_TIMEOUT_SECONDS },
@@ -272,8 +253,7 @@ export class ClaudeAdapter implements ProviderAdapter {
     return { type: 'control_request', request_id: randomUUID(), request: { subtype: 'initialize', hooks } };
   }
 
-  // Respuesta a un hook_callback: `continue: true` = solo observamos, no alteramos el flujo (no se
-  // deniega, ni se reescribe input, ni se corta el turno).
+  // Respuesta a un hook_callback: `continue: true` es solo observar (no se deniega, ni se reescribe input, ni se corta el turno).
   encodeHookResponse(requestId: string): unknown {
     if (requestId.trim().length === 0) {
       throw new Error(`requestId vacio al responder a un hook: ${JSON.stringify(requestId)}`);
@@ -284,11 +264,10 @@ export class ClaudeAdapter implements ProviderAdapter {
     };
   }
 
-  // Peticiones de rewind (F4.4/F4.5). MEDIDO en 2.1.311 (Mage corre con 2.1.314, sin cambios en 2.1.318):
-  //  - C-2 `rewind_conversation` contesta `{ rewound, targetMessageUuid, prefillText, precedingAssistantUuid }`;
-  //    sus rechazos son `stale_target`, `target_not_found` y `turn_running`.
-  //  - C-5 `rewind_files` con `dry_run` contesta `{ canRewind, filesChanged, insertions, deletions }`.
-  // El resto de `kind` son de Codex.
+  // Peticiones de rewind (medido en 2.1.311, sin cambios en 2.1.318): `rewind_conversation` contesta `{ rewound,
+  // targetMessageUuid, prefillText, precedingAssistantUuid }` y rechaza con `stale_target`, `target_not_found` y
+  // `turn_running`; `rewind_files` con `dry_run` contesta `{ canRewind, filesChanged, insertions, deletions }`. El
+  // resto de `kind` son de Codex.
   encodeEngineRequest(requestId: string, request: EngineRequest): unknown {
     const body = this.engineRequestBody(request);
     this.engineRequests.add(requestId);
@@ -305,10 +284,10 @@ export class ClaudeAdapter implements ProviderAdapter {
         };
       case 'rewind_files':
         return { subtype: 'rewind_files', user_message_id: requireUuid(request.userMessageUuid), dry_run: request.dryRun };
-      // MEDIDO en 2.1.319: escribe `custom-title` y emite `system/session_title_changed`, sin modelo.
+      // Escribe `custom-title` y emite `system/session_title_changed`, sin modelo (medido en 2.1.319).
       case 'rename_session':
         return { subtype: 'rename_session', title: request.title, source: 'host', session_id: request.nativeSessionId };
-      // MEDIDO en 2.1.319: una llamada al modelo pequeño (~0,5 s), guarda `ai-title` y responde `{ title }`.
+      // Llamada al modelo pequeño (~0,5 s) que guarda `ai-title` y responde `{ title }` (medido en 2.1.319).
       case 'generate_session_title':
         return { subtype: 'generate_session_title', description: request.description, persist: true };
       default:
@@ -316,6 +295,8 @@ export class ClaudeAdapter implements ProviderAdapter {
     }
   }
 
+  // Mage mandó la interrupción desde el último mensaje y el `result` que la cierra aún no ha llegado.
+  private interruptSent = false;
   // Cancelaciones que hay que mandar al CLI por una elicitation que Mage no sabe mostrar.
   private outgoing: unknown[] = [];
   // Directos en vuelo: uuid -> true si ya paso un `result` desde que se escribio (su `started` abrira turno propio).
@@ -334,8 +315,8 @@ export class ClaudeAdapter implements ProviderAdapter {
     return taken;
   }
 
-  // MEDIDO en 2.1.292 (`spike/claude-elicitation-spike.mjs`, sin turnos de pago): el CLI manda un
-  // control_request `elicitation` y espera un control_response `{action, content}`; el MCP recibe lo mismo.
+  // El CLI manda un control_request `elicitation` y espera un control_response `{action, content}` (medido en 2.1.292,
+  // `spike/claude-elicitation-spike.mjs`).
   encodeElicitationResponse(answer: ElicitationAnswer): unknown {
     const payload = answer.action === 'accept' ? { action: 'accept', content: answer.content ?? {} } : { action: answer.action };
     return { type: 'control_response', response: { subtype: 'success', request_id: answer.requestId, response: payload } };
@@ -353,7 +334,19 @@ export class ClaudeAdapter implements ProviderAdapter {
     const events = normalizeRawEvent(raw);
     if (type === 'control_cancel_request') this.forgetPermission(raw);
     const decorated = type === 'control_request' ? this.withPermissionScopes(raw, events) : events;
-    return type === 'result' ? [...decorated, ...this.afterResult()] : decorated;
+    return type === 'result' ? [...this.settleInterrupt(decorated), ...this.afterResult()] : decorated;
+  }
+
+  // Un turno interrumpido por Mage acaba en `error_during_execution`: si la interrupción salió en este turno, es la
+  // parada y no un fallo. Cualquier otro error del CLI sigue siéndolo. El `result` cierra el turno y la olvida.
+  private settleInterrupt(events: MageEvent[]): MageEvent[] {
+    const interrupted = this.interruptSent;
+    this.interruptSent = false;
+    if (!interrupted) return events;
+    return events.map((event) => {
+      if (event.kind !== 'result' || event.result.subtype !== EXECUTION_ERROR_SUBTYPE) return event;
+      return { ...event, result: { ...event.result, isError: false, subtype: INTERRUPTED_SUBTYPE } };
+    });
   }
 
   // can_use_tool: guarda las reglas y anuncia en la petición los alcances que se pueden aplicar y la regla que se guardaría.
@@ -377,8 +370,8 @@ export class ClaudeAdapter implements ProviderAdapter {
     if (typeof requestId === 'string') this.permissionRules.delete(requestId);
   }
 
-  // La respuesta a una peticion al motor sale como `engine_response` (exito o rechazo): un rechazo NO pasa ademas
-  // por `control_error`. Una respuesta de otra peticion sigue su camino.
+  // La respuesta a una peticion al motor sale como `engine_response` (exito o rechazo); un rechazo no pasa ademas por
+  // `control_error`. La respuesta de otra peticion sigue su camino.
   private normalizeEngineResponse(raw: unknown): MageEvent[] | null {
     if ((raw as { type?: unknown } | null)?.type !== 'control_response') return null;
     const response = (raw as { response?: Record<string, unknown> }).response;
@@ -390,8 +383,7 @@ export class ClaudeAdapter implements ProviderAdapter {
   }
 
   // `started` antes de un `result` = absorbido en el turno; despues = turno propio, que aun puede no enviarse (ver
-  // normalizePromptSubmit): se resuelve con su `system/status`. `cancelled` = no llego.
-  // Un uuid que no es un directo nuestro, o una linea malformada, no emite nada.
+  // normalizePromptSubmit). `cancelled` = no llego. Un uuid ajeno o una linea malformada no emite nada.
   private normalizeSteer(raw: unknown): MageEvent[] {
     const parsed = CommandLifecycleSchema.safeParse(raw);
     if (!parsed.success) return [];
@@ -405,10 +397,10 @@ export class ClaudeAdapter implements ProviderAdapter {
     return [];
   }
 
-  // MEDIDO en 2.1.319: un directo que abre turno propio tras el `result` se envia de verdad cuando
-  // llega `system/status requesting` con su uuid en `user_message_uuids`. Si su hook UserPromptSubmit se cancela, el
-  // CLI no lo envia y lo dice con `system/informational` + `prompt_submit_outcome {prompt_kept:false}`, SIN uuid: se
-  // atribuye al directo que esperaba envio; sin ninguno, error visible. null = la linea no es de esto.
+  // Un directo que abre turno propio tras el `result` se envia de verdad cuando llega `system/status requesting` con
+  // su uuid en `user_message_uuids`. Si su hook UserPromptSubmit se cancela, el CLI no lo envia y lo dice con
+  // `system/informational` y `prompt_submit_outcome {prompt_kept:false}` sin uuid: se atribuye al directo que esperaba
+  // envio; sin ninguno, error visible (medido en 2.1.319). null = la linea no es de esto.
   private normalizePromptSubmit(raw: unknown): MageEvent[] | null {
     const line = raw as { type?: unknown; subtype?: unknown; user_message_uuids?: unknown; prompt_submit_outcome?: { prompt_kept?: unknown } } | null;
     if (line?.type !== 'system') return null;
@@ -425,9 +417,9 @@ export class ClaudeAdapter implements ProviderAdapter {
     return [{ kind: 'steer_result', messageId, outcome: 'failed', localized: notSubmitted }];
   }
 
-  // Cierre de turno: los directos sin `started` pasan a «tras result». Salvaguarda: uno que ya lo estaba
-  // y ve OTRO `result` sin haber recibido `started` se da por turno propio (inferido), para que la cola
-  // nunca se quede esperando una señal que no llega. Igual uno con `started` cuyo turno cerro sin `status`.
+  // Cierre de turno: los directos sin `started` pasan a «tras result». Salvaguarda: uno que ya lo estaba y ve otro
+  // `result` sin `started` (o con `started` y sin `status`) se da por turno propio (inferido), para que la cola no
+  // espere una señal que no llega.
   private afterResult(): MageEvent[] {
     const inferred: MageEvent[] = [];
     for (const messageId of this.awaitingSubmit) inferred.push({ kind: 'steer_result', messageId, outcome: 'new_turn', inferred: true });
@@ -461,14 +453,13 @@ function requireUuid(value: string): string {
   return value;
 }
 
-// Checkpoints de ficheros (medido en 2.1.311): sin esta variable `rewind_files` contesta
-// «File rewinding is not enabled.». Las copias van al `file-history/` del config dir de la cuenta, que es del CLI;
-// no cubre lo escrito con Bash. Va DESPUES del saneado del entorno.
+// Checkpoints de ficheros: sin esta variable `rewind_files` contesta «File rewinding is not enabled.» (medido en
+// 2.1.311). Las copias van al `file-history/` del config dir de la cuenta y no cubren lo escrito con Bash. Va despues
+// del saneado del entorno.
 const FILE_CHECKPOINTING_ENV = 'CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING';
 
-// Argumentos de sesion. Reanudar (`--resume <id>`) continua la conversacion; arrancar (`--session-id <id>`) crea una.
-// Divergir (medido en 2.1.311) = `--resume <origen> --resume-session-at <at> --fork-session
-// --session-id <nuevo>`; el original no cambia (C-3b). Fork y resume son excluyentes.
+// Argumentos de sesion. Divergir (medido en 2.1.311) es `--resume <origen> --resume-session-at <at> --fork-session
+// --session-id <nuevo>` y el original no cambia; fork y resume son excluyentes.
 function sessionArgsOf(params: LaunchParams): string[] {
   const fork = params.forkFrom;
   if (fork === undefined) return params.resume === true ? ['--resume', params.sessionId] : ['--session-id', params.sessionId];
@@ -481,12 +472,12 @@ function sessionArgsOf(params: LaunchParams): string[] {
   ];
 }
 
-// Variable con la que el CLI autentica por clave de API (medido en 2.1.285: con un config dir vacio,
-// `claude auth status` da `authMethod: "api_key"`, `apiKeySource: "ANTHROPIC_API_KEY"`).
+// Variable con la que el CLI autentica por clave de API (medido en 2.1.285: con un config dir vacio, `claude auth
+// status` da `authMethod: "api_key"`).
 const ANTHROPIC_API_KEY_ENV = 'ANTHROPIC_API_KEY';
 
-// Formatea centavos enteros como dolares con 2 decimales (p.ej. 500 -> "5.00"), solo para el arg del
-// CLI. La division entera + resto evita el error de coma flotante de (cents/100).toFixed(2).
+// Centavos enteros a dolares con 2 decimales (500 -> "5.00"), solo para el argumento del CLI. División entera y resto:
+// `(cents/100).toFixed(2)` arrastra el error de coma flotante.
 function centsToUsd(cents: number): string {
   const whole = Math.trunc(cents / 100);
   const fraction = Math.abs(cents % 100);

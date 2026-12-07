@@ -2,19 +2,14 @@ import { useEffect, useState } from 'react';
 import { Icon } from './Icon';
 import { selectAccount, useWorkbenchStore } from '../workbenchStore';
 import { useT } from '../../i18n/uiLanguage';
-import {
-  FIVE_HOUR_WINDOW_MS,
-  SEVEN_DAY_WINDOW_MS,
-  formatApiCredits,
-  formatProjection,
-  formatResetAbsolute,
-  perModelBars,
-  projectWindowExhaustion,
-  severityForPct,
-  toUsageWindows,
-  type UsageProjection,
-  type UsageSeverity,
-} from '../usageView';
+import { weeklyWarnPctOf } from '../usageAccountModel';
+import { splitActiveRow } from '../accountRows';
+import { accountNameOf } from '../accountsUsageView';
+import { useLiveAccountRows } from '../useLiveAccountRows';
+import { formatApiCredits, formatResetAbsolute, perModelBars, severityForPct, type UsageSeverity } from '../usageView';
+import { AccountMonogram } from './AccountMonogram';
+import { AccountSummaryLine } from './AccountSummaryLine';
+import { WindowTimeline } from './WindowTimeline';
 import { formatMicroUsd, type AgyUsageSnapshot, type ApiUsageAmounts, type ApiUsageSnapshot, type UsageInfo } from '@shared/usage';
 import type { Account } from '../types';
 import type { Translate } from '@shared/i18n/translator';
@@ -26,8 +21,8 @@ import { describeError } from '../describeError';
 const WARN_COLOR = 'var(--mg-warn)';
 const CRIT_COLOR = 'var(--mg-crit)';
 
-// Panel "Uso" del dock izquierdo (F6): dashboard de consumo de la cuenta activa (5h/semanal/por-modelo,
-// creditos de API y cuenta atras). Datos reales via UsageService (cacheados en main >=180 s).
+// Consumo de la cuenta activa (5 h, semanal, por modelo, créditos de API y cuenta atrás). Datos reales de
+// UsageService (cacheados en main ≥ 180 s).
 export function UsagePanel(): React.JSX.Element {
   const t = useT();
   const account = useWorkbenchStore((s) => selectAccount(s, s.activeAccountId));
@@ -36,9 +31,8 @@ export function UsagePanel(): React.JSX.Element {
   const refreshUsage = useWorkbenchStore((s) => s.refreshUsage);
   const accountId = account?.id;
 
-  // Al ABRIR el panel (montaje: la zona estaba cerrada o mostraba otro panel), refresca de una vez —
-  // igual que hacia antes el ◔ del rail al abrir el popover flotante. El polling global (App.tsx) ya
-  // cubre el resto (>=180 s); esto solo evita una lectura obviamente caducada justo al entrar aqui.
+  // Al abrir el panel (montaje: la zona estaba cerrada o mostraba otro panel) refresca de una vez. El sondeo
+  // global (App.tsx) ya cubre el resto (≥ 180 s); esto solo evita una lectura caducada justo al entrar.
   useEffect(() => {
     if (accountId !== undefined) void refreshUsage(accountId);
     // Solo al montar/cambiar de cuenta — refreshUsage es estable (accion de Zustand).
@@ -47,20 +41,19 @@ export function UsagePanel(): React.JSX.Element {
   if (account === undefined) return <Hint text={t('usage.panel.noAccount')} />;
 
   return (
-    // h-full (F6: ahora es un panel acoplable mas, no contenido de un popover con su propio tamaño
-    // fijo) — sin el, el fondo del panel no llega al suelo de su zona, mismo bug que ya se corrigio en
-    // ChatSidebar.tsx.
+    // `h-full`: sin él el fondo del panel no llega al suelo de su zona (mismo caso que en ChatSidebar.tsx).
     // data-volatile-text: todo el panel es el uso real de la cuenta (verify:gui --dump-dom-text no lo vuelca).
-    <div className="flex h-full flex-col gap-[14px] p-[14px] text-[11px]" data-volatile-text="true">
-      <div className="flex items-center justify-between">
-        <div className="min-w-0">
-          <div className="truncate text-[12px] font-bold text-mg-text">{account.alias}</div>
-          <div className="truncate text-[10px] text-mg-ter">{account.email ?? t('usage.panel.noEmail')}</div>
+    <div className="flex h-full flex-col gap-[14px] p-[14px] text-ui-md" data-volatile-text="true">
+      <div className="flex items-center gap-[9px]">
+        <AccountMonogram account={account} size="sm" />
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-ui-base font-bold text-mg-text">{account.alias}</div>
+          <div className="truncate text-ui-xs text-mg-ter">{account.email ?? t('usage.panel.noEmail')}</div>
         </div>
         <button
           onClick={() => void refreshUsage(account.id)}
           data-tip={t('usage.panel.refresh')}
-          className="flex h-6 w-6 items-center justify-center rounded-[6px] text-mg-muted hover:bg-mg-hover hover:text-mg-body"
+          className="flex h-6 w-6 items-center justify-center rounded-mg-ctl text-mg-muted hover:bg-mg-hover hover:text-mg-body"
         >
           ⟳
         </button>
@@ -69,7 +62,7 @@ export function UsagePanel(): React.JSX.Element {
       {account.apiBilled && <Hint text={t('usage.panel.apiBilledNoWindows')} />}
       {!account.apiBilled && account.loginStatus !== 'logged_in' && <Hint text={t('usage.panel.notLoggedIn')} />}
       {error !== null && account.loginStatus === 'logged_in' && (
-        <div className="rounded-[7px] border border-mg-danger-border bg-mg-danger-bg p-[8px_10px] text-[10.5px] text-mg-danger">
+        <div className="rounded-mg-ctl border border-mg-danger-border bg-mg-danger-bg p-[8px_10px] text-ui-sm text-mg-danger">
           {t('usage.panel.fetchError', { error })}
         </div>
       )}
@@ -80,6 +73,7 @@ export function UsagePanel(): React.JSX.Element {
       {account.apiBilled && account.providerId === 'claude' && <ApiUsageSection snapshot={usage?.apiUsage ?? null} />}
       {usage !== null && !account.apiBilled && <UsageBody account={account} usage={usage} />}
       {account.providerId === 'agy' && <AgyUsageSection accountId={account.id} okColor={account.accent.base} />}
+      <OtherAccounts activeAccountId={account.id} />
     </div>
   );
 }
@@ -111,72 +105,93 @@ function ApiAmounts({ title, amounts }: { readonly title: string; readonly amoun
   );
 }
 
+// Las dos ventanas del plan como línea de tiempo (la semanal con la raya de su tope), los límites por modelo y los créditos de API.
 function UsageBody({ account, usage }: { readonly account: Account; readonly usage: UsageInfo }): React.JSX.Element {
   const t = useT();
-  // now del render: la cuenta atras es aproximada (el timer/refrescos la mantienen al dia).
+  // now del render: la nota de ritmo es aproximada (el timer/refrescos la mantienen al dia).
   const now = Date.now();
-  const windows = toUsageWindows(usage, now);
   const models = perModelBars(usage);
-  const okColor = account.accent.base;
+  const accent = account.accent.base;
+  const weeklyCap = useWorkbenchStore((s) => weeklyWarnPctOf(s.settings.weeklyWarnPctByAccount, account.id));
 
   return (
     <>
-      <WindowRow
-        title={t('usage.panel.window5h')}
-        pct={windows.fiveHour.pct}
-        label={windows.fiveHour.label}
-        severity={severityForPct(usage.fiveHour.utilization)}
-        okColor={okColor}
-        projection={projectWindowExhaustion(usage.fiveHour.utilization, usage.fiveHour.resetsAt, FIVE_HOUR_WINDOW_MS, now)}
-      />
-      <WindowRow
-        title={t('usage.panel.windowWeekly')}
-        pct={windows.weekly.pct}
-        label={windows.weekly.label}
-        severity={severityForPct(usage.sevenDay.utilization)}
-        okColor={okColor}
-        projection={projectWindowExhaustion(usage.sevenDay.utilization, usage.sevenDay.resetsAt, SEVEN_DAY_WINDOW_MS, now)}
-      />
+      <WindowTimeline kind="fiveHour" pct={Math.round(usage.fiveHour.utilization)} resetsAt={usage.fiveHour.resetsAt} now={now} accent={accent} />
+      <WindowTimeline kind="weekly" pct={Math.round(usage.sevenDay.utilization)} resetsAt={usage.sevenDay.resetsAt} now={now} accent={accent} capPct={weeklyCap} />
 
-      {models.length > 0 && (
-        <div className="flex flex-col gap-[8px]">
-          <div className="text-[9.5px] font-bold tracking-[.08em] text-mg-ter">{t('usage.panel.perModel')}</div>
-          {models.map((bar) => (
-            <WindowRow key={bar.label} title={bar.label} pct={bar.pct} label={`${bar.pct}%`} severity={bar.severity} okColor={okColor} />
-          ))}
+      <section data-usage-limits="true" className="flex flex-col gap-[8px] border-t border-mg-border-subtle pt-[10px]">
+        {models.length > 0 && <div className="text-ui-md font-medium text-mg-sec">{t('accountsUsage.limits.title')}</div>}
+        {models.map((bar) => <LimitRow key={bar.label} label={bar.label} pct={bar.pct} severity={bar.severity} okColor={accent} />)}
+        <div className="flex items-center justify-between text-ui-sm text-mg-ter">
+          <span>{t('usage.panel.apiCredits')}</span>
+          <span className="text-mg-body">{formatApiCredits(usage.apiCreditsMinor)}</span>
         </div>
-      )}
-
-      <div className="flex items-center justify-between border-t border-mg-border-subtle pt-[10px] text-[10.5px] text-mg-ter">
-        <span>{t('usage.panel.apiCredits')}</span>
-        <span className="text-mg-body">{formatApiCredits(usage.apiCreditsMinor)}</span>
-      </div>
+      </section>
     </>
   );
 }
 
+// Un límite por modelo: nombre, barra y lo gastado.
+function LimitRow({ label, pct, severity, okColor }: { readonly label: string; readonly pct: number; readonly severity: UsageSeverity; readonly okColor: string }): React.JSX.Element {
+  const color = severityColor(severity, okColor);
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)_90px_40px] items-center gap-[8px] text-ui-md text-mg-body2">
+      <span className="flex items-center gap-[6px] truncate">
+        {severity !== 'ok' && <Icon name={severity === 'critical' ? 'error' : 'warning'} size={12} />}
+        <span className="truncate">{label}</span>
+      </span>
+      <div className="h-[5px] rounded-full bg-mg-track">
+        <div className="h-full rounded-full" style={{ width: `${pct}%`, background: color }} />
+      </div>
+      <span className="text-right tabular-nums" style={{ color }}>{pct} %</span>
+    </div>
+  );
+}
+
+// Las demás cuentas, una línea cada una; pulsar una abre «Cuentas y consumo» en su página. Al pie, el acceso a la vista entera.
+function OtherAccounts({ activeAccountId }: { readonly activeAccountId: string }): React.JSX.Element {
+  const t = useT();
+  const { others } = splitActiveRow(useLiveAccountRows(), activeAccountId);
+  const openAccountsUsage = useWorkbenchStore((s) => s.openAccountsUsage);
+  return (
+    <>
+      {others.length > 0 && (
+        <section data-usage-others="true" aria-label={t('usage.panel.others')} className="flex flex-col gap-[2px] border-t border-mg-border-subtle pt-[10px]">
+          <div className="mb-[4px] text-ui-md font-medium text-mg-sec">{t('usage.panel.others')}</div>
+          {others.map((row) => (
+            <button key={row.account.id} data-usage-other={row.account.id} onClick={() => openAccountsUsage(row.account.id)} className="flex items-center gap-[9px] rounded-mg-ctl px-[4px] py-[7px] text-left text-ui-lg text-mg-body2 transition-colors duration-90 ease-out hover:bg-mg-hover">
+              <AccountMonogram account={row.account} size="xs" />
+              <span className="min-w-0 flex-1 truncate font-medium text-mg-text">{accountNameOf(row.account)}</span>
+              <span className="flex max-w-[55%] min-w-0 text-ui-md"><AccountSummaryLine summary={row.summary} /></span>
+            </button>
+          ))}
+        </section>
+      )}
+      <button data-usage-open-accounts="true" onClick={() => openAccountsUsage()} className="flex items-center justify-center gap-[6px] rounded-mg-ctl border border-mg-border-emph px-[10px] py-[6px] text-ui-md text-mg-body2 transition-colors duration-90 ease-out hover:bg-mg-hover hover:text-mg-text">
+        {t('usage.panel.openAccountsUsage')}
+      </button>
+    </>
+  );
+}
+
+// Una barra de uso en pequeño (las del `/usage` de agy: nombre, porcentaje y reset).
 function WindowRow({
   title,
   pct,
   label,
   severity,
   okColor,
-  projection,
 }: {
   readonly title: string;
   readonly pct: number;
   readonly label: string;
   readonly severity: UsageSeverity;
   readonly okColor: string;
-  // Solo las ventanas del plan la traen: las barras por-modelo no tienen fecha de reset que proyectar.
-  readonly projection?: UsageProjection;
 }): React.JSX.Element {
   const color = severityColor(severity, okColor);
-  // El porcentaje dice cuanto llevas; esto dice si te da. Se calla cuando no hay nada fiable que decir.
-  const projectionText = projection === undefined ? null : formatProjection(projection);
   return (
     <div className="flex flex-col gap-[5px]">
-      <div className="flex items-center justify-between text-[10.5px] text-mg-ter">
+      <div className="flex items-center justify-between text-ui-sm text-mg-ter">
         <span className="flex items-center gap-[6px] truncate">
           {severity !== 'ok' && <Icon name={severity === 'critical' ? 'error' : 'warning'} size={12} />}
           {title}
@@ -188,11 +203,6 @@ function WindowRow({
       <div className="h-[4px] rounded-[2px] bg-mg-track">
         <div className="h-full rounded-[2px]" style={{ width: `${pct}%`, background: color }} />
       </div>
-      {projectionText !== null && (
-        <div className="text-[9.5px] text-mg-muted" style={projection?.kind === 'depleting' ? { color } : undefined}>
-          {projectionText}
-        </div>
-      )}
     </div>
   );
 }
@@ -203,7 +213,8 @@ function severityColor(severity: UsageSeverity, okColor: string): string {
   return okColor;
 }
 
-// Suscripcion de agy (M9): su `/usage` es gratis (medido en 1.2.14). Solo se pinta si agy contesta;
+// Suscripción de agy: su `/usage` es gratis (medido en 1.2.14; `agy usage --json` en 1.5.24, cero turnos y cero
+// tokens). Solo se pinta si agy contesta;
 // sin agy instalado, nada. Se pide al abrir el panel y con su propio boton (main cachea 180 s).
 function AgyUsageSection({ accountId, okColor }: { readonly accountId: string; readonly okColor: string }): React.JSX.Element | null {
   const t = useT();
@@ -220,7 +231,7 @@ function AgyUsageSection({ accountId, okColor }: { readonly accountId: string; r
   return (
     <section aria-label={t('usage.panel.agyAria')} data-agy-usage="true" className="flex flex-col gap-[8px] border-t border-mg-border-subtle pt-[10px]">
       <div className="flex items-center justify-between">
-        <div className="text-[9.5px] font-bold tracking-[.08em] text-mg-ter">{t('usage.panel.agyTitle')}</div>
+        <div className="text-ui-2xs font-medium text-mg-ter">{t('usage.panel.agyTitle')}</div>
         <button onClick={load} data-tip={t('usage.panel.agyRefresh')} aria-label={t('usage.panel.agyRefresh')} className="flex h-5 w-5 items-center justify-center rounded-[5px] text-mg-muted hover:bg-mg-hover hover:text-mg-body">
           ⟳
         </button>
@@ -253,5 +264,5 @@ function agyWindowLabel(t: Translate, windowId: string): string {
 }
 
 function Hint({ text }: { readonly text: string }): React.JSX.Element {
-  return <div className="text-[11px] text-mg-muted">{text}</div>;
+  return <div className="text-ui-md text-mg-muted">{text}</div>;
 }

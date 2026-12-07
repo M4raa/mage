@@ -20,16 +20,16 @@ describe('InstructionsService.read', () => {
     const result = service({ [PROJECT_FILE]: '# Proyecto', [USER_FILE]: '# Usuario' }).read({ cwd: CWD, accountDir: ACCOUNT });
 
     expect(result).toEqual([
-      { scope: 'project', path: PROJECT_FILE, content: '# Proyecto' },
       { scope: 'user', path: USER_FILE, content: '# Usuario' },
+      { scope: 'project', path: PROJECT_FILE, content: '# Proyecto' },
     ]);
   });
 
   it('read_soloProyecto_usuarioEsNull', () => {
     const result = service({ [PROJECT_FILE]: '# Proyecto' }).read({ cwd: CWD, accountDir: ACCOUNT });
 
-    expect(result[0]?.content).toBe('# Proyecto');
-    expect(result[1]?.content).toBeNull();
+    expect(result[0]?.content).toBeNull();
+    expect(result[1]?.content).toBe('# Proyecto');
   });
 
   it('read_ninguno_ambosNull', () => {
@@ -43,7 +43,7 @@ describe('InstructionsService.read', () => {
     // Vacio ≠ ausente: la misma distincion que ya paga el compare-and-swap de la config compartida.
     const result = service({ [PROJECT_FILE]: '' }).read({ cwd: CWD, accountDir: ACCOUNT });
 
-    expect(result[0]?.content).toBe('');
+    expect(result[1]?.content).toBe('');
   });
 
   it('read_errorDeLecturaNoEsEnoent_lanza', () => {
@@ -61,10 +61,60 @@ describe('InstructionsService.read', () => {
     expect(() => roto.read({ cwd: CWD, accountDir: ACCOUNT })).toThrow(/EACCES/);
   });
 
-  it('read_siempreDevuelveProyectoPrimero', () => {
+  // El orden en que el CLI los carga (medido en 2.1.333, spike/claude-instructions-order-spike.mjs): el de la carpeta
+  // de cuenta antes que el del proyecto.
+  it('read_siempreDevuelveUsuarioAntesQueProyecto', () => {
     const result = service({ [USER_FILE]: '# Usuario' }).read({ cwd: CWD, accountDir: ACCOUNT });
 
-    expect(result.map((f) => f.scope)).toEqual(['project', 'user']);
+    expect(result.map((f) => f.scope)).toEqual(['user', 'project']);
+  });
+});
+
+describe('InstructionsService.read con una cuenta alternativa de Claude', () => {
+  const ALT = resolve('fixture-user', '.claude-premium');
+  const ALT_FILE = join(ALT, 'CLAUDE.md');
+  const global = (files: Readonly<Record<string, string>>): InstructionsService => service(files, { claudeUserDir: ACCOUNT, caseInsensitivePaths: false });
+
+  // El global de la principal va en el `--append-system-prompt`, es decir, en el prompt de sistema: el CLI lo pone antes
+  // que los CLAUDE.md, que van en los mensajes (medido en 2.1.333).
+  it('read_alternativaConSuPropioClaudeMd_enseñaElGlobalDeLaPrincipalPrimero', () => {
+    const result = global({ [USER_FILE]: '# Global', [ALT_FILE]: '# Propio' }).read({ cwd: CWD, accountDir: ALT, provider: 'claude' });
+
+    expect(result).toEqual([
+      { scope: 'global', path: USER_FILE, content: '# Global' },
+      { scope: 'user', path: ALT_FILE, content: '# Propio' },
+      { scope: 'project', path: PROJECT_FILE, content: null },
+    ]);
+  });
+
+  it('read_alternativaSinSuClaudeMd_tambienAñadeElGlobal', () => {
+    const result = global({ [USER_FILE]: '# Global' }).read({ cwd: CWD, accountDir: ALT, provider: 'claude' });
+
+    expect(result.map((file) => file.scope)).toEqual(['global', 'user', 'project']);
+  });
+
+  it('read_cuentaPrincipal_noRepiteElGlobal', () => {
+    const result = global({ [USER_FILE]: '# Global' }).read({ cwd: CWD, accountDir: ACCOUNT, provider: 'claude' });
+
+    expect(result.map((file) => file.scope)).toEqual(['user', 'project']);
+  });
+
+  it('read_alternativaSinGlobalEnLaPrincipal_noAñadeNada', () => {
+    const result = global({ [ALT_FILE]: '# Propio' }).read({ cwd: CWD, accountDir: ALT, provider: 'claude' });
+
+    expect(result.map((file) => file.scope)).toEqual(['user', 'project']);
+  });
+
+  it('read_alternativaSinProveedor_secuentaComoClaude', () => {
+    const result = global({ [USER_FILE]: '# Global' }).read({ cwd: CWD, accountDir: ALT });
+
+    expect(result.map((file) => file.scope)).toEqual(['global', 'user', 'project']);
+  });
+
+  it('read_alternativaDeOtroProveedor_noAñadeElGlobalDeClaude', () => {
+    const result = global({ [USER_FILE]: '# Global' }).read({ cwd: CWD, accountDir: ALT, provider: 'custom:ollama' });
+
+    expect(result.map((file) => file.scope)).toEqual(['user', 'project']);
   });
 });
 
@@ -77,19 +127,25 @@ describe('InstructionsService.read con puente (grupo H)', () => {
   it('read_codexSoloConClaudeMd_marcaElPuenteComoAgentsMd', () => {
     const result = bridged({ [PROJECT_FILE]: '# Proyecto' }).read({ cwd: CWD, accountDir: 'C:\\x', provider: 'codex' });
 
-    expect(result[0]).toEqual({ scope: 'project', path: PROJECT_FILE, content: '# Proyecto', bridge: { target: 'AGENTS.md', ownFile: null } });
-    expect(result[1]?.path).toBe(USER_FILE);
+    expect(result[1]).toEqual({ scope: 'project', path: PROJECT_FILE, content: '# Proyecto', bridge: { target: 'AGENTS.md', ownFile: null } });
+    expect(result[0]?.path).toBe(USER_FILE);
+  });
+
+  it('read_codexConPuente_enseñaElGlobalAntesQueElProyecto', () => {
+    const result = bridged({ [PROJECT_FILE]: '# Proyecto', [USER_FILE]: '# Global' }).read({ cwd: CWD, accountDir: 'C:\\x', provider: 'codex' });
+
+    expect(result.map((file) => file.scope)).toEqual(['user', 'project']);
   });
 
   it('read_codexConSuAgentsMd_diceCualEsElSuyo', () => {
     const result = bridged({ [PROJECT_FILE]: '# Proyecto', [OWN_PROJECT]: '# A' }).read({ cwd: CWD, accountDir: 'C:\\x', provider: 'codex' });
 
-    expect(result[0]?.bridge).toEqual({ target: 'AGENTS.md', ownFile: OWN_PROJECT });
+    expect(result[1]?.bridge).toEqual({ target: 'AGENTS.md', ownFile: OWN_PROJECT });
   });
 
   it('read_claude_sinCampoBridge', () => {
     const result = bridged({ [PROJECT_FILE]: '# Proyecto' }).read({ cwd: CWD, accountDir: ACCOUNT, provider: 'claude' });
 
-    expect(result[0]).toEqual({ scope: 'project', path: PROJECT_FILE, content: '# Proyecto' });
+    expect(result[1]).toEqual({ scope: 'project', path: PROJECT_FILE, content: '# Proyecto' });
   });
 });

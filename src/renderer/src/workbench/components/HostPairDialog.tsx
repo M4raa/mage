@@ -5,6 +5,7 @@ import { useDialogA11y } from '../a11y/useDialogA11y';
 import { MODAL_PANEL_VARIANTS, MODAL_SCRIM_VARIANTS } from '../motionPresets';
 import { useT } from '../../i18n/uiLanguage';
 import { DialogButton } from './CloseMageDialog';
+import { DIALOG_PANEL_CLASS, DIALOG_SCRIM_CLASS, DIALOG_TITLE_CLASS } from './dialogSkin';
 
 // «¿Autorizas a … a controlar Mage?»: un cliente del host local (la terminal) pide emparejarse. Main decide y guarda;
 // aquí solo se pregunta. `Esc` o clic fuera = Rechazar, que además lleva el foco inicial (un Enter distraído no
@@ -50,7 +51,7 @@ function HostPairBody({ request }: { readonly request: HostPairRequestView }): R
   useEffect(() => rejectRef.current?.focus(), []);
 
   return (
-    <motion.div variants={MODAL_SCRIM_VARIANTS} initial="initial" animate="animate" exit="exit" className="fixed inset-0 z-[70] flex items-center justify-center bg-mg-scrim" onClick={reject}>
+    <motion.div variants={MODAL_SCRIM_VARIANTS} initial="initial" animate="animate" exit="exit" className={`${DIALOG_SCRIM_CLASS} z-[70] flex items-center justify-center`} onClick={reject}>
       <motion.div
         variants={MODAL_PANEL_VARIANTS}
         ref={dialogRef}
@@ -60,9 +61,9 @@ function HostPairBody({ request }: { readonly request: HostPairRequestView }): R
         aria-describedby="host-pair-body"
         data-host-pair-dialog={request.requestId}
         onClick={(e) => e.stopPropagation()}
-        className="flex w-[440px] flex-col gap-[12px] rounded-[11px] border border-mg-border-pop bg-mg-panel p-[18px] text-[12px] mg-shadow-modal"
+        className={`flex w-[440px] flex-col gap-[12px] p-[18px] ${DIALOG_PANEL_CLASS}`}
       >
-        <div id="host-pair-title" className="text-[13px] font-bold text-mg-text [overflow-wrap:anywhere]">
+        <div id="host-pair-title" className={`${DIALOG_TITLE_CLASS} [overflow-wrap:anywhere]`}>
           {t('dialogs.hostPair.title', { name: request.clientName, kind: t(HOST_CLIENT_KIND_KEY[request.clientKind]) })}
         </div>
         <p id="host-pair-body" className="leading-[1.55] text-mg-body2">{t('dialogs.hostPair.body')}</p>

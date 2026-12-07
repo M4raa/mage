@@ -15,8 +15,7 @@ interface EndpointFormProps {
   readonly setDraft: (next: EndpointDraft) => void;
 }
 
-// Detalle de un endpoint propio: el formulario de siempre y, si ya existe, lo que dice su último sondeo, su modelo por
-// defecto y el acceso a herramientas por modelo. Todo va en el borrador: se escribe con Guardar y Cancelar lo deshace.
+// Todo va en el borrador: se escribe con Guardar y Cancelar lo deshace.
 export function ProviderEndpointForm({ item, draft, setDraft }: EndpointFormProps): React.JSX.Element {
   const customProviders = useWorkbenchStore((s) => s.settings.customProviders);
   const probe = useProviderProbeStore((s) => (item === null ? null : (s.probes[item.id] ?? null)));
@@ -74,10 +73,10 @@ function ToolAccessField({ label, text, onChange }: ToolAccessFieldProps): React
         rows={2}
         placeholder={`${t('settings.providers.toolAccess.placeholder')}\n*: -Bash\nqwen2.5-coder: Read, Glob`}
         aria-label={t('settings.providers.toolAccess.aria', { provider: label })}
-        className="w-full rounded-[7px] border border-mg-border-ctrl bg-mg-window px-[8px] py-[6px] font-mono text-[11.5px] text-mg-body outline-none placeholder:text-mg-muted"
+        className="w-full rounded-mg-ctl border border-mg-border-ctrl bg-mg-window px-[8px] py-[6px] font-mono text-ui-lg text-mg-body outline-none placeholder:text-mg-muted"
       />
       {errors.map((error) => (
-        <div key={error} role="alert" className="text-[11px] text-mg-danger">
+        <div key={error} role="alert" className="text-ui-md text-mg-danger">
           {error}
         </div>
       ))}

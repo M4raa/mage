@@ -10,7 +10,7 @@ const claude = (permissionMode?: string, model = 'sonnet', effort = 'high'): Ses
 const codex = (permissionMode: string): SessionSettings => ({ provider: 'codex', model: 'gpt-x', permissionMode });
 const ask = (
   creator: SessionSettings | null,
-  targetProvider: 'claude' | 'codex',
+  targetProvider: 'claude' | 'codex' | 'agy',
   requested: { model?: string; effort?: string; permissionMode?: string } = {},
   catalog: readonly ProviderModel[] = [],
 ) => resolveDelegatedSettings({ creator, targetProvider, requested, catalog });
@@ -109,15 +109,41 @@ describe('resolveDelegatedSettings', () => {
     expect(result).toEqual({ model: 'gpt-x', effort: 'high', permissionMode: ':read-only|never' });
   });
 
-  it('resolveDelegatedSettings_modeloFueraDelCatalogo_rechazaConLosValidos', () => {
+  it('resolveDelegatedSettings_modeloFueraDelCatalogo_loAceptaYLoMarcaComoNoAnunciado', () => {
     const catalog = [{ id: 'gpt-x', label: 'X' }, { id: 'gpt-y', label: 'Y' }];
 
-    expect(() => ask(claude('plan'), 'codex', { model: 'nope' }, catalog)).toThrow(MageValidationError);
-    expect(() => ask(claude('plan'), 'codex', { model: 'nope' }, catalog)).toThrow('invalid_model: nope (válidos: gpt-x, gpt-y)');
+    const result = ask(claude('plan'), 'codex', { model: 'kev' }, catalog);
+
+    expect(result).toEqual({ model: 'kev', permissionMode: ':read-only|never', modelNotInCatalog: true });
   });
 
-  it('resolveDelegatedSettings_catalogoVacio_noValidaElModelo', () => {
-    expect(ask(claude('plan'), 'codex', { model: 'cualquiera' }, []).model).toBe('cualquiera');
+  it('resolveDelegatedSettings_modeloEnElCatalogo_noLoMarca', () => {
+    expect(ask(claude('plan'), 'codex', { model: 'gpt-x' }, [GPT_X])).not.toHaveProperty('modelNotInCatalog');
+  });
+
+  it('resolveDelegatedSettings_catalogoVacio_noValidaElModeloNiLoMarca', () => {
+    const result = ask(claude('plan'), 'codex', { model: 'cualquiera' }, []);
+
+    expect(result.model).toBe('cualquiera');
+    expect(result).not.toHaveProperty('modelNotInCatalog');
+  });
+
+  it('resolveDelegatedSettings_sinModeloPedido_noMarcaNada', () => {
+    expect(ask(claude('plan'), 'codex', {}, [GPT_X])).not.toHaveProperty('modelNotInCatalog');
+  });
+
+  it('resolveDelegatedSettings_modeloNoAnunciadoConEsfuerzo_aceptaElEsfuerzoPorqueNoSabeLosDelModelo', () => {
+    expect(ask(claude('plan'), 'codex', { model: 'kev', effort: 'max' }, [GPT_X]).effort).toBe('max');
+  });
+
+  it.each([['vacío', ''], ['solo espacios', '   '], ['con salto de línea', 'gpt\n--dangerous'], ['con carácter de control', 'gpt\u0007'], ['más de 128 caracteres', 'm'.repeat(129)]])(
+    'resolveDelegatedSettings_idDeModelo%s_rechazaConElValor', (_name, model) => {
+      expect(() => ask(claude('plan'), 'codex', { model }, [GPT_X])).toThrow(MageValidationError);
+      expect(() => ask(claude('plan'), 'codex', { model }, [GPT_X])).toThrow(`invalid_model: ${JSON.stringify(model)}`);
+    });
+
+  it('resolveDelegatedSettings_idDeModeloMalformadoYCatalogoVacio_tambienRechaza', () => {
+    expect(() => ask(claude('plan'), 'codex', { model: '' }, [])).toThrow('invalid_model: ""');
   });
 
   it('resolveDelegatedSettings_esfuerzoNoSoportadoPorElModelo_rechaza', () => {
@@ -132,9 +158,48 @@ describe('resolveDelegatedSettings', () => {
   });
 });
 
+describe('resolveDelegatedSettings con agy', () => {
+  const agy = (permissionMode: string): SessionSettings => ({ provider: 'agy', model: 'gemini-4-hydrogen-medium', permissionMode });
+
+  it('resolveDelegatedSettings_agyAAgySinParametros_heredaModeloYModo', () => {
+    expect(ask(agy('acceptEdits'), 'agy')).toEqual({ model: 'gemini-4-hydrogen-medium', permissionMode: 'acceptEdits' });
+  });
+
+  it.each([
+    ['plan', 'plan'],
+    ['default', 'default'],
+    ['acceptEdits', 'acceptEdits'],
+    ['auto', 'auto'],
+    ['bypassPermissions', 'auto'],
+  ])('resolveDelegatedSettings_traduccionDeClaudeAAgy (%s)', (from, to) => {
+    expect(ask(claude(from), 'agy').permissionMode).toBe(to);
+  });
+
+  it.each([
+    ['plan', 'plan'],
+    ['default', 'default'],
+    ['acceptEdits', 'acceptEdits'],
+    ['auto', 'auto'],
+  ])('resolveDelegatedSettings_traduccionDeAgyAClaude (%s)', (from, to) => {
+    expect(ask(agy(from), 'claude').permissionMode).toBe(to);
+  });
+
+  it('resolveDelegatedSettings_agyPideBypass_rechazaPorqueAgyNoLoTiene', () => {
+    expect(() => ask(claude('bypassPermissions'), 'agy', { permissionMode: 'bypassPermissions' })).toThrow('invalid_permission_mode: bypassPermissions (agy)');
+  });
+
+  it('resolveDelegatedSettings_agyPideMasQueSuCreadora_rechaza', () => {
+    expect(() => ask(agy('default'), 'agy', { permissionMode: 'auto' })).toThrow('permission_mode_exceeds_creator: auto');
+  });
+});
+
 describe('permissionRank', () => {
   it('permissionRank_proveedorSinMcp_null', () => {
-    expect(permissionRank('agy', 'plan')).toBeNull();
+    expect(permissionRank('openai-compatible', 'plan')).toBeNull();
+  });
+
+  it.each([['plan', 1], ['default', 2], ['acceptEdits', 3], ['auto', 4], ['bypassPermissions', null]])('permissionRank_agy (%s)', (mode, rank) => {
+    expect(permissionRank('agy', mode)).toBe(rank);
   });
 });
 

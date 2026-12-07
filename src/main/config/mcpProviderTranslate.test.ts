@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { claudeSharedLaunch, codexEnvName, codexShellExcludeArgs, codexUserShellExclude, toAgyEntry, toClaudeArgs, toClaudeMcpConfig, toCodexOverrides } from './mcpProviderTranslate';
+import { claudeSharedLaunch, codexEnvName, codexShellExcludeArgs, codexUserShellExclude, toAcpMcpServers, toClaudeArgs, toClaudeMcpConfig, toCodexOverrides } from './mcpProviderTranslate';
 import { mergeServerLists, resolveCommonServers, resolveServerConfig, selectForTarget, type ResolvedStdioServer } from './mcpResolved';
 
 // Formato neutro y su traduccion a cada CLI. La forma de cada salida es la MEDIDA en
@@ -355,21 +355,46 @@ describe('secretos de la bóveda en Codex y agy', () => {
     expect(result.warnings[0]).toContain('sensible');
   });
 
-  it('toAgyEntry_conSecreto_loMaterializa', () => {
-    expect(toAgyEntry(ext)).toMatchObject({ env: { KEY: 'valor-de-la-boveda' } });
+  it('toAcpMcpServers_conSecreto_loMaterializaEnElEnv', () => {
+    expect(toAcpMcpServers([ext]).servers).toEqual([{ name: 'ext', command: STDIO.command, args: STDIO.args, env: [{ name: 'KEY', value: 'valor-de-la-boveda' }] }]);
   });
 });
 
-describe('toAgyEntry', () => {
-  it('toAgyEntry_stdio_formaDeAgyMcpAdd', () => {
-    expect(toAgyEntry(stdio())).toEqual({ command: 'C:\\Program Files\\db\\db.exe', args: ['--p', 'q"r'], env: { DB_TOKEN: 'secreto-db' }, disabled: false });
+// Forma ACP de `session/new.mcpServers` (medida en agy 1.5.24: stdio con `env`, http y sse conectan).
+describe('toAcpMcpServers', () => {
+  it('toAcpMcpServers_stdio_listaDeNombreValor', () => {
+    expect(toAcpMcpServers([stdio()])).toEqual({
+      servers: [{ name: 'db', command: 'C:\\Program Files\\db\\db.exe', args: ['--p', 'q"r'], env: [{ name: 'DB_TOKEN', value: 'secreto-db' }] }],
+      omitted: [],
+    });
   });
 
-  it('toAgyEntry_http_serverUrl', () => {
-    expect(toAgyEntry(remote)).toEqual({ serverUrl: 'https://api.dev/mcp', headers: { Authorization: 'Bearer secreto-api' }, disabled: false });
+  it('toAcpMcpServers_stdioSinEnvNiArgs_listasVacias', () => {
+    expect(toAcpMcpServers([stdio({ args: [], env: {} })]).servers).toEqual([{ name: 'db', command: STDIO.command, args: [], env: [] }]);
   });
 
-  it('toAgyEntry_sse_null', () => {
-    expect(toAgyEntry(sse)).toBeNull();
+  it('toAcpMcpServers_http_conTipoYCabeceras', () => {
+    expect(toAcpMcpServers([remote]).servers).toEqual([{ type: 'http', name: 'api', url: 'https://api.dev/mcp', headers: [{ name: 'Authorization', value: 'Bearer secreto-api' }] }]);
+  });
+
+  it('toAcpMcpServers_sse_conTipoSse', () => {
+    expect(toAcpMcpServers([sse]).servers).toEqual([{ type: 'sse', name: 'viejo', url: 'https://sse.dev', headers: [] }]);
+  });
+
+  it('toAcpMcpServers_remotoConSecretoEnCabecera_loMaterializa', () => {
+    const withVault = { ...remote, headers: { Authorization: 'Bearer ${MAGE_MCP_SECRET_API_T}' }, secrets: { MAGE_MCP_SECRET_API_T: 'tok-boveda' } } as typeof remote;
+
+    expect(toAcpMcpServers([withVault]).servers).toEqual([expect.objectContaining({ headers: [{ name: 'Authorization', value: 'Bearer tok-boveda' }] })]);
+  });
+
+  it('toAcpMcpServers_stdioConCwd_seOmiteConMotivo', () => {
+    const result = toAcpMcpServers([stdio({ cwd: 'C:\\srv' }), stdio({ name: 'otro' })]);
+
+    expect(result.servers.map((server) => server.name)).toEqual(['otro']);
+    expect(result.omitted).toEqual([{ name: 'db', reason: { key: 'events.agy.mcpCwdUnsupported', values: { name: 'db', cwd: 'C:\\srv' } } }]);
+  });
+
+  it('toAcpMcpServers_vacio_nada', () => {
+    expect(toAcpMcpServers([])).toEqual({ servers: [], omitted: [] });
   });
 });

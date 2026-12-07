@@ -1,6 +1,6 @@
 import { PLAN_PRICE_MAX_MICRO_USD } from '@shared/settings';
 
-// Precio mensual del plan que teclea el usuario (P-039 D6), en dólares: «200», «19,99», «19.99» o «$20». A micro-USD
+// Precio mensual del plan que teclea el usuario, en dólares: «200», «19,99», «19.99» o «$20». A micro-USD
 // enteros SIN pasar por coma flotante (19,99 × 10⁶ en float da 19989999,999…). Vacío = sin precio.
 const MICRO_DIGITS = 6;
 const PRICE_PATTERN = /^\$?\s*(\d{1,7})(?:[.,](\d{1,6}))?\s*\$?$/;

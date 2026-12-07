@@ -5,7 +5,7 @@ import { CodexAdapter } from './codexAdapter';
 import type { LaunchParams } from './providerAdapter';
 import { TEST_ANTHROPIC_BASE_URL_ENV } from '../os/agentEnv';
 
-// Invariante de facturacion (CLAUDE.md, grupo E): las claves de API solo llegan al hijo de SU cuenta de
+// Invariante de facturacion (CLAUDE.md): las claves de API solo llegan al hijo de su cuenta de
 // API, las pone solo el adapter de su CLI, y una clave exportada en el entorno del usuario no llega a
 // ningun hijo. Se comprueba sobre los cuatro adapters a la vez.
 
@@ -75,8 +75,8 @@ describe('invariante de claves de API', () => {
   });
 });
 
-// T6: la unica redireccion de endpoint permitida, solo de pruebas (agentEnv.ts, decideTestAnthropicBaseUrl).
-describe('invariante de claves de API: T6', () => {
+// La unica redireccion de endpoint permitida, solo de pruebas (agentEnv.ts, decideTestAnthropicBaseUrl).
+describe('invariante de claves de API', () => {
   const TEST_URL = 'http://127.0.0.1:4567';
   let previousTestUrl: string | undefined;
   beforeEach(() => {

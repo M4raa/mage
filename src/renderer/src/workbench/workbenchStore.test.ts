@@ -1,23 +1,26 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { MAIN_WINDOW_ID, type AdoptableSession, type MageApi } from '@shared/ipc';
 import type { ConversationSnapshot } from '@shared/coordination';
-import type { PermissionRequest } from '@shared/events';
+import type { MageEvent, PermissionRequest } from '@shared/events';
 import { disposeTranscriptStore, transcriptStoreForTab } from './transcriptStore';
 import type { ConversationSummary } from '@shared/conversations';
-import { foreignText, localized, UserFacingError, type LocalizedText } from '@shared/i18n/localizedText';
+import { decodeUserFacingMessage, foreignText, localized, UserFacingError, type LocalizedText } from '@shared/i18n/localizedText';
 import { createWorkbenchStore, type ConversationFolderChoice } from './workbenchStore';
+import { t } from '../i18n/uiLanguage';
+import { STOPPED_TURN_TTL_MS } from './stoppedTurn';
 import { findLeafPath, singleLeaf } from './splitLayout';
+import { projectForRow } from './chatProjects';
+import type { ConversationRow } from './conversationList';
 import { useNotificationStore } from './notificationStore';
 import { EMPTY_NOTIFICATIONS } from './notifications';
 import type { Account, Block, Tab } from './types';
 import type { AccountInfo } from '@shared/accounts';
 import { CODEX_PROVIDER_ID } from '@shared/providers';
+import { sessionResultMessage } from '@shared/systemWrappers';
 import { makeEntry } from '@testing/transcriptEntry';
 
-// El store alcanzaba `window.mage` directamente en 18 sitios, asi que estas 850 lineas de orquestacion
-// no tenian una sola red — y ahi vivia el bug de `closeTab`. Con el cliente inyectado (decision A1) se
-// puede montar con un doble y probar el CABLEADO, que es justo lo que los tests de logica pura NO ven:
-// I11 dejo `verify:gui` en 35/67 con 1.826 unitarios en verde.
+// Con el cliente IPC inyectado, el store se monta con un doble y se prueba el CABLEADO, que es justo lo que los tests
+// de lógica pura no ven.
 
 function tab(id: string, over: Partial<Tab> = {}): Tab {
   return {
@@ -45,8 +48,8 @@ function fakeMage(over: Partial<MageApi> = {}): MageApi {
   });
 }
 
-// Borradores por pestaña (auditoria B.1.2): antes vivian como estado local del `PromptBar`, que no se
-// remonta al cambiar de pestaña, asi que el texto de A se enviaba a B.
+// Borradores por pestaña: si vivieran como estado local del `PromptBar`, que no se remonta al cambiar de pestaña, el
+// texto de A se enviaría a B.
 describe('setDraft', () => {
   it('refreshAccounts_confirmacionTardia_actualizaLoginSinRetrasarLista', async () => {
     const info: AccountInfo = { configDir: '/codex-test', name: 'test', providerId: 'codex', authKind: 'subscription',
@@ -116,8 +119,8 @@ describe('setDraft', () => {
     store.setState({ tabs: [tab('a'), tab('b')], activeTabId: 'a' });
 
     // Act
-    store.getState().setDraft('a', { text: 'para A', attachments: [], mentions: [] });
-    store.getState().setDraft('b', { text: 'para B', attachments: [], mentions: [] });
+    store.getState().setDraft('a', { text: 'para A', attachments: [], mentions: [], documents: [] });
+    store.getState().setDraft('b', { text: 'para B', attachments: [], mentions: [], documents: [] });
 
     // Assert
     expect(store.getState().draftByChat['a']?.text).toBe('para A');
@@ -127,19 +130,32 @@ describe('setDraft', () => {
   it('setDraft_borradorVacio_borraLaEntradaEnVezDeGuardarla', () => {
     // Arrange
     const store = createWorkbenchStore(fakeMage());
-    store.setState({ tabs: [tab('a')], activeTabId: 'a', draftByChat: { a: { text: 'a medias', attachments: [], mentions: [] } } });
+    store.setState({ tabs: [tab('a')], activeTabId: 'a', draftByChat: { a: { text: 'a medias', attachments: [], mentions: [], documents: [] } } });
 
     // Act
-    store.getState().setDraft('a', { text: '', attachments: [], mentions: [] });
+    store.getState().setDraft('a', { text: '', attachments: [], mentions: [], documents: [] });
 
     // Assert
     expect(store.getState().draftByChat).toEqual({});
   });
 
+  it('setDraft_soloUnaFichaDeDocumento_noEsUnBorradorVacio', () => {
+    // Arrange: sin texto, imagenes ni menciones, pero con un PDF por ruta: perderlo en silencio dejaria el mensaje sin documento.
+    const store = createWorkbenchStore(fakeMage());
+    store.setState({ tabs: [tab('a')], activeTabId: 'a' });
+    const ficha = { path: '/f/informe.pdf', name: 'informe.pdf', bytes: 10, kind: 'pdf' } as const;
+
+    // Act
+    store.getState().setDraft('a', { text: '', attachments: [], mentions: [], documents: [ficha] });
+
+    // Assert
+    expect(store.getState().draftByChat.a?.documents).toEqual([ficha]);
+  });
+
   it('setDraft_null_borraElBorrador', () => {
     // Arrange
     const store = createWorkbenchStore(fakeMage());
-    store.setState({ tabs: [tab('a')], activeTabId: 'a', draftByChat: { a: { text: 'enviado', attachments: [], mentions: [] } } });
+    store.setState({ tabs: [tab('a')], activeTabId: 'a', draftByChat: { a: { text: 'enviado', attachments: [], mentions: [], documents: [] } } });
 
     // Act
     store.getState().setDraft('a', null);
@@ -153,7 +169,7 @@ describe('setDraft', () => {
     const store = createWorkbenchStore(fakeMage());
 
     // Act
-    store.getState().setDraft('', { text: 'huerfano', attachments: [], mentions: [] });
+    store.getState().setDraft('', { text: 'huerfano', attachments: [], mentions: [], documents: [] });
 
     // Assert
     expect(store.getState().draftByChat).toEqual({});
@@ -169,7 +185,7 @@ describe('sendMessageToTab — envío fallido (#24)', () => {
 
     await store.getState().sendMessageToTab('a', 'Arregla el login', [image]);
 
-    expect(store.getState().draftByChat.a).toEqual({ text: 'Arregla el login', attachments: [{ attachment: image, byteLength: 5, sourcePath: null }], mentions: [] });
+    expect(store.getState().draftByChat.a).toEqual({ text: 'Arregla el login', attachments: [{ attachment: image, byteLength: 5, sourcePath: null }], mentions: [], documents: [] });
   });
 
   it('sendMessageToTab_conRutas_burbujaYBorradorConservanLaRuta', async () => {
@@ -193,9 +209,48 @@ describe('sendMessageToTab — envío fallido (#24)', () => {
     expect(sendMessage).not.toHaveBeenCalled();
   });
 
+  it('sendMessageToTab_soloDocumentos_mandaSoloRutaYNombreYPintaLaBurbuja', async () => {
+    const sendMessage = vi.fn().mockResolvedValue({ status: 'accepted', commandId: 'c1' });
+    const store = createWorkbenchStore(fakeMage({ saveWorkspace: vi.fn().mockResolvedValue(undefined), sendMessage }));
+    store.setState({ tabs: [tab('a')], activeTabId: 'a', splitLayout: singleLeaf('a'), sessionIdByChat: { a: 's-a' } });
+    const ficha = { path: '/f/informe.pdf', name: 'informe.pdf', bytes: 5, kind: 'pdf' };
+
+    await store.getState().sendMessageToTab('a', '', [], { documents: [ficha] });
+
+    expect(sendMessage.mock.calls[0]?.[0]).toMatchObject({ sessionId: 's-a', text: '', documents: [{ path: '/f/informe.pdf', name: 'informe.pdf' }] });
+    expect(sendMessage.mock.calls[0]?.[0].documents[0]).not.toHaveProperty('bytes');
+    const user = (store.getState().blocksByChat.a ?? []).find((b) => b.kind === 'user');
+    expect(user?.kind === 'user' && user.documents).toEqual([{ name: 'informe.pdf', kind: 'pdf' }]);
+    expect(user?.kind === 'user' && user.documentRefs).toEqual([{ path: '/f/informe.pdf', name: 'informe.pdf' }]);
+  });
+
+  it('sendMessageToTab_sinNadaQueEnviar_noEnvia', async () => {
+    const sendMessage = vi.fn();
+    const store = createWorkbenchStore(fakeMage({ saveWorkspace: vi.fn().mockResolvedValue(undefined), sendMessage }));
+    store.setState({ tabs: [tab('a')], activeTabId: 'a', splitLayout: singleLeaf('a'), sessionIdByChat: { a: 's-a' } });
+
+    await store.getState().sendMessageToTab('a', '   ', [], { documents: [] });
+
+    expect(sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('sendMessageToTab_fallaConDocumentos_devuelveLasFichasAlBorrador', async () => {
+    const sendMessage = vi.fn().mockRejectedValue(new Error('«informe.pdf» ya no existe'));
+    const store = createWorkbenchStore(fakeMage({ saveWorkspace: vi.fn().mockResolvedValue(undefined), sendMessage }));
+    store.setState({ tabs: [tab('a')], activeTabId: 'a', splitLayout: singleLeaf('a'), sessionIdByChat: { a: 's-a' } });
+
+    await store.getState().sendMessageToTab('a', 'mira esto', [], { documents: [{ path: '/f/informe.pdf', name: 'informe.pdf' }, { path: '/f/plan.DOCX', name: 'plan.DOCX' }] });
+
+    expect(store.getState().draftByChat.a?.text).toBe('mira esto');
+    expect(store.getState().draftByChat.a?.documents).toEqual([
+      { path: '/f/informe.pdf', name: 'informe.pdf', bytes: 0, kind: 'pdf' },
+      { path: '/f/plan.DOCX', name: 'plan.DOCX', bytes: 0, kind: 'office' },
+    ]);
+  });
+
   it('sendMessageToTab_fallaYaHayOtroBorrador_noLoPisa', async () => {
     const store = createWorkbenchStore(fakeMage({ saveWorkspace: vi.fn().mockResolvedValue(undefined), isFolderTrusted: vi.fn().mockResolvedValue(true), createSession: vi.fn().mockRejectedValue(new Error('sin red')) }));
-    store.setState({ tabs: [tab('a')], activeTabId: 'a', splitLayout: singleLeaf('a'), draftByChat: { a: { text: 'lo nuevo', attachments: [], mentions: [] } } });
+    store.setState({ tabs: [tab('a')], activeTabId: 'a', splitLayout: singleLeaf('a'), draftByChat: { a: { text: 'lo nuevo', attachments: [], mentions: [], documents: [] } } });
 
     await store.getState().sendMessageToTab('a', 'lo enviado');
 
@@ -273,7 +328,7 @@ describe('restartSessionForSkills', () => {
 
 describe('closeTab', () => {
   it('closeTab_pestanaConEstadoDeMotor_limpiaTodosSusMapas', async () => {
-    // B12: se limpiaban diez mapas y faltaban `turnStartByChat` y `lastActivityByChat`.
+    // Hay que limpiar todos los mapas por pestaña, también `turnStartByChat` y `lastActivityByChat`.
     const store = createWorkbenchStore(fakeMage({ closeSession: vi.fn().mockResolvedValue({ background: false }), saveWorkspace: vi.fn().mockResolvedValue(undefined), listConversations: vi.fn().mockResolvedValue([]) }));
     store.setState({
       tabs: [tab('a'), tab('b')],
@@ -284,7 +339,7 @@ describe('closeTab', () => {
       blocksByChat: { a: [] },
       turnStartByChat: { a: 1_000 },
       lastActivityByChat: { a: 2_000 },
-      draftByChat: { a: { text: 'a medias', attachments: [], mentions: [] } },
+      draftByChat: { a: { text: 'a medias', attachments: [], mentions: [], documents: [] } },
     });
 
     await store.getState().closeTab('a');
@@ -300,7 +355,7 @@ describe('closeTab', () => {
   });
 
   it('closeTab_conSesionViva_esperaAQueElCliPareAntesDeResolver', async () => {
-    // B17: se hacia `void stop()`. Desde F2.4 el cierre lo decide main, y se sigue esperando, asi que borrar la conversacion corria contra un fichero aun abierto.
+    // El cierre lo decide main y se ESPERA a que pare: con `void stop()`, borrar la conversación correría contra un fichero aún abierto.
     let paradoCon: string | null = null;
     let resolverStop: (() => void) | undefined;
     const closeSession = vi.fn().mockImplementation((sessionId: string) => {
@@ -328,7 +383,7 @@ describe('closeTab', () => {
   });
 
   it('closeTab_mainDiceSesionInexistente_noAvisaPorqueEsUnaAusenciaIdempotente', async () => {
-    // F3.3b-2: el error ya es un UserFacingError y se pinta en el idioma de la interfaz; se reconoce por su castellano base, no por lo pintado.
+    // El error es un UserFacingError y se pinta en el idioma de la interfaz; se reconoce por su castellano base, no por lo pintado.
     const missing = new UserFacingError(localized('errors.engine.sessionMissing', { sessionId: 's-a' }));
     const closeSession = vi.fn().mockRejectedValue(new Error(`Error invoking remote method 'session:close': Error: ${missing.message}`));
     const store = createWorkbenchStore(fakeMage({ closeSession, saveWorkspace: vi.fn().mockResolvedValue(undefined), listConversations: vi.fn().mockResolvedValue([]) }));
@@ -529,7 +584,7 @@ describe('sesiones en segundo plano', () => {
   });
 
   it('handleEvent_sessionInitDeCodex_reenviaLasPreferenciasParaLigarlasALaConversacion', () => {
-    // F2.1: lo elegido antes del arranque se guardó con el id de sesión de Mage; al llegar el hilo, main ya
+    // Lo elegido antes del arranque se guardó con el id de sesión de Mage; al llegar el hilo, main ya
     // conoce la conversación y el reenvío lo deja donde se leerá al reabrir.
     const saveConversationPrefs = vi.fn().mockResolvedValue(undefined);
     const store = createWorkbenchStore(fakeMage({ saveConversationPrefs, saveWorkspace: vi.fn().mockResolvedValue(undefined) }));
@@ -537,8 +592,27 @@ describe('sesiones en segundo plano', () => {
 
     store.getState().handleEvent('s-a', { kind: 'session_init', sessionId: 'thread-1', model: 'gpt-6-luna', tools: [], mcpServers: [], slashCommands: [], skills: [], plugins: [], pluginErrors: [] });
 
-    // Devolución 19: se guardan bajo la conversación (el hilo), no bajo el UUID de la sesión de Mage.
+    // Se guardan bajo la conversación (el hilo), no bajo el UUID de la sesión de Mage.
     expect(saveConversationPrefs).toHaveBeenCalledWith({ sessionId: 'thread-1', prefs: expect.objectContaining({ model: 'gpt-6-luna', effort: 'low' }) as unknown });
+  });
+
+  // Los modos que ofrece agy (su `session/new`) los usan los selectores de modo de agy: sin `auto`, no se ofrece.
+  it('handleEvent_sessionInitDeAgyConModos_losGuardaParaLosSelectores', () => {
+    const store = createWorkbenchStore(fakeMage({ saveConversationPrefs: vi.fn().mockResolvedValue(undefined), saveWorkspace: vi.fn().mockResolvedValue(undefined) }));
+    store.setState({ tabs: [{ ...tab('a'), provider: 'agy' }], activeTabId: 'a', splitLayout: singleLeaf('a'), sessionIdByChat: { a: 's-a' } });
+
+    store.getState().handleEvent('s-a', { kind: 'session_init', sessionId: 'cascade-9', model: 'm', tools: [], mcpServers: [], slashCommands: [], skills: [], plugins: [], pluginErrors: [], permissionModes: ['default', 'plan'] });
+
+    expect(store.getState().agyPermissionModes).toEqual(['default', 'plan']);
+  });
+
+  it('handleEvent_sessionInitDeClaudeConModos_noTocaLosDeAgy', () => {
+    const store = createWorkbenchStore(fakeMage({ saveWorkspace: vi.fn().mockResolvedValue(undefined) }));
+    store.setState({ tabs: [tab('a')], activeTabId: 'a', splitLayout: singleLeaf('a'), sessionIdByChat: { a: 's-a' } });
+
+    store.getState().handleEvent('s-a', { kind: 'session_init', sessionId: 's-a', model: 'm', tools: [], mcpServers: [], slashCommands: [], skills: [], plugins: [], pluginErrors: [], permissionModes: ['default'] });
+
+    expect(store.getState().agyPermissionModes).toBeNull();
   });
 
   it('setActiveModel_codexConSesionViva_guardaPreferenciasBajoElHiloYHablaConLaSesionViva', () => {
@@ -676,6 +750,37 @@ describe('sesiones en segundo plano', () => {
     });
   });
 
+  it('setActiveModel_runtimePropioConSesionViva_cambiaElModeloYHablaConLaSesion', () => {
+    const setModel = vi.fn().mockResolvedValue(undefined);
+    const store = createWorkbenchStore(fakeMage({ setModel, saveConversationPrefs: vi.fn().mockResolvedValue(undefined), saveWorkspace: vi.fn().mockResolvedValue(undefined) }));
+    store.setState({ tabs: [{ ...tab('a'), provider: 'custom:decisiones', model: 'kev' }], activeTabId: 'a', splitLayout: singleLeaf('a'), sessionIdByChat: { a: 's-a' } });
+
+    store.getState().setActiveModel('jev');
+
+    expect(store.getState().tabs[0]?.model).toBe('jev');
+    expect(setModel).toHaveBeenCalledWith({ sessionId: 's-a', model: 'jev' });
+  });
+
+  it('setActiveModel_runtimePropioSinSesion_cambiaElModeloDeLaPestaña', () => {
+    const store = createWorkbenchStore(fakeMage({ saveConversationPrefs: vi.fn().mockResolvedValue(undefined), saveWorkspace: vi.fn().mockResolvedValue(undefined) }));
+    store.setState({ tabs: [{ ...tab('a'), provider: 'custom:decisiones', model: 'kev' }], activeTabId: 'a', splitLayout: singleLeaf('a') });
+
+    store.getState().setActiveModel('jev');
+
+    expect(store.getState().tabs[0]?.model).toBe('jev');
+  });
+
+  it('setActiveModel_idConSaltoDeLinea_noCambiaNada', () => {
+    const setModel = vi.fn().mockResolvedValue(undefined);
+    const store = createWorkbenchStore(fakeMage({ setModel, saveWorkspace: vi.fn().mockResolvedValue(undefined) }));
+    store.setState({ tabs: [{ ...tab('a'), provider: 'custom:decisiones', model: 'kev' }], activeTabId: 'a', splitLayout: singleLeaf('a'), sessionIdByChat: { a: 's-a' } });
+
+    store.getState().setActiveModel('jev\nkev');
+
+    expect(store.getState().tabs[0]?.model).toBe('kev');
+    expect(setModel).not.toHaveBeenCalled();
+  });
+
   it('setActiveModel_codexSinHilo_noGuardaPreferenciasBajoElUuidDeMage', () => {
     const saveConversationPrefs = vi.fn().mockResolvedValue(undefined);
     const store = createWorkbenchStore(fakeMage({ saveConversationPrefs, setModel: vi.fn().mockResolvedValue(undefined), saveWorkspace: vi.fn().mockResolvedValue(undefined) }));
@@ -744,7 +849,7 @@ describe('sesiones en segundo plano', () => {
   });
 
   it('handleEvent_segundoPlanoCaducadoEnMain_quitaLaFilaSinPararDeNuevo', async () => {
-    // F2.4: la caducidad la lleva main, que para la sesion tras avisar.
+    // La caducidad la lleva main, que para la sesión tras avisar.
     const stop = vi.fn();
     const store = createWorkbenchStore(fakeMage({ stop, closeSession: vi.fn().mockResolvedValue({ background: true }), saveWorkspace: vi.fn().mockResolvedValue(undefined), listConversations: vi.fn().mockResolvedValue([]) }));
     store.setState({ tabs: [tab('a')], activeTabId: 'a', splitLayout: singleLeaf('a'), sessionIdByChat: { a: 's-a' }, statusByChat: { a: 'streaming' } });
@@ -777,7 +882,7 @@ describe('sesiones en segundo plano', () => {
     expect(store.getState().backgroundSessions).toEqual({});
   });
 
-  // H3 (devolución 18): el historial habla con el id de la CONVERSACIÓN y el segundo plano iba por la sesión viva.
+  // El historial habla con el id de la CONVERSACIÓN y el segundo plano va por la sesión viva.
   // En Codex y agy no coinciden (hilo frente a UUID de Mage), así que ni se bloqueaba el mover ni se paraba el CLI.
   const backgroundStore = async (provider: Tab['provider'], over: Partial<MageApi> = {}) => {
     const store = createWorkbenchStore(fakeMage({
@@ -835,7 +940,7 @@ describe('sesiones en segundo plano', () => {
 
 describe('setActiveTab', () => {
   it('setActiveTab_pestanaYaVisibleEnOtroPanel_soloCambiaElFocoYNoReordena', () => {
-    // B5: se intercambiaban los dos paneles, asi que cada clic de foco los barajaba bajo el cursor.
+    // Si se intercambiaran los dos paneles, cada clic de foco los barajaría bajo el cursor.
     const store = createWorkbenchStore(fakeMage({ saveWorkspace: vi.fn().mockResolvedValue(undefined) }));
     // Arbol literal: dos paneles hermanos. Se construye a mano y no con un helper para que el test
     // fije la FORMA que espera, no la que devuelva la implementacion de turno.
@@ -876,8 +981,8 @@ describe('ensureSession', () => {
   const sesionCreada = { sessionId: 's-1', configDir: 'C:\\Users\\u\\.claude' };
 
   it('ensureSession_dosLlamadasSolapadas_creaUNASolaSesion', async () => {
-    // B16: entre mirar el mapa y que responda `createSession` hay un round-trip de IPC entero, y la
-    // segunda llamada veia `undefined` tambien -> DOS procesos `claude` para una sola pestaña.
+    // Entre mirar el mapa y que responda `createSession` hay un viaje de IPC entero, y la segunda llamada vería
+    // `undefined` también: DOS procesos `claude` para una sola pestaña.
     let resolverCreate: ((value: typeof sesionCreada) => void) | undefined;
     const createSession = vi.fn().mockImplementation(
       () =>
@@ -937,8 +1042,8 @@ describe('ensureSession', () => {
   });
 
   it('ensureSession_pestanaCerradaMientrasArrancaba_paraLaSesionYLanza', async () => {
-    // B16, segunda mitad: sin la guarda se resucitaba el mapa de una pestaña muerta y el proceso del
-    // CLI se quedaba sin nadie que lo parase, porque `closeTab` ya habia pasado por ahi.
+    // Sin la guarda se resucitaría el mapa de una pestaña muerta y el proceso del CLI se quedaría sin nadie que lo
+    // parase, porque `closeTab` ya habría pasado por ahí.
     const stop = vi.fn().mockResolvedValue(undefined);
     let resolverCreate: ((value: typeof sesionCreada) => void) | undefined;
     const createSession = vi.fn().mockImplementation(
@@ -1022,10 +1127,10 @@ describe('hydrateBlocks', () => {
   });
 
   it('hydrateBlocks_conUnMensajeYaEscrito_anteponeElHistorialEnVezDeDescartarlo', () => {
-    // B6: el bloque optimista del usuario hacia que la hidratacion se rindiera PARA SIEMPRE, y el
-    // historial no volvia hasta cerrar y reabrir la pestaña.
+    // El bloque optimista del usuario no debe hacer que la hidratación se rinda PARA SIEMPRE: el historial no volvería
+    // hasta cerrar y reabrir la pestaña.
     const store = createWorkbenchStore(fakeMage());
-    // Pestaña REABIERTA del historial, que es el escenario de B6: hay historial en disco que rescatar.
+    // Pestaña REABIERTA del historial: hay historial en disco que rescatar.
     store.setState({ tabs: [tab('a', { resumeSessionId: 's-vieja' })], blocksByChat: { a: [bloque('mio')] } });
 
     store.getState().hydrateBlocks('a', [bloque('h1'), bloque('h2')]);
@@ -1053,7 +1158,7 @@ describe('hydrateBlocks', () => {
     expect(store.getState().blocksByChat.a?.map((b) => b.id)).toEqual(['h1', 'h2']);
   });
 
-  // REPRODUCCION de la auditoria B.1.4, que pedia medirlo antes de tocar B6. Conversacion NUEVA (sin
+  // Conversación NUEVA (sin
   // `resumeSessionId`): el primer `open()` no encuentra .jsonl, asi que el chat arranca sin hidratar y
   // sus bloques llevan ids del STREAM (`blk<n>`). Al acabar el turno llega la transcripcion con ids de
   // TRANSCRIPCION (`tb-<i>-<slot>`), que no coinciden con ninguno: la guarda de idempotencia no casa y
@@ -1071,6 +1176,17 @@ describe('hydrateBlocks', () => {
 
     // Assert
     expect(store.getState().blocksByChat.a?.map((b) => b.id)).toEqual(['blk1', 'blk2']);
+  });
+
+  it('hydrateBlocks_primeroLaColaYDespuesTodo_sustituyeLaColaSinDuplicarNiPerderLoVivo', () => {
+    const store = createWorkbenchStore(fakeMage());
+    store.setState({ tabs: [tab('a', { resumeSessionId: 's-grande' })], blocksByChat: {} });
+    store.getState().hydrateBlocks('a', [bloque('tb-8-0'), bloque('tb-9-0')]);
+    store.setState((s) => ({ blocksByChat: { a: [...(s.blocksByChat.a ?? []), bloque('blk1')] } }));
+
+    store.getState().hydrateBlocks('a', [bloque('tb-0-0'), bloque('tb-1-0'), bloque('tb-8-0'), bloque('tb-9-0')]);
+
+    expect(store.getState().blocksByChat.a?.map((b) => b.id)).toEqual(['tb-0-0', 'tb-1-0', 'tb-8-0', 'tb-9-0', 'blk1']);
   });
 
   it('hydrateBlocks_sinBloques_esNoOp', () => {
@@ -1137,7 +1253,7 @@ describe('persistencia con debounce', () => {
   });
 });
 
-// P-028, 36: mover una pestaña a una ventana NUEVA por el transporte "pull", y lo que no se mueve.
+// Mover una pestaña a una ventana NUEVA por el transporte «pull», y lo que no se mueve.
 describe('pestaña a otra ventana', () => {
   const ACCOUNT = 'C:\\Users\\u\\.claude';
   const account = { id: ACCOUNT, alias: 'principal' } as Account;
@@ -1174,8 +1290,8 @@ describe('pestaña a otra ventana', () => {
 
   // Mover la última pestaña: la ventana secundaria que se queda vacía se cierra sola; la principal no.
   describe('ventana que se queda vacía', () => {
-    const currentWindow = (windowId: string) => vi.fn().mockResolvedValue([{ windowId, isCurrent: true }]);
-    const moveApi = (listWindows: ReturnType<typeof vi.fn>, closeWindow = vi.fn().mockResolvedValue(undefined)) => ({
+    const currentWindow = (windowId: string) => vi.fn<MageApi['listWindows']>().mockResolvedValue([{ windowId, isCurrent: true }]);
+    const moveApi = (listWindows: Mock<MageApi['listWindows']>,closeWindow = vi.fn().mockResolvedValue(undefined)) => ({
       closeWindow,
       mageApi: fakeMage({ moveTabToWindow: vi.fn().mockResolvedValue(undefined), listWindows, closeWindow, saveWorkspace: vi.fn().mockResolvedValue(undefined) }),
     });
@@ -1245,9 +1361,9 @@ describe('pestaña a otra ventana', () => {
   });
 });
 
-// El `＋` de una barra ya NO abre el formulario de "Nueva conversacion" (peticion del usuario): crea la
-// pestaña directamente, en carpeta temporal y con los valores por defecto. El dialogo sigue existiendo
-// como accion secundaria (`openNewTabDialog`), que es lo unico que debe encender `newTabOpen`.
+// El `＋` de una barra NO abre el formulario de «Nueva conversación»: crea la pestaña directamente, en carpeta
+// temporal y con los valores por defecto. El diálogo es la acción secundaria (`openNewTabDialog`), que es lo único que
+// debe encender `newTabOpen`.
 describe('pestaña nueva sin formulario', () => {
   function accountsState(): Account[] {
     return [
@@ -1259,7 +1375,7 @@ describe('pestaña nueva sin formulario', () => {
         providerId: 'claude',
         apiBilled: false,
         defaultModel: 'sonnet',
-        accent: { base: '#888', tint: '#888', bgActive: '#888', borderInactive: '#888' },
+        accent: { base: '#888', tint: '#888', bgActive: '#888', borderInactive: '#888', solid: '#888' },
         activity: 'idle',
         usage: { fiveHour: { pct: 0, label: '' }, weekly: { pct: 0, label: '' } },
         email: null,
@@ -1293,7 +1409,7 @@ describe('pestaña nueva sin formulario', () => {
     expect(findLeafPath(state.splitLayout, state.activeTabId)).toEqual(['b']);
   });
 
-  // A6 de la revision de P-032: quien solo tiene un proveedor local (sin cuentas) puede conversar.
+  // Quien solo tiene un proveedor local (sin cuentas) puede conversar.
   it('createConversation_sinCuentasConProveedorLocal_abrePestanaDelRuntimeSinCuenta', async () => {
     const store = createWorkbenchStore(fakeMage({ getScratchDir: vi.fn().mockResolvedValue('C:\\tmp\\scratch'), saveWorkspace: vi.fn().mockResolvedValue(undefined) }));
     const ollama = { id: 'custom:ollama', label: 'Ollama', baseUrl: 'http://127.0.0.1:11434/v1', hasApiKey: false, models: [{ id: 'qwen3', label: 'qwen3' }] };
@@ -1319,7 +1435,7 @@ describe('pestaña nueva sin formulario', () => {
     await expect(store.getState().newTab({ accountId: '', cwd: 'C:\\p', model: 'sonnet', provider: 'claude' })).rejects.toThrow(/cuenta=""/);
   });
 
-  // P-028 16: «Nuevo chat» con el ajuste 'lastProject' nace en la carpeta del proyecto mas reciente.
+  // «Nuevo chat» con el ajuste 'lastProject' nace en la carpeta del proyecto mas reciente.
   function historyItem(cwd: string, updatedAtMs: number): ConversationSummary {
     return { sessionId: `s-${updatedAtMs}`, configDir: 'C:\\Users\\u\\.claude', cwd, title: 't', updatedAtMs, sizeBytes: 1, isScheduled: false };
   }
@@ -1338,7 +1454,7 @@ describe('pestaña nueva sin formulario', () => {
     return store.getState().tabs.at(-1)?.cwd;
   }
 
-  // Grupo A (0.1.2): la pantalla sin pestañas crea en el proyecto elegido, y su «＋ Nuevo chat», siempre
+  // La pantalla sin pestañas crea en el proyecto elegido, y su «＋ Nuevo chat», siempre
   // en la temporal, diga lo que diga el ajuste.
   it('createConversation_conCwd_usaEsaCarpetaSinMirarElAjuste', async () => {
     const existsDirs = vi.fn().mockResolvedValue([true, true, true]);
@@ -1623,7 +1739,7 @@ describe('renameConversation', () => {
     expect(store.getState().tabs[0]?.title).toBe('Conversacion a');
   });
 
-  // P-028, punto 3: la salida del `/rename` renombra la pestaña al llegar, sin esperar a releer.
+  // La salida del `/rename` renombra la pestaña al llegar, sin esperar a releer.
   const renameOutput = (args: string, text: string) => ({ kind: 'local_command_output' as const, command: 'rename', args, text });
 
   it('handleEvent_localRenameConArgs_renombraPestaña', () => {
@@ -1778,7 +1894,7 @@ describe('permisos en cola', () => {
     expect(store.getState().pendingByChat['a']?.map((p) => p.requestId)).toEqual(['r2']);
   });
 
-  // Respuesta 1 de la devolución 17: si el motor lanzó al contestar, main cancela la petición (H4 de la 014). Aunque el
+  // Si el motor lanzó al contestar, main cancela la petición. Aunque el
   // fallo llegue ANTES que su `permission_cancelled` y la tarjeta haya vuelto a pendiente, el cancelado la cierra.
   it('answerPermissionFor_laLlamadaLanzaYDespuesLlegaPermissionCancelled_laTarjetaNoQuedaPendiente', async () => {
     const { store, answerPermission } = withTwoPending();
@@ -1864,9 +1980,9 @@ describe('permisos en cola', () => {
   });
 });
 
-// P-026, 1.8: con «Permitir siempre aqui» concedido, la peticion se contesta sola y NO se avisa de un
-// «Permiso requerido» que el usuario ya dio. En las dos rutas: pestaña abierta y segundo plano.
-describe('login de MCP del runtime (D3 de P-033)', () => {
+// Con «Permitir siempre aquí» concedido, la petición se contesta sola y NO se avisa de un «Permiso requerido» que el
+// usuario ya dio. En las dos rutas: pestaña abierta y segundo plano.
+describe('login de MCP del runtime', () => {
   it('handleEvent_mcpLoginRequired_avisoConBotonQueAbreElLogin', async () => {
     const openMcpLogin = vi.fn().mockResolvedValue(undefined);
     const store = createWorkbenchStore(fakeMage({ openMcpLogin }));
@@ -1891,7 +2007,7 @@ describe('permiso auto-permitido', () => {
     }) as const;
 
   it('handleEvent_permisoContestadoPorMainConRegla_niTarjetaNiAvisoNiRespuesta', () => {
-    // F2.4: la regla la aplica main; el permiso no llega como petición, solo su respuesta automática.
+    // La regla la aplica main; el permiso no llega como petición, solo su respuesta automática.
     const answerPermission = vi.fn();
     const notify = vi.fn().mockResolvedValue(undefined);
     const store = createWorkbenchStore(fakeMage({ answerPermission, notify }));
@@ -1906,7 +2022,7 @@ describe('permiso auto-permitido', () => {
   });
 
   it('handleEvent_permisoFueraDelProyectoConRegla_noContesta', () => {
-    // D2 de P-033: «Permitir siempre Bash» vale dentro del proyecto; lo de fuera siempre pregunta.
+    // «Permitir siempre Bash» vale dentro del proyecto; lo de fuera siempre pregunta.
     const answerPermission = vi.fn().mockResolvedValue(undefined);
     const store = createWorkbenchStore(fakeMage({ answerPermission, notify: vi.fn().mockResolvedValue(undefined) }));
     store.setState({ tabs: [tab('a', { alwaysAllowTools: ['Bash'] })], activeTabId: 'a', splitLayout: singleLeaf('a'), sessionIdByChat: { a: 's-a' } });
@@ -1969,7 +2085,7 @@ describe('permiso auto-permitido', () => {
   });
 });
 
-// P-026 2.3 (D8): cinco modos en el ciclo, en este orden, y un modo desconocido vuelve al primero.
+// Cinco modos en el ciclo, en este orden, y un modo desconocido vuelve al primero.
 describe('cyclePermissionMode', () => {
   function mounted(permissionMode?: string) {
     const store = createWorkbenchStore(
@@ -2000,7 +2116,7 @@ describe('cyclePermissionMode', () => {
   });
 });
 
-// P-026 2.7 (D5): cambiar de cuenta con una conversacion abierta.
+// Cambiar de cuenta con una conversación abierta.
 describe('requestAccountSwitch y continueInAccount', () => {
   const B = 'C:/Users/u/.claude-p';
   const accounts = [
@@ -2175,7 +2291,32 @@ describe('requestAccountSwitch y continueInAccount', () => {
     expect(store.getState().tabs.some((t) => t.id === 'a')).toBe(false);
   });
 
-  // Devolución 19: se migra la conversación (el hilo), no el UUID de la sesión viva de Mage.
+  it('continueInAccount_haciaOtroProveedor_laMigradaSigueEnSuProyectoYFijada', async () => {
+    // Arrange: 's-old' es del proyecto p1 y está fijada; su pestaña lo lleva también.
+    const saveSettings = vi.fn().mockResolvedValue(undefined);
+    const migrateConversation = vi.fn().mockResolvedValue({ sessionId: 'hilo-nuevo', configDir: 'C:/Users/u/.codex-x', provider: 'codex' });
+    const listConversations = vi.fn().mockResolvedValue([
+      { sessionId: 'hilo-nuevo', configDir: 'C:/Users/u/.codex-x', cwd: '/p', title: 't', updatedAtMs: 1, sizeBytes: 1, isScheduled: false, providerId: 'codex' },
+    ]);
+    const store = mounted({ migrateConversation, listConversations, saveSettings });
+    const project = { id: 'p1', name: 'Proyecto', instructions: '', cwd: null, sessionIds: ['otra', 's-old'] };
+    store.setState((s) => ({
+      tabs: [tab('a', { resumeSessionId: 's-old', projectId: 'p1', pinned: true })],
+      settings: { ...s.settings, chatProjects: [project], pinnedConversations: ['s-old', 'z'] },
+    }));
+
+    // Act
+    await store.getState().continueInAccount('a', 'C:/Users/u/.codex-x');
+
+    // Assert
+    const s = store.getState();
+    expect(s.settings.chatProjects[0]?.sessionIds).toEqual(['otra', 'hilo-nuevo']);
+    expect(s.settings.pinnedConversations).toEqual(['hilo-nuevo', 'z']);
+    expect(s.tabs.find((t) => t.resumeSessionId === 'hilo-nuevo')).toMatchObject({ projectId: 'p1', pinned: true });
+    expect(saveSettings).toHaveBeenLastCalledWith(expect.objectContaining({ pinnedConversations: ['hilo-nuevo', 'z'] }));
+  });
+
+  // Se migra la conversación (el hilo), no el UUID de la sesión viva de Mage.
   it('continueInAccount_codexConSesionViva_migraElHiloYNoElUuidDeMage', async () => {
     const migrateConversation = vi.fn().mockRejectedValue(new Error('parada tras medir'));
     const store = mounted({ migrateConversation, closeSession: vi.fn().mockResolvedValue({ background: false }), releaseConversationLock: vi.fn().mockResolvedValue(undefined) });
@@ -2184,6 +2325,48 @@ describe('requestAccountSwitch y continueInAccount', () => {
     await expect(store.getState().continueInAccount('a', B)).rejects.toThrow('parada tras medir');
 
     expect(migrateConversation).toHaveBeenCalledWith(expect.objectContaining({ sourceProvider: 'codex', sessionId: 'thread-1' }));
+  });
+
+  it('copyLightIn_otraCuenta_abreLaCopiaYLaOriginalSeQueda', async () => {
+    const migrateConversation = vi.fn().mockResolvedValue({ sessionId: 'copia-1', configDir: B, provider: 'claude' });
+    const closeSession = vi.fn();
+    const listConversations = vi.fn().mockResolvedValue([{ sessionId: 'copia-1', configDir: B, cwd: '/p', title: 'Mi título', updatedAtMs: 1, sizeBytes: 1, isScheduled: false }]);
+    const store = mounted({ migrateConversation, listConversations, closeSession, loadConversationPrefs: vi.fn().mockResolvedValue(null) });
+    store.setState({ tabs: [tab('a', { title: 'Mi título' })], sessionIdByChat: { a: 's-old' } });
+
+    await store.getState().copyLightIn('a', B);
+
+    const s = store.getState();
+    expect(migrateConversation).toHaveBeenCalledWith(expect.objectContaining({ mode: 'light', sessionId: 's-old', destAccountDir: B, title: 'Mi título', sourceAccountLabel: accounts[0]!.alias }));
+    expect(s.tabs.find((t) => t.id === 'a')).toBeDefined();
+    expect(s.sessionIdByChat['a']).toBe('s-old');
+    expect(closeSession).not.toHaveBeenCalled();
+    expect(s.tabs.find((t) => t.resumeSessionId === 'copia-1')).toBeDefined();
+    expect(s.activeAccountId).toBe(B);
+  });
+
+  it('copyLightIn_laCopiaFalla_elErrorSubeYNoSeCambiaDeCuenta', async () => {
+    const store = mounted({ migrateConversation: vi.fn().mockRejectedValue(new Error('no se pudo comprobar')) });
+
+    await expect(store.getState().copyLightIn('a', B)).rejects.toThrow('no se pudo comprobar');
+
+    expect(store.getState().activeAccountId).toBe(accounts[0]!.id);
+  });
+
+  it('estimateMigration_pestanaConConversacion_preguntaAMainConSusDatos', async () => {
+    const estimateMigration = vi.fn().mockResolvedValue({ fullTokens: 100, lightTokens: 10, turns: 3 });
+    const store = mounted({ estimateMigration });
+
+    const estimate = await store.getState().estimateMigration('a', 'C:/Users/u/.codex-x');
+
+    expect(estimate).toEqual({ fullTokens: 100, lightTokens: 10, turns: 3 });
+    expect(estimateMigration).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 's-old', sourceProvider: 'claude', destProvider: 'codex' }));
+  });
+
+  it('estimateMigration_pestanaInexistente_lanzaConElValor', async () => {
+    const store = mounted();
+
+    await expect(store.getState().estimateMigration('nada', B)).rejects.toThrow('sin pestana');
   });
 
   it('continueInAccount_laMigracionFalla_elErrorSubeYNoSeCambiaDeCuenta', async () => {
@@ -2206,7 +2389,7 @@ describe('requestAccountSwitch y continueInAccount', () => {
       activeTabId: 'a',
       splitLayout: { kind: 'leaf', tabIds: ['x', 'a', 'y'], activeTabId: 'a' },
       sessionIdByChat: { a: 's-old' },
-      draftByChat: { a: { text: 'borrador', attachments: [], mentions: [] } },
+      draftByChat: { a: { text: 'borrador', attachments: [], mentions: [], documents: [] } },
     });
 
     // Act
@@ -2220,6 +2403,29 @@ describe('requestAccountSwitch y continueInAccount', () => {
     expect(s.tabs.find((t) => t.id === 'a')).toMatchObject({ accountId: B, title: 'Mi título', resumeSessionId: 's-old' });
     expect(s.draftByChat.a?.text).toBe('borrador');
     expect(s.activeAccountId).toBe(B);
+  });
+
+  it('continueInAccount_claudeAClaudeConAvisoDeLimite_retiraElAvisoDeLaCuentaVieja', async () => {
+    // Arrange: la cuenta de la pestaña agotó su uso (aviso puesto) y se continúa en B.
+    const listConversations = vi.fn().mockResolvedValue([{ sessionId: 's-old', configDir: B, cwd: '/p', title: 't', updatedAtMs: 1, sizeBytes: 1, isScheduled: false }]);
+    const store = mounted({ moveConversation: vi.fn().mockResolvedValue({ configDir: B }), listConversations, loadConversationPrefs: vi.fn().mockResolvedValue(null) });
+    store.setState({ rateLimitByChat: { a: { summary: '', resetsAtMs: null } } });
+
+    // Act
+    await store.getState().continueInAccount('a', B);
+
+    // Assert: la misma pestaña pasa a B y el aviso de la cuenta vieja ya no se ofrece.
+    expect(store.getState().tabs.find((t) => t.id === 'a')?.accountId).toBe(B);
+    expect(store.getState().rateLimitByChat.a).toBeUndefined();
+  });
+
+  it('continueInAccount_claudeAClaudeElMovimientoFalla_conservaElAvisoParaReintentar', async () => {
+    const store = mounted({ moveConversation: vi.fn().mockRejectedValue(new Error('destino ya existe')) });
+    store.setState({ rateLimitByChat: { a: { summary: '', resetsAtMs: null } } });
+
+    await expect(store.getState().continueInAccount('a', B)).rejects.toThrow(/destino ya existe/);
+
+    expect(store.getState().rateLimitByChat.a).toEqual({ summary: '', resetsAtMs: null });
   });
 
   it('requestAccountSwitch_subsesionFijadaParada_pregunta', () => {
@@ -2283,7 +2489,7 @@ describe('requestAccountSwitch y continueInAccount', () => {
       tabs: [tab('x'), tab('a', { resumeSessionId: 's-old', title: 'Mi título' }), tab('y')],
       activeTabId: 'a',
       splitLayout: { kind: 'split', direction: 'row', ratio: 0.5, a: { kind: 'leaf', tabIds: ['x', 'a'], activeTabId: 'a' }, b: { kind: 'leaf', tabIds: ['y'], activeTabId: 'y' } },
-      draftByChat: { a: { text: 'borrador', attachments: [], mentions: [] } },
+      draftByChat: { a: { text: 'borrador', attachments: [], mentions: [], documents: [] } },
     });
 
     await store.getState().continueInAccount('a', 'C:/Users/u/.codex-x');
@@ -2315,19 +2521,6 @@ describe('requestAccountSwitch y continueInAccount', () => {
     await expect(store.getState().continueInAccount('a', 'C:/Users/u/.codex-x')).rejects.toThrow('no se pudo comprobar');
 
     expect(store.getState().tabs.find((t) => t.id === 'a')).toMatchObject({ accountId: accounts[0]!.id, resumeSessionId: 's-old' });
-  });
-
-  it('continueWithHistoryIn_haciaOtroProveedor_abreChatNuevoConElHistorialYNoMigra', async () => {
-    const migrateConversation = vi.fn();
-    const store = mounted({ migrateConversation, getScratchDir: vi.fn(() => new Promise<string>(() => undefined)) });
-    store.setState({ blocksByChat: { a: [{ kind: 'user', id: 'u1', text: 'arregla el login', time: '', attachments: [], nativeId: null }] } });
-
-    await store.getState().continueWithHistoryIn('a', 'C:/Users/u/.codex-x');
-
-    const created = store.getState().tabs.find((t) => t.id !== 'a');
-    expect(migrateConversation).not.toHaveBeenCalled();
-    expect(created?.provider).toBe('codex');
-    expect(created?.importedContext).toContain('Usuario: arregla el login');
   });
 
   it('requestAccountSwitch_soloCambiar_noLlamaAlIpcDeMover', () => {
@@ -2459,7 +2652,7 @@ describe('requestAccountSwitch y continueInAccount', () => {
   });
 });
 
-// P-028 6: modo de permiso por defecto de las conversaciones nuevas.
+// Modo de permiso por defecto de las conversaciones nuevas.
 describe('createConversation y el modo de permiso por defecto', () => {
   const account = { id: tab('x').accountId, alias: 'principal', providerId: 'claude', loginStatus: 'logged_in' } as unknown as Account;
 
@@ -2529,7 +2722,7 @@ describe('createConversation y el modo de permiso por defecto', () => {
   });
 });
 
-// 0.1.1 R2, punto 29: parar UN subagente manda `stopTask` con la sesion de SU pestaña.
+// Parar UN subagente manda `stopTask` con la sesion de SU pestaña.
 describe('stopSubagent', () => {
   it('stopSubagent_conSesion_mandaStopTaskConSuSesion', () => {
     const stopTask = vi.fn().mockResolvedValue(undefined);
@@ -2553,7 +2746,7 @@ describe('stopSubagent', () => {
   });
 });
 
-// K07: Rebobinar, Reintentar y Divergir desde la burbuja del usuario.
+// Rebobinar, reintentar y divergir desde la burbuja del usuario.
 describe('rebobinar, reintentar y divergir', () => {
   const userBlock = (id: string, text: string, nativeId: string | null) => ({ kind: 'user', id, text, time: '', attachments: [], nativeId }) as const;
   const entry = (index: number, text: string) =>
@@ -2595,7 +2788,7 @@ describe('rebobinar, reintentar y divergir', () => {
     await store.getState().rewindTo('a', 'b2', { restoreFiles: false, saveCopy: false, action: 'rewind' });
 
     expect(store.getState().blocksByChat.a?.map((b) => b.kind === 'user' && b.text)).toEqual(['uno']);
-    expect(store.getState().draftByChat.a).toEqual({ text: 'dos', attachments: [], mentions: [] });
+    expect(store.getState().draftByChat.a).toEqual({ text: 'dos', attachments: [], mentions: [], documents: [] });
   });
 
   it('rewindTo_rewindWithQueue_queueGoesInFrontOfDraft', async () => {
@@ -2615,6 +2808,46 @@ describe('rebobinar, reintentar y divergir', () => {
     const users = (store.getState().blocksByChat.a ?? []).filter((b) => b.kind === 'user');
     expect(users.map((b) => b.kind === 'user' && [b.text, b.nativeId])).toEqual([['uno', 'n0'], ['dos', 'c9']]);
     expect(store.getState().draftByChat.a).toBeUndefined();
+  });
+
+  describe('con documentos por ruta', () => {
+    const refs = [{ path: '/f/informe.pdf', name: 'informe.pdf' }];
+    const withDocuments = (rewindApply: unknown) => {
+      const store = mounted(rewindApply);
+      const userWithDocuments = { ...userBlock('b2', 'dos', 'n1'), documents: [{ name: 'informe.pdf', kind: 'pdf' }], documentRefs: refs } as const;
+      store.setState({ blocksByChat: { a: [userBlock('b1', 'uno', 'n0'), userWithDocuments] } });
+      return store;
+    };
+
+    it('rewindTarget_conDocumentRefs_losManda', async () => {
+      const rewindApply = vi.fn().mockResolvedValue(applied({ draft: '', retried: { status: 'accepted', commandId: 'c9' } }));
+      const store = withDocuments(rewindApply);
+
+      await store.getState().rewindTo('a', 'b2', { restoreFiles: false, saveCopy: false, action: 'retry' });
+
+      expect(rewindApply.mock.calls[0]?.[0]).toMatchObject({ action: 'retry', documents: refs });
+      const retried = (store.getState().blocksByChat.a ?? []).filter((b) => b.kind === 'user').at(-1);
+      expect(retried?.kind === 'user' && retried.documentRefs).toEqual(refs);
+    });
+
+    it('rewindTarget_rewindSinReintento_noMandaDocumentosYLosDevuelveComoFichas', async () => {
+      const rewindApply = vi.fn().mockResolvedValue(applied());
+      const store = withDocuments(rewindApply);
+
+      await store.getState().rewindTo('a', 'b2', { restoreFiles: false, saveCopy: false, action: 'rewind' });
+
+      expect(rewindApply.mock.calls[0]?.[0]).not.toHaveProperty('documents');
+      expect(store.getState().draftByChat.a?.documents).toEqual([{ path: '/f/informe.pdf', name: 'informe.pdf', bytes: 0, kind: 'pdf' }]);
+    });
+
+    it('rewindTarget_sinDocumentRefs_noMandaDocuments', async () => {
+      const rewindApply = vi.fn().mockResolvedValue(applied({ draft: '', retried: { status: 'accepted', commandId: 'c9' } }));
+      const store = mounted(rewindApply);
+
+      await store.getState().rewindTo('a', 'b2', { restoreFiles: false, saveCopy: false, action: 'retry' });
+
+      expect(rewindApply.mock.calls[0]?.[0]).not.toHaveProperty('documents');
+    });
   });
 
   it('rewindTo_mainFails_rethrowsAndKeepsBlocks', async () => {
@@ -2652,10 +2885,117 @@ describe('rebobinar, reintentar y divergir', () => {
     const forkTab = store.getState().tabs.find((candidate) => candidate.id === store.getState().activeTabId);
     expect(forkTab).toMatchObject({ id: expect.not.stringMatching(/^a$/) as unknown, resumeSessionId: 'fork-1', title: 'Rama de Conversacion a' });
   });
+
+  describe('agy', () => {
+    const agyAccount = { id: 'C:\\agy-accounts\\gemini', alias: 'gemini', providerId: 'agy', loginStatus: 'logged_in' } as unknown as Account;
+    const forkItem = { sessionId: 'conv-fork', configDir: agyAccount.id, cwd: 'C:\\proyecto', title: 'hola', updatedAtMs: 5, sizeBytes: 1, isScheduled: false, providerId: 'agy' } as ConversationSummary;
+    const origin = tab('a', { accountId: agyAccount.id, provider: 'agy', model: 'gemini-4-hydrogen-medium', effort: 'low', permissionMode: 'acceptEdits', projectId: 'p1', resumeSessionId: 'conv-orig' });
+
+    function mountedAgy(over: Partial<MageApi> = {}) {
+      const saveConversationPrefs = vi.fn().mockResolvedValue(undefined);
+      const createSession = vi.fn();
+      const store = createWorkbenchStore(fakeMage({
+        divergeConversation: vi.fn().mockResolvedValue({ kind: 'agy', conversationId: 'conv-fork' }),
+        listConversations: vi.fn().mockResolvedValue([forkItem]),
+        loadConversationPrefs: vi.fn().mockResolvedValue(null),
+        readAgyUsage: vi.fn().mockResolvedValue({ status: 'unavailable', reason: 'prueba', fetchedAt: 0 }),
+        saveConversationPrefs, createSession, saveSettings: vi.fn().mockResolvedValue(undefined), saveWorkspace: vi.fn().mockResolvedValue(undefined), ...over,
+      }));
+      store.setState((state) => ({
+        accounts: [agyAccount], activeAccountId: 'otra-cuenta', tabs: [origin], activeTabId: 'a', splitLayout: singleLeaf('a'), sessionIdByChat: { a: 's-a' },
+        blocksByChat: { a: [{ kind: 'user', id: 'b1', text: 'uno', time: '', attachments: [], nativeId: null }] },
+        settings: { ...state.settings, chatProjects: [{ id: 'p1', name: 'Proyecto', instructions: '', sessionIds: ['conv-orig'] } as unknown as typeof state.settings.chatProjects[number]] },
+      }));
+      return { store, saveConversationPrefs, createSession };
+    }
+
+    it('divergeFrom_agy_abreLaBifurcacionDelHistorialSinArrancarSesion', async () => {
+      const { store, createSession } = mountedAgy();
+
+      await store.getState().divergeFrom('a', 'b1');
+
+      const forkTab = store.getState().tabs.find((candidate) => candidate.id === store.getState().activeTabId);
+      expect(forkTab).toMatchObject({ provider: 'agy', accountId: agyAccount.id, resumeSessionId: 'conv-fork', title: 'Rama de Conversacion a' });
+      expect(createSession).not.toHaveBeenCalled();
+    });
+
+    it('divergeFrom_agy_laBifurcacionHeredaElProyectoDeLaOriginal', async () => {
+      const { store } = mountedAgy();
+
+      await store.getState().divergeFrom('a', 'b1');
+
+      const forkTab = store.getState().tabs.find((candidate) => candidate.id === store.getState().activeTabId);
+      expect(forkTab?.projectId).toBe('p1');
+      expect(store.getState().settings.chatProjects[0]?.sessionIds).toEqual(['conv-orig', 'conv-fork']);
+    });
+
+    it('divergeFrom_agy_guardaModeloEsfuerzoYModoDeLaOriginalParaLaBifurcacion', async () => {
+      const { store, saveConversationPrefs } = mountedAgy();
+
+      await store.getState().divergeFrom('a', 'b1');
+
+      expect(saveConversationPrefs).toHaveBeenCalledWith({ sessionId: 'conv-fork', prefs: expect.objectContaining({ model: 'gemini-4-hydrogen-medium', effort: 'low', permissionMode: 'acceptEdits' }) });
+    });
+
+    // Como en el almacén real: el índice devuelve lo que se acaba de guardar para la bifurcación, y la pestaña lo usa
+    // en vez del modelo por defecto de agy.
+    it('divergeFrom_agy_laBifurcacionSeAbreConElModeloYElEsfuerzoDeLaOriginal', async () => {
+      const saved = new Map<string, unknown>();
+      const { store } = mountedAgy({
+        saveConversationPrefs: vi.fn(({ sessionId, prefs }: { sessionId: string; prefs: unknown }) => { saved.set(sessionId, prefs); return Promise.resolve(); }),
+        loadConversationPrefs: vi.fn((sessionId: string) => Promise.resolve(saved.get(sessionId) ?? null)),
+      });
+
+      await store.getState().divergeFrom('a', 'b1');
+
+      const forkTab = store.getState().tabs.find((candidate) => candidate.id === store.getState().activeTabId);
+      expect(forkTab).toMatchObject({ resumeSessionId: 'conv-fork', model: 'gemini-4-hydrogen-medium', effort: 'low', permissionMode: 'acceptEdits' });
+    });
+
+    // Guardada por una versión anterior con un modelo que agy ya no tiene: se abre con el de por defecto y lo dice.
+    it('divergeFrom_agy_modeloGuardadoQueYaNoExiste_seAbreConElDePorDefectoYAvisa', async () => {
+      const { store } = mountedAgy({ loadConversationPrefs: vi.fn().mockResolvedValue({ model: 'gemini-3.1-pro-high', provider: 'agy' }) });
+
+      await store.getState().divergeFrom('a', 'b1');
+
+      const forkId = store.getState().activeTabId;
+      expect(store.getState().tabs.find((candidate) => candidate.id === forkId)?.model).toBe('gemini-4-hydrogen-high');
+      const notice = (store.getState().blocksByChat[forkId] ?? []).find((block) => block.kind === 'system');
+      expect(JSON.stringify(notice)).toContain('gemini-3.1-pro-high');
+      expect(JSON.stringify(notice)).toContain('gemini-4-hydrogen-high');
+    });
+
+    // El catálogo vivo de la cuenta manda sobre el de respaldo.
+    it('divergeFrom_agy_modeloQueNoEstaEnElCatalogoVivo_seCambiaAunqueEsteEnElDeRespaldo', async () => {
+      const { store } = mountedAgy({ loadConversationPrefs: vi.fn().mockResolvedValue({ model: 'gemini-4-hydrogen-medium', provider: 'agy' }) });
+      store.setState({ modelCatalogByAccount: { [agyAccount.id]: [{ id: 'gemini-4-hydrogen-high', label: 'High' }] } });
+
+      await store.getState().divergeFrom('a', 'b1');
+
+      const forkId = store.getState().activeTabId;
+      expect(store.getState().tabs.find((candidate) => candidate.id === forkId)?.model).toBe('gemini-4-hydrogen-high');
+      expect((store.getState().blocksByChat[forkId] ?? []).some((block) => block.kind === 'system')).toBe(true);
+    });
+
+    it('divergeFrom_agy_modeloQueSiExiste_sinAviso', async () => {
+      const { store } = mountedAgy({ loadConversationPrefs: vi.fn().mockResolvedValue({ model: 'gemini-4-hydrogen-medium', provider: 'agy' }) });
+
+      await store.getState().divergeFrom('a', 'b1');
+
+      const forkId = store.getState().activeTabId;
+      expect(store.getState().tabs.find((candidate) => candidate.id === forkId)?.model).toBe('gemini-4-hydrogen-medium');
+      expect(store.getState().blocksByChat[forkId] ?? []).toEqual([]);
+    });
+
+    it('divergeFrom_agyBifurcacionAusenteDelHistorial_lanzaConSuId', async () => {
+      const { store } = mountedAgy({ listConversations: vi.fn().mockResolvedValue([]) });
+
+      await expect(store.getState().divergeFrom('a', 'b1')).rejects.toThrow('conv-fork');
+    });
+  });
 });
 
-// 0.1.1 R2, punto 30: con un turno en marcha la cola es de Mage. Nada va al stdin hasta que acaba.
-// F2.2: la cola es de main. El renderer envía siempre (con su commandId), adelanta lo que se ve, pinta la
+// Con un turno en marcha la cola es de Mage: nada va al stdin hasta que acaba. La cola es de main. El renderer envía siempre (con su commandId), adelanta lo que se ve, pinta la
 // cola que llega en `queue_changed` y reacciona a lo que main saca de ella.
 describe('cola de mensajes', () => {
   const IMG = { mediaType: 'image/png', data: 'AAAA' } as const;
@@ -2748,6 +3088,18 @@ describe('cola de mensajes', () => {
     expect(sendMessage).not.toHaveBeenCalled();
   });
 
+  it('injectedMessageSent_unaRespuestaDeSubsesion_seVeEnElHiloYArrancaElTurno', () => {
+    const { store, sendMessage } = mounted('idle');
+    const text = sessionResultMessage({ title: 'Hija', conversationId: 'c1', text: 'hecho' });
+
+    store.getState().handleEvent('s-a', { kind: 'injected_message_sent', text });
+
+    expect(userTexts(store)).toEqual([text]);
+    expect(store.getState().statusByChat.a).toBe('streaming');
+    expect(store.getState().draftByChat.a?.text ?? '').toBe('');
+    expect(sendMessage).not.toHaveBeenCalled();
+  });
+
   it('queuedMessageFailed_errorEnElChatYElMensajeVuelveAlInput', () => {
     const { store } = mounted('idle');
 
@@ -2779,7 +3131,7 @@ describe('cola de mensajes', () => {
   it('interrupt_losMensajesQueDevuelveMainVuelvenAlInput', async () => {
     const { store, interrupt } = mounted('streaming');
     interrupt.mockResolvedValue([{ id: 'q1', text: 'uno', attachments: [] }, { id: 'q2', text: 'mira [Imagen 1]', attachments: [IMG] }]);
-    store.getState().setDraft('a', { text: 'borrador', attachments: [], mentions: [] });
+    store.getState().setDraft('a', { text: 'borrador', attachments: [], mentions: [], documents: [] });
 
     store.getState().interruptActiveSession();
 
@@ -2796,7 +3148,7 @@ describe('cola de mensajes', () => {
     expect(removeQueuedMessage).toHaveBeenCalledWith({ sessionId: 's-a', messageId: 'q1' });
   });
 
-  // F4.1: «Enviar ahora». Helpers de lectura de los bloques del hilo.
+  // «Enviar ahora». Ayudantes de lectura de los bloques del hilo.
   const blocksOfKind = (store: ReturnType<typeof createWorkbenchStore>, kind: 'system' | 'error') =>
     (store.getState().blocksByChat.a ?? []).filter((b) => b.kind === kind);
   const lastSystemText = (store: ReturnType<typeof createWorkbenchStore>) => {
@@ -2916,7 +3268,7 @@ describe('cola de mensajes', () => {
     const { store, sendMessage } = mounted('streaming', steering());
     await store.getState().sendMessageToTab('a', 'ya', [], { mode: 'steer' });
     const commandId = commandIdOfFirstSend(sendMessage);
-    store.getState().setDraft('a', { text: 'sigo escribiendo', attachments: [], mentions: [] });
+    store.getState().setDraft('a', { text: 'sigo escribiendo', attachments: [], mentions: [], documents: [] });
 
     // Act
     store.getState().handleEvent('s-a', {
@@ -3051,6 +3403,209 @@ describe('closeTab (novedades)', () => {
   });
 });
 
+describe('«Cuentas y consumo» como pestaña del centro', () => {
+  const closingMage = () => fakeMage({ saveWorkspace: vi.fn().mockResolvedValue(undefined), listConversations: vi.fn().mockResolvedValue([]) });
+
+  it('openAccountsUsage_addsViewTabToFocusedLeaf', () => {
+    // Arrange
+    const store = createWorkbenchStore(closingMage());
+    store.setState({ tabs: [tab('a')], activeTabId: 'a', splitLayout: singleLeaf('a') });
+
+    // Act
+    store.getState().openAccountsUsage();
+
+    // Assert
+    const s = store.getState();
+    expect(s.activeTabId).toBe('mage:consumo');
+    expect(s.splitLayout).toEqual({ kind: 'leaf', tabIds: ['a', 'mage:consumo'], activeTabId: 'mage:consumo' });
+    expect(s.tabs.map((t) => t.id)).toEqual(['a']);
+  });
+
+  it('openAccountsUsage_twice_doesNotDuplicateTheTab', () => {
+    // Arrange
+    const store = createWorkbenchStore(closingMage());
+    store.setState({ tabs: [tab('a')], activeTabId: 'a', splitLayout: singleLeaf('a') });
+
+    // Act
+    store.getState().openAccountsUsage();
+    store.getState().openAccountsUsage();
+
+    // Assert
+    expect(store.getState().splitLayout).toEqual({ kind: 'leaf', tabIds: ['a', 'mage:consumo'], activeTabId: 'mage:consumo' });
+  });
+
+  it('openAccountsUsage_withAccountId_selectsItsPage', () => {
+    // Arrange
+    const store = createWorkbenchStore(closingMage());
+    store.setState({ tabs: [tab('a')], activeTabId: 'a', splitLayout: singleLeaf('a') });
+
+    // Act
+    store.getState().openAccountsUsage('C:/cuentas/.claude-p');
+
+    // Assert
+    const s = store.getState();
+    expect(s.activeTabId).toBe('mage:consumo');
+    expect(s.viewStates['mage:consumo']?.accountId).toBe('C:/cuentas/.claude-p');
+  });
+
+  it('openAccountsUsage_withoutAccountId_keepsTheChosenAccount', () => {
+    // Arrange
+    const store = createWorkbenchStore(closingMage());
+    store.setState({ tabs: [tab('a')], activeTabId: 'a', splitLayout: singleLeaf('a') });
+    store.getState().patchViewState('mage:consumo', { accountId: 'x' });
+
+    // Act
+    store.getState().openAccountsUsage();
+
+    // Assert
+    expect(store.getState().viewStates['mage:consumo']?.accountId).toBe('x');
+  });
+
+  it('closeAllTabs_withAccountsView_closesIt', async () => {
+    // Arrange
+    const store = createWorkbenchStore(closingMage());
+    store.setState({ tabs: [tab('a')], activeTabId: 'mage:consumo', splitLayout: { kind: 'leaf', tabIds: ['a', 'mage:consumo'], activeTabId: 'mage:consumo' } });
+
+    // Act
+    store.getState().closeAllTabs();
+
+    // Assert
+    await vi.waitFor(() => expect(findLeafPath(store.getState().splitLayout, 'mage:consumo')).toBeNull());
+    expect(store.getState().tabs).toEqual([]);
+  });
+
+  it('closeTab_lastChatWithAccountsView_activatesView', async () => {
+    // Arrange
+    const store = createWorkbenchStore(closingMage());
+    store.setState({ tabs: [tab('a')], activeTabId: 'a', splitLayout: { kind: 'leaf', tabIds: ['a', 'mage:consumo'], activeTabId: 'a' } });
+
+    // Act
+    await store.getState().closeTab('a');
+
+    // Assert
+    expect(store.getState().activeTabId).toBe('mage:consumo');
+    expect(store.getState().splitLayout).toEqual(singleLeaf('mage:consumo'));
+  });
+
+  it('closeTab_accountsViewActive_returnsFocusToTheChat', async () => {
+    // Arrange
+    const store = createWorkbenchStore(closingMage());
+    store.setState({ tabs: [tab('a')], activeTabId: 'mage:consumo', splitLayout: { kind: 'leaf', tabIds: ['a', 'mage:consumo'], activeTabId: 'mage:consumo' } });
+
+    // Act
+    await store.getState().closeTab('mage:consumo');
+
+    // Assert
+    expect(store.getState().activeTabId).toBe('a');
+    expect(store.getState().splitLayout).toEqual(singleLeaf('a'));
+  });
+
+  it('closeTab_lastChatWithBothViews_activatesTheFirstView', async () => {
+    // Arrange
+    const store = createWorkbenchStore(closingMage());
+    store.setState({ tabs: [tab('a')], activeTabId: 'a', splitLayout: { kind: 'leaf', tabIds: ['a', 'mage:novedades', 'mage:consumo'], activeTabId: 'a' } });
+
+    // Act
+    await store.getState().closeTab('a');
+
+    // Assert
+    expect(store.getState().activeTabId).toBe('mage:novedades');
+  });
+});
+
+describe('«Tareas programadas» y Artifacts, cada una en su ventana', () => {
+  const closingMage = () => fakeMage({ saveWorkspace: vi.fn().mockResolvedValue(undefined), listConversations: vi.fn().mockResolvedValue([]) });
+
+  it('openScheduledTasks_opensItsDialog_withoutTouchingTheCenter', () => {
+    // Arrange
+    const store = createWorkbenchStore(closingMage());
+    store.setState({ tabs: [tab('a')], activeTabId: 'a', splitLayout: singleLeaf('a') });
+
+    // Act
+    store.getState().openScheduledTasks();
+
+    // Assert
+    const s = store.getState();
+    expect(s.toolDialog).toBe('scheduledTasks');
+    expect(s.activeTabId).toBe('a');
+    expect(s.splitLayout).toEqual(singleLeaf('a'));
+  });
+
+  it('openArtifactsLibrary_withTasksOpen_replacesItsDialog', () => {
+    // Arrange
+    const store = createWorkbenchStore(closingMage());
+    store.setState({ tabs: [tab('a')], activeTabId: 'a', splitLayout: singleLeaf('a') });
+    store.getState().openScheduledTasks();
+
+    // Act
+    store.getState().openArtifactsLibrary();
+
+    // Assert
+    const s = store.getState();
+    expect(s.toolDialog).toBe('artifacts');
+    expect(s.activeTabId).toBe('a');
+    expect(s.splitLayout).toEqual(singleLeaf('a'));
+  });
+
+  it('closeToolDialog_open_closesIt', () => {
+    // Arrange
+    const store = createWorkbenchStore(closingMage());
+    store.getState().openScheduledTasks();
+
+    // Act
+    store.getState().closeToolDialog();
+
+    // Assert
+    expect(store.getState().toolDialog).toBeNull();
+  });
+
+  it('closeToolDialog_withSearchAndFilters_keepsThemForTheNextOpening', () => {
+    // Arrange
+    const store = createWorkbenchStore(closingMage());
+    store.getState().openScheduledTasks();
+    store.getState().patchViewState('scheduledTasks', { tab: 'desktop', query: 'informe' });
+    store.getState().patchViewState('artifacts', { filters: { rel: 'mine', accountId: null, typeTitle: null } });
+
+    // Act
+    store.getState().closeToolDialog();
+    store.getState().openArtifactsLibrary();
+    store.getState().closeToolDialog();
+    store.getState().openScheduledTasks();
+
+    // Assert
+    expect(store.getState().viewStates.scheduledTasks).toEqual({ tab: 'desktop', query: 'informe' });
+    expect(store.getState().viewStates.artifacts).toEqual({ filters: { rel: 'mine', accountId: null, typeTitle: null } });
+  });
+
+  it('patchViewState_twoViews_keepEachOne', () => {
+    // Arrange
+    const store = createWorkbenchStore(closingMage());
+
+    // Act
+    store.getState().patchViewState('mage:consumo', { accountId: 'x', periodDays: 7 });
+    store.getState().patchViewState('scheduledTasks', { query: 'q' });
+
+    // Assert
+    expect(store.getState().viewStates['mage:consumo']).toEqual({ accountId: 'x', periodDays: 7 });
+    expect(store.getState().viewStates.scheduledTasks).toEqual({ tab: 'mine', query: 'q' });
+  });
+
+  it('closeTab_usageViewWithChoice_forgetsItButKeepsTheDialogs', async () => {
+    // Arrange
+    const store = createWorkbenchStore(closingMage());
+    store.setState({ tabs: [tab('a')], activeTabId: 'a', splitLayout: singleLeaf('a') });
+    store.getState().openAccountsUsage('x');
+    store.getState().patchViewState('scheduledTasks', { query: 'se queda' });
+
+    // Act
+    await store.getState().closeTab('mage:consumo');
+
+    // Assert
+    expect(store.getState().viewStates['mage:consumo']).toBeUndefined();
+    expect(store.getState().viewStates.scheduledTasks).toEqual({ tab: 'mine', query: 'se queda' });
+  });
+});
+
 // Grupo B: los dialogos propios de cierre y de actualizacion. Main decide; el store solo contesta.
 describe('dialogos de cierre y actualizacion', () => {
   const READY = { kind: 'ready', version: '0.1.3', releaseNotes: null } as const;
@@ -3110,7 +3665,7 @@ describe('dialogos de cierre y actualizacion', () => {
 });
 
 // Grupo D: PR vinculado, vigilancia y auto-fix.
-describe('PR de la pestaña (grupo D)', () => {
+describe('PR de la pestaña', () => {
   const PR = {
     number: 7, title: 'Arregla x', url: 'https://github.com/acme/demo/pull/7', state: 'open' as const, isDraft: false, headRefName: 'f', headSha: 'sha1',
     baseRefName: 'main', mergeable: 'mergeable' as const, mergeStateStatus: 'UNSTABLE', reviewDecision: null, autoMerge: false,
@@ -3153,7 +3708,7 @@ describe('PR de la pestaña (grupo D)', () => {
   });
 
   it('handleEvent_permisoContestadoPorUnaReglaEnMain_noPintaNadaNiTarjeta', () => {
-    // F2.4: main lo permitió por una regla y avisa; el renderer no responde ni deja rastro.
+    // main lo permitió por una regla y avisa; el renderer no responde ni deja rastro.
     const answerPermission = vi.fn();
     const { store } = prStore({ answerPermission });
 
@@ -3176,7 +3731,7 @@ describe('PR de la pestaña (grupo D)', () => {
   });
 
   it('applyGhPrUpdate_ciTerminadoYAutoFix_avisaYEncolaElEventoUnaVez', async () => {
-    // Con el turno en marcha el evento va a main, que lo deja en su cola (F2.2): se envía UNA vez.
+    // Con el turno en marcha el evento va a main, que lo deja en su cola: se envía UNA vez.
     const notify = vi.fn().mockResolvedValue(undefined);
     const sendMessage = vi.fn().mockResolvedValue({ status: 'queued', commandId: 'x' });
     const { store } = prStore({ notify, sendMessage });
@@ -3224,8 +3779,8 @@ describe('PR de la pestaña (grupo D)', () => {
 });
 
 // Grupo D, bloque 3: el worktree se crea al arrancar la primera sesion y se archiva al cerrar.
-describe('worktree de la pestaña (grupo D)', () => {
-  const REPO_SNAPSHOT = { kind: 'repo' as const, branch: 'main', detached: false, headShort: 'abc1234', upstream: null, ahead: 0, behind: 0, dirty: false, added: 0, removed: 0, changedFiles: 0, untracked: 0 };
+describe('worktree de la pestaña', () => {
+  const REPO_SNAPSHOT = { kind: 'repo' as const, repoRoot: '/r', fileStats: {}, branch: 'main', detached: false, headShort: 'abc1234', upstream: null, upstreamGone: false, ahead: 0, behind: 0, dirty: false, added: 0, removed: 0, changedFiles: 0, untracked: 0, files: [], filesTruncated: false };
   const WT = 'C:/proyecto/.claude/worktrees/arreglar-el-login';
 
   function sessionMage(over: Partial<MageApi> = {}) {
@@ -3246,11 +3801,154 @@ describe('worktree de la pestaña (grupo D)', () => {
       tabs: [tab('a', { cwd: 'C:/proyecto', ...over })],
       activeTabId: 'a',
       splitLayout: singleLeaf('a'),
-      gitByCwd: { 'C:/proyecto': { snapshot: REPO_SNAPSHOT, branches: ['main'], error: null } },
+      gitByCwd: { 'C:/proyecto': { snapshot: REPO_SNAPSHOT, refs: null, log: null, busy: null, error: null } },
       blocksByChat: { a: [{ kind: 'user', id: 'b1', text: 'Arreglar el login', time: '10:00', attachments: [], nativeId: null }] },
     });
     return store;
   }
+
+  const REFS = { local: [{ name: 'main', upstream: null, ahead: 0, behind: 0, gone: false }], remote: [], remotes: [], lastFetchAt: null };
+
+  it('refreshGit_onlyStatus_noRefsCall', async () => {
+    const gitStatus = vi.fn().mockResolvedValue(REPO_SNAPSHOT);
+    const store = withRepo(sessionMage({ gitStatus }));
+
+    await store.getState().refreshGit('a');
+
+    expect(gitStatus).toHaveBeenCalledTimes(1);
+    expect(store.getState().gitByCwd['C:/proyecto']).toMatchObject({ snapshot: REPO_SNAPSHOT, refs: null, log: null, busy: null, error: null });
+  });
+
+  it('loadGitRefs_repo_storesRefs', async () => {
+    const gitRefs = vi.fn().mockResolvedValue(REFS);
+    const store = withRepo(sessionMage({ gitRefs }));
+
+    await store.getState().loadGitRefs('a');
+
+    expect(gitRefs).toHaveBeenCalledWith({ cwd: 'C:/proyecto', accountDir: 'C:\\Users\\u\\.claude' });
+    expect(store.getState().gitByCwd['C:/proyecto']?.refs).toEqual(REFS);
+  });
+
+  it('refreshGit_afterRefsLoaded_keepsRefs', async () => {
+    const store = withRepo(sessionMage({ gitStatus: vi.fn().mockResolvedValue(REPO_SNAPSHOT), gitRefs: vi.fn().mockResolvedValue(REFS) }));
+    await store.getState().loadGitRefs('a');
+
+    await store.getState().refreshGit('a');
+
+    expect(store.getState().gitByCwd['C:/proyecto']?.refs).toEqual(REFS);
+  });
+
+  it('loadGitLog_repo_storesCommits', async () => {
+    const commit = { hash: 'a'.repeat(40), short: 'aaaaaaa', author: 'Ana', at: 1, subject: 'asunto' };
+    const store = withRepo(sessionMage({ gitLog: vi.fn().mockResolvedValue([commit]) }));
+
+    await store.getState().loadGitLog('a');
+
+    expect(store.getState().gitByCwd['C:/proyecto']?.log).toEqual([commit]);
+  });
+
+  it('runGitAction_turnActive_throwsWithoutIpc', async () => {
+    const gitAction = vi.fn().mockResolvedValue(undefined);
+    const store = withRepo(sessionMage({ gitAction }));
+    store.setState({ statusByChat: { a: 'streaming' } });
+
+    await expect(store.getState().runGitAction('a', { kind: 'fetch' })).rejects.toThrow(t('history.branchSwitch.turnActive'));
+
+    expect(gitAction).not.toHaveBeenCalled();
+    expect(store.getState().gitByCwd['C:/proyecto']?.busy).toBeNull();
+  });
+
+  it('runGitAction_whileBusy_throwsWithoutIpc', async () => {
+    const gitAction = vi.fn().mockResolvedValue(undefined);
+    const store = withRepo(sessionMage({ gitAction }));
+    store.setState({ gitByCwd: { 'C:/proyecto': { snapshot: REPO_SNAPSHOT, refs: null, log: null, busy: 'pull', error: null } } });
+
+    await expect(store.getState().runGitAction('a', { kind: 'fetch' })).rejects.toThrow(t('chat.git.busy'));
+
+    expect(gitAction).not.toHaveBeenCalled();
+  });
+
+  it('runGitAction_failure_setsErrorAndClearsBusy', async () => {
+    const gitAction = vi.fn().mockRejectedValue(new Error('git se negó'));
+    const store = withRepo(sessionMage({ gitAction, gitStatus: vi.fn().mockResolvedValue(REPO_SNAPSHOT) }));
+
+    await expect(store.getState().runGitAction('a', { kind: 'fetch' })).rejects.toThrow('git se negó');
+
+    expect(store.getState().gitByCwd['C:/proyecto']).toMatchObject({ busy: null, error: 'git se negó' });
+  });
+
+  it('runGitAction_failureThenRefresh_errorSurvives', async () => {
+    const gitAction = vi.fn().mockRejectedValue(new Error('git se negó'));
+    const store = withRepo(sessionMage({ gitAction, gitStatus: vi.fn().mockResolvedValue(REPO_SNAPSHOT) }));
+    await expect(store.getState().runGitAction('a', { kind: 'fetch' })).rejects.toThrow('git se negó');
+
+    await store.getState().refreshGit('a');
+
+    expect(store.getState().gitByCwd['C:/proyecto']?.error).toBe('git se negó');
+  });
+
+  it('runGitAction_nextActionStarts_clearsPreviousError', async () => {
+    const gitAction = vi.fn().mockRejectedValueOnce(new Error('git se negó')).mockResolvedValue(undefined);
+    const store = withRepo(sessionMage({ gitAction, gitStatus: vi.fn().mockResolvedValue(REPO_SNAPSHOT) }));
+    await expect(store.getState().runGitAction('a', { kind: 'fetch' })).rejects.toThrow('git se negó');
+
+    await store.getState().runGitAction('a', { kind: 'fetch' });
+
+    expect(store.getState().gitByCwd['C:/proyecto']?.error).toBeNull();
+  });
+
+  it('refreshGit_folderNoLongerRepo_dropsError', async () => {
+    const gitAction = vi.fn().mockRejectedValue(new Error('git se negó'));
+    const gitStatus = vi.fn().mockResolvedValue(REPO_SNAPSHOT);
+    const store = withRepo(sessionMage({ gitAction, gitStatus }));
+    await expect(store.getState().runGitAction('a', { kind: 'fetch' })).rejects.toThrow('git se negó');
+    gitStatus.mockResolvedValue({ kind: 'no-repo' });
+
+    await store.getState().refreshGit('a');
+
+    expect(store.getState().gitByCwd['C:/proyecto']?.error).toBeNull();
+  });
+
+  it('dismissGitError_withError_clearsIt', async () => {
+    const gitAction = vi.fn().mockRejectedValue(new Error('git se negó'));
+    const store = withRepo(sessionMage({ gitAction, gitStatus: vi.fn().mockResolvedValue(REPO_SNAPSHOT) }));
+    await expect(store.getState().runGitAction('a', { kind: 'fetch' })).rejects.toThrow('git se negó');
+
+    store.getState().dismissGitError('a');
+
+    expect(store.getState().gitByCwd['C:/proyecto']?.error).toBeNull();
+  });
+
+  it('runGitAction_success_refreshesStatusAndLoadedRefs', async () => {
+    const gitAction = vi.fn().mockResolvedValue(undefined);
+    const gitStatus = vi.fn().mockResolvedValue(REPO_SNAPSHOT);
+    const gitRefs = vi.fn().mockResolvedValue(REFS);
+    const gitLog = vi.fn().mockResolvedValue([]);
+    const store = withRepo(sessionMage({ gitAction, gitStatus, gitRefs, gitLog }));
+    await store.getState().loadGitRefs('a');
+    gitRefs.mockClear();
+
+    await store.getState().runGitAction('a', { kind: 'createBranch', name: 'nueva' });
+
+    expect(gitAction).toHaveBeenCalledWith({ cwd: 'C:/proyecto', accountDir: 'C:\\Users\\u\\.claude', action: { kind: 'createBranch', name: 'nueva' } });
+    expect(gitStatus).toHaveBeenCalledTimes(1);
+    expect(gitRefs).toHaveBeenCalledTimes(1);
+    expect(gitLog).not.toHaveBeenCalled(); // el panel no estaba abierto: no se piden commits que nadie mira
+    expect(store.getState().gitByCwd['C:/proyecto']).toMatchObject({ busy: null, error: null });
+  });
+
+  it('runGitAction_inFlight_marksBusyUntilItEnds', async () => {
+    let finish: () => void = () => undefined;
+    const gitAction = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
+    const store = withRepo(sessionMage({ gitAction, gitStatus: vi.fn().mockResolvedValue(REPO_SNAPSHOT) }));
+
+    const running = store.getState().runGitAction('a', { kind: 'fetch' });
+    await vi.waitFor(() => expect(store.getState().gitByCwd['C:/proyecto']?.busy).toBe('fetch'));
+    finish();
+    await running;
+
+    expect(store.getState().gitByCwd['C:/proyecto']?.busy).toBeNull();
+  });
 
   it('ensureSession_conversacionNuevaEnUnRepo_creaElWorktreeYArrancaAlli', async () => {
     const mage = sessionMage();
@@ -3447,23 +4145,6 @@ function keptWorktreeToasts(): ReturnType<typeof useNotificationStore.getState>[
   return useNotificationStore.getState().toasts.filter((n) => n.dedupeKey?.startsWith('worktree-kept:') === true);
 }
 
-describe('setImportedContextMaxChars', () => {
-  const make = (): ReturnType<typeof createWorkbenchStore> => createWorkbenchStore(fakeMage({ saveSettings: () => Promise.resolve() }));
-
-  it.each([
-    [50_000, 50_000],
-    [1, 4_000],
-    [9_999_999, 120_000],
-    [12_345.6, 12_346],
-  ])('setImportedContextMaxChars_%s_quedaAcotadoA_%s', (input, expected) => {
-    const store = make();
-
-    store.getState().setImportedContextMaxChars(input);
-
-    expect(store.getState().settings.importedContextMaxChars).toBe(expected);
-  });
-});
-
 
 it('R30_confiarPadre_guardaAmbasRutasYRevocarPersisteDenegacion', async () => {
  const saveSettings = vi.fn(async () => undefined);
@@ -3483,7 +4164,7 @@ it('R32_avisoDeCarpetaRecreada_seMuestraEnLaConversacion', async () => {
  expect(store.getState().blocksByChat.a).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'system', text: 'Carpeta recreada; archivos anteriores perdidos' })]));
 });
 
-describe('R52 — worktree desactivado por defecto', () => {
+describe('worktree desactivado por defecto', () => {
   afterEach(() => vi.useRealTimers());
 
   it('newTab_sinEleccion_worktreeDesactivado', async () => {
@@ -3507,25 +4188,84 @@ describe('R52 — worktree desactivado por defecto', () => {
   });
 });
 
-describe('saveCustomProvider — A14', () => {
+describe('saveCustomProvider', () => {
+  const PROVIDER = { id: 'custom:a14', label: 'A14', baseUrl: 'http://127.0.0.1:9/v1', hasApiKey: false, models: [] };
+  const probeSaying = (offersChat: boolean | null) =>
+    vi.fn<MageApi['probeRuntime']>().mockResolvedValue({ models: null, contextWindow: null, supportsTools: null, warning: null, error: null, offersChat });
+  const keyOfRejection = async (promise: Promise<unknown>): Promise<string | null> => {
+    const err: unknown = await promise.then(() => null, (error: unknown) => error);
+    return err instanceof Error ? (decodeUserFacingMessage(err.message)?.key ?? err.message) : null;
+  };
+
   it('saveCustomProvider_alResolver_mainYaTieneElProveedorGuardado', async () => {
     const saved: unknown[] = [];
     const saveSettings = vi.fn(async (settings: { customProviders: readonly { id: string }[] }) => { saved.push(settings.customProviders.map((p) => p.id)); });
-    const store = createWorkbenchStore(fakeMage({ saveSettings }));
+    const store = createWorkbenchStore(fakeMage({ saveSettings, probeRuntime: probeSaying(true) }));
 
-    await store.getState().saveCustomProvider({ id: 'custom:a14', label: 'A14', baseUrl: 'http://127.0.0.1:9/v1', hasApiKey: false, models: [] });
+    await store.getState().saveCustomProvider(PROVIDER);
 
     expect(saved.at(-1)).toEqual(['custom:a14']);
   });
 
   it('saveCustomProvider_mainRechazaElGuardado_lanza', async () => {
-    const store = createWorkbenchStore(fakeMage({ saveSettings: vi.fn().mockRejectedValue(new Error('disco lleno')) }));
+    const store = createWorkbenchStore(fakeMage({ saveSettings: vi.fn().mockRejectedValue(new Error('disco lleno')), probeRuntime: probeSaying(true) }));
 
-    await expect(store.getState().saveCustomProvider({ id: 'custom:a14', label: 'A14', baseUrl: 'http://127.0.0.1:9/v1', hasApiKey: false, models: [] })).rejects.toThrow('disco lleno');
+    await expect(store.getState().saveCustomProvider(PROVIDER)).rejects.toThrow('disco lleno');
+  });
+
+  it('saveCustomProvider_servidorSinChat_noLoGuardaYLoDice', async () => {
+    const saveSettings = vi.fn().mockResolvedValue(undefined);
+    const probeRuntime = probeSaying(false);
+    const store = createWorkbenchStore(fakeMage({ saveSettings, probeRuntime }));
+
+    const key = await keyOfRejection(store.getState().saveCustomProvider(PROVIDER));
+
+    expect(key).toBe('settings.providers.runtimeProbeNotChatInsist');
+    expect(probeRuntime).toHaveBeenCalledWith({ providerId: null, baseUrl: PROVIDER.baseUrl, chatOnly: true });
+    expect(saveSettings).not.toHaveBeenCalled();
+    expect(store.getState().settings.customProviders).toEqual([]);
+  });
+
+  it('saveCustomProvider_servidorSinChatYElUsuarioInsiste_loGuarda', async () => {
+    const saveSettings = vi.fn().mockResolvedValue(undefined);
+    const store = createWorkbenchStore(fakeMage({ saveSettings, probeRuntime: probeSaying(false) }));
+    await keyOfRejection(store.getState().saveCustomProvider(PROVIDER));
+
+    await store.getState().saveCustomProvider(PROVIDER);
+
+    expect(store.getState().settings.customProviders.map((p) => p.id)).toEqual(['custom:a14']);
+  });
+
+  it('saveCustomProvider_noSeSabeSiOfreceChat_loGuarda', async () => {
+    const store = createWorkbenchStore(fakeMage({ saveSettings: vi.fn().mockResolvedValue(undefined), probeRuntime: probeSaying(null) }));
+
+    await store.getState().saveCustomProvider(PROVIDER);
+
+    expect(store.getState().settings.customProviders.map((p) => p.id)).toEqual(['custom:a14']);
+  });
+
+  it('saveCustomProvider_editarSinCambiarLaUrl_noVuelveASondear', async () => {
+    const probeRuntime = probeSaying(true);
+    const store = createWorkbenchStore(fakeMage({ saveSettings: vi.fn().mockResolvedValue(undefined), probeRuntime }));
+    await store.getState().saveCustomProvider(PROVIDER);
+
+    await store.getState().saveCustomProvider({ ...PROVIDER, label: 'Otro nombre' });
+
+    expect(probeRuntime).toHaveBeenCalledTimes(1);
+  });
+
+  it('saveCustomProvider_cambiarLaUrlDeUnoGuardado_sondeaConSuId', async () => {
+    const probeRuntime = probeSaying(true);
+    const store = createWorkbenchStore(fakeMage({ saveSettings: vi.fn().mockResolvedValue(undefined), probeRuntime }));
+    await store.getState().saveCustomProvider(PROVIDER);
+
+    await store.getState().saveCustomProvider({ ...PROVIDER, baseUrl: 'http://127.0.0.1:8/v1' });
+
+    expect(probeRuntime).toHaveBeenLastCalledWith({ providerId: 'custom:a14', baseUrl: 'http://127.0.0.1:8/v1', chatOnly: true });
   });
 });
 
-describe('assignAccountAccents — #46 H3', () => {
+describe('assignAccountAccents', () => {
   const account = (n: number): AccountInfo => ({ configDir: `/fixture/.claude-${n}`, name: `.claude-${n}`, providerId: 'claude', authKind: 'subscription',
     isMain: n === 0, email: null, org: null, loginStatus: 'logged_in', expiresAt: null, defaultModel: null });
 
@@ -3559,7 +4299,7 @@ describe('assignAccountAccents — #46 H3', () => {
     expect(new Set(Object.values(after)).size).toBe(3);
   });
 
-  // H2 de la devolución 13: el fallo se ve (aviso del store), no solo en la consola.
+  // El fallo se ve (aviso del store), no solo en la consola.
   it('init_noSePuedenCargarLosAjustes_avisaDeQueNoSeAsignanColores', async () => {
     const permissive = new Proxy({ loadSettings: () => Promise.reject(new Error('ajustes ilegibles')), loadWorkspace: async () => null } as unknown as MageApi, {
       get: (target, prop: string) => {
@@ -3605,7 +4345,7 @@ describe('guardado de ajustes con debounce', () => {
   });
 });
 
-// #55 (F2.8): una conversación que tiene otra instancia de Mage se ve en solo lectura.
+// Una conversación que tiene otra instancia de Mage se ve en solo lectura.
 describe('bloqueo entre instancias', () => {
   function locked(status: { owner: false; profile: LocalizedText }) {
     const sendMessage = vi.fn().mockResolvedValue({ status: 'accepted', commandId: 'k' });
@@ -3632,8 +4372,8 @@ describe('bloqueo entre instancias', () => {
   });
 });
 
-// U17: una sesión viva creada por el host entra como pestaña en segundo plano; un rewind de fuera la relee.
-describe('adoptLiveSession (U17)', () => {
+// Una sesión viva creada por el host entra como pestaña en segundo plano; un rewind de fuera la relee.
+describe('adoptLiveSession', () => {
   const hostAccount = { id: tab('x').accountId, alias: 'principal', providerId: 'claude', loginStatus: 'logged_in' } as unknown as Account;
   const hostSession = (over: Partial<AdoptableSession> = {}): AdoptableSession => ({
     sessionId: 's-host', conversationId: 'c1', nativeId: 'n1', provider: 'claude', accountId: hostAccount.id, configDir: hostAccount.id,
@@ -4055,6 +4795,27 @@ describe('openConversation — dueña del host', () => {
     expect(store.getState().tabs).toHaveLength(1);
     expect(store.getState().tabs[0]).toMatchObject({ id: 't1', accountId: 'acc-owner', accountPinned: true });
   });
+
+  // La carpeta no decide el proyecto: solo haberse creado en él (su id en `sessionIds`).
+  it('openConversation_enLaCarpetaDeUnProyectoCreadaFuera_quedaSinProyecto', async () => {
+    const { store } = hostStore(null);
+    const project = { id: 'p1', name: 'P', instructions: '', cwd: item().cwd, sessionIds: [] };
+    store.setState({ settings: { ...store.getState().settings, chatProjects: [project] } });
+
+    await store.getState().openConversation(item(), 'acc-active');
+
+    expect(store.getState().tabs.find((t) => t.resumeSessionId === 'n-1')?.projectId).toBeUndefined();
+  });
+
+  it('openConversation_creadaEnElProyecto_conservaElProyecto', async () => {
+    const { store } = hostStore(null);
+    const project = { id: 'p1', name: 'P', instructions: '', cwd: 'C:\\otra', sessionIds: ['n-1'] };
+    store.setState({ settings: { ...store.getState().settings, chatProjects: [project] } });
+
+    await store.getState().openConversation(item(), 'acc-active');
+
+    expect(store.getState().tabs.find((t) => t.resumeSessionId === 'n-1')?.projectId).toBe('p1');
+  });
 });
 
 // El alta de cuenta vive dentro de Ajustes › Cuentas: abrirla es abrir Ajustes con esa intención.
@@ -4098,7 +4859,7 @@ describe('openAddAccount y settingsIntent', () => {
   });
 });
 
-// P-039: precio del plan y modo admin, en los ajustes.
+// Precio del plan y modo admin, en los ajustes.
 describe('setPlanPrice y setAdminMode', () => {
   const fresh = () => createWorkbenchStore(fakeMage({ saveSettings: vi.fn().mockResolvedValue(undefined) }));
 
@@ -4116,6 +4877,21 @@ describe('setPlanPrice y setAdminMode', () => {
     expect(() => fresh().getState().setPlanPrice('C:/a', value)).toThrow(String(value));
   });
 
+  it('setWeeklyWarnPct_ponerYQuitar_actualizaElMapaYGuarda', () => {
+    const saveSettings = vi.fn().mockResolvedValue(undefined);
+    const store = createWorkbenchStore(fakeMage({ saveSettings }));
+
+    store.getState().setWeeklyWarnPct('C:/a', 60);
+    store.getState().setWeeklyWarnPct('C:/b', 90);
+    store.getState().setWeeklyWarnPct('C:/a', null);
+
+    expect(store.getState().settings.weeklyWarnPctByAccount).toEqual({ 'C:/b': 90 });
+  });
+
+  it.each([9, 101, 70.5, Number.NaN])('setWeeklyWarnPct_%s_lanzaConElValor', (value) => {
+    expect(() => fresh().getState().setWeeklyWarnPct('C:/a', value)).toThrow(String(value));
+  });
+
   it('setAdminMode_activa_seGuardaYa', () => {
     const saveSettings = vi.fn().mockResolvedValue(undefined);
     const store = createWorkbenchStore(fakeMage({ saveSettings }));
@@ -4125,4 +4901,440 @@ describe('setPlanPrice y setAdminMode', () => {
     expect(store.getState().settings.adminMode).toBe(true);
     expect(saveSettings).toHaveBeenCalled();
   });
+});
+
+// Parar tiene que funcionar desde el instante en que se envía: la sesión del CLI aún puede estar arrancándose
+// (carpeta de confianza, worktree, proceso) y el botón y Esc no pueden quedarse muertos hasta que exista.
+describe('parar desde el momento de enviar', () => {
+  const accepted = { status: 'accepted', commandId: 'x' } as const;
+
+  function sending(over: Partial<MageApi> = {}) {
+    let finishCreation: (created: { sessionId: string; configDir: string }) => void = () => undefined;
+    let failCreation: (error: Error) => void = () => undefined;
+    const createSession = vi.fn().mockReturnValue(new Promise((resolve, reject) => { finishCreation = resolve; failCreation = reject; }));
+    const sendMessage = vi.fn().mockResolvedValue(accepted);
+    const interrupt = vi.fn().mockResolvedValue([]);
+    const store = createWorkbenchStore(fakeMage({
+      createSession, sendMessage, interrupt, isFolderTrusted: vi.fn().mockResolvedValue(true),
+      saveWorkspace: vi.fn().mockResolvedValue(undefined), saveConversationPrefs: vi.fn().mockResolvedValue(undefined), ...over,
+    }));
+    store.setState({ tabs: [tab('a', { worktreeOff: true })], activeTabId: 'a', splitLayout: singleLeaf('a') });
+    return { store, createSession, sendMessage, interrupt, finishCreation: (id = 's-new') => finishCreation({ sessionId: id, configDir: '/cfg' }), failCreation: (e: Error) => failCreation(e) };
+  }
+
+  it('interruptActiveSession_laSesionAunSeCrea_recuerdaLaOrdenSinInterrumpirAun', async () => {
+    const { store, createSession, interrupt, finishCreation } = sending();
+    const sent = store.getState().sendMessageToTab('a', 'hola');
+    await vi.waitFor(() => expect(createSession).toHaveBeenCalled());
+
+    store.getState().interruptActiveSession();
+
+    expect(interrupt).not.toHaveBeenCalled();
+    expect(store.getState().stoppingByChat.a).toBe(true);
+    finishCreation();
+    await sent;
+  });
+
+  it('interruptActiveSession_laSesionAunSeCrea_interrumpeCuandoYaSalioElMensaje', async () => {
+    const { store, createSession, sendMessage, interrupt, finishCreation } = sending();
+    const sent = store.getState().sendMessageToTab('a', 'hola');
+    await vi.waitFor(() => expect(createSession).toHaveBeenCalled());
+    store.getState().interruptActiveSession();
+
+    finishCreation('s-new');
+    await sent;
+
+    expect(interrupt).toHaveBeenCalledTimes(1);
+    expect(interrupt).toHaveBeenCalledWith('s-new');
+    expect(sendMessage.mock.invocationCallOrder[0]).toBeLessThan(interrupt.mock.invocationCallOrder[0]!);
+    expect(store.getState().stoppingByChat.a).toBeUndefined();
+  });
+
+  it('interruptActiveSession_variasPulsacionesMientrasSeCrea_mandaUnaSolaInterrupcion', async () => {
+    const { store, createSession, interrupt, finishCreation } = sending();
+    const sent = store.getState().sendMessageToTab('a', 'hola');
+    await vi.waitFor(() => expect(createSession).toHaveBeenCalled());
+
+    store.getState().interruptActiveSession();
+    store.getState().interruptActiveSession();
+    finishCreation();
+    await sent;
+
+    expect(interrupt).toHaveBeenCalledTimes(1);
+  });
+
+  it('interruptActiveSession_laCreacionFalla_olvidaLaParadaYNoInterrumpeNada', async () => {
+    const { store, createSession, interrupt, failCreation } = sending();
+    const sent = store.getState().sendMessageToTab('a', 'hola');
+    await vi.waitFor(() => expect(createSession).toHaveBeenCalled());
+    store.getState().interruptActiveSession();
+
+    failCreation(new Error('sin binario'));
+    await sent;
+
+    expect(interrupt).not.toHaveBeenCalled();
+    expect(store.getState().stoppingByChat.a).toBeUndefined();
+  });
+
+  it('interruptActiveSession_sinTurnoNiSesion_noRecuerdaNadaYElSiguienteEnvioNoSeParaSolo', async () => {
+    const { store, createSession, interrupt, finishCreation } = sending();
+
+    store.getState().interruptActiveSession();
+    const sent = store.getState().sendMessageToTab('a', 'hola');
+    await vi.waitFor(() => expect(createSession).toHaveBeenCalled());
+    finishCreation();
+    await sent;
+
+    expect(store.getState().stoppingByChat.a).toBeUndefined();
+    expect(interrupt).not.toHaveBeenCalled();
+  });
+
+  it('interruptActiveSession_laSesionYaExiste_interrumpeAlMomentoSinRecordarNada', () => {
+    const { store, interrupt } = sending();
+    store.setState({ sessionIdByChat: { a: 's-vivo' }, statusByChat: { a: 'streaming' } });
+
+    store.getState().interruptActiveSession();
+
+    expect(interrupt).toHaveBeenCalledWith('s-vivo');
+    expect(store.getState().stoppingByChat.a).toBeUndefined();
+  });
+});
+
+// Parar se ve AL INSTANTE: la pestaña vuelve a reposo en el acto, sin esperar a que el agente atienda la orden, y lo que
+// siga llegando de ese turno no lo reabre. La orden queda pendiente hasta que el agente la acepta.
+describe('parar se ve al instante', () => {
+  const SESSION = 's-vivo';
+  const accepted = { status: 'accepted', commandId: 'x' } as const;
+  const queued = { status: 'queued', commandId: 'x' } as const;
+  const RESULT_INTERRUPTED: MageEvent = { kind: 'result', result: { subtype: 'interrupted', isError: false, numTurns: null } };
+
+  // Una interrupción que el agente aún no ha atendido: su promesa no se resuelve.
+  function runningTurn(over: Partial<MageApi> = {}) {
+    const interrupt = vi.fn().mockReturnValue(new Promise(() => undefined));
+    const store = createWorkbenchStore(fakeMage({
+      interrupt, sendMessage: vi.fn().mockResolvedValue(accepted), saveWorkspace: vi.fn().mockResolvedValue(undefined),
+      saveConversationPrefs: vi.fn().mockResolvedValue(undefined), notify: vi.fn().mockResolvedValue(undefined), getUsage: vi.fn().mockResolvedValue(null), ...over,
+    }));
+    store.setState({ tabs: [tab('a', { worktreeOff: true })], activeTabId: 'a', splitLayout: singleLeaf('a'), sessionIdByChat: { a: SESSION }, statusByChat: { a: 'streaming' } });
+    store.getState().handleEvent(SESSION, { kind: 'stream_delta', text: 'Empiezo a contar' });
+    return { store, interrupt };
+  }
+
+  const blockCount = (store: ReturnType<typeof runningTurn>['store']) => (store.getState().blocksByChat.a ?? []).length;
+
+  it('interruptActiveSession_turnoEnMarcha_vuelveAReposoAlMomentoSinEsperarAlAgente', () => {
+    const { store, interrupt } = runningTurn();
+
+    store.getState().interruptActiveSession();
+
+    expect(interrupt).toHaveBeenCalledWith(SESSION);
+    expect(store.getState().statusByChat.a).toBe('idle');
+    expect(store.getState().streamingIdByChat.a).toBeNull();
+  });
+
+  it('interruptActiveSession_turnoEnMarcha_cierraElTextoQueSeEstabaEscribiendo', () => {
+    const { store } = runningTurn();
+    const before = store.getState().blocksByChat.a ?? [];
+    expect(before.some((b) => b.kind === 'agent' && b.streaming)).toBe(true);
+
+    store.getState().interruptActiveSession();
+
+    expect((store.getState().blocksByChat.a ?? []).some((b) => b.kind === 'agent' && b.streaming)).toBe(false);
+  });
+
+  it.each<[string, MageEvent]>([
+    ['stream_delta', { kind: 'stream_delta', text: ' y sigo' }],
+    ['thinking_delta', { kind: 'thinking_delta', text: 'pienso' }],
+    ['session_state_running', { kind: 'session_state', state: 'running' }],
+    ['request_started', { kind: 'request_started' }],
+    ['tool_use', { kind: 'tool_use', tool: { toolUseId: 't1', toolName: 'Bash', input: { command: 'ls' } } }],
+  ])('handleEvent_%sDelTurnoParado_noReabreElTurnoNiPintaNada', (_name, event) => {
+    const { store } = runningTurn();
+    store.getState().interruptActiveSession();
+    const blocksBefore = store.getState().blocksByChat.a;
+
+    store.getState().handleEvent(SESSION, event);
+
+    expect(store.getState().statusByChat.a).toBe('idle');
+    expect(store.getState().blocksByChat.a).toBe(blocksBefore);
+  });
+
+  it('handleEvent_permisoDelTurnoParado_noPintaTarjetaNiPidePermiso', () => {
+    const { store } = runningTurn();
+    store.getState().interruptActiveSession();
+
+    const request: PermissionRequest = { requestId: 'p1', toolUseId: 't9', toolName: 'Bash', input: { command: 'ls' }, description: null, requiresUserInteraction: false, displayName: null };
+
+    store.getState().handleEvent(SESSION, { kind: 'permission_request', request });
+
+    expect(store.getState().statusByChat.a).toBe('idle');
+    expect(store.getState().pendingByChat.a ?? []).toHaveLength(0);
+  });
+
+  it('handleEvent_resultDelTurnoParado_cierraLaMarcaYElSiguienteTurnoVuelveAFuncionar', () => {
+    const { store } = runningTurn();
+    store.getState().interruptActiveSession();
+
+    store.getState().handleEvent(SESSION, RESULT_INTERRUPTED);
+    expect(store.getState().statusByChat.a).toBe('idle');
+    store.getState().handleEvent(SESSION, { kind: 'stream_delta', text: 'Otro turno' });
+
+    expect(store.getState().statusByChat.a).toBe('streaming');
+  });
+
+  it.each<[string, MageEvent]>([
+    ['queued_message_sent', { kind: 'queued_message_sent', message: { id: 'q1', text: 'siguiente', attachments: [] } }],
+    ['injected_message_sent', { kind: 'injected_message_sent', text: 'respuesta de una subsesión' }],
+  ])('handleEvent_%sSinResultDelTurnoParado_retiraLaMarcaYElTurnoNuevoSePinta', (_name, announcement) => {
+    const { store } = runningTurn();
+    store.getState().interruptActiveSession();
+
+    store.getState().handleEvent(SESSION, announcement);
+    store.getState().handleEvent(SESSION, { kind: 'stream_delta', text: 'Turno nuevo' });
+
+    expect(store.getState().statusByChat.a).toBe('streaming');
+    expect(JSON.stringify(store.getState().blocksByChat.a)).toContain('Turno nuevo');
+  });
+
+  describe('la marca caduca si el agente no cierra el turno', () => {
+    afterEach(() => vi.useRealTimers());
+
+    it('handleEvent_sinResultNiTurnoNuevoPasadoElTope_elSiguienteTurnoSePinta', () => {
+      vi.useFakeTimers();
+      const { store } = runningTurn();
+      store.getState().interruptActiveSession();
+
+      vi.advanceTimersByTime(STOPPED_TURN_TTL_MS);
+      store.getState().handleEvent(SESSION, { kind: 'stream_delta', text: 'Turno nuevo' });
+
+      expect(store.getState().statusByChat.a).toBe('streaming');
+      expect(JSON.stringify(store.getState().blocksByChat.a)).toContain('Turno nuevo');
+    });
+
+    it('handleEvent_sinResultAntesDelTope_sigueDescartandoElTurnoParado', () => {
+      vi.useFakeTimers();
+      const { store } = runningTurn();
+      store.getState().interruptActiveSession();
+
+      vi.advanceTimersByTime(STOPPED_TURN_TTL_MS - 1);
+      store.getState().handleEvent(SESSION, { kind: 'stream_delta', text: 'Cola del turno parado' });
+
+      expect(store.getState().statusByChat.a).toBe('idle');
+    });
+
+  });
+
+  it('handleEvent_toolResultDelTurnoParado_sigueCerrandoLaTarjetaDeLaHerramienta', () => {
+    const { store } = runningTurn();
+    store.getState().handleEvent(SESSION, { kind: 'tool_use', tool: { toolUseId: 't1', toolName: 'Bash', input: { command: 'ls' } } });
+    store.getState().interruptActiveSession();
+    const blocksBefore = store.getState().blocksByChat.a;
+
+    store.getState().handleEvent(SESSION, { kind: 'tool_result', result: { toolUseId: 't1', output: 'interrumpido', isError: true, durationMs: null } });
+
+    expect(store.getState().blocksByChat.a).not.toBe(blocksBefore);
+    expect(store.getState().statusByChat.a).toBe('idle');
+  });
+
+  it('interruptActiveSession_sinTurnoEnMarcha_noMarcaNadaYElSiguienteTurnoSePinta', () => {
+    const { store, interrupt } = runningTurn();
+    store.getState().handleEvent(SESSION, { kind: 'result', result: { subtype: 'success', isError: false, numTurns: null } });
+
+    store.getState().interruptActiveSession();
+    store.getState().handleEvent(SESSION, { kind: 'stream_delta', text: 'Turno nuevo' });
+
+    expect(interrupt).toHaveBeenCalledTimes(1);
+    expect(store.getState().statusByChat.a).toBe('streaming');
+  });
+
+  it('handleEvent_errorTrasParar_seAplicaYCierraLaMarca', () => {
+    const { store } = runningTurn();
+    store.getState().interruptActiveSession();
+
+    store.getState().handleEvent(SESSION, { kind: 'error', localized: foreignText('el CLI ha muerto') });
+    expect(store.getState().statusByChat.a).toBe('error');
+    store.getState().handleEvent(SESSION, { kind: 'stream_delta', text: 'Turno nuevo' });
+
+    expect(store.getState().statusByChat.a).toBe('streaming');
+  });
+
+  it('interruptActiveSession_laInterrupcionFalla_avisaYOlvidaLaMarca', async () => {
+    const { store } = runningTurn({ interrupt: vi.fn().mockRejectedValue(new Error('sin sesión')) });
+
+    store.getState().interruptActiveSession();
+    await vi.waitFor(() => expect(store.getState().statusByChat.a).toBe('error'));
+    store.getState().handleEvent(SESSION, { kind: 'stream_delta', text: 'Turno nuevo' });
+
+    expect(store.getState().statusByChat.a).toBe('streaming');
+  });
+
+  it('sendMessageToTab_trasParar_vaALaColaDeMainYElResultDelTurnoParadoNoApagaElNuevo', async () => {
+    const sendMessage = vi.fn().mockResolvedValue(queued);
+    const { store } = runningTurn({ sendMessage });
+    store.getState().interruptActiveSession();
+
+    await store.getState().sendMessageToTab('a', 'y ahora esto');
+    const bubbles = (store.getState().blocksByChat.a ?? []).filter((b) => b.kind === 'user');
+    store.getState().handleEvent(SESSION, RESULT_INTERRUPTED);
+
+    expect(sendMessage).toHaveBeenCalledWith(expect.objectContaining({ sessionId: SESSION, text: 'y ahora esto' }));
+    expect(bubbles).toHaveLength(0);
+    expect(store.getState().statusByChat.a).toBe('streaming');
+  });
+
+  it('interruptActiveSession_laSesionAunSeCrea_vuelveAReposoAlMomentoYInterrumpeAlSalirElMensaje', async () => {
+    const { store, createSession, interrupt, finishCreation } = (() => {
+      let finish: (created: { sessionId: string; configDir: string }) => void = () => undefined;
+      const create = vi.fn().mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+      const intr = vi.fn().mockResolvedValue([]);
+      const s = createWorkbenchStore(fakeMage({
+        createSession: create, sendMessage: vi.fn().mockResolvedValue(accepted), interrupt: intr, isFolderTrusted: vi.fn().mockResolvedValue(true),
+        saveWorkspace: vi.fn().mockResolvedValue(undefined), saveConversationPrefs: vi.fn().mockResolvedValue(undefined),
+      }));
+      s.setState({ tabs: [tab('a', { worktreeOff: true })], activeTabId: 'a', splitLayout: singleLeaf('a') });
+      return { store: s, createSession: create, interrupt: intr, finishCreation: () => finish({ sessionId: 's-new', configDir: '/cfg' }) };
+    })();
+    const sent = store.getState().sendMessageToTab('a', 'hola');
+    await vi.waitFor(() => expect(createSession).toHaveBeenCalled());
+
+    store.getState().interruptActiveSession();
+
+    expect(store.getState().statusByChat.a).toBe('idle');
+    expect(interrupt).not.toHaveBeenCalled();
+    finishCreation();
+    await sent;
+    expect(interrupt).toHaveBeenCalledWith('s-new');
+    expect(store.getState().statusByChat.a).toBe('idle');
+  });
+
+  it('interruptActiveSession_sesionCreadaConElEnvioEnCamino_laOrdenSaleDetrasDelMensaje', async () => {
+    let deliver: (receipt: typeof accepted) => void = () => undefined;
+    const sendMessage = vi.fn().mockReturnValue(new Promise((resolve) => { deliver = resolve; }));
+    const interrupt = vi.fn().mockResolvedValue([]);
+    const store = createWorkbenchStore(fakeMage({
+      createSession: vi.fn().mockResolvedValue({ sessionId: 's-new', configDir: '/cfg', startSeq: 0 }), sendMessage, interrupt, isFolderTrusted: vi.fn().mockResolvedValue(true),
+      saveWorkspace: vi.fn().mockResolvedValue(undefined), saveConversationPrefs: vi.fn().mockResolvedValue(undefined),
+    }));
+    store.setState({ tabs: [tab('a', { worktreeOff: true })], activeTabId: 'a', splitLayout: singleLeaf('a') });
+    const sent = store.getState().sendMessageToTab('a', 'hola');
+    await vi.waitFor(() => expect(sendMessage).toHaveBeenCalled());
+    expect(store.getState().sessionIdByChat.a).toBe('s-new');
+
+    store.getState().interruptActiveSession();
+
+    expect(store.getState().statusByChat.a).toBe('idle');
+    expect(interrupt).not.toHaveBeenCalled();
+    deliver(accepted);
+    await sent;
+    expect(interrupt).toHaveBeenCalledWith('s-new');
+  });
+
+  it('sendMessageToTab_conLaParadaSinSalirAun_elSegundoMensajeSaleDetrasDeLaInterrupcion', async () => {
+    let finish: (created: { sessionId: string; configDir: string }) => void = () => undefined;
+    const createSession = vi.fn().mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    const sendMessage = vi.fn().mockResolvedValue(accepted);
+    const interrupt = vi.fn().mockResolvedValue([]);
+    const store = createWorkbenchStore(fakeMage({
+      createSession, sendMessage, interrupt, isFolderTrusted: vi.fn().mockResolvedValue(true),
+      saveWorkspace: vi.fn().mockResolvedValue(undefined), saveConversationPrefs: vi.fn().mockResolvedValue(undefined),
+    }));
+    store.setState({ tabs: [tab('a', { worktreeOff: true })], activeTabId: 'a', splitLayout: singleLeaf('a') });
+    const first = store.getState().sendMessageToTab('a', 'primero');
+    await vi.waitFor(() => expect(createSession).toHaveBeenCalled());
+    store.getState().interruptActiveSession();
+
+    const second = store.getState().sendMessageToTab('a', 'segundo');
+    finish({ sessionId: 's-new', configDir: '/cfg' });
+    await Promise.all([first, second]);
+
+    const order = (fn: ReturnType<typeof vi.fn>, call: number) => fn.mock.invocationCallOrder[call]!;
+    expect(sendMessage).toHaveBeenCalledTimes(2);
+    expect(sendMessage.mock.calls.map(([params]) => (params as { text: string }).text)).toEqual(['primero', 'segundo']);
+    expect(order(sendMessage, 0)).toBeLessThan(order(interrupt, 0));
+    expect(order(interrupt, 0)).toBeLessThan(order(sendMessage, 1));
+  });
+});
+
+// main emite los eventos de arranque de la sesión (`session_init`, `session_state: idle`) ANTES de contestar a
+// `createSession`, pero Electron no garantiza el orden entre un evento y la respuesta de una invocación: si llegan
+// después, la pestaña ya tiene el turno en marcha y el «idle» de arranque lo apagaba un instante.
+describe('eventos del arranque de la sesión que llegan tras la respuesta de createSession', () => {
+  const IDLE = { kind: 'session_state', state: 'idle' } as const;
+  const START_SEQ = 2;
+
+  async function sendingTurn(sessionId: string) {
+    const createSession = vi.fn().mockResolvedValue({ sessionId, configDir: '/cfg', startSeq: START_SEQ });
+    const store = createWorkbenchStore(fakeMage({
+      createSession, sendMessage: vi.fn().mockResolvedValue({ status: 'accepted', commandId: 'x' }), isFolderTrusted: vi.fn().mockResolvedValue(true),
+      saveWorkspace: vi.fn().mockResolvedValue(undefined), saveConversationPrefs: vi.fn().mockResolvedValue(undefined),
+    }));
+    store.setState({ tabs: [tab('a', { worktreeOff: true })], activeTabId: 'a', splitLayout: singleLeaf('a') });
+    await store.getState().sendMessageToTab('a', 'hola');
+    return store;
+  }
+
+  it('handleEvent_idleDeArranqueTrasLaRespuesta_noApagaElTurnoEnMarcha', async () => {
+    const store = await sendingTurn('s-arranque-1');
+    expect(store.getState().statusByChat.a).toBe('streaming');
+
+    store.getState().handleEvent('s-arranque-1', IDLE, START_SEQ);
+
+    expect(store.getState().statusByChat.a).toBe('streaming');
+  });
+
+  it('handleEvent_primerEventoPosteriorAlArranque_seAplicaYLosSiguientesTambien', async () => {
+    const store = await sendingTurn('s-arranque-2');
+    store.getState().handleEvent('s-arranque-2', IDLE, START_SEQ);
+
+    store.getState().handleEvent('s-arranque-2', { kind: 'session_state', state: 'running' }, START_SEQ + 1);
+    expect(store.getState().statusByChat.a).toBe('streaming');
+    store.getState().handleEvent('s-arranque-2', IDLE, START_SEQ + 2);
+
+    expect(store.getState().statusByChat.a).toBe('idle');
+  });
+
+  it('handleEvent_sinSecuencia_seAplicaComoSiempre', async () => {
+    const store = await sendingTurn('s-arranque-3');
+
+    store.getState().handleEvent('s-arranque-3', IDLE);
+
+    expect(store.getState().statusByChat.a).toBe('idle');
+  });
+});
+
+// La pertenencia a un proyecto se guarda con el id que el historial usa para la conversación: en Codex y agy es el del
+// hilo que da `session_init`, no el UUID de la sesión de Mage. Con la pestaña cerrada solo queda ese id.
+describe('pertenencia al proyecto de una conversación creada dentro de él', () => {
+  const PROJECT = { id: 'p1', name: 'P', instructions: '', cwd: null, sessionIds: [] as string[] };
+  const INIT = { model: 'm', tools: [], mcpServers: [], slashCommands: [], skills: [], plugins: [], pluginErrors: [] };
+
+  async function createdInProject(provider: string, nativeId: string) {
+    const createSession = vi.fn().mockResolvedValue({ sessionId: 'mage-live', configDir: '/cfg', startSeq: 0 });
+    const store = createWorkbenchStore(fakeMage({
+      createSession, sendMessage: vi.fn().mockResolvedValue({ status: 'accepted', commandId: 'x' }), isFolderTrusted: vi.fn().mockResolvedValue(true),
+      saveWorkspace: vi.fn().mockResolvedValue(undefined), saveConversationPrefs: vi.fn().mockResolvedValue(undefined),
+    }));
+    store.setState({
+      settings: { ...store.getState().settings, chatProjects: [PROJECT] },
+      tabs: [tab('a', { provider, worktreeOff: true, projectId: 'p1' })], activeTabId: 'a', splitLayout: singleLeaf('a'),
+    });
+    await store.getState().sendMessageToTab('a', 'hola');
+    store.getState().handleEvent('mage-live', { kind: 'session_init', sessionId: nativeId, ...INIT });
+    return store;
+  }
+
+  // Lo que ve el historial al cerrar la pestaña: solo la conversación, con su id nativo, y ninguna pestaña.
+  function projectOfClosedConversation(store: Awaited<ReturnType<typeof createdInProject>>, nativeId: string) {
+    const row: ConversationRow = { kind: 'history', item: { sessionId: nativeId } as ConversationSummary };
+    return projectForRow(row, store.getState().settings.chatProjects, {});
+  }
+
+  it.each([['codex', 'thread-1'], ['agy', 'cascade-1'], ['claude', 'mage-live']])(
+    'sendMessageToTab_conversacionNuevaEnUnProyecto_%s_sigueEnElProyectoAlCerrarLaPestana',
+    async (provider, nativeId) => {
+      const store = await createdInProject(provider, nativeId);
+
+      expect(projectOfClosedConversation(store, nativeId)?.id).toBe('p1');
+    },
+  );
 });

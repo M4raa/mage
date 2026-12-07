@@ -7,8 +7,8 @@ import type { MessageKey } from '@shared/i18n/messageKeys.generated';
 
 // Piezas pequeñas compartidas por el panel de PR y su detalle.
 
-export const BUTTON = 'rounded-[6px] border border-mg-border-ctrl px-[8px] py-[3px] text-[10.5px] text-mg-body2 transition-colors duration-90 ease-out hover:bg-mg-hover hover:text-mg-body disabled:opacity-50';
-export const SECTION_TITLE = 'px-[10px] pt-[8px] pb-[2px] text-[10px] font-bold tracking-[.06em] text-mg-ter';
+export const BUTTON = 'rounded-mg-ctl border border-mg-border-ctrl px-[8px] py-[3px] text-ui-sm text-mg-body2 transition-colors duration-90 ease-out hover:bg-mg-hover hover:text-mg-body disabled:opacity-50';
+export const SECTION_TITLE = 'px-[10px] pt-[8px] pb-[2px] text-ui-xs font-medium text-mg-ter';
 
 // Guarda la CLAVE del estado: se traduce al pintar.
 const STATE_LABELS = {
@@ -29,7 +29,7 @@ export function StateBadge({ pr }: { readonly pr: PrSnapshot }): React.JSX.Eleme
   const t = useT();
   const badge = prStateBadge(pr);
   return (
-    <span data-pr-state={badge} className={`shrink-0 rounded-full border border-mg-border-subtle px-[6px] text-[9.5px] ${STATE_TONES[badge]}`}>
+    <span data-pr-state={badge} className={`shrink-0 rounded-full border border-mg-border-subtle px-[6px] text-ui-2xs ${STATE_TONES[badge]}`}>
       {t(STATE_LABELS[badge])}
     </span>
   );
@@ -45,7 +45,7 @@ export function ChecksSummary({ pr }: { readonly pr: PrSnapshot }): React.JSX.El
   ].filter((entry) => entry.count > 0);
   if (counts.length === 0) return null;
   return (
-    <span data-pr-checks className="inline-flex shrink-0 gap-[5px] font-mono text-[10px]">
+    <span data-pr-checks className="inline-flex shrink-0 gap-[5px] font-mono text-ui-xs">
       {counts.map((entry) => (
         <span key={entry.glyph} className={entry.tone}>{`${entry.glyph}${entry.count}`}</span>
       ))}

@@ -3,9 +3,9 @@ import { localized } from '@shared/i18n/localizedText';
 import { esText } from '@testing/localizedText';
 import { buildMcpCommonImport, SharedConfigService, type SharedConfigDeps } from './sharedConfigService';
 
-// P-026 2.5 (D10): la primera vez, mcp-common.json se crea con la union de `mcp-shared.json` y los MCP
-// de ambito usuario de cada cuenta. Formas REALES (nombres cambiados): el script de PowerShell escribe
-// con BOM y cada `.claude.json` trae `oauthAccount` junto a `mcpServers`.
+// La primera vez, mcp-common.json se crea con la union de `mcp-shared.json` y los MCP de ambito usuario de
+// cada cuenta. Formas reales (nombres cambiados): `mcp-shared.json` llega con BOM y cada `.claude.json` trae
+// `oauthAccount` junto a `mcpServers`.
 const SERVER_A = { type: 'stdio', command: 'npx', args: ['-y', 'a'], env: {} };
 const SERVER_A_OTRO = { type: 'stdio', command: 'node', args: ['a.js'], env: {} };
 const SERVER_B = { type: 'stdio', command: 'uvx', args: ['b'], env: { B_TOKEN: 'secreto' } };

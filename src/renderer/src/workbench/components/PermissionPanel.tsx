@@ -8,17 +8,15 @@ import type { PermissionRule, SettingsOrigin } from '@shared/ipc';
 import type { PermissionView } from '../types';
 import { useT } from '../../i18n/uiLanguage';
 import { describeError } from '../describeError';
+import { defaultModeOf, effectiveCodexMode, permissionModeDescriptionFor, permissionModeLabelFor } from '../stepSliderModel';
+import { CODEX_PROVIDER_ID } from '@shared/providers';
 
-// Panel "Permiso" del inspector. Tiene DOS trabajos, y el segundo es nuevo (2.3b):
-//
-//  1. El DETALLE de la peticion pendiente: el diff completo de lo que se va a escribir. Es lo que abre
-//     el enlace "Más información" de la tarjeta del chat — la tarjeta decide, el panel explica.
-//  2. Los permisos CONFIGURADOS de esta conversacion (peticion del usuario): el modo de permiso, las
-//     reglas "Permitir siempre aqui" que Mage guarda por conversacion (con su boton de revocar) y las
-//     reglas del propio CLI, etiquetadas con el fichero del que salen.
-//
-// Los botones de decidir viven en `PermissionDecisionButtons`, compartidos con la tarjeta del chat: son
-// la misma decision sobre el mismo can_use_tool y ya habian divergido una vez.
+// Tiene dos trabajos: (1) el detalle de la petición pendiente, el diff completo de lo que se va a escribir, que abre
+// «Más información» de la tarjeta del chat (la tarjeta decide, el panel explica); (2) los permisos configurados de
+// esta conversación: el modo, las reglas «Permitir siempre aquí» que Mage guarda por conversación (con su botón de
+// revocar) y las reglas del propio CLI, etiquetadas con el fichero del que salen. Los botones de decidir viven en
+// `PermissionDecisionButtons`, compartidos con la tarjeta del chat: son la misma decisión sobre el mismo
+// can_use_tool y ya divergieron una vez.
 
 // Las tres tablas guardan la CLAVE del catálogo: se traduce al pintar.
 const ORIGIN_LABEL = {
@@ -34,21 +32,6 @@ const EFFECT_SKIN = {
   allow: { label: 'chat.permissions.effect.allow', clase: 'text-mg-diff-add' },
 } as const satisfies Readonly<Record<PermissionRule['effect'], { readonly label: string; readonly clase: string }>>;
 
-const MODE_LABEL = {
-  default: 'chat.permissions.mode.default',
-  acceptEdits: 'chat.permissions.mode.acceptEdits',
-  plan: 'chat.permissions.mode.plan',
-  auto: 'chat.permissions.mode.auto',
-  bypassPermissions: 'chat.permissions.mode.bypassPermissions',
-} as const;
-
-type ModeLabelKey = (typeof MODE_LABEL)[keyof typeof MODE_LABEL];
-
-// Etiqueta de un modo de permiso; uno que Mage no conoce se pinta con su nombre crudo.
-function modeLabelKey(mode: string): ModeLabelKey | undefined {
-  return Object.hasOwn(MODE_LABEL, mode) ? MODE_LABEL[mode as keyof typeof MODE_LABEL] : undefined;
-}
-
 export function PermissionPanel(): React.JSX.Element {
   // La pestaña de ESTE panel, no la activa: con el centro dividido, el inspector de la derecha describe
   // la conversacion del panel al que pertenece.
@@ -57,10 +40,10 @@ export function PermissionPanel(): React.JSX.Element {
   const permission = useWorkbenchStore((s) => headPermission(s, tabId)?.view ?? null);
   const revoke = useWorkbenchStore((s) => s.revokeAlwaysAllow);
   const focusChat = useWorkbenchStore((s) => s.focusPrompt);
-  // ¿La peticion pendiente es una PREGUNTA (2.3)? Entonces se contesta en su tarjeta del chat, y este
-  // panel NO puede ofrecer Permitir/Denegar: es el MISMO can_use_tool y contestarlo dos veces hace que
-  // `AgentSession.answerPermission` lance ("Permiso desconocido o ya resuelto") y la pestaña se vaya a
-  // error. Esto es lo que hace ESTRUCTURALMENTE imposible la doble respuesta, no una convencion.
+  // ¿La petición pendiente es una pregunta? Entonces se contesta en su tarjeta del chat y este panel no puede
+  // ofrecer Permitir/Denegar: es el mismo can_use_tool y contestarlo dos veces hace que
+  // `AgentSession.answerPermission` lance («Permiso desconocido o ya resuelto») y la pestaña se vaya a error. Así la
+  // doble respuesta es imposible por estructura, no por convención.
   const pendingQuestion = useWorkbenchStore((s) => hasPendingQuestion(headPermission(s, tabId), s.blocksByChat[tabId] ?? []));
   const t = useT();
 
@@ -71,14 +54,14 @@ export function PermissionPanel(): React.JSX.Element {
     // existiera. No la usa ningun codigo de produccion.
     <div data-permissions-panel="true" className="flex min-h-0 flex-col overflow-y-auto">
       {permission !== null && pendingQuestion && (
-        <div className="flex flex-col gap-[10px] border-b border-mg-border-subtle p-[14px] text-[12px] leading-[1.5] text-mg-body2">
+        <div className="flex flex-col gap-[10px] border-b border-mg-border-subtle p-[14px] text-ui-base leading-[1.5] text-mg-body2">
           <div>
             {t('chat.permissions.question.start')} <strong>{t('chat.permissions.question.emphasis')}</strong>
             {t('chat.permissions.question.end')}
           </div>
           <button
             onClick={focusChat}
-            className="self-start rounded-[7px] border border-mg-border-emph px-[11px] py-[5px] text-[11.5px] text-mg-body2 hover:bg-mg-hover"
+            className="self-start rounded-mg-ctl border border-mg-border-emph px-[11px] py-[5px] text-ui-lg text-mg-body2 hover:bg-mg-hover"
           >
             {t('chat.permissions.goToChat')}
           </button>
@@ -87,7 +70,7 @@ export function PermissionPanel(): React.JSX.Element {
 
       {permission !== null && !pendingQuestion && (
         <div className="flex flex-col gap-[11px] border-b border-mg-border-subtle p-[14px]">
-          <div className="text-[12px] leading-[1.5] text-mg-body2">{permission.prompt}</div>
+          <div className="text-ui-base leading-[1.5] text-mg-body2">{permission.prompt}</div>
           <PermissionDiff permission={permission} />
           <PermissionDecisionButtons toolLabel={permission.toolLabel} allowScopes={permission.allowScopes} rule={permission.rule} />
         </div>
@@ -100,7 +83,7 @@ export function PermissionPanel(): React.JSX.Element {
           cwd={tab.cwd}
           accountDir={tab.resolvedConfigDir ?? tab.accountId}
           provider={tab.provider}
-          permissionMode={tab.permissionMode ?? 'default'}
+          permissionMode={tab.provider === CODEX_PROVIDER_ID ? effectiveCodexMode(tab.permissionMode) : (tab.permissionMode ?? defaultModeOf(tab.provider))}
           alwaysAllowTools={tab.alwaysAllowTools ?? []}
           onRevoke={(toolName) => revoke(tab.id, toolName)}
         />
@@ -113,7 +96,7 @@ function PermissionDiff({ permission }: { readonly permission: PermissionView })
   const [tool, ...rest] = permission.target.split(' ');
   const path = rest.join(' ');
   return (
-    <div className="overflow-hidden rounded-[8px] border border-mg-sel font-mono text-[11px]">
+    <div className="overflow-hidden rounded-mg-card border border-mg-sel font-mono text-ui-md">
       <div className="overflow-x-auto bg-mg-hover p-[7px_11px] text-mg-body">
         {tool} <span className="text-mg-sec">{path}</span>
       </div>
@@ -150,7 +133,8 @@ function ConfiguredPermissions({
   const [rules, setRules] = useState<readonly PermissionRule[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const t = useT();
-  const modeKey = modeLabelKey(permissionMode);
+  // El modo con el nombre y la explicación de su proveedor (`auto` no es lo mismo en Claude que en agy).
+  const modeDescription = permissionModeDescriptionFor(provider, permissionMode);
 
   // Se leen al abrir el panel y al cambiar de conversacion. No hay refresco automatico: son ficheros
   // que cambian a mano, y sondearlos seria I/O constante para un dato casi inmovil — por eso hay boton.
@@ -174,30 +158,31 @@ function ConfiguredPermissions({
 
   return (
     <div className="flex flex-col gap-[14px] p-[14px]">
-      {provider !== 'claude' && <p className="text-[11px] text-mg-muted">{t('chat.permissions.otherProvider', { provider })}</p>}
+      {provider !== 'claude' && <p className="text-ui-md text-mg-muted">{t('chat.permissions.otherProvider', { provider })}</p>}
       <section className="flex flex-col gap-[5px]">
-        <h3 className="text-[10px] font-bold uppercase tracking-[.07em] text-mg-ter">{t('chat.permissions.mode.title')}</h3>
-        <p className="text-[11.5px] leading-[1.5] text-mg-body2">{modeKey === undefined ? permissionMode : t(modeKey)}</p>
-        <p className="text-[10.5px] text-mg-muted">{t('chat.permissions.mode.hint')}</p>
+        <h3 className="text-ui-xs font-medium text-mg-ter">{t('chat.permissions.mode.title')}</h3>
+        <p data-permission-mode-name="true" className="text-ui-lg leading-[1.5] text-mg-body2">{permissionModeLabelFor(provider, permissionMode)}</p>
+        {modeDescription !== null && <p data-permission-mode-description="true" className="text-ui-md leading-[1.5] text-mg-body2">{modeDescription}</p>}
+        <p className="text-ui-sm text-mg-muted">{t('chat.permissions.mode.hint')}</p>
       </section>
 
       <section className="flex flex-col gap-[5px]">
-        <h3 className="text-[10px] font-bold uppercase tracking-[.07em] text-mg-ter">
+        <h3 className="text-ui-xs font-medium text-mg-ter">
           {t('chat.permissions.alwaysAllowed.title', { count: alwaysAllowTools.length })}
         </h3>
         {alwaysAllowTools.length === 0 ? (
-          <p className="text-[11.5px] text-mg-muted">
+          <p className="text-ui-lg text-mg-muted">
             {t('chat.permissions.alwaysAllowed.empty')}
           </p>
         ) : (
           <ul className="flex flex-col gap-[3px]">
             {alwaysAllowTools.map((toolName) => (
-              <li key={toolName} className="flex items-center gap-[8px] rounded-[6px] bg-mg-tool p-[5px_8px]">
-                <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-mg-body">{toolName}</span>
+              <li key={toolName} className="flex items-center gap-[8px] rounded-mg-ctl bg-mg-tool p-[5px_8px]">
+                <span className="min-w-0 flex-1 truncate font-mono text-ui-md text-mg-body">{toolName}</span>
                 <button
                   onClick={() => onRevoke(toolName)}
                   aria-label={t('chat.permissions.alwaysAllowed.revokeAria', { tool: toolName })}
-                  className="shrink-0 rounded-[6px] border border-mg-border-emph px-[7px] py-[1px] text-[10.5px] text-mg-body2 hover:bg-mg-hover"
+                  className="shrink-0 rounded-mg-ctl border border-mg-border-emph px-[7px] py-[1px] text-ui-sm text-mg-body2 hover:bg-mg-hover"
                 >
                   {t('chat.permissions.alwaysAllowed.revoke')}
                 </button>
@@ -208,30 +193,30 @@ function ConfiguredPermissions({
       </section>
 
       <section className="flex flex-col gap-[5px]">
-        <h3 className="text-[10px] font-bold uppercase tracking-[.07em] text-mg-ter">
+        <h3 className="text-ui-xs font-medium text-mg-ter">
           {rules === null ? t('chat.permissions.cliRules.title') : t('chat.permissions.cliRules.titleCount', { count: rules.length })}
         </h3>
         {error !== null && (
-          <div role="alert" className="text-[11.5px] text-mg-danger">
+          <div role="alert" className="text-ui-lg text-mg-danger">
             {error}
           </div>
         )}
-        {error === null && rules === null && <p className="text-[11.5px] text-mg-muted">{t('chat.permissions.cliRules.loading')}</p>}
+        {error === null && rules === null && <p className="text-ui-lg text-mg-muted">{t('chat.permissions.cliRules.loading')}</p>}
         {rules !== null && rules.length === 0 && (
-          <p className="text-[11.5px] text-mg-muted">{t('chat.permissions.cliRules.empty')}</p>
+          <p className="text-ui-lg text-mg-muted">{t('chat.permissions.cliRules.empty')}</p>
         )}
         {rules !== null && rules.length > 0 && (
           <ul className="flex flex-col gap-[3px]">
             {rules.map((rule, index) => (
-              <li key={`${rule.origin}-${rule.effect}-${rule.pattern}-${index}`} className="flex items-baseline gap-[7px] text-[11px]">
+              <li key={`${rule.origin}-${rule.effect}-${rule.pattern}-${index}`} className="flex items-baseline gap-[7px] text-ui-md">
                 <span className={`shrink-0 font-semibold ${EFFECT_SKIN[rule.effect].clase}`}>{t(EFFECT_SKIN[rule.effect].label)}</span>
                 <span className="min-w-0 flex-1 break-all font-mono text-mg-body2">{rule.pattern}</span>
-                <span className="shrink-0 text-[10px] text-mg-muted">{t(ORIGIN_LABEL[rule.origin])}</span>
+                <span className="shrink-0 text-ui-xs text-mg-muted">{t(ORIGIN_LABEL[rule.origin])}</span>
               </li>
             ))}
           </ul>
         )}
-        <p className="text-[10.5px] text-mg-muted">
+        <p className="text-ui-sm text-mg-muted">
           {t('chat.permissions.cliRules.sourceStart')} <span className="font-mono">settings.json</span> {t('chat.permissions.cliRules.sourceEnd')}
         </p>
       </section>

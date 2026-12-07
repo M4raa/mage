@@ -83,7 +83,7 @@ export function distanceToBottom(scroller: Pick<WatchedScroller<unknown>, 'scrol
   return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
 }
 
-// Al final REAL del DOM, no al que calcula Virtuoso con alturas que puede no haber medido aún (V7, R59).
+// Al final REAL del DOM, no al que calcula Virtuoso con alturas que puede no haber medido aún.
 export function pinToBottom(scroller: Pick<WatchedScroller<unknown>, 'scrollTop' | 'scrollHeight' | 'clientHeight'>): void {
   scroller.scrollTop = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
 }
@@ -92,16 +92,15 @@ export function pinToBottom(scroller: Pick<WatchedScroller<unknown>, 'scrollTop'
 // contenido no despega. Mientras está pegado, cualquier cambio de tamaño del scroller o de los hijos de su viewport
 // (cabecera, lista y pie de Virtuoso) vuelve a pegarlo. Devuelve la función que lo desmonta.
 //
-// P-038: la rueda hacia arriba (o ↑/RePág/Inicio) despega EN EL ACTO y solo vuelve a pegar al llegar al final real
-// TRAS UN GESTO DEL USUARIO hacia abajo (rueda abajo, ↓/AvPág/Fin/espacio, arrastrar la barra). Antes, con el margen de
-// 80 px, un golpe de rueda corto quedaba dentro del margen y el texto en streaming lo devolvía abajo; y MEDIDO después
-// (verify:gui, instrumentado): Virtuoso, al medir el texto que llega, emite un scroll con distancia 0 que el usuario no
-// ha hecho, y «llegar al final» con cualquier scroll lo reenganchaba igual.
+// La rueda hacia arriba (o ↑/RePág/Inicio) despega EN EL ACTO y solo vuelve a pegar al llegar al final real TRAS UN
+// GESTO DEL USUARIO hacia abajo (rueda abajo, ↓/AvPág/Fin/espacio, arrastrar la barra). Con un margen de 80 px, un
+// golpe de rueda corto quedaría dentro del margen y el texto en streaming lo devolvería abajo; y medido: Virtuoso, al
+// medir el texto que llega, emite un scroll con distancia 0 que el usuario no ha hecho, y «llegar al final» con
+// cualquier scroll lo reenganchaba igual.
 //
-// Y al revés (informe del usuario, 10-11: «al volver a un chat a veces se queda por medio»): un scroll SIN gesto
-// tampoco despega. Al remontar la lista, Virtuoso corrige `scrollTop` mientras mide las filas; si esa corrección caía a
-// más de 80 px del final, despegaba y ya nadie volvía a bajar. Ahora solo despegan la rueda, las teclas y arrastrar la
-// barra.
+// Y al revés: un scroll SIN gesto tampoco despega. Al remontar la lista, Virtuoso corrige `scrollTop` mientras mide
+// las filas; si esa corrección cayera a más de 80 px del final, despegaría y ya nadie volvería a bajar. Solo
+// despegan la rueda, las teclas y arrastrar la barra.
 export function watchChatBottom<T>(
   scroller: WatchedScroller<T>,
   stuck: { current: boolean },
@@ -163,6 +162,115 @@ export function watchChatBottom<T>(
   };
 }
 
+export interface MatchHoldHandlers {
+  // Devuelve a la vista la coincidencia de la fila `row`.
+  readonly reveal: (row: number) => void;
+  // Un gesto del usuario soltó la intención.
+  readonly released: () => void;
+}
+
+// Intención «ir a la coincidencia» de la búsqueda: `held` es la fila a la que se saltó; quien salta la fija y quien
+// cierra la búsqueda la borra. Mientras está fijada, cada scroll que no ha hecho el usuario y cada cambio de tamaño del
+// scroller o de los hijos de su viewport llaman a `reveal`; un gesto del usuario sobre el hilo (rueda, teclas de
+// desplazamiento, puntero) la suelta y lo avisa. Con el renderer lento, lo que queda de la apertura cae DESPUÉS del salto
+// y se llevaba la vista (medido): Virtuoso compensa con un scroll las filas antepuestas o las alturas que acaba de medir,
+// y otras veces las filas de encima crecen sin ningún scroll. Las dos cosas se corrigen en su propio evento, antes de
+// pintarse. Es una referencia y no un estado: tiene que valer en el mismo fotograma del salto. Devuelve la función que la
+// desmonta.
+export function holdAtMatch<T>(
+  scroller: WatchedScroller<T>,
+  held: { current: number | null },
+  handlers: MatchHoldHandlers,
+  createObserver: (onResize: () => void) => SizeObserver<T>,
+): () => void {
+  const revealHeld = (): void => {
+    if (held.current !== null) handlers.reveal(held.current);
+  };
+  const observer = createObserver(revealHeld);
+  observer.observe(scroller);
+  for (const child of Array.from(scroller.firstElementChild?.children ?? [])) observer.observe(child);
+  const release = (): void => {
+    if (held.current === null) return;
+    held.current = null;
+    handlers.released();
+  };
+  const onWheel = (event: ScrollIntentEvent): void => {
+    if ((event.deltaY ?? 0) !== 0) release();
+  };
+  const onKey = (event: ScrollIntentEvent): void => {
+    if (event.key !== undefined && (SCROLL_UP_KEYS.has(event.key) || SCROLL_DOWN_KEYS.has(event.key))) release();
+  };
+  scroller.addEventListener('scroll', revealHeld, { passive: true });
+  scroller.addEventListener('wheel', onWheel, { passive: true });
+  scroller.addEventListener('keydown', onKey, { passive: true });
+  scroller.addEventListener('pointerdown', release, { passive: true });
+  return () => {
+    observer.disconnect();
+    scroller.removeEventListener('scroll', revealHeld);
+    scroller.removeEventListener('wheel', onWheel);
+    scroller.removeEventListener('keydown', onKey);
+    scroller.removeEventListener('pointerdown', release);
+  };
+}
+
+// Dónde están las filas del hilo: la clave de la primera visible y la distancia de una fila al borde de arriba de la vista
+// (null si no está montada).
+export interface RowPositions {
+  readonly firstVisibleKey: () => string | null;
+  readonly topOf: (key: string) => number | null;
+}
+
+// Por debajo de esto, la diferencia es redondeo de subpíxel.
+const ROW_SHIFT_EPSILON_PX = 0.5;
+
+// Tras anteponer un tramo al subir, la fila que estaba arriba se queda donde estaba hasta que el usuario mueve el hilo.
+// Virtuoso (4.18.20) solo compensa un cambio de alto por encima de la vista si la última dirección de scroll fue hacia
+// arriba, y su propio scroll al anteponer va hacia abajo: las filas antepuestas que se miden después (más bajas que su
+// estimación) movían la vista (medido: 138–184 px). Y una corrección hacia arriba le devuelve la dirección, con lo que
+// vuelve a compensar lo ya corregido (medido: −296 px por 158). Por eso, como `holdAtMatch`, cada cambio de tamaño y cada
+// scroll que no ha hecho el usuario vuelven a poner la fila en su sitio, en su mismo evento. La sueltan un gesto del
+// usuario sobre el hilo y volver a pegarlo al final (enviar un mensaje). Devuelve la función que la desmonta.
+export function keepRowAfterPrepend<T>(
+  scroller: WatchedScroller<T>,
+  rows: RowPositions,
+  stuck: { readonly current: boolean },
+  createObserver: (onResize: () => void) => SizeObserver<T>,
+): () => void {
+  let key = rows.firstVisibleKey();
+  const top = key === null ? null : rows.topOf(key);
+  const restore = (): void => {
+    if (stuck.current) {
+      stop();
+      return;
+    }
+    const now = key === null ? null : rows.topOf(key);
+    if (now === null || top === null || Math.abs(now - top) < ROW_SHIFT_EPSILON_PX) return;
+    scroller.scrollTop += now - top;
+  };
+  const observer = createObserver(restore);
+  const onWheel = (event: ScrollIntentEvent): void => {
+    if ((event.deltaY ?? 0) !== 0) stop();
+  };
+  const onKey = (event: ScrollIntentEvent): void => {
+    if (event.key !== undefined && (SCROLL_UP_KEYS.has(event.key) || SCROLL_DOWN_KEYS.has(event.key))) stop();
+  };
+  const stop = (): void => {
+    key = null;
+    observer.disconnect();
+    scroller.removeEventListener('scroll', restore);
+    scroller.removeEventListener('wheel', onWheel);
+    scroller.removeEventListener('keydown', onKey);
+    scroller.removeEventListener('pointerdown', stop);
+  };
+  observer.observe(scroller);
+  for (const child of Array.from(scroller.firstElementChild?.children ?? [])) observer.observe(child);
+  scroller.addEventListener('scroll', restore, { passive: true });
+  scroller.addEventListener('wheel', onWheel, { passive: true });
+  scroller.addEventListener('keydown', onKey, { passive: true });
+  scroller.addEventListener('pointerdown', stop, { passive: true });
+  return stop;
+}
+
 // Frames que se sigue re-pegando al final real tras un salto programático: Virtuoso puede reajustar `scrollTop`
 // después de medir filas sin cambiar ningún tamaño observado (medido, Z: se quedaba a 10 px del final).
 export const SETTLE_FRAMES = 30;
@@ -170,6 +278,30 @@ export const SETTLE_FRAMES = 30;
 export interface FrameApi {
   request(callback: () => void): number;
   cancel(id: number): void;
+}
+
+// Fotogramas que se espera, como mucho, a que la lista recién montada se vea (~1 s, el respaldo del store de la transcripción).
+export const VISIBLE_ROWS_MAX_FRAMES = 60;
+
+// Llama a `onVisible` en el primer fotograma (nunca antes) en que `visible()` es cierto, y deja de mirar pasados `frames`
+// fotogramas sin avisar. Virtuoso (4.18.20) anuncia sus filas (`itemsRendered`) antes de montarlas y deja la lista oculta
+// hasta colocarla en el final: lo que tenga que esperar a que se vean, espera aquí. Devuelve la función que lo cancela.
+export function whenRowsVisible(visible: () => boolean, onVisible: () => void, frameApi: FrameApi, frames: number = VISIBLE_ROWS_MAX_FRAMES): () => void {
+  if (!Number.isInteger(frames) || frames < 1) throw new Error(`frames no valido: ${frames}`);
+  let pending: number | null = null;
+  const step = (left: number): void => {
+    pending = null;
+    if (visible()) {
+      onVisible();
+      return;
+    }
+    if (left > 1) pending = frameApi.request(() => step(left - 1));
+  };
+  pending = frameApi.request(() => step(frames));
+  return () => {
+    if (pending !== null) frameApi.cancel(pending);
+    pending = null;
+  };
 }
 
 // Mientras siga «pegado», durante `frames` frames vuelve al final REAL si algo lo ha movido. Para en cuanto deja de

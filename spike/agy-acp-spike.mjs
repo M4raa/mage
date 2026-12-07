@@ -67,7 +67,7 @@ async function loadRepo() {
   const outfile = join(buildDir, 'repo.mjs');
   const contents = [
     "export { scrubAgentEnv } from './src/main/os/agentEnv.ts';",
-    "export { findAgyBinary } from './src/main/os/agyBinaryResolver.ts';",
+    "export { agyResolverDeps, findAgyBinary } from './src/main/os/agyBinaryResolver.ts';",
     "export { killProcessTree, defaultKillTreeDeps } from './src/main/os/processTree.ts';",
   ].join('\n');
   try {
@@ -196,7 +196,7 @@ async function measureTurns(client, session) {
 
 async function main() {
   const repo = await loadRepo();
-  const bin = repo.findAgyBinary();
+  const bin = repo.findAgyBinary(repo.agyResolverDeps(false)); // un spike corre sin empaquetar: vale MAGE_AGY_BIN
   if (bin === null) { out('FAIL', 'agy no esta instalado'); return 2; }
   const cwd = mkdtempSync(join(tmpdir(), 'mage-agy-acp-spike-'));
   const child = spawn(bin, ['acp'], { cwd, env: repo.scrubAgentEnv(process.env), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });

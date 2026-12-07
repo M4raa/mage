@@ -1,24 +1,22 @@
 import type { ChatStatus, Tab } from './types';
 
-// Decisiones PURAS del menu contextual de pestañas (Ronda 3, item 12): que se cierra en cada accion en
-// masa, en que orden se pintan y de que color va cada pestaña. Sin store ni DOM: TabBar/workbenchStore
-// las consumen, y asi las reglas ("anclar protege de los cierres en masa", "inactiva = sin agente
-// trabajando") se pueden probar sin montar la UI.
+// Decisiones PURAS del menú contextual de pestañas: qué se cierra en cada acción en masa, en qué orden se pintan y
+// de qué color va cada pestaña. Sin store ni DOM: TabBar y workbenchStore las consumen y las reglas («anclar protege
+// de los cierres en masa», «inactiva = sin agente trabajando») se prueban sin montar la UI.
 
 // Nº de acentos del tema. Los VALORES viven en index.css (--mg-accent-<i>-*), los mismos que usan las
 // cuentas — no se inventa una paleta nueva solo para las pestañas.
 export const TAB_COLOR_COUNT = 6;
 
-// Mime propio del arrastre de pestañas al centro (I11-drag, mismo patron que `DRAG_MIME` de
-// `dock/Stripe.tsx` para los iconos de panel de F6): un tipo de dato PROPIO en vez de "text/plain"
-// para que un arrastre de fuera de la app (un fichero, un enlace) nunca cuente como pestaña soltada.
+// MIME propio del arrastre de pestañas al centro (como `DRAG_MIME` de `dock/Stripe.tsx` para los iconos de panel): un
+// tipo de dato PROPIO en vez de «text/plain», para que un arrastre de fuera de la app (un fichero, un enlace) nunca
+// cuente como pestaña soltada.
 export const TAB_DRAG_MIME = 'application/x-mage-tab-id';
 
-// Tipo de ORIGEN del arrastre, unico por ventana (P-028, 36). El arrastre HTML5 cruza ventanas de
-// Electron con sus tipos, asi que otra ventana de Mage aceptaria el `TAB_DRAG_MIME` y el soltado
-// acabaria en su store, donde ese id no existe. Con esto, cada ventana solo acepta SUS pestañas; sobre
-// otra, el arrastre termina con `dropEffect === 'none'` y main la mueve alli por el cursor. Los tipos
-// del `dataTransfer` van en minusculas: un UUID ya lo esta.
+// Tipo de ORIGEN del arrastre, único por ventana. El arrastre HTML5 cruza ventanas de Electron con sus tipos: otra
+// ventana de Mage aceptaría el `TAB_DRAG_MIME` y el soltado acabaría en su store, donde ese id no existe. Así cada
+// ventana solo acepta SUS pestañas; sobre otra, el arrastre termina con `dropEffect === 'none'` y main la mueve allí
+// por el cursor. Los tipos del `dataTransfer` van en minúsculas: un UUID ya lo está.
 export const TAB_DRAG_ORIGIN_MIME = `application/x-mage-origin-${crypto.randomUUID()}`;
 
 // Arrastre de FICHEROS del sistema, no de una pestaña de Mage: lo que se suelta así en el chat se adjunta.
@@ -48,9 +46,8 @@ export function tabsToCloseAll(tabs: readonly Tab[]): readonly Tab[] {
   return tabs.filter((tab) => tab.pinned !== true);
 }
 
-// Pestañas que cierra "Cerrar las inactivas": ni ancladas, ni con el agente trabajando, ni con un
-// permiso pendiente o un error sin ver. Una pestaña sin entrada en `statusByChat` nunca arrancó
-// sesion, asi que cuenta como inactiva.
+// Pestañas que cierra «Cerrar las inactivas»: ni ancladas, ni con el agente trabajando, ni con un permiso pendiente
+// o un error sin ver. Una pestaña sin entrada en `statusByChat` nunca arrancó sesión, así que cuenta como inactiva.
 export function tabsToCloseInactive(
   tabs: readonly Tab[],
   statusByChat: Readonly<Record<string, ChatStatus | undefined>>,

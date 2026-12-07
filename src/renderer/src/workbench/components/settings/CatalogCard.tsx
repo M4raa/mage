@@ -3,8 +3,6 @@ import type { Translate } from '@shared/i18n/translator';
 import { useT } from '../../../i18n/uiLanguage';
 import { blockKey, platformKey, resultKey, shortCommit } from './libraryModel';
 
-// Piezas de la ficha de una entrada del catálogo de Mage (procedencia, compatibilidad y estado) y el aviso del
-// resultado de una acción. Las pinta el detalle de «Añadir desde el catálogo» (CatalogList).
 
 const LIST_SEPARATOR = ', ';
 const REPO_MARK = '';
@@ -16,7 +14,7 @@ export function NoticeBand({ notice }: { readonly notice: Notice }): React.JSX.E
   const t = useT();
   if (notice.kind === 'error') {
     return (
-      <div role="status" data-library-notice="error" className="rounded-[7px] border border-mg-border-subtle p-[7px_10px] text-[10.5px] text-mg-danger">
+      <div role="status" data-library-notice="error" className="rounded-mg-ctl border border-mg-border-subtle p-[7px_10px] text-ui-sm text-mg-danger">
         {notice.text}
       </div>
     );
@@ -25,7 +23,7 @@ export function NoticeBand({ notice }: { readonly notice: Notice }): React.JSX.E
   const items = 'items' in result ? result.items.join(LIST_SEPARATOR) : '';
   const detail = 'detail' in result ? result.detail : '';
   return (
-    <div role="status" data-library-notice={result.status} className="rounded-[7px] border border-mg-border-subtle p-[7px_10px] text-[10.5px] text-mg-body2">
+    <div role="status" data-library-notice={result.status} className="rounded-mg-ctl border border-mg-border-subtle p-[7px_10px] text-ui-sm text-mg-body2">
       {t(resultKey(result), { items, detail })}
     </div>
   );
@@ -125,7 +123,7 @@ export function CardStatus({ entry, install }: { readonly entry: LibraryEntryVie
       {install.enabled ? t('library.status.installed', { version }) : t('library.status.disabled', { version })}
       {install.updateAvailable && ` · ${t('library.status.updateAvailable', { version: entry.version })}`}
       {install.keyed && (
-        <span data-library-keyed className="ml-[6px] rounded-[4px] border border-mg-border-subtle px-[5px] text-[9.5px]">
+        <span data-library-keyed className="ml-[6px] rounded-[4px] border border-mg-border-subtle px-[5px] text-ui-2xs">
           {t('library.keyed.badge')}
         </span>
       )}

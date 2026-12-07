@@ -1,12 +1,12 @@
 import { createdFilesOf, listedFile, type CreatedFile } from './createdFilesView';
-import type { FileTouch, FileTouchAction } from './fileTouches';
+import type { FileTouch, FileTouchAction } from '@shared/fileTouches';
 import { splitSentAttachments } from './sentAttachments';
 import type { Block } from './types';
 
-// Referencias del chat al plan (F5.6, #31): modulo PURO. Una referencia del texto de un mensaje
-// (`§3.4`, `#20`, `F0.4`) se enlaza solo si resuelve a UN unico encabezado o elemento de lista de los
-// documentos asociados de la conversacion. Aqui vive todo lo que no necesita React ni disco:
-// tokenizar un texto, indexar las anclas de un documento, resolver y decidir que documentos cuentan.
+// Referencias del chat a un documento: módulo PURO. Una referencia del texto de un mensaje (`§3.4`, `#20`, `F0.4`)
+// se enlaza solo si resuelve a UN único encabezado o elemento de lista de los documentos asociados de la
+// conversación. Aquí vive todo lo que no necesita React ni disco: tokenizar un texto, indexar las anclas de un
+// documento, resolver y decidir qué documentos cuentan.
 
 export interface ReferenceToken {
   readonly start: number;
@@ -42,7 +42,12 @@ const LIST_ITEM_LINE_RE = /^\s*(?:[-*+]|\d{1,9}[.)])[ \t]+(.*?)[ \t]*$/;
 const FENCE_LINE_RE = /^\s*(`{3,}|~{3,})/;
 const EMPHASIS_MARKS_RE = /\*\*|__|`/g;
 const PLAIN_NUMBER_RE = /^\d+(?:\.\d+)*$/;
-const MARKDOWN_PATH_RE = /(?<=^|[\s"'(\[`@])@?((?:[A-Za-z]:[\\/])?[^\s"'`<>|*?()[\]]+?\.(?:md|markdown|mdx))(?![\p{L}\p{N}_-])/giu;
+// Una ruta citada en un texto: tras un separador (o un `@`), sin espacios ni comillas y acabada en una de las extensiones.
+const CITED_PATH_START = '(?<=^|[\\s"\'(\\[`@])@?((?:[A-Za-z]:[\\\\/])?[^\\s"\'`<>|*?()[\\]]+?\\.(?:';
+const CITED_PATH_END = '))(?![\\p{L}\\p{N}_-])';
+const citedPathRegex = (extensions: string): RegExp => new RegExp(`${CITED_PATH_START}${extensions}${CITED_PATH_END}`, 'giu');
+const MARKDOWN_PATH_RE = citedPathRegex('md|markdown|mdx');
+const MEDIA_PATH_RE = citedPathRegex('png|jpe?g|webp|gif|svg|pdf');
 const DRIVE_PREFIX_RE = /^[A-Za-z]:/;
 const MARKDOWN_EXTENSION_RE = /\.(?:md|markdown|mdx)$/i;
 const EXIT_PLAN_MODE = 'ExitPlanMode';
@@ -147,20 +152,64 @@ export function fileDocId(path: string, cwd: string): string {
   return resolveInside(path, cwd) ?? path;
 }
 
-function resolveInside(rawPath: string, cwd: string): string | null {
+// La carpeta y la ruta, ya sin `.`/`..`, si la ruta cae dentro de la carpeta; null si no.
+function insideParts(rawPath: string, cwd: string): { readonly root: string; readonly body: string } | null {
   const root = normalizeSegments(cwd);
   const body = normalizeSegments(isAbsolutePath(rawPath) ? rawPath : `${cwd}/${rawPath}`);
   const caseless = DRIVE_PREFIX_RE.test(cwd);
   const [rootCmp, bodyCmp] = caseless ? [root.toLowerCase(), body.toLowerCase()] : [root, body];
-  if (!bodyCmp.startsWith(`${rootCmp}/`)) return null;
-  const prefix = cwd.startsWith('/') ? '/' : '';
-  return `${prefix}${body}`;
+  return bodyCmp.startsWith(`${rootCmp}/`) ? { root, body } : null;
 }
 
-function citedMarkdownPaths(text: string): readonly string[] {
-  return [...text.matchAll(MARKDOWN_PATH_RE)]
+// Ruta de un fichero relativa a `cwd` (con `/`), o null si cae fuera de la carpeta.
+export function relativeDocumentPath(rawPath: string, cwd: string): string | null {
+  const parts = insideParts(rawPath, cwd);
+  return parts === null ? null : parts.body.slice(parts.root.length + 1);
+}
+
+function resolveInside(rawPath: string, cwd: string): string | null {
+  const parts = insideParts(rawPath, cwd);
+  if (parts === null) return null;
+  const prefix = cwd.startsWith('/') ? '/' : '';
+  return `${prefix}${parts.body}`;
+}
+
+function citedPaths(text: string, pattern: RegExp): readonly string[] {
+  return [...text.matchAll(pattern)]
     .map((match) => match[1] ?? '')
     .filter((path) => path.length > 0 && !path.includes('://'));
+}
+
+// Rutas de imágenes y PDF citadas en `text` y resueltas dentro de `cwd` (absolutas con `/`), en orden de aparición y sin
+// duplicados (en una unidad de Windows, sin distinguir mayúsculas). Lo citado fuera de la carpeta no cuenta.
+export function citedMediaPaths(text: string, cwd: string): readonly string[] {
+  const caseless = DRIVE_PREFIX_RE.test(cwd);
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of citedPaths(text, MEDIA_PATH_RE)) {
+    const resolved = resolveInside(raw, cwd);
+    if (resolved === null) continue;
+    const dedupeKey = caseless ? resolved.toLowerCase() : resolved;
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+    result.push(resolved);
+  }
+  return result;
+}
+
+// Imágenes y PDF que el agente cita en sus mensajes (los que escribe con un script de Bash no pasan por `fileTouches`).
+function citedMediaEntries(blocks: readonly Block[], cwd: string, listed: ReadonlySet<string>): readonly PanelEntry[] {
+  const seen = new Set(listed);
+  const entries: PanelEntry[] = [];
+  for (const block of blocks) {
+    if (block.kind !== 'agent') continue;
+    for (const path of citedMediaPaths(block.runs.map((run) => run.text).join(''), cwd)) {
+      if (seen.has(path)) continue;
+      seen.add(path);
+      entries.push({ kind: 'file', docId: path, file: citedFile(path), section: 'mentioned', cited: true });
+    }
+  }
+  return entries;
 }
 
 function messageTexts(blocks: readonly Block[]): readonly string[] {
@@ -190,7 +239,7 @@ export function associatedDocumentPaths(blocks: readonly Block[], cwd: string): 
   for (const file of createdFilesOf(blocks)) {
     if (!file.failed) add(file.path);
   }
-  for (const text of messageTexts(blocks)) citedMarkdownPaths(text).forEach(add);
+  for (const text of messageTexts(blocks)) citedPaths(text, MARKDOWN_PATH_RE).forEach(add);
   return result;
 }
 
@@ -267,8 +316,8 @@ function citedFile(path: string): CreatedFile {
   return { path, name: path.slice(cut + 1), dir: path.slice(0, Math.max(cut, 0)), blockId: '', failed: false };
 }
 
-// Lo que enseña el panel: Creados, Editados y Leídos (cada fichero en la sección más fuerte), los .md citados en el hilo
-// que no estén ya (Mencionados) y los planes del modo plan. Un fichero y un documento citado comparten `docId` (la ruta
+// Lo que enseña el panel: Creados, Editados y Leídos (cada fichero en la sección más fuerte), los .md citados en el hilo y
+// las imágenes y PDF que cita el agente, si no están ya (Mencionados), y los planes del modo plan. Un fichero y un documento citado comparten `docId` (la ruta
 // resuelta), que es la clave con la que se indexan sus anclas.
 export function panelEntries(blocks: readonly Block[], cwd: string): readonly PanelEntry[] {
   const touched = touchedSections(blocks, cwd).map((f): PanelEntry => ({ kind: 'file', docId: f.docId, file: f.file, section: f.section, cited: false }));
@@ -279,8 +328,10 @@ export function panelEntries(blocks: readonly Block[], cwd: string): readonly Pa
   const cited = associatedDocumentPaths(blocks, cwd)
     .filter((path) => !known.has(path) && !attachedIds.has(path))
     .map((path): PanelEntry => ({ kind: 'file', docId: path, file: citedFile(path), section: 'mentioned', cited: true }));
+  const alreadyListed = new Set([...known, ...attachedIds, ...cited.map((entry) => entry.docId)]);
+  const citedMedia = citedMediaEntries(blocks, cwd, alreadyListed);
   const plans = planDocuments(blocks).map((doc): PanelEntry => ({ kind: 'plan', docId: doc.docId, title: doc.title, text: doc.text }));
-  return [...touched, ...cited, ...attached, ...plans];
+  return [...touched, ...cited, ...citedMedia, ...attached, ...plans];
 }
 
 // Los ficheros adjuntos a mensajes del usuario que no estén ya listados, del más reciente al más antiguo.

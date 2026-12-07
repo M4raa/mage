@@ -6,13 +6,11 @@ import { useWorkbenchStore } from '../workbenchStore';
 import { usePaneTabId } from '../paneContext';
 import { autoContinueBlockedReason, effectiveResetMs, rateLimitLineText } from '../rateLimit';
 import { useT } from '../../i18n/uiLanguage';
+import { reportActionError } from '../notificationStore';
 
-// Salida cuando se agota el uso (H4, punto del usuario: "al acabarse el uso en un chat activo tiene
-// que aparecer una opcion de continuar el chat en otra cuenta").
-//
-// Va entre el hilo y el prompt, y no dentro del hilo, a proposito: el hilo es el RELATO (ahi ya esta la
-// linea "⏳ Limite de uso alcanzado" que pone `cliNotices`) y esto es una ACCION sobre el estado de
-// ahora. Metida como bloque se iria hacia arriba con el scroll justo cuando hace falta.
+// Salida cuando se agota el uso: continuar el chat en otra cuenta. Va entre el hilo y el prompt, y no dentro del
+// hilo, a propósito: el hilo es el relato (ahí ya está la línea «⏳ Límite de uso alcanzado» que pone `cliNotices`)
+// y esto es una acción sobre el estado de ahora; como bloque se iría hacia arriba con el scroll justo cuando hace falta.
 export function RateLimitBanner(): React.JSX.Element {
   const tabId = usePaneTabId();
   const visible = useWorkbenchStore((s) => s.rateLimitByChat[tabId] !== undefined && s.tabs.some((t) => t.id === tabId));
@@ -49,9 +47,9 @@ function RateLimitBannerBody(): React.JSX.Element | null {
   return (
     <div
       role="status"
-      className="mx-[10px] mb-[6px] flex flex-wrap items-center gap-[8px] rounded-[9px] border border-mg-warn-border bg-mg-warn-bg p-[8px_11px] text-[11.5px] text-mg-body"
+      className="mx-[10px] mb-[6px] flex flex-wrap items-center gap-[8px] rounded-mg-card border border-mg-warn-border bg-mg-warn-bg p-[8px_11px] text-ui-lg text-mg-body"
     >
-      {/* El mismo texto de Mage que la linea del hilo; el del CLI, en ingles, en el tooltip (P-028, 20). */}
+      {/* El mismo texto de Mage que la linea del hilo; el del CLI, en inglés, en el tooltip. */}
       <span className="min-w-0 flex-1" {...(notice.summary.length === 0 ? {} : { 'data-tip': notice.summary })}>
         <Icon name="hourglass" size={12} /> {rateLimitLineText(resetsAtMs)}
       </span>
@@ -76,14 +74,16 @@ function RateLimitBannerBody(): React.JSX.Element | null {
           {targets.map((account) => (
             <button
               key={account.id}
+              data-rate-limit-target={account.id}
               disabled={moving}
               onClick={() => {
                 setMoving(true);
+                // El fallo se le dice al usuario: en la consola nada más, el botón parecía no hacer nada.
                 continueInAccount(tabId, account.id)
-                  .catch((err: unknown) => console.error('No se pudo continuar en la otra cuenta:', err instanceof Error ? err.message : String(err)))
+                  .catch((err: unknown) => reportActionError(t('chat.rateLimit.continueFailed'), err, 'chat'))
                   .finally(() => setMoving(false));
               }}
-              className="inline-flex items-center gap-[6px] rounded-[6px] border border-mg-border-emph px-[8px] py-[3px] text-mg-body transition-colors duration-90 ease-out hover:bg-mg-hover disabled:opacity-50"
+              className="inline-flex items-center gap-[6px] rounded-mg-ctl border border-mg-border-emph px-[8px] py-[3px] text-mg-body transition-colors duration-90 ease-out hover:bg-mg-hover disabled:opacity-50"
             >
               <span className="h-[7px] w-[7px] flex-none rounded-[2px]" style={{ background: account.accent.base }} />
               <span className="truncate">{account.alias}</span>

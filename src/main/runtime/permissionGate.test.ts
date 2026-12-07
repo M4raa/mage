@@ -17,8 +17,7 @@ const INSIDE: Record<RuntimePermissionMode, Record<ToolKind, string>> = {
   bypassPermissions: { read: 'allow', edit: 'allow', exec: 'allow' },
 };
 
-// Los escapes medidos en la revision (C1, cwd = C:\proj\app): con la heuristica anterior, todos salian
-// `allow` en Auto. Con la lista blanca, todos preguntan.
+// Comandos que escapan del proyecto (cwd = C:\proj\app): con la lista blanca de Auto, todos preguntan.
 const C1_ESCAPES = [
   'rm -rf $HOME/',
   'rm -rf "$HOME"',
@@ -91,7 +90,7 @@ describe('decidePermission', () => {
     });
   });
 
-  // Grupo H: las opciones globales de git antes del subcomando no esconden la red.
+  // Las opciones globales de git antes del subcomando no esconden la red.
   it.each([
     'git -C sub push',
     'git -C "C:\\proj\\app\\mi sub" pull',

@@ -30,14 +30,13 @@ const toolResult = (toolUseId: string, output: string, index: number, extra: Rec
     index,
   );
 
-// --- Las tres entradas REALES de PLAN-NO-TOCAR.md §2.12 (indices 5, 12 y 61 de 9253933c-…) ---------
+// --- Tres entradas REALES de una transcripción ---------
 //
-// Copiadas con su forma exacta: el mensaje unico con [text, image], el aviso `isMeta` de la imagen
-// pegada (la "segunda burbuja Tú" de img_6) y el `<system-reminder>` de img_10. Lo que importa aqui es
-// la FORMA, asi que la imagen va con un PNG minimo real en vez de los 34 KB del original; las lineas
-// completas (con su base64 de verdad) viven en `src/main/transcripts/fixtures/meta-and-image.jsonl`,
-// que leen `normalize.test.ts` y la comprobacion 3 de `pnpm verify:gui` — esa es la que necesita que el
-// `data:` decodifique de verdad.
+// Copiadas con su forma exacta: el mensaje único con [text, image], el aviso `isMeta` de la imagen pegada (la
+// «segunda burbuja Tú») y el `<system-reminder>`. Lo que importa aquí es la FORMA, así que la imagen va con un PNG
+// mínimo real en vez de los 34 KB del original; las líneas completas (con su base64 de verdad) viven en
+// `src/main/transcripts/fixtures/meta-and-image.jsonl`, que leen `normalize.test.ts` y `pnpm verify:gui` (esa es la
+// que necesita que el `data:` decodifique de verdad).
 const TINY_PNG_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
 
@@ -90,7 +89,7 @@ describe('transcriptToBlocks', () => {
   });
 
   it('transcriptToBlocks_assistantErrorRateLimit_lineaDeSistema', () => {
-    // P-028, 20: al reabrir, el aviso persistido del CLI no es una burbuja del agente.
+    // Al reabrir, el aviso persistido del CLI no es una burbuja del agente.
     const raw = {
       type: 'assistant',
       error: 'rate_limit',
@@ -115,6 +114,23 @@ describe('transcriptToBlocks', () => {
     const blocks = transcriptToBlocks([entry('assistant', raw, 5)]);
 
     expect(blocks).toEqual([{ kind: 'error', id: 'tb-5-0', message: 'Error de la API: Invalid API key · Fix external API key' }]);
+  });
+
+  // El nombre del campo persistido no está medido: se aceptan `apiError` y `api_error`.
+  it.each(['apiError', 'api_error'])('transcriptToBlocks_mediaRemoved_bloqueSystem (%s)', (field) => {
+    const raw = {
+      type: 'assistant',
+      isApiErrorMessage: true,
+      error: 'invalid_request',
+      [field]: 'media_removed',
+      message: { role: 'assistant', model: '<synthetic>', content: [{ type: 'text', text: 'API Error: a document in the conversation could not be processed and was removed.' }] },
+    };
+
+    const blocks = transcriptToBlocks([entry('assistant', raw, 7)]);
+
+    expect(blocks).toEqual([
+      { kind: 'system', id: 'tb-7-0', text: 'Claude no pudo leer un adjunto y lo quitó; el turno sigue sin él' },
+    ]);
   });
 
   it('transcriptToBlocks_rateLimitWithApiErrorFlag_stillSystemLine', () => {
@@ -207,6 +223,22 @@ describe('transcriptToBlocks', () => {
     const block = transcriptToBlocks([withTs])[0] as Extract<Block, { kind: 'user' }>;
 
     expect(block.time).toMatch(/^\d{2}:\d{2}$/);
+  });
+
+  it('timestamp_mensajesDeUsuarioYModelo_guardanLaMarcaDeLaEntrada', () => {
+    const at = 1_700_000_000_000;
+    const user = entry('user', { type: 'user', message: { role: 'user', content: 'hi' } }, 0, { timestampMs: at });
+    const reply = entry('assistant', { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'hola' }] } }, 1, { timestampMs: at + 5_000 });
+
+    const blocks = transcriptToBlocks([user, reply]);
+
+    expect(blocks.map((b) => (b.kind === 'user' || b.kind === 'agent' ? b.atMs : null))).toEqual([at, at + 5_000]);
+  });
+
+  it('timestamp_entradaSinMarca_elBloqueNoLlevaHora', () => {
+    const blocks = transcriptToBlocks([assistantText('hola', 0)]);
+
+    expect((blocks[0] as Extract<Block, { kind: 'agent' }>).atMs).toBeUndefined();
   });
 });
 
@@ -339,7 +371,7 @@ describe('transcriptToBlocks — subagentes, pensamiento y lineas de sistema', (
     });
   });
 
-  // P-028 37a: forma medida en 2.1.284 (sesion 206a3694 y spike --subagent-bg).
+  // Forma medida en el CLI 2.1.284 (spike `--subagent-bg`).
   const launched = (index: number): TranscriptEntry =>
     entry(
       'user',
@@ -454,7 +486,7 @@ describe('transcriptToBlocks — pensamientos guardados por Mage', () => {
   });
 });
 
-// --- Envoltorios de sistema (P-026, D20): formas reales del CLI 2.1.283 ---------------------------
+// --- Envoltorios de sistema: formas reales del CLI 2.1.283 ---------------------------
 describe('transcriptToBlocks — envoltorios de sistema', () => {
   const RENAME = '<command-name>/rename</command-name>\n            <command-message>rename</command-message>\n            <command-args>REVISION-MAGE</command-args>';
   const localCommand = (content: string, index: number): TranscriptEntry =>
@@ -482,7 +514,7 @@ describe('transcriptToBlocks — envoltorios de sistema', () => {
     expect(blocks).toEqual([{ kind: 'command-output', id: 'tb-0-0', command: null, text: 'Login successful' }]);
   });
 
-  // P-028: el mismo bloque que en directo, con el nombre del comando que la precede.
+  // El mismo bloque que en directo, con el nombre del comando que la precede.
   it('transcriptToBlocks_localCommandMultilinea_commandOutput', () => {
     const table = '## Context Usage\n| Category | Tokens |\n|---|---|\n| Messages | 12 |';
     const blocks = transcriptToBlocks([
@@ -514,8 +546,8 @@ describe('transcriptToBlocks — envoltorios de sistema', () => {
   });
 });
 
-// P-026 3.2: un mensaje con las imagenes intercaladas (cada una detras de su token) se reabre con el
-// texto ORIGINAL —los bloques de texto juntados— y las miniaturas en su orden.
+// Un mensaje con las imágenes intercaladas (cada una detrás de su token) se reabre con el texto ORIGINAL (los bloques
+// de texto juntados) y las miniaturas en su orden.
 describe('transcriptToBlocks — imagenes intercaladas', () => {
   it('transcriptToBlocks_imagenesIntercaladas_reconstruyeElTextoYLasMiniaturas', () => {
     const png = (data: string) => ({ type: 'image', source: { type: 'base64', media_type: 'image/png', data } });

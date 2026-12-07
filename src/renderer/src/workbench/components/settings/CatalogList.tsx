@@ -19,9 +19,8 @@ import { RecordList, type RecordListSpec } from './RecordList';
 import { BUTTON_CLASS } from './SettingsKit';
 import { useLibraryCatalog } from './useLibraryCatalog';
 
-// «Añadir desde el catálogo»: el catálogo de Mage de unos tipos (skills, MCP o plugins) como una lista de registros para
-// UNA cuenta (Claude o Codex). La columna maestra cambia a «modo catálogo» con la vuelta a lo del usuario y el selector
-// «Para: <cuenta>». La instalación solo se ofrece dentro de la vista previa, que no escribe ni ejecuta nada.
+// El catálogo de Mage (skills, MCP o plugins) como lista de registros para una cuenta (Claude o Codex). La
+// instalación solo se ofrece dentro de la vista previa, que no escribe ni ejecuta nada.
 
 const ENGINE_NAMES: Readonly<Record<LibraryEngine, string>> = { claude: 'Claude', codex: 'Codex' };
 const DOT_BY_STATUS = { installed: 'ok', disabled: 'off', none: 'none' } as const satisfies Record<InstallStatus, string>;
@@ -90,11 +89,10 @@ export function catalogSpec(deps: CatalogSpecDeps): RecordListSpec<LibraryEntryV
   };
 }
 
-// Lo que dice una ficha: quién la publica, de dónde sale, con qué cuenta y sistema es compatible y qué ejecuta.
 function CatalogDetail({ entry, install }: { readonly entry: LibraryEntryView; readonly install: LibraryInstallView | null }): React.JSX.Element {
   return (
-    <div data-library-detail={entry.id} className="flex flex-col gap-[4px] text-[10.5px] text-mg-sec">
-      <p lang="en" className="text-[11.5px] text-mg-body2">{entry.summary}</p>
+    <div data-library-detail={entry.id} className="flex flex-col gap-[4px] text-ui-sm text-mg-sec">
+      <p lang="en" className="text-ui-lg text-mg-body2">{entry.summary}</p>
       <CardSource entry={entry} />
       <CardCompatibility entry={entry} />
       <CardStatus entry={entry} install={install} />
@@ -112,16 +110,16 @@ function CatalogHead({ account, accounts, backLabel, onBack, onAccount }: {
   const t = useT();
   return (
     <div className="flex w-full flex-wrap items-center gap-[8px]">
-      <button type="button" data-catalog-back="true" onClick={onBack} className="text-[11.5px] text-mg-body2 hover:text-mg-text">{backLabel}</button>
+      <button type="button" data-catalog-back="true" onClick={onBack} className="text-ui-lg text-mg-body2 hover:text-mg-text">{backLabel}</button>
       {account !== null && (
-        <label className="ml-auto flex items-center gap-[6px] text-[11px] text-mg-ter">
+        <label className="ml-auto flex items-center gap-[6px] text-ui-md text-mg-ter">
           {t('settings.catalog.for')}
           <select
             data-library-account
             aria-label={t('library.account.label')}
             value={account.accountDir}
             onChange={(e) => onAccount(e.target.value)}
-            className="min-w-0 rounded-[7px] border border-mg-border-ctrl bg-mg-window px-[7px] py-[4px] text-[11.5px] text-mg-body"
+            className="min-w-0 rounded-mg-ctl border border-mg-border-ctrl bg-mg-window px-[7px] py-[4px] text-ui-lg text-mg-body"
           >
             {accounts.map((item) => (
               <option key={item.accountDir} value={item.accountDir}>{t('library.account.option', { engine: ENGINE_NAMES[item.engine], label: item.label })}</option>
@@ -169,7 +167,7 @@ export function CatalogList({ kinds, preferredAccountDir, backLabel, onBack }: C
   return (
     <div data-catalog-list="true" className="flex flex-col gap-[10px]">
       {notice !== null && <NoticeBand notice={notice} />}
-      {view !== null && account === null && <p className="text-[11px] text-mg-muted">{t('library.account.none')}</p>}
+      {view !== null && account === null && <p className="text-ui-md text-mg-muted">{t('library.account.none')}</p>}
       <RecordList spec={spec} />
       {previewEntry !== null && account !== null && (
         <LibraryPreviewDialog entry={previewEntry} account={account} busy={busy} onInstall={(secrets) => void install(previewEntry.id, secrets)} onClose={() => setPreviewOf(null)} />

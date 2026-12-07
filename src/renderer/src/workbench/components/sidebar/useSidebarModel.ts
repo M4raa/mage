@@ -1,4 +1,7 @@
 import { useMemo } from 'react';
+import type { ContentSnippet } from '@shared/conversationSearch';
+import { contentViewOf } from '../../contentSearchModel';
+import { useContentSearch } from './useContentSearch';
 import { useWorkbenchStore, type WorkbenchState } from '../../workbenchStore';
 import type { ChatStatus } from '../../types';
 import type { BackgroundSession } from '../../backgroundWork';
@@ -13,21 +16,24 @@ import {
   needsYou,
   projectCounts,
   projectNameOfRow,
+  quickProjectGroups,
   sidebarRowId,
   descendantRows,
   withPendingDelegates,
   EMPTY_SIDEBAR_FILTER,
+  type ProjectGroup,
   type RowGlyph,
   type SidebarFilter,
   type SidebarGroups,
   type SidebarRow,
 } from '../../sidebarModel';
 
+const QUICK_PROJECTS_LIMIT = 5;
 const KEY_SEPARATOR = '|';
 const PAIR_SEPARATOR = '=';
 
 // Estados vivos y bloqueos como CADENAS: un selector que devuelve un primitivo solo vuelve a pintar el lateral
-// cuando cambia el conjunto de conversaciones trabajando, no con cada delta de cada conversación (F2.5).
+// cuando cambia el conjunto de conversaciones trabajando, no con cada delta de cada conversación.
 function liveStatusKey(s: WorkbenchState): string {
   return s.tabs
     .map((tab) => `${tab.id}${PAIR_SEPARATOR}${s.statusByChat[tab.id] ?? 'idle'}`)
@@ -63,6 +69,9 @@ export interface SidebarView {
   readonly groups: SidebarGroups;
   // Conversaciones de cada proyecto por clave de grupo: sobre la agrupación sin filtro, no cambia al buscar.
   readonly projectCounts: ReadonlyMap<string, number>;
+  // Todos los proyectos y sus accesos rápidos (fijados y después los más recientes), sobre la agrupación sin filtro.
+  readonly allProjects: readonly ProjectGroup[];
+  readonly quickProjects: readonly ProjectGroup[];
   // Bandeja «Te necesitan»: sobre todas las filas no archivadas, sin el filtro (con filtro activo no se enseña).
   readonly tray: readonly SidebarRow[];
   // Proyecto de una fila para la bandeja, o null si va a «Sin proyecto».
@@ -78,6 +87,11 @@ export interface SidebarView {
   readonly glyphOf: (row: SidebarRow) => RowGlyph;
   readonly descendantGlyphsOf: (row: SidebarRow) => readonly RowGlyph[];
   readonly backgroundOf: (row: SidebarRow) => BackgroundSession | undefined;
+  // El trozo del contenido donde coincide la búsqueda, si la fila entró por su contenido.
+  readonly contentSnippetOf: (row: SidebarRow) => ContentSnippet | undefined;
+  // Main aún lee el contenido de las conversaciones (las de título ya están) y las que no se pudieron leer al acabar.
+  readonly contentSearching: boolean;
+  readonly contentUnreadable: number;
 }
 
 // Todo lo que el lateral necesita para pintarse: filas de todas las cuentas, filtradas y agrupadas. Estado
@@ -87,7 +101,6 @@ export function useSidebarModel(filter: SidebarFilter): SidebarView {
   const sessionIdByChat = useWorkbenchStore((s) => s.sessionIdByChat);
   const history = useWorkbenchStore((s) => s.allConversationHistory);
   const settings = useWorkbenchStore((s) => s.settings);
-  const scratchRoots = useWorkbenchStore((s) => s.scratchRoots);
   const backgroundSessions = useWorkbenchStore((s) => s.backgroundSessions);
   const statusKey = useWorkbenchStore(liveStatusKey);
   const lockKey = useWorkbenchStore(readOnlyKey);
@@ -98,6 +111,8 @@ export function useSidebarModel(filter: SidebarFilter): SidebarView {
   const unseenIds = useMemo(() => splitKey(unseenIdsKey), [unseenIdsKey]);
   const visibleIds = useMemo(() => splitKey(visibleIdsKey), [visibleIdsKey]);
   const rows = useMemo(() => buildSidebarRows(tabs, withPendingDelegates(history, backgroundSessions), sessionIdByChat), [tabs, history, sessionIdByChat, backgroundSessions]);
+  const contentState = useContentSearch(filter.query, rows);
+  const content = useMemo(() => contentViewOf(contentState, filter.query), [contentState, filter.query]);
 
   return useMemo(() => {
     const backgroundOf = makeBackgroundOf(backgroundSessions, sessionIdByChat);
@@ -107,9 +122,15 @@ export function useSidebarModel(filter: SidebarFilter): SidebarView {
     const isOpen = (row: SidebarRow): boolean => row.kind === 'tab' || backgroundOf(row) !== undefined;
     // «Te necesita»: pide permiso o espera tu turno (una pestaña que acabó sin que la vieras, o una en segundo plano).
     const rowNeedsYou = (row: SidebarRow): boolean => needsYou(glyphOf(row));
-    const filterCtx = { isOpen, needsYou: rowNeedsYou, archivedIds: new Set(settings.archivedConversations), sessionIdByChat };
+    const filterCtx = { isOpen, needsYou: rowNeedsYou, archivedIds: new Set(settings.archivedConversations), sessionIdByChat, contentMatchIds: content.matchIds };
     const filtered = applySidebarFilter(rows, filter, filterCtx);
-    const groupCtx = { projects: settings.chatProjects, pinnedIds: new Set(settings.pinnedConversations), scratchRoots, sessionIdByChat, projectOrder: settings.projectOrder };
+    const groupCtx = {
+      projects: settings.chatProjects,
+      pinnedIds: new Set(settings.pinnedConversations),
+      sessionIdByChat,
+      projectOrder: settings.projectOrder,
+      pinnedProjectIds: new Set(settings.pinnedProjects),
+    };
     const groups = groupSidebarRows(filtered.rows, groupCtx);
     const descendantGlyphsOf = (row: SidebarRow): readonly RowGlyph[] => descendantRows(row, groups.childrenOf, sessionIdByChat).map(glyphOf);
     const unfiltered = applySidebarFilter(rows, EMPTY_SIDEBAR_FILTER, filterCtx).rows;
@@ -119,6 +140,8 @@ export function useSidebarModel(filter: SidebarFilter): SidebarView {
     return {
       groups,
       projectCounts: projectCounts(unfilteredGroups, sessionIdByChat),
+      allProjects: unfilteredGroups.projects,
+      quickProjects: quickProjectGroups(unfilteredGroups.projects, groupCtx.pinnedProjectIds, QUICK_PROJECTS_LIMIT),
       tray: needsTray(unfiltered, glyphOf),
       projectNameOf: (row) => projectNameOfRow(row, groupCtx),
       archived: filtered.archived,
@@ -130,6 +153,12 @@ export function useSidebarModel(filter: SidebarFilter): SidebarView {
       glyphOf,
       descendantGlyphsOf,
       backgroundOf,
+      contentSnippetOf: (row) => {
+        const id = sidebarRowId(row, sessionIdByChat);
+        return id === undefined ? undefined : content.snippetOf(id);
+      },
+      contentSearching: content.searching,
+      contentUnreadable: content.unreadable,
     };
-  }, [rows, filter, statuses, readOnlyIds, unseenIds, visibleIds, settings, scratchRoots, sessionIdByChat, backgroundSessions]);
+  }, [rows, filter, statuses, readOnlyIds, unseenIds, visibleIds, settings, sessionIdByChat, backgroundSessions, content]);
 }

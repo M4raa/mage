@@ -1,4 +1,4 @@
-import { ACCOUNT_ALIAS_MAX } from '@shared/settings';
+import { ACCOUNT_ALIAS_MAX, WEEKLY_WARN_MAX_PCT, WEEKLY_WARN_MIN_PCT, WEEKLY_WARN_STEP_PCT } from '@shared/settings';
 import { useT } from '../../../i18n/uiLanguage';
 import { apiBilledLabel } from '../../accountView';
 import type { Account } from '../../types';
@@ -6,11 +6,9 @@ import { useWorkbenchStore } from '../../workbenchStore';
 import { SessionButtons } from '../AccountUsageActions';
 import { loginLabel } from '../accountBadge';
 import { ColorSwatches } from '../TabContextMenu';
-import { canBeSelected, type AccountDraft } from './accountsSectionModel';
-import { BUTTON_CLASS, FormField, LockNote, SettingsField, SwitchField, TextField } from './SettingsKit';
+import { accountDraftProblem, canBeSelected, type AccountDraft } from './accountsSectionModel';
+import { BUTTON_CLASS, FormField, LockNote, RangeField, SettingsField, SwitchField, TextField } from './SettingsKit';
 
-// El detalle de una cuenta en Ajustes › Cuentas: lo que se edita con Guardar (nombre, color, ocultar) y lo que solo se
-// ve o se hace al momento (cómo factura, sesión, carpeta, usarla).
 
 interface AccountDetailProps {
   readonly account: Account;
@@ -46,9 +44,52 @@ export function AccountDetail({ account, draft, setDraft }: AccountDetailProps):
       <SettingsField labelKey="settings.accounts.field.hidden" hint={cannotHide ? t('accountsUsage.hideActiveTip') : t('settings.accounts.field.hiddenHint')}>
         <SwitchField checked={draft.hidden} onChange={(hidden) => setDraft({ ...draft, hidden })} ariaLabel={t('settings.accounts.field.hiddenAria')} disabled={cannotHide} />
       </SettingsField>
+      <PlanPriceField account={account} draft={draft} setDraft={setDraft} />
+      {!account.apiBilled && <WeeklyWarnField draft={draft} setDraft={setDraft} />}
       <AccountFacts account={account} />
       <DailyUseField account={account} isActive={isActive} />
     </>
+  );
+}
+
+const formatPercent = (value: number): string => `${value} %`;
+
+// El precio mensual del plan o, en una cuenta de clave de API, su presupuesto mensual: es el mismo ajuste.
+function PlanPriceField({ account, draft, setDraft }: AccountDetailProps): React.JSX.Element {
+  const t = useT();
+  const budget = account.apiBilled;
+  return (
+    <FormField
+      labelKey={budget ? 'settings.accounts.field.budget' : 'settings.accounts.field.planPrice'}
+      hint={t(budget ? 'settings.accounts.field.budgetHint' : 'settings.accounts.field.planPriceHint')}
+    >
+      <TextField
+        value={draft.planPrice}
+        onChange={(planPrice) => setDraft({ ...draft, planPrice })}
+        ariaLabel={t(budget ? 'settings.accounts.field.budgetAria' : 'settings.accounts.field.planPriceAria')}
+        placeholder="20"
+        numeric
+        invalid={accountDraftProblem(draft) !== null}
+      />
+    </FormField>
+  );
+}
+
+// El tope de aviso de la ventana semanal de una suscripción (la de 5 h no lo usa: se agota y se espera).
+function WeeklyWarnField({ draft, setDraft }: Pick<AccountDetailProps, 'draft' | 'setDraft'>): React.JSX.Element {
+  const t = useT();
+  return (
+    <FormField labelKey="settings.accounts.field.weeklyWarn" hint={t('settings.accounts.field.weeklyWarnHint')}>
+      <RangeField
+        value={draft.weeklyWarnPct}
+        min={WEEKLY_WARN_MIN_PCT}
+        max={WEEKLY_WARN_MAX_PCT}
+        step={WEEKLY_WARN_STEP_PCT}
+        format={formatPercent}
+        onChange={(weeklyWarnPct) => setDraft({ ...draft, weeklyWarnPct })}
+        ariaLabel={t('settings.accounts.field.weeklyWarnAria')}
+      />
+    </FormField>
   );
 }
 
@@ -57,7 +98,7 @@ function AccountFacts({ account }: { readonly account: Account }): React.JSX.Ele
   const t = useT();
   return (
     <FormField labelKey="settings.accounts.field.billing">
-      <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-[16px] gap-y-[6px] text-[11.5px]">
+      <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-[16px] gap-y-[6px] text-ui-lg">
         <dt className="text-mg-ter">{t('settings.accounts.fact.type')}</dt>
         <dd className="text-mg-body">{account.apiBilled ? apiBilledLabel() : t('accountsUsage.subscription')}</dd>
         <dt className="text-mg-ter">{t('settings.accounts.fact.session')}</dt>
@@ -89,7 +130,7 @@ function DailyUseField({ account, isActive }: { readonly account: Account; reado
   return (
     <FormField labelKey="settings.accounts.field.daily">
       {!canBeSelected(account) && <LockNote>{t('settings.accounts.apiCannotBeSelected')}</LockNote>}
-      {canBeSelected(account) && isActive && <p className="text-[11.5px] text-mg-body2">{t('settings.accounts.isSelected')}</p>}
+      {canBeSelected(account) && isActive && <p className="text-ui-lg text-mg-body2">{t('settings.accounts.isSelected')}</p>}
       {canBeSelected(account) && !isActive && (
         <button type="button" onClick={selectAccount} data-account-use={account.id} className={`${BUTTON_CLASS} self-start`}>
           {t('settings.accounts.use')}

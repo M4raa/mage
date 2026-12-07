@@ -1,4 +1,4 @@
-// Baseline de interfaz (#40, apartado c): SOLO mide, no optimiza nada. Lo usa `verify-gui.mjs
+// Baseline de interfaz: SOLO mide, no optimiza nada. Lo usa `verify-gui.mjs
 // --perf-baseline`, que arranca la app con perfil aislado. Cada interaccion se repite y se resume en
 // mediana, p90 y maximo (ms). La latencia es «de la entrada al siguiente pintado»: desde el `timeStamp`
 // del evento (keydown/pointerdown) hasta un `setTimeout(0)` encadenado al primer `requestAnimationFrame`
@@ -10,7 +10,7 @@ import { ui } from './uiText.mjs';
 export const PERF_REPEATS = 20;
 const PROMPT = ui('prompt.editor.ariaLabel');
 const PROFILE_TOP = 15;
-// Funciones que se conservan aunque no esten entre las primeras: el sidebar (criterio de F2.5, «el sidebar ya no
+// Funciones que se conservan aunque no esten entre las primeras: el sidebar (criterio: «el sidebar no
 // aparece en el perfil del cambio de pestaña»). Con muestreo de 200 µs, un render mas corto puede no salir.
 const PROFILE_KEEP = /components\/ChatSidebar\.tsx/;
 
@@ -181,7 +181,7 @@ export async function measurePrependAnchor(page) {
 }
 
 // Devuelve la pestaña activa al final del hilo (`measurePrependAnchor` la deja a mitad a propósito, y volver a una pestaña
-// respeta dónde se estaba leyendo: medido, Z). «Listo» = última fila pintada y a ≤ 2 px del final.
+// respeta dónde se estaba leyendo: medido). «Listo» = última fila pintada y a ≤ 2 px del final.
 export async function scrollActiveChatToBottom(page) {
   return page.evaluate((timeoutMs) => new Promise((resolve, reject) => {
     const id = window.__mageDev.store.getState().activeTabId;

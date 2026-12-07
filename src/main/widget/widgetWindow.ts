@@ -3,6 +3,7 @@ import { BrowserWindow, screen } from 'electron';
 import { UI_LANGUAGE_CHANGED_CHANNEL, WIDGET_PREFS_CHANNEL, WIDGET_SESSIONS_CHANNEL, WIDGET_SNAPSHOT_CHANNEL } from '@shared/ipc';
 import type { ResolvedUiLanguage } from '@shared/i18n/language';
 import type { WidgetPrefs, WidgetSessionsPayload, WidgetSnapshot } from '@shared/widget';
+import { placeOffscreenInactive } from '../windows/backgroundTestWindow';
 import { installNavigationGuard, isRendererUrl } from '../windows/navigationGuard';
 import { relocate, resizeAnchored, sameBounds, topRightOf, WIDGET_SCREEN_MARGIN, WIDGET_SIZES } from './widgetPlacement';
 
@@ -17,9 +18,11 @@ export interface WidgetWindowDeps {
   readonly resolveBackgroundColor: () => string;
   readonly onClosed: () => void;
   readonly initiallyExpanded: () => boolean;
+  // Ejecución de pruebas en segundo plano: la ventana se coloca fuera de las pantallas y no se activa.
+  readonly backgroundTest: boolean;
 }
 
-// Gestiona la ventana del WIDGET FLOTANTE (M3, acompañante en F9): un HUD pequeño always-on-top con los
+// Gestiona la ventana del WIDGET FLOTANTE: un HUD pequeño always-on-top con los
 // agentes en curso, el uso y las alertas, en vista compacta o expandida. Disponible también en producción
 // (a diferencia de la de debug). Recibe snapshots del renderer principal y las sesiones de main, y contesta
 // peticiones A TRAVÉS de main (IPC al coordinador); esta clase solo gestiona la ventana.
@@ -37,10 +40,10 @@ export class WidgetWindowController {
   // Abre la ventana (o la enfoca si ya existe). Idempotente.
   open(): void {
     if (this.window !== null && !this.window.isDestroyed()) {
-      this.window.showInactive();
+      this.showInactive(this.window);
       return;
     }
-    this.expanded = this.deps.initiallyExpanded();
+    this.expanded =this.deps.initiallyExpanded();
     this.window = this.createWindow();
     this.wireSnapshotReplay(this.window);
     this.loadContent(this.window);
@@ -96,12 +99,22 @@ export class WidgetWindowController {
     const bounds = window.getBounds();
     const size = WIDGET_SIZES[expanded ? 'expanded' : 'compact'];
     const target = resizeAnchored(bounds, size, screen.getDisplayMatching(bounds).workArea);
-    if (!sameBounds(bounds, target)) window.setBounds(target);
+    if (sameBounds(bounds, target)) return;
+    window.setBounds(target);
+    // El encaje en el área de trabajo lo habría traído a la pantalla: en las pruebas vuelve a quedar fuera.
+    if (this.deps.backgroundTest) this.showInactive(window);
   }
 
   // Muestra el widget SIN robar el foco (nunca abre un widget apagado ni llama a focus()).
   reveal(): void {
-    this.liveWindow()?.showInactive();
+    const window = this.liveWindow();
+    if (window !== null) this.showInactive(window);
+  }
+
+  // showInactive; en las pruebas en segundo plano, además fuera de todas las pantallas.
+  private showInactive(window: BrowserWindow): void {
+    if (this.deps.backgroundTest) placeOffscreenInactive(window, screen.getAllDisplays().map((display) => display.bounds));
+    else window.showInactive();
   }
 
   // Id del webContents de la ventana (para que el IPC compruebe quien llama); null sin ventana.
@@ -150,7 +163,7 @@ export class WidgetWindowController {
     const workArea = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
     window.setBounds(topRightOf(workArea, size, WIDGET_SCREEN_MARGIN));
     this.attachDisplayListeners();
-    window.on('ready-to-show', () => window.showInactive()); // no robar foco a la principal
+    window.on('ready-to-show', () => this.showInactive(window)); // no robar foco a la principal
     window.on('closed', () => {
       this.window = null;
       this.detachDisplayListeners();
@@ -171,7 +184,7 @@ export class WidgetWindowController {
   // Al cambiar las pantallas, recoloca el widget si ha quedado fuera o su area ha cambiado (margen de ±2 px).
   private readonly onDisplaysChanged = (): void => {
     const window = this.liveWindow();
-    if (window === null) return;
+    if (window === null || this.deps.backgroundTest) return; // en las pruebas vive fuera de las pantallas a propósito
     const bounds = window.getBounds();
     const workAreas = screen.getAllDisplays().map((d) => d.workArea);
     const target = relocate(bounds, workAreas, screen.getPrimaryDisplay().workArea, WIDGET_SCREEN_MARGIN);

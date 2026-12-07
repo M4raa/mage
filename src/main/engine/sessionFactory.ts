@@ -3,12 +3,10 @@ import { AgentSession, type AgentSessionDeps } from './agentSession';
 import type { ProviderAdapter } from './providerAdapter';
 import type { ManagedSession } from './sessionManager';
 
-// Que runtime ejecuta cada proveedor (P-032 §4.1). Orden de OpenClaw: el PROVEEDOR decide el runtime, y
-// un proveedor sin runtime conocido falla aqui en vez de caer en otro.
-//   - claude, agy, codex: su CLI real sobre `AgentSession` (invariante «Motor» de CLAUDE.md).
+// Que runtime ejecuta cada proveedor: el proveedor decide, y uno sin runtime conocido falla aqui en vez de caer en otro.
+//   - claude, agy, codex: su CLI real sobre `AgentSession`.
 //   - custom:* (endpoints OpenAI-compatibles del usuario): el runtime propio de Mage.
-// Un fabricante con CLI NUNCA va por el runtime: es la guarda de que reescribir el motor no abre la
-// puerta a facturar su API por otra via.
+// Un fabricante con CLI nunca va por el runtime: es la guarda de que reescribir el motor no abre otra via de facturacion.
 
 export type SessionBase = Pick<AgentSessionDeps, 'params' | 'emit' | 'log'>;
 

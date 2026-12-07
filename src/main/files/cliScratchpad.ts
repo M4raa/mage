@@ -3,14 +3,12 @@ import { isAbsolute, relative, sep } from 'node:path';
 // ¿Una ruta cae en el SCRATCHPAD del CLI? Es la segunda raíz permitida fuera del cwd de la
 // conversación, junto a los planes (ver `isUnderManagedPlans` en main/index.ts).
 //
-// POR QUE EXISTE (reporte del usuario, 2026-09-21, con captura): el panel de Ficheros LISTA lo que el
-// agente dice haber escrito, y el agente escribe en su propio scratchpad —que no está bajo el cwd de
-// nadie—. El fichero salía en la lista y al pulsarlo saltaba «El fichero no está en la carpeta de la
-// conversación ni en los planes del CLI». Mismo agujero que ya se tapó para los planes, otra carpeta.
+// Por qué existe: el panel de Ficheros LISTA lo que el agente dice haber escrito, y el agente escribe en su propio
+// scratchpad, que no está bajo el cwd de nadie. Sin esta raíz, el fichero salía en la lista y al pulsarlo se
+// rechazaba por estar fuera de la carpeta de la conversación y de los planes del CLI.
 //
-// La forma la tiene medida el repo en `state/scratchRetention.ts`:
-// `<temp>/claude-<uid>/<slug del cwd>/<sessionId>/scratchpad/…`. Se acepta también `claude` a secas,
-// sin sufijo, que es lo que escribe la versión con la que se reportó el fallo.
+// La forma está medida en `state/scratchRetention.ts`: `<temp>/claude-<uid>/<slug del cwd>/<sessionId>/scratchpad/…`.
+// Se acepta también `claude` a secas, sin sufijo, que es lo que escriben versiones anteriores del CLI.
 //
 // SE ANCLA POR ESTRUCTURA, no por prefijo: hacen falta las CUATRO capas y que la última se llame
 // `scratchpad`. Permitir `<temp>` a secas —o `<temp>/claude/` sin más— abriría lectura y escritura de

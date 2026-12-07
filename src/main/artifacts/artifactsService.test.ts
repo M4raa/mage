@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { AccountInfo } from '@shared/accounts';
 import { UserFacingError, localized } from '@shared/i18n/localizedText';
-import { ARTIFACT_LIST_TTL_MS, ArtifactsService, artifactAccountIds, findArtifactByUrl, listPath, normalizeArtifactUrl, toArtifactPage } from './artifactsService';
+import {
+  ARTIFACT_LIST_TTL_MS, ArtifactsService, findArtifactByUrl, listPath, normalizeArtifactUrl, toArtifactPage, toArtifactSummary, toThumbnailRef,
+} from './artifactsService';
 
 const MINE = '/home/u/.claude';
 const OTHER = '/home/u/.claude-p';
@@ -20,13 +21,6 @@ function row(overrides: Record<string, unknown> = {}): Record<string, unknown> {
     thumbnail_url: 'https://x.frame.claudeusercontent.com/_f/1/_thumb.img?t=SECRET',
     view_count: 3,
     ...overrides,
-  };
-}
-
-function account(overrides: Partial<AccountInfo>): AccountInfo {
-  return {
-    configDir: MINE, name: '.claude', isMain: true, providerId: 'claude', authKind: 'subscription', email: null, org: null,
-    loginStatus: 'logged_in', expiresAt: null, defaultModel: null, ...overrides,
   };
 }
 
@@ -58,6 +52,7 @@ describe('toArtifactPage', () => {
     expect(page.items).toEqual([{
       accountId: MINE, id: '477497ff-1111-2222-3333-444455556666', kind: 'page', rel: 'mine', title: 'Informe',
       openUrl: 'https://claude.ai/artifact/ApBG3JewJ2xSMoUq4UFmkW', audience: 'owner', sortTime: Date.parse('2026-11-19T22:44:00Z'), external: false,
+      typeTitle: null, viewCount: 3, hasThumbnail: false,
     }]);
     expect(JSON.stringify(page)).not.toContain('SECRET');
     expect(page.nextPageToken).toBe('next');
@@ -117,6 +112,101 @@ describe('toArtifactPage', () => {
   });
 });
 
+const ID = '477497ff-1111-2222-3333-444455556666';
+const THUMB = `https://${ID}.frame.claudeusercontent.com/_f/1790-38/_thumb.img?__frame_t=SECRET`;
+const THUMB_DARK = `https://${ID}.frame.claudeusercontent.com/_f/1790-38/_thumb_dark.img?__frame_t=SECRET2`;
+
+describe('toArtifactSummary', () => {
+  it('toArtifactSummary_rowWithTypeTitle_keepsIt', () => {
+    // Act
+    const summary = toArtifactSummary(MINE, 'mine', row({ type_title: 'Design' }));
+
+    // Assert
+    expect(summary?.typeTitle).toBe('Design');
+  });
+
+  it('toArtifactSummary_typeTitleTooLong_null', () => {
+    // Act
+    const summary = toArtifactSummary(MINE, 'mine', row({ type_title: 'x'.repeat(41) }));
+
+    // Assert
+    expect(summary).not.toBeNull();
+    expect(summary?.typeTitle).toBeNull();
+  });
+
+  it.each([-1, 2.5, '7', Number.NaN])('toArtifactSummary_viewCountNegativeOrFloat_null (%s)', (viewCount) => {
+    // Act
+    const summary = toArtifactSummary(MINE, 'mine', row({ view_count: viewCount }));
+
+    // Assert
+    expect(summary?.viewCount).toBeNull();
+  });
+
+  it('toArtifactSummary_viewCountZeroOrMissing_zeroOrNull', () => {
+    // Act + Assert
+    expect(toArtifactSummary(MINE, 'mine', row({ view_count: 0 }))?.viewCount).toBe(0);
+    expect(toArtifactSummary(MINE, 'mine', row({ view_count: undefined }))?.viewCount).toBeNull();
+  });
+
+  it('toArtifactSummary_withThumbnail_flagTrueAndNoTokenInSummary', () => {
+    // Act
+    const summary = toArtifactSummary(MINE, 'mine', row({ thumbnail_url: THUMB, thumbnail_dark_url: THUMB_DARK, thumbnail_version: '1790-38' }));
+
+    // Assert
+    expect(summary?.hasThumbnail).toBe(true);
+    expect(JSON.stringify(summary)).not.toContain('__frame_t');
+    expect(JSON.stringify(summary)).not.toContain('SECRET');
+  });
+});
+
+describe('toThumbnailRef', () => {
+  it('toThumbnailRef_validUrls_keepsThemAndVersion', () => {
+    // Act
+    const ref = toThumbnailRef(ID, { thumbnail_url: THUMB, thumbnail_dark_url: THUMB_DARK, thumbnail_version: '1790-38' });
+
+    // Assert
+    expect(ref).toEqual({ url: THUMB, darkUrl: THUMB_DARK, version: '1790-38' });
+  });
+
+  it('toThumbnailRef_otherHost_null', () => {
+    // Act + Assert
+    expect(toThumbnailRef(ID, { thumbnail_url: 'https://evil.example.com/_f/1/_thumb.img?__frame_t=x' })).toBeNull();
+    expect(toThumbnailRef(ID, { thumbnail_url: `https://${ID}.frame.claudeusercontent.com.evil.com/_f/1/_thumb.img` })).toBeNull();
+    expect(toThumbnailRef(ID, { thumbnail_url: 'https://other.frame.claudeusercontent.com/_f/1/_thumb.img' })).toBeNull();
+  });
+
+  it('toThumbnailRef_httpScheme_null', () => {
+    // Act
+    const ref = toThumbnailRef(ID, { thumbnail_url: THUMB.replace('https:', 'http:') });
+
+    // Assert
+    expect(ref).toBeNull();
+  });
+
+  it('toThumbnailRef_pathOutsideFrameFolder_null', () => {
+    // Act
+    const ref = toThumbnailRef(ID, { thumbnail_url: `https://${ID}.frame.claudeusercontent.com/otra/_thumb.img` });
+
+    // Assert
+    expect(ref).toBeNull();
+  });
+
+  it('toThumbnailRef_noUrlOrNotAString_null', () => {
+    // Act + Assert
+    expect(toThumbnailRef(ID, {})).toBeNull();
+    expect(toThumbnailRef(ID, { thumbnail_url: null })).toBeNull();
+    expect(toThumbnailRef(ID, { thumbnail_url: 'no es url' })).toBeNull();
+  });
+
+  it('toThumbnailRef_darkInvalid_keepsLightOnly', () => {
+    // Act
+    const ref = toThumbnailRef(ID, { thumbnail_url: THUMB, thumbnail_dark_url: 'https://evil.example.com/x' });
+
+    // Assert
+    expect(ref).toEqual({ url: THUMB, darkUrl: null, version: null });
+  });
+});
+
 describe('findArtifactByUrl', () => {
   const page = toArtifactPage(MINE, 'mine', { artifacts: [row(), row({ id: 'f24ac738-153b-4e4a-a5b0-8db33bdcd511', open_url: 'https://claude.ai/artifact/7KBfSjkZSF584Uv7YhFiKh', audience: 'org' })] });
 
@@ -147,28 +237,6 @@ describe('findArtifactByUrl', () => {
   });
 });
 
-describe('artifactAccountIds', () => {
-  it('artifactAccountIds_onlyClaudeSubscriptionsWithSession', () => {
-    // Arrange
-    const accounts = [
-      account({ configDir: 'sub' }),
-      account({ configDir: 'expired', loginStatus: 'expired' }),
-      account({ configDir: 'api', authKind: 'api-key' }),
-      account({ configDir: 'out', loginStatus: 'logged_out' }),
-      account({ configDir: 'codex', providerId: 'codex' }),
-    ];
-
-    // Act
-    const ids = artifactAccountIds(accounts);
-
-    // Assert
-    expect(ids).toEqual(['sub', 'expired']);
-  });
-
-  it('artifactAccountIds_empty_isEmpty', () => {
-    expect(artifactAccountIds([])).toEqual([]);
-  });
-});
 
 describe('ArtifactsService', () => {
   function serviceWith(getJson: (accountId: string, path: string) => Promise<unknown>, clock = { now: 1_000 }): ArtifactsService {
@@ -313,6 +381,44 @@ describe('ArtifactsService', () => {
 
   it('visibilityOf_listFails_rejects', async () => {
     await expect(serviceWith(async () => { throw new Error('503'); }).visibilityOf(MINE, 'https://claude.ai/artifact/x')).rejects.toThrow('503');
+  });
+
+  it('thumbnailRef_afterPage_returnsRef', async () => {
+    // Arrange
+    const service = serviceWith(async () => ({ artifacts: [row({ thumbnail_url: THUMB, thumbnail_version: '1790-38' })] }));
+    await service.page(MINE, 'mine', { pageToken: null, refresh: false });
+
+    // Act
+    const ref = service.thumbnailRef(MINE, ID);
+
+    // Assert
+    expect(ref).toEqual({ url: THUMB, darkUrl: null, version: '1790-38' });
+  });
+
+  it('thumbnailRef_beforeAnyPageOrOtherAccount_null', async () => {
+    // Arrange
+    const service = serviceWith(async () => ({ artifacts: [row({ thumbnail_url: THUMB })] }));
+
+    // Act
+    const before = service.thumbnailRef(MINE, ID);
+    await service.page(MINE, 'mine', { pageToken: null, refresh: false });
+
+    // Assert
+    expect(before).toBeNull();
+    expect(service.thumbnailRef(OTHER, ID)).toBeNull();
+  });
+
+  it('thumbnailRef_refreshedWithoutThumbnail_forgetsTheOldRef', async () => {
+    // Arrange
+    const getJson = vi.fn().mockResolvedValueOnce({ artifacts: [row({ thumbnail_url: THUMB })] }).mockResolvedValueOnce({ artifacts: [row()] });
+    const service = serviceWith(getJson);
+    await service.page(MINE, 'mine', { pageToken: null, refresh: false });
+
+    // Act
+    await service.page(MINE, 'mine', { pageToken: null, refresh: true });
+
+    // Assert
+    expect(service.thumbnailRef(MINE, ID)).toBeNull();
   });
 
   it('listAll_noAccounts_isEmpty', async () => {

@@ -5,7 +5,7 @@ import { HOURS_PER_DAY } from '@shared/usageHistory';
 import { isCompressedRollout, readRolloutRange, rolloutSizeBytes } from '../conversations/rolloutFile';
 import { EMPTY_CACHE, USAGE_HISTORY_CACHE_VERSION, type TranscriptFile, type TranscriptFormat, type UsageHistoryCache } from './usageHistoryService';
 
-// El disco de «Cuentas y consumo» (P-038 V11): listar transcripciones, leer un rango de bytes y validar la caché. Todo
+// El disco de «Cuentas y consumo»: listar transcripciones, leer un rango de bytes y validar la caché. Todo
 // asíncrono: la primera pasada lee cientos de MB y no puede parar el hilo de main.
 
 const JSONL = '.jsonl';
@@ -20,7 +20,7 @@ export function listTranscriptsOf(dir: string, format: TranscriptFormat, onUnrea
 const AGY_DB = '.db';
 const WAL_SUFFIX = '-wal';
 
-// `<perfil>/.gemini/antigravity-cli/conversations/<id>.db` (P-039 F3). Tamaño y fecha juntan la base y su -wal: agy
+// `<perfil>/.gemini/antigravity-cli/conversations/<id>.db`. Tamaño y fecha juntan la base y su -wal: agy
 // escribe en modo WAL y la base no cambia hasta el checkpoint.
 export async function listAgyConversations(dir: string): Promise<readonly TranscriptFile[]> {
   const result: TranscriptFile[] = [];
@@ -152,17 +152,21 @@ const dayDetail = z.object({
   tools: z.record(z.string(), count),
   peaks: z.object({ fiveHourMax: pct, sevenDayMax: pct }).optional(),
 });
+const windowsSchema = z.record(z.string(), z.record(z.string(), z.object({ fiveHourMax: pct, sevenDayMax: pct })));
+// Las versiones que guardaban 40 días (la 2) o las claves de dueño sin sal (la 3): de ellas solo sirve la foto de ventanas.
+const PreviousCacheSchema = z.object({ version: z.union([z.literal(2), z.literal(3)]), windows: windowsSchema });
 const CacheSchema = z.object({
   version: z.literal(USAGE_HISTORY_CACHE_VERSION),
+  ownerKeyId: z.string().min(1).optional(),
   files: z.record(z.string(), z.object({
     offset: count,
     mtimeMs: z.number().optional(),
     sessionId: z.string().min(1),
     ownerAccountId: z.string().min(1).optional(),
-    state: z.object({ recentIds: z.array(z.string()), cwd: z.string().optional(), model: z.string().optional(), atLimit: z.boolean().optional() }),
+    state: z.object({ recentIds: z.array(z.string()), cwd: z.string().optional(), model: z.string().optional(), atLimit: z.boolean().optional(), ownerKey: z.string().optional() }),
     days: z.record(z.string(), dayDetail),
   })),
-  windows: z.record(z.string(), z.record(z.string(), z.object({ fiveHourMax: pct, sevenDayMax: pct }))),
+  windows: windowsSchema,
 });
 
 // La caché es nuestra: si no casa (versión vieja, fichero roto), se empieza de cero y se dice. No es un dato del
@@ -177,9 +181,12 @@ export function parseUsageHistoryCache(text: string | null, warn: (message: stri
     return EMPTY_CACHE;
   }
   const parsed = CacheSchema.safeParse(raw);
-  if (!parsed.success) {
-    warn('Caché de consumo con otra forma: se reconstruye', { issues: parsed.error.issues.length });
-    return EMPTY_CACHE;
+  if (parsed.success) return parsed.data;
+  const previous = PreviousCacheSchema.safeParse(raw);
+  if (previous.success) {
+    warn('Caché de consumo de una versión anterior: se releen todas las transcripciones una vez', { version: previous.data.version });
+    return { ...EMPTY_CACHE, windows: previous.data.windows };
   }
-  return parsed.data;
+  warn('Caché de consumo con otra forma: se reconstruye', { issues: parsed.error.issues.length });
+  return EMPTY_CACHE;
 }

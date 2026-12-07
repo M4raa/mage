@@ -1,4 +1,4 @@
-// Peticiones pendientes de la terminal (F7): una a la vista y el resto en espera, en orden de llegada, sin repetir. Puro.
+// Peticiones pendientes de la terminal: una a la vista y el resto en espera, en orden de llegada, sin repetir. Puro.
 
 export class PromptDesk {
   #active = null;

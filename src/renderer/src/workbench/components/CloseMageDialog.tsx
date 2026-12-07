@@ -6,9 +6,10 @@ import { useDialogA11y } from '../a11y/useDialogA11y';
 import { MODAL_PANEL_VARIANTS, MODAL_SCRIM_VARIANTS } from '../motionPresets';
 import { countWorkingConversations } from '../backgroundWork';
 import { useT } from '../../i18n/uiLanguage';
+import { DIALOG_BUTTON_BASE_CLASS, DIALOG_PANEL_CLASS, DIALOG_SCRIM_CLASS, DIALOG_TITLE_CLASS } from './dialogSkin';
 
-// «¿Cerrar Mage?» (grupo B). Lo pide main al pulsar la X de la ultima ventana con «Preguntar» en
-// Configuración › Almacenamiento; main sigue decidiendo (ocultar, salir, recordar) con lo que se
+// «¿Cerrar Mage?». Lo pide main al pulsar la X de la ultima ventana con «Preguntar» en
+// Ajustes › Ventana y widget; main sigue decidiendo (ocultar, salir, recordar) con lo que se
 // conteste aqui. Lo que aporta frente al nativo: la estetica de Mage y decir CUANTAS conversaciones
 // trabajan, que solo sabe el renderer. `Esc` o clic fuera = Cancelar (la unica respuesta sin efecto).
 export function CloseMageDialog(): React.JSX.Element {
@@ -40,9 +41,9 @@ function CloseMageBody(): React.JSX.Element {
       initial="initial"
       animate="animate"
       exit="exit"
-      // Por encima de Configuración (z-50) y del asistente de primer arranque (z-[60]): la X se puede
+      // Por encima de Ajustes (z-50) y del asistente de primer arranque (z-[60]): la X se puede
       // pulsar con cualquiera de los dos abierto.
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-mg-scrim"
+      className={`${DIALOG_SCRIM_CLASS} z-[70] flex items-center justify-center`}
       onClick={cancel}
     >
       <motion.div
@@ -54,15 +55,15 @@ function CloseMageBody(): React.JSX.Element {
         aria-describedby="close-mage-body"
         data-close-mage-dialog="true"
         onClick={(e) => e.stopPropagation()}
-        className="flex w-[440px] flex-col gap-[12px] rounded-[11px] border border-mg-border-pop bg-mg-panel p-[18px] text-[12px] mg-shadow-modal"
+        className={`flex w-[440px] flex-col gap-[12px] p-[18px] ${DIALOG_PANEL_CLASS}`}
       >
-        <div id="close-mage-title" className="text-[13px] font-bold text-mg-text">
+        <div id="close-mage-title" className={DIALOG_TITLE_CLASS}>
           {t('dialogs.closeMage.title')}
         </div>
         <div id="close-mage-body" className="flex flex-col gap-[6px] leading-[1.55] text-mg-body2">
           <WorkingNotice working={working} />
           <p>{t('dialogs.closeMage.backgroundNote')}</p>
-          <p className="text-[11px] text-mg-muted">{t('dialogs.closeMage.changeLaterNote')}</p>
+          <p className="text-ui-md text-mg-muted">{t('dialogs.closeMage.changeLaterNote')}</p>
         </div>
         <label className="inline-flex items-center gap-[7px] text-mg-body2">
           <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
@@ -85,7 +86,7 @@ function WorkingNotice({ working }: { readonly working: number }): React.JSX.Ele
   const t = useT();
   if (working === 0) return null;
   return (
-    <p data-close-working={working} className="rounded-[7px] border border-mg-border-ctrl bg-mg-window p-[8px_10px] text-mg-body">
+    <p data-close-working={working} className="rounded-mg-ctl border border-mg-border-ctrl bg-mg-window p-[8px_10px] text-mg-body">
       <strong>{t('dialogs.closeMage.workingHeadline', { count: working })}</strong>{' '}
       {t('dialogs.closeMage.workingConsequence', { count: working })}
     </p>
@@ -97,6 +98,8 @@ export function DialogButton({
   buttonRef,
   closeTabAction,
   dialogAction,
+  disabled = false,
+  dataAttrs,
   onClick,
   children,
 }: {
@@ -106,17 +109,25 @@ export function DialogButton({
   readonly closeTabAction?: string;
   // Marca genérica para medir un botón de diálogo (`data-dialog-action`).
   readonly dialogAction?: string;
+  readonly disabled?: boolean;
+  // Marcas `data-*` propias del diálogo que las mide (p. ej. `data-rewind-confirm`).
+  readonly dataAttrs?: Readonly<Record<`data-${string}`, string>>;
   readonly onClick: () => void;
   readonly children: React.ReactNode;
 }): React.JSX.Element {
-  const tone = primary ? 'bg-mg-sel font-bold text-mg-sel-ink' : 'text-mg-body';
+  const tone = primary
+    ? 'bg-mg-primary font-semibold text-mg-primary-ink hover:brightness-[1.06]'
+    : 'border border-mg-border-emph text-mg-body hover:bg-mg-hover';
   return (
     <button
       ref={buttonRef}
+      type="button"
       data-close-tab-action={closeTabAction}
       data-dialog-action={dialogAction}
+      {...dataAttrs}
+      disabled={disabled}
       onClick={onClick}
-      className={`rounded-[7px] border border-mg-border-emph px-[12px] py-[6px] transition-colors duration-90 ease-out hover:bg-mg-hover ${tone}`}
+      className={`${DIALOG_BUTTON_BASE_CLASS} ${tone} disabled:opacity-50`}
     >
       {children}
     </button>

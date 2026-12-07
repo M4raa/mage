@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resolveReopenedTabPrefs, toConversationPrefs } from './conversationPrefs';
+import { reopenedProviderModel, resolveReopenedTabPrefs, toConversationPrefs } from './conversationPrefs';
 
 const BASE = { accountDefaultModel: 'sonnet', providerDefaultModel: null } as const;
 
@@ -11,6 +11,14 @@ describe('resolveReopenedTabPrefs', () => {
     });
 
     expect(prefs).toEqual({ model: 'opus', effort: 'high', permissionMode: 'plan' });
+  });
+
+  it('resolveReopenedTabPrefs_migradaConTramos_losPasaSaneados', () => {
+    const answeredBy = [{ provider: 'claude', untilMs: 100 }, { provider: '', untilMs: 5 }];
+
+    const prefs = resolveReopenedTabPrefs({ ...BASE, indexPrefs: { model: 'gpt', answeredBy } });
+
+    expect(prefs.answeredBy).toEqual([{ provider: 'claude', untilMs: 100 }]);
   });
 
   it('resolveReopenedTabPrefs_indiceSinEffort_noPoneEffort', () => {
@@ -52,7 +60,7 @@ describe('resolveReopenedTabPrefs', () => {
   });
 
   it('resolveReopenedTabPrefs_autoYBypassEnDisco_seRespetan', () => {
-    // P-026 2.3: los dos modos nuevos del ciclo sobreviven al cierre de la pestaña.
+    // Los dos modos nuevos del ciclo sobreviven al cierre de la pestaña.
     expect(resolveReopenedTabPrefs({ ...BASE, indexPrefs: { model: 'opus', permissionMode: 'auto' } }).permissionMode).toBe('auto');
     expect(resolveReopenedTabPrefs({ ...BASE, indexPrefs: { model: 'opus', permissionMode: 'bypassPermissions' } }).permissionMode).toBe(
       'bypassPermissions',
@@ -63,6 +71,38 @@ describe('resolveReopenedTabPrefs', () => {
     const prefs = resolveReopenedTabPrefs({ ...BASE, indexPrefs: { model: '   ', effort: '' } });
 
     expect(prefs).toEqual({ model: 'sonnet' });
+  });
+});
+
+describe('reopenedProviderModel', () => {
+  const GEMINI_4 = [{ id: 'gemini-4-hydrogen-high' }, { id: 'gemini-4-hydrogen-medium' }];
+
+  it('reopenedProviderModel_indiceDelMismoProveedor_ganaSuModelo', () => {
+    const model = reopenedProviderModel({ model: 'gemini-4-hydrogen-medium', provider: 'agy' }, 'agy', 'gemini-4-hydrogen-high', GEMINI_4);
+
+    expect(model).toEqual({ model: 'gemini-4-hydrogen-medium', replaced: null });
+  });
+
+  // Una conversación guardada por una versión anterior con un modelo que el proveedor ya no tiene: el de por defecto y se
+  // dice cuál había.
+  it('reopenedProviderModel_modeloQueYaNoEstaEnElCatalogo_elDelProveedorYElQueHabia', () => {
+    const model = reopenedProviderModel({ model: 'gemini-3.1-pro-high', provider: 'agy' }, 'agy', 'gemini-4-hydrogen-high', GEMINI_4);
+
+    expect(model).toEqual({ model: 'gemini-4-hydrogen-high', replaced: 'gemini-3.1-pro-high' });
+  });
+
+  it('reopenedProviderModel_sinCatalogo_noPuedeComprobarloYGanaElGuardado', () => {
+    expect(reopenedProviderModel({ model: 'modelo-x', provider: 'mio' }, 'mio', 'modelo-y', [])).toEqual({ model: 'modelo-x', replaced: null });
+    expect(reopenedProviderModel({ model: 'modelo-x', provider: 'mio' }, 'mio', 'modelo-y', null)).toEqual({ model: 'modelo-x', replaced: null });
+  });
+
+  it.each([
+    ['sin índice', null],
+    ['índice de Claude (sin proveedor)', { model: 'opus' }],
+    ['índice de otro proveedor', { model: 'gpt-5.5', provider: 'codex' }],
+    ['índice sin modelo', { model: '  ', provider: 'agy' }],
+  ] as const)('reopenedProviderModel_%s_caeAlDelProveedor', (_case, indexPrefs) => {
+    expect(reopenedProviderModel(indexPrefs, 'agy', 'gemini-4-hydrogen-high', GEMINI_4)).toEqual({ model: 'gemini-4-hydrogen-high', replaced: null });
   });
 });
 

@@ -8,6 +8,9 @@ import { describeError } from '../../describeError';
 import type { Account } from '../../types';
 import { accountChoice, useClaudeAccountChoice, type CapabilityChoice } from './useClaudeAccountChoice';
 import { CatalogList } from './CatalogList';
+import { ProviderPluginsGroup } from './ProviderCapabilityGroups';
+import { NothingForProvider, useProviderFilter } from './ProviderFilterBar';
+import { showsProvider } from './providerFilterModel';
 import {
   ALL_CATEGORIES,
   canUninstall,
@@ -25,9 +28,8 @@ import {
 import { RecordList, type RecordListSpec, type RecordListState, type RecordRowView } from './RecordList';
 import { BUTTON_CLASS, Note, PRIMARY_BUTTON_CLASS, SettingsPage } from './SettingsKit';
 
-// Plugins de Ajustes: «Instalados» = installed_plugins.json de la cuenta y «Descubrir» = los marketplaces que ya conoce el
-// CLI, los dos como listas de registros. «Añadir desde el catálogo» (el catálogo de Mage) vive en la cabecera de
-// Instalados. Toda acción la hace el CLI de la cuenta y se aplica en su siguiente conversación.
+// «Instalados» es `installed_plugins.json` de la cuenta y «Descubrir» los marketplaces que ya conoce el CLI. Toda
+// acción la hace el CLI de la cuenta y se aplica en su siguiente conversación.
 
 const SORT_LABELS = {
   installs: 'capabilities.plugins.sort.installs',
@@ -39,7 +41,7 @@ const TABS = [
   { id: 'discover', label: 'settings.plugins.tab.discover' },
 ] as const;
 type PluginTab = (typeof TABS)[number]['id'];
-const SELECT_CLASS = 'min-w-0 rounded-[7px] border border-mg-border-ctrl bg-mg-window px-[7px] py-[5px] text-[11.5px] text-mg-body';
+const SELECT_CLASS = 'min-w-0 rounded-mg-ctl border border-mg-border-ctrl bg-mg-window px-[7px] py-[5px] text-ui-lg text-mg-body';
 
 type PluginData = {
   readonly overview: CapabilitiesOverview | null;
@@ -56,7 +58,6 @@ type RunPlugin = (action: PluginAction, plugin: string, marketplace: string) => 
 interface PluginActionState {
   readonly busy: boolean;
   readonly notice: PluginNotice;
-  // Deja el aviso del resultado, también el del fallo.
   readonly run: RunPlugin;
   // Propaga el fallo a quien la pidió (el pie del detalle lo dice) en vez de dejarlo en el aviso.
   readonly runStrict: (action: PluginAction, plugin: string, marketplace: string) => Promise<void>;
@@ -113,7 +114,7 @@ function copyId(id: string): void {
 
 function ActionNotice({ busy, notice }: { readonly busy: boolean; readonly notice: PluginNotice }): React.JSX.Element | null {
   const t = useT();
-  if (busy) return <p data-plugin-busy="true" className="text-[11px] text-mg-sec">{t('capabilities.plugins.running')}</p>;
+  if (busy) return <p data-plugin-busy="true" className="text-ui-md text-mg-sec">{t('capabilities.plugins.running')}</p>;
   if (notice === null) return null;
   return (
     <div role="status" data-plugin-notice={notice.ok ? 'done' : 'error'}>
@@ -129,10 +130,9 @@ interface FieldRow {
   readonly mono?: boolean;
 }
 
-// Los datos del detalle como pares nombre/valor.
 function FieldList({ rows }: { readonly rows: readonly FieldRow[] }): React.JSX.Element {
   return (
-    <dl className="grid grid-cols-[120px_minmax(0,1fr)] gap-x-[12px] gap-y-[8px] text-[11px]">
+    <dl className="grid grid-cols-[120px_minmax(0,1fr)] gap-x-[12px] gap-y-[8px] text-ui-md">
       {rows.map((row) => (
         <div key={row.id} data-plugin-field={row.id} className="contents">
           <dt className="text-mg-ter">{row.label}</dt>
@@ -158,7 +158,6 @@ function listState(t: Translate, error: string | null, ready: boolean): RecordLi
   return ready ? 'ready' : 'loading';
 }
 
-// ── Instalados ──────────────────────────────────────────────────────────────────────────────────────────────
 
 interface InstalledDeps {
   readonly t: Translate;
@@ -224,8 +223,8 @@ function PluginBrings({ lines }: { readonly lines: readonly BringsLine[] | null 
   }));
   return (
     <section data-plugin-brings="true" className="flex flex-col gap-[8px]">
-      <h4 className="text-[12px] font-medium text-mg-ter">{t('settings.plugins.brings.title')}</h4>
-      {rows.length === 0 ? <p className="text-[11px] text-mg-ter">{t('settings.plugins.brings.nothing')}</p> : <FieldList rows={rows} />}
+      <h4 className="text-ui-base font-medium text-mg-ter">{t('settings.plugins.brings.title')}</h4>
+      {rows.length === 0 ? <p className="text-ui-md text-mg-ter">{t('settings.plugins.brings.nothing')}</p> : <FieldList rows={rows} />}
     </section>
   );
 }
@@ -300,7 +299,6 @@ function InstalledTab({ accounts, accountDir, onAccount, data, action }: TabProp
   return <RecordList spec={spec} />;
 }
 
-// ── Descubrir ───────────────────────────────────────────────────────────────────────────────────────────────
 
 interface DiscoverDeps {
   readonly t: Translate;
@@ -333,7 +331,7 @@ function DiscoverDetail({ plugin }: { readonly plugin: DiscoverPluginView }): Re
   return (
     <div data-plugin-detail={plugin.id} className="flex flex-col gap-[12px]">
       <FieldList rows={rows} />
-      <p className="text-[11px] leading-[1.5] text-mg-ter">{t('capabilities.plugins.discover.note')}</p>
+      <p className="text-ui-md leading-[1.5] text-mg-ter">{t('capabilities.plugins.discover.note')}</p>
     </div>
   );
 }
@@ -426,7 +424,6 @@ function DiscoverTab({ accounts, accountDir, onAccount, data, action }: TabProps
   );
 }
 
-// ── Página ──────────────────────────────────────────────────────────────────────────────────────────────────
 
 // Flechas izquierda/derecha entre las dos pestañas. Se para el evento: el tablist de Ajustes, que envuelve a este,
 // también escucha flechas.
@@ -452,33 +449,52 @@ function PluginTabs({ tab, onTab, counts }: { readonly tab: PluginTab; readonly 
           tabIndex={tab === item.id ? 0 : -1}
           data-capability-tab={item.id}
           onClick={() => onTab(item.id)}
-          className={`-mb-px border-b-2 px-[10px] py-[5px] text-[11.5px] ${tab === item.id ? 'border-mg-focus font-semibold text-mg-body' : 'border-transparent text-mg-sec hover:text-mg-body'}`}
+          className={`-mb-px border-b-2 px-[10px] py-[5px] text-ui-lg ${tab === item.id ? 'border-mg-focus font-semibold text-mg-body' : 'border-transparent text-mg-sec hover:text-mg-body'}`}
         >
-          {t(item.label)} {counts[item.id] !== null && <span className="font-mono text-[10.5px] text-mg-muted">{counts[item.id]}</span>}
+          {t(item.label)} {counts[item.id] !== null && <span className="font-mono text-ui-sm text-mg-muted">{counts[item.id]}</span>}
         </button>
       ))}
     </div>
   );
 }
 
-export function PluginsPage(): React.JSX.Element {
+// Los plugins de Claude: instalados y «Descubrir», con los gestores de su CLI.
+function ClaudePlugins(): React.JSX.Element {
   const t = useT();
   const { accounts, accountDir, setAccountDir } = useClaudeAccountChoice();
   const [tab, setTab] = useState<PluginTab>('mine');
   const data = usePluginData(accountDir);
   const action = usePluginAction(accountDir, data.reload);
-  if (accountDir === null) return <SettingsPage wide><p className="text-[11.5px] text-mg-muted">{t('capabilities.noClaudeAccounts')}</p></SettingsPage>;
+  if (accountDir === null) return <p className="text-ui-lg text-mg-muted">{t('capabilities.noClaudeAccounts')}</p>;
   const counts = { mine: data.overview?.plugins.length ?? null, discover: data.catalog?.plugins.length ?? null };
   const tabProps: TabProps = { accounts, accountDir, onAccount: setAccountDir, data, action };
   return (
-    <SettingsPage wide>
-      <div data-capabilities-page="plugins" className="flex flex-col gap-[10px]">
-        <PluginTabs tab={tab} onTab={setTab} counts={counts} />
-        <ActionNotice busy={action.busy} notice={action.notice} />
-        <div role="tabpanel" className="flex flex-col gap-[10px]">
-          {tab === 'mine' ? <InstalledTab {...tabProps} /> : <DiscoverTab {...tabProps} />}
-        </div>
+    <div data-capabilities-page="plugins" className="flex flex-col gap-[10px]">
+      <PluginTabs tab={tab} onTab={setTab} counts={counts} />
+      <ActionNotice busy={action.busy} notice={action.notice} />
+      <div role="tabpanel" className="flex flex-col gap-[10px]">
+        {tab === 'mine' ? <InstalledTab {...tabProps} /> : <DiscoverTab {...tabProps} />}
       </div>
+    </div>
+  );
+}
+
+// Cada proveedor muestra SOLO sus plugins, en su formato: Claude como siempre y Codex y Gemini en solo lectura. Con «Todos» salen
+// uno debajo de otro con su título, nunca mezclados en una lista.
+export function PluginsPage(): React.JSX.Element {
+  const filter = useProviderFilter();
+  const all = filter === 'all';
+  return (
+    <SettingsPage wide>
+      {filter === 'other' && <NothingForProvider filter={filter} />}
+      {showsProvider(filter, 'claude') && (
+        <div data-plugins-provider="claude" className="flex flex-col gap-[6px]">
+          {all && <h3 className="text-ui-base font-medium text-mg-ter">Claude</h3>}
+          <ClaudePlugins />
+        </div>
+      )}
+      {showsProvider(filter, 'codex') && <ProviderPluginsGroup provider="codex" />}
+      {showsProvider(filter, 'agy') && <ProviderPluginsGroup provider="agy" />}
     </SettingsPage>
   );
 }

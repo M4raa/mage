@@ -1,9 +1,9 @@
-// Agrupacion de las herramientas que la sesion cargo de verdad (`tools` del `session_init`), para el
-// panel "Herramientas". PURO: datos -> datos. Mismo patron que `commandCatalogView.ts`.
+// Agrupación de las herramientas que la sesión cargó de verdad (`tools` del `session_init`), para el panel
+// «Herramientas». PURO: datos → datos. Mismo patrón que `commandCatalogView.ts`.
 //
-// La regla la fija el propio nombre, que es el unico dato que hay: el CLI manda una lista plana de
-// strings y no dice de donde sale cada una. Una herramienta de MCP se llama `mcp__<servidor>__<tool>`
-// (convencion del protocolo, la misma que usa el CLI para nombrarlas); cualquier otra es nativa.
+// La regla la fija el propio nombre, que es el único dato que hay: el CLI manda una lista plana de cadenas y no dice
+// de dónde sale cada una. Una herramienta de MCP se llama `mcp__<servidor>__<tool>` (convención del protocolo);
+// cualquier otra es nativa.
 
 // Grupo de las herramientas nativas del agente (Read, Bash, Task…). Va SIEMPRE primero.
 export const BUILTIN_GROUP = 'Nativas';

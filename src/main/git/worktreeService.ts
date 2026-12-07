@@ -5,11 +5,11 @@ import { worktreeOfCwd, type WorktreeRef, type WorktreeRemoveResult } from '@sha
 import type { GitRunner } from './gitService';
 import { parseBranches, parseWorktreeList, switchTargetError, worktreeSlug } from './gitParse';
 
-// Worktrees de Mage (grupo D, bloque 3, como Claude Desktop). Medido con git 2.55 en
+// Worktrees de Mage. Medido con git 2.55 en
 // `spike/worktree-spike.mjs`:
 //  - `worktree add --no-checkout` + `checkout <rama> -- .` con `core.hooksPath` a una carpeta que no
 //    existe y cada filtro del repo anulado: ni el `post-checkout` ni un `smudge` del repo se ejecutan (sin
-//    esas banderas, si). Es la regla D28 aplicada a crear el worktree: el checkout no ejecuta nada del repo.
+//    esas banderas, si). Es la regla de confianza aplicada a crear el worktree: el checkout no ejecuta nada del repo.
 //  - `worktree remove` se niega con cambios o ficheros sin seguir (128) y, limpio, deja la carpeta si
 //    quedan ignorados (node_modules); el barrido es de Mage, y el `rmSync` recursivo de Node DESENLAZA un
 //    junction sin seguirlo (lo de fuera sobrevive).
@@ -57,7 +57,7 @@ const READ_FLAGS = ['-c', 'core.fsmonitor=false'] as const;
 // ¿Hay cambios del usuario o del agente? Lo que Mage COPIO al crear el worktree (sin seguir: `CLAUDE.md`,
 // `.claude/`…) no cuenta: si contara, ningun worktree se borraria nunca. Lo de `.worktreeinclude` ya va
 // ignorado y no sale en el estado.
-// ponytail: una copia que el agente edito se pierde al archivar (Desktop las vuelve a copiar frescas igual).
+// Una copia que el agente editó se pierde al archivar.
 export function hasUserChanges(porcelain: string): boolean {
   return porcelain
     .split(/\r?\n/)
@@ -143,7 +143,7 @@ class GitWorktreeService implements WorktreeService {
     return { removed: true };
   }
 
-  // «Traer la base»: fetch de la rama base y MERGE (nunca rebase) en la rama de la conversacion. Se niega
+  // «Traer {base}»: fetch de la rama base y MERGE (nunca rebase) en la rama de la conversacion. Se niega
   // con cambios sin confirmar; un conflicto se queda para que lo resuelva el agente.
   async mergeBase(cwd: string, accountDir: string, base: string): Promise<'merged' | 'conflict'> {
     if (!/^[\w.][\w./-]*$/.test(base)) throw new Error(`Rama base no valida: "${base}"`);

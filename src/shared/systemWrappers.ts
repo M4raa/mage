@@ -1,8 +1,7 @@
 // Clasificador PURO de los envoltorios de sistema que el CLI de Claude Code guarda como si fueran un
-// mensaje del USUARIO (P-026, 1.6 / D20). Hasta ahora Mage los pintaba tal cual —una burbuja con
-// `<command-name>/rename</command-name>…`— y los usaba de titulo de la conversacion.
+// mensaje del USUARIO. Se clasifican para no pintarlos como burbuja ni usarlos de título de la conversación.
 //
-// MEDIDO sobre las transcripciones reales de la maquina del usuario (2026-09-26, CLI 2.1.283):
+// Medido sobre transcripciones reales (2026-09-26, CLI 2.1.283):
 //   - `<command-name>/x</command-name>` + `<command-message>` + `<command-args>` (a veces con
 //     `<command-message>` delante): un comando local (`/rename`, `/effort`, `/model`…).
 //   - `<local-command-stdout>…</local-command-stdout>`: su salida («Session renamed to: X»); puede
@@ -11,7 +10,7 @@
 //   - `<system-reminder>…`: contexto inyectado (casi siempre `isMeta`).
 //   - `<scheduled-task name="n" file="…">…</scheduled-task>`: una tarea programada.
 //   - `<task-notification>…<summary>…</summary>…`: el aviso de una tarea en segundo plano.
-//   - `<mage-session-result name="t" id="c">…</mage-session-result>`: lo escribe MAGE (P-038 V13), no el CLI: la respuesta
+//   - `<mage-session-result name="t" id="c">…</mage-session-result>`: lo escribe MAGE, no el CLI: la respuesta
 //     de una sesión creada con mage_create_session, entregada a su creadora como mensaje.
 // Tolerante: lo que no reconoce, o un envoltorio sin su etiqueta de cierre, es `plain`.
 
@@ -26,7 +25,7 @@ export type SystemWrapper =
   | {
       readonly kind: 'task-notification';
       readonly summary: string;
-      // P-028 37a, MEDIDO en 2.1.284: el aviso trae el `tool_use_id` del Agent que lo lanzo, su estado y
+      // Medido en 2.1.284: el aviso trae el `tool_use_id` del Agent que lo lanzo, su estado y
       // `<usage><subagent_tokens>…<tool_uses>…<duration_ms>…</usage>`. null si no viene.
       readonly toolUseId: string | null;
       readonly status: string | null;
@@ -92,15 +91,17 @@ function scheduledTaskFrom(text: string): SystemWrapper {
 }
 
 const SESSION_RESULT_TAG = 'mage-session-result';
-const SESSION_RESULT = /^<mage-session-result\b([^>]*)>([\s\S]*)<\/mage-session-result>$/;
-const ID_ATTRIBUTE = /\bid="([^"]*)"/;
+// Los atributos se leen como pares `clave="valor"` (el valor puede llevar un `>`: así se guardaron títulos antiguos), en
+// cualquier orden y con cualquier espacio entre ellos.
+const SESSION_RESULT = /^<mage-session-result\b((?:\s+[\w-]+="[^"]*")*)\s*>([\s\S]*)<\/mage-session-result>$/;
+const ATTRIBUTE_PAIR = /([\w-]+)="([^"]*)"/g;
 
 function sessionResultFrom(text: string): SystemWrapper {
   const match = SESSION_RESULT.exec(text);
   if (match === null) return PLAIN;
-  const attributes = match[1] ?? '';
-  const name = NAME_ATTRIBUTE.exec(attributes)?.[1]?.trim() ?? '';
-  const conversationId = ID_ATTRIBUTE.exec(attributes)?.[1]?.trim() ?? '';
+  const attributes = new Map([...(match[1] ?? '').matchAll(ATTRIBUTE_PAIR)].map((pair) => [pair[1] ?? '', pair[2] ?? ''] as const));
+  const name = attributes.get('name')?.trim() ?? '';
+  const conversationId = attributes.get('id')?.trim() ?? '';
   return { kind: 'mage-session-result', name, conversationId, body: (match[2] ?? '').trim() };
 }
 
@@ -114,11 +115,11 @@ export function scheduledTaskMessage(input: { readonly name: string; readonly te
   return `<${SCHEDULED_TASK_TAG} name="${name}">\n${body}\n</${SCHEDULED_TASK_TAG}>`;
 }
 
-// El mensaje que Mage entrega a la creadora con la respuesta de una de sus sesiones (P-038 V13). Las comillas del
-// título y una etiqueta de cierre dentro de la respuesta se neutralizan: el envoltorio tiene que poder leerse siempre.
+// El mensaje que Mage entrega a la creadora con la respuesta de una de sus sesiones. Las comillas del
+// título (`"` y `>`) y una etiqueta de cierre dentro de la respuesta se neutralizan: el envoltorio tiene que poder leerse siempre.
 export function sessionResultMessage(input: { readonly title: string; readonly conversationId: string; readonly text: string }): string {
   if (input.conversationId.trim().length === 0) throw new Error(`conversationId vacio para el aviso de resultado: ${JSON.stringify(input.conversationId)}`);
-  const title = input.title.replace(/"/g, '″');
+  const title = input.title.replace(/"/g, '″').replace(/>/g, '›');
   const body = input.text.split(`</${SESSION_RESULT_TAG}>`).join(`</ ${SESSION_RESULT_TAG}>`);
   return `<${SESSION_RESULT_TAG} name="${title}" id="${input.conversationId}">\n${body}\n</${SESSION_RESULT_TAG}>`;
 }

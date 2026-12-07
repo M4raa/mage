@@ -16,7 +16,6 @@ import {
 import { RecordList, type RecordFormContext, type RecordListSpec } from './RecordList';
 import { FormField, SettingsGroup, SettingsPage, SwitchField, TextField } from './SettingsKit';
 
-// Avisos que Mage da siempre, sin configurar nada. Solo se enseñan: no hay nada que editar.
 const ALWAYS_ON_KEYS = [
   'settings.notifications.always.turnEnd',
   'settings.notifications.always.permission',
@@ -91,7 +90,7 @@ export function NotificationsSection(): React.JSX.Element {
       <SettingsGroup labelKey="settings.notifications.group.always">
         <ul className="flex flex-wrap gap-[8px] py-[12px]">
           {ALWAYS_ON_KEYS.map((key) => (
-            <li key={key} className="inline-flex items-center gap-[6px] rounded-full border border-dashed border-mg-border-ctrl px-[10px] py-[3px] text-[11.5px] text-mg-ter">
+            <li key={key} className="inline-flex items-center gap-[6px] rounded-full border border-dashed border-mg-border-ctrl px-[10px] py-[3px] text-ui-lg text-mg-ter">
               <Icon name="lock" />
               {t(key)}
             </li>
@@ -107,7 +106,6 @@ export function NotificationsSection(): React.JSX.Element {
   );
 }
 
-// Formulario del detalle: nombre, activo, patrón (con su error en vivo) y el banco de pruebas, que no se guarda.
 function RuleForm({ draft, setDraft }: RecordFormContext<NotificationRule, RuleDraft>): React.JSX.Element {
   const t = useT();
   const patternError = validatePattern(draft.pattern);
@@ -130,7 +128,7 @@ function RuleForm({ draft, setDraft }: RecordFormContext<NotificationRule, RuleD
           describedBy={patternError !== null ? 'rule-pattern-error' : undefined}
         />
         {patternError !== null && (
-          <div id="rule-pattern-error" role="alert" className="text-[10.5px] text-mg-danger">
+          <div id="rule-pattern-error" role="alert" className="text-ui-sm text-mg-danger">
             {t('settings.notifications.invalidPattern', { error: patternError })}
           </div>
         )}
@@ -151,7 +149,7 @@ function RuleProbe({ pattern }: { readonly pattern: string }): React.JSX.Element
   return (
     <div className="flex items-center gap-[8px]">
       <TextField value={probe} onChange={setProbe} ariaLabel={t('settings.notifications.probeAria')} placeholder={t('settings.notifications.probePlaceholder')} />
-      <span role="status" className={`shrink-0 text-[11px] ${probe.length === 0 ? 'text-mg-muted' : matches ? 'text-mg-focus' : 'text-mg-ter'}`}>
+      <span role="status" className={`shrink-0 text-ui-md ${probe.length === 0 ? 'text-mg-muted' : matches ? 'text-mg-focus' : 'text-mg-ter'}`}>
         {probeResultText(probe, matches, t)}
       </span>
     </div>

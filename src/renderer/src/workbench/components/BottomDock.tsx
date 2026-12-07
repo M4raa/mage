@@ -5,14 +5,10 @@ import { SplitZones } from './dock/DockZone';
 
 const BORDER = 'border-t border-mg-border';
 
-// Borde inferior COMPARTIDO (F6 Fase 4 + ajuste 2026-08-06): 'a' = mitad izquierda, 'b' = mitad
-// derecha (§3.1 de PLAN-F6-PANELES.md), lado a lado si ambas tienen algo abierto, con divisor de
-// SPLIT ajustable entre ambas (ver SplitZones). Sin stripe de iconos propia: la posicion "abajo" que
-// dispara estos paneles vive en las barras laterales (AccountRail.tsx para 'a', RightDock.tsx para
-// 'b') — el icono esta en el lado, el panel aqui, igual que el modelo que describio el usuario viendo
-// JetBrains en vivo. Ningun panel del catalogo tiene `defaultAnchor: 'bottom'` por defecto, asi que en
-// una instalacion nueva este borde ni se pinta; en cuanto el usuario mueva cualquier panel aqui con
-// "Mover a...", aparece de verdad, sin tocar App.tsx.
+// Borde inferior compartido: `a` = mitad izquierda, `b` = mitad derecha, lado a lado si ambas tienen algo abierto,
+// con divisor de reparto (ver SplitZones). Sin stripe propia: el icono vive en las barras laterales (AccountRail
+// para `a`, RightDock para `b`) y el panel aquí. Ningún panel del catálogo tiene `defaultAnchor: 'bottom'`, así que
+// en una instalación nueva el borde no se pinta hasta que se mueve un panel aquí con el menú de mover panel.
 export function BottomDock(): React.JSX.Element | null {
   const t = useT();
   const stripe = usePanelLayoutStore((s) => s.layout.stripes.bottom);

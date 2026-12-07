@@ -129,7 +129,7 @@ export function buildContextSizeSeries(entries: readonly TranscriptEntry[]): rea
 }
 
 // ---------------------------------------------------------------------------------------------
-// (c) Asistente de ventana de contexto (M2.4): aviso por umbral, NO invasivo
+// (c) Asistente de ventana de contexto: aviso por umbral, NO invasivo
 // ---------------------------------------------------------------------------------------------
 
 // Ventana de contexto por defecto (Claude, 200k). Base para el % de ocupacion del ultimo turno.
@@ -173,7 +173,7 @@ export function toContextInfo(contextTokens: number, tokensOut: number, model: s
     tokensOut: formatTokensShort(tokensOut),
   };
 }
-// Construye la ContextInfo a partir del desglose REAL que reporta el CLI (D3), en vez de derivarla de
+// Construye la ContextInfo a partir del desglose REAL que reporta el CLI, en vez de derivarla de
 // la transcripcion. Diferencias medidas contra una sesion real: el CLI cuenta ademas el system prompt,
 // las tools, las skills y la memoria (~39k tokens antes del primer mensaje, que el calculo derivado no
 // ve) y da la ventana EFECTIVA del modelo (967k medidos, ni los 200k ni el 1M redondo que se adivinan
@@ -231,7 +231,7 @@ function adviceFromPct(rawPct: number): ContextUsageAdvice {
   return { pct, level: pct >= CONTEXT_WARN_PCT ? 'warn' : 'ok' };
 }
 
-// Lo que ENSEÑA el panel de Contexto y la barra de estado (P-028, punto 7): el desglose real del CLI
+// Lo que ENSEÑA el panel de Contexto y la barra de estado: el desglose real del CLI
 // si lo hay; si no (conversacion reabierta sin proceso), la estimacion desde la transcripcion con la
 // ventana del modelo, MARCADA como estimada. El aviso sale del mismo sitio: el `percentage` del CLI o
 // la ventana del modelo — nunca 200k fijo, que con Opus 1M avisaba al 70 % con un 14 % real.
@@ -263,7 +263,7 @@ export function currentContextTokens(points: readonly ContextSizePoint[]): numbe
   return points.length === 0 ? 0 : (points[points.length - 1]?.contextTokens ?? 0);
 }
 
-// % de la ventana ocupado para la sublínea de la pestaña (P-038 V3): entero en [0,100], o null si el CLI aún no
+// % de la ventana ocupado para la sublínea de la pestaña: entero en [0,100], o null si el CLI aún no
 // lo ha dado o no sabe el tamaño de la ventana.
 export function contextPctOf(usage: ContextUsage | undefined): number | null {
   if (usage === undefined || usage.maxTokens <= 0 || !Number.isFinite(usage.percentage)) return null;

@@ -2,10 +2,8 @@ import type { ConversationLockRef } from '@shared/conversationLock';
 import type { LogFn } from '../debug/logBus';
 import type { HeartbeatResult } from './conversationLocks';
 
-// Un tick del latido de los locks (#55), fuera de `index.ts` para poder probarlo. NUNCA deja escapar una excepción: lo
-// llama un `setInterval` y en main no hay manejador global, así que un error aquí sería un error no controlado (H1 de
-// la devolución 17). Un fallo de E/S al renovar una conversación se registra y esa conversación sigue siendo de esta
-// instancia: se reintenta en el siguiente latido.
+// Un tick del latido de los locks. Nunca deja escapar una excepción: lo llama un `setInterval` y en main no hay
+// manejador global. Un fallo de E/S al renovar se registra y la conversación sigue siendo de esta instancia.
 
 export interface LockHeartbeatDeps {
   readonly heartbeat: () => HeartbeatResult;

@@ -1,5 +1,6 @@
 import { createReadStream } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { TranscriptBatch } from '@shared/transcripts';
@@ -20,6 +21,19 @@ async function readAll(filePath: string): Promise<Batch[]> {
 }
 
 describe('readTranscriptBatches (integracion, fixtures reales en disco)', () => {
+  // El CLI escribe U+2028 y U+2029 sin escapar dentro de las cadenas JSON; readline también corta ahí.
+  it('separadoresDeLineaUnicodeDentroDeUnTexto_noPartenLaLinea', async () => {
+    const line = (uuid: string, text: string): string => JSON.stringify({ type: 'user', uuid, message: { role: 'user', content: text } });
+    const separated = `a${String.fromCharCode(0x2028)}b${String.fromCharCode(0x2029)}c`;
+    const stream = Readable.from([`${line('u1', separated)}\n${line('u2', 'sigue')}\n`]);
+
+    const batches: Batch[] = [];
+    for await (const batch of readTranscriptBatches(stream)) batches.push(batch);
+
+    expect(batches.flatMap((b) => b.errors)).toEqual([]);
+    expect(batches.flatMap((b) => b.entries).map((e) => [e.index, (e.raw as { message: { content: string } }).message.content])).toEqual([[0, separated], [1, 'sigue']]);
+  });
+
   it('ficheroVacio_devuelveBatchFinalSinEntradasNiErrores', async () => {
     const batches = await readAll(fixture('empty.jsonl'));
 
@@ -77,7 +91,7 @@ describe('readTranscriptBatches (integracion, fixtures reales en disco)', () => 
     expect(attachmentEntry?.summary.length).toBeLessThan(160);
   });
 
-  // M2.2.2: la lectura+normalizacion extrae message.usage a `tokenUsage` en las lineas assistant
+  // La lectura y normalizacion extrae message.usage a `tokenUsage` en las lineas assistant
   // (la agregacion/deteccion de compactacion se prueba sobre este mismo patron real en
   // renderer/src/workbench/contextView.test.ts, dominio del renderer).
   it('usageWithCompaction_extraeTokenUsageSoloEnLineasAssistant', async () => {

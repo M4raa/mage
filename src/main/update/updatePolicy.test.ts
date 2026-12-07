@@ -148,7 +148,7 @@ describe('nextUpdateState', () => {
     expect(nextUpdateState({ kind: 'downloading', version: '0.1.3' }, { kind: 'error', message: 'ECONNRESET' })).toEqual({ kind: 'error', message: foreignText('ECONNRESET') });
   });
 
-  // F1.3 (#15): «buscando», «al día» y «error» se ven en Configuración.
+  // «buscando», «al día» y «error» se ven en Ajustes.
   it('nextUpdateState_comprobandoDesdeReposoAlDiaOError_pasaABuscando', () => {
     expect(nextUpdateState(IDLE_UPDATE_STATE, { kind: 'checking' })).toEqual({ kind: 'checking' });
     expect(nextUpdateState({ kind: 'upToDate', version: '0.1.2' }, { kind: 'checking' })).toEqual({ kind: 'checking' });

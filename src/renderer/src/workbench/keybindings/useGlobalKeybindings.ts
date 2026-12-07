@@ -1,7 +1,7 @@
-// Escucha GLOBAL de los atajos de scope 'global' (D5, PLAN-D5-KEYBINDINGS.md §2.3/§3.2). Se monta UNA
-// vez en la raiz (App.tsx): funciona sin importar donde este el foco, salvo que haya un dialogo modal
-// abierto. Los atajos de scope 'prompt' NO viven aqui: se resuelven donde ya esta el `onKeyDown` del
-// textarea (PromptBar.tsx), que es quien tiene el estado local (texto, seleccion) que necesitan.
+// Escucha GLOBAL de los atajos de scope 'global'. Se monta UNA vez en la raíz (App.tsx): funciona sin importar dónde
+// esté el foco, salvo que haya un diálogo modal abierto. Los atajos de scope 'prompt' NO viven aquí: se resuelven
+// donde ya está el `onKeyDown` del campo (PromptBar.tsx), que es quien tiene el estado local (texto, selección) que
+// necesitan.
 import { useEffect } from 'react';
 import { headPermission, selectAccount, useWorkbenchStore } from '../workbenchStore';
 import type { WorkbenchState } from '../workbenchStore';
@@ -14,6 +14,7 @@ import { resolveKeyEvent } from './resolver';
 import type { KeyEventLike } from './keyParser';
 import { isMacPlatform } from './platform';
 import { focusSidebarSearch, revealSidebarPanel } from '../sidebarFocus';
+import { requestChatFind } from '../useChatSearch';
 import { hasPendingQuestion } from '../engineBlocks';
 import { hasOpenLocalPopover } from '../localPopovers';
 import { notify, reportActionError } from '../notificationStore';
@@ -34,7 +35,7 @@ function toKeyEventLike(e: KeyboardEvent): KeyEventLike {
 // Cualquiera de los modales reales abierto: el resolver global se apaga por completo mientras dure
 // (el modal se queda con el teclado; su propio Escape/Tab los gestiona useDialogA11y, ajeno al catalogo).
 function isAnyDialogOpen(state: WorkbenchState): boolean {
-  return state.newTabOpen || state.settingsOpen || state.accountSwitchPrompt !== null;
+  return state.newTabOpen || state.settingsOpen || state.toolDialog !== null || state.accountSwitchPrompt !== null;
 }
 
 // Cuánto dura el aviso de que ninguna conversación te necesita.
@@ -51,7 +52,7 @@ function jumpToNextNeeding(): void {
     return;
   }
   const account = selectAccount(state, state.activeAccountId);
-  openSidebarRow(next, {
+  void openSidebarRow(next, {
     setActiveTab: state.setActiveTab,
     openConversation: state.openConversation,
     active: account === undefined ? undefined : { id: account.id, providerId: account.providerId },
@@ -111,6 +112,9 @@ function runGlobalAction(actionId: string): void {
       focusSidebarSearch();
       return;
     }
+    case 'chat.find':
+      requestChatFind(store.activeTabId);
+      return;
     case 'permission.allow':
       store.answerActivePermission({ behavior: 'allow' });
       return;
@@ -127,7 +131,7 @@ function runGlobalAction(actionId: string): void {
       store.answerActivePermission({ behavior: 'deny', message: 'Denegado por el usuario' });
       return;
     case 'permission.cycleMode':
-      // cyclePermissionMode ya se apaga sola si la pestana activa no es Claude (workbenchStore.ts).
+      // cyclePermissionMode ya se apaga sola si la pestaña activa no es Claude (workbenchStore.ts).
       store.cyclePermissionMode();
       return;
   }

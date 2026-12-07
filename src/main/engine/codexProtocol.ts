@@ -47,7 +47,7 @@ const FIVE_HOURS_MIN = 300;
 const SEVEN_DAYS_MIN = 10_080;
 const MS_PER_SECOND = 1_000;
 
-// Se reexporta para no tocar a los llamadores: vive en `jsonRpc.ts`, comun con agy.
+// Se reexporta desde `jsonRpc.ts`, comun con agy.
 export { isRecord };
 
 // --- Notificaciones (servidor -> cliente, sin id) --------------------------------------------------
@@ -95,7 +95,7 @@ function itemCompleted(item: ThreadItem): MageEvent[] {
   return [{ kind: 'tool_result', result: { toolUseId: item.id, isError, output: liveItemOutput(item), durationMs: null } }];
 }
 
-// El texto en castellano se queda (decisión F-0293 de 0.1.3): lo lee el modelo, como el de agy.
+// El texto en castellano se queda: lo lee el modelo, como el de agy.
 const MCP_FAILED_TEXT = 'La llamada MCP de Codex falló.';
 
 function liveItemOutput(item: ThreadItem): string {
@@ -123,11 +123,10 @@ function errorNotification(params: Record<string, unknown>): MageEvent[] {
   return [{ kind: 'error', localized: localized('events.codex.error', { detail: `${String(message)}${detail}` }) }];
 }
 
-// Uso de tokens de Codex (F2.1). `thread/tokenUsage/updated` trae `last` (la ULTIMA llamada al modelo) y
-// `total` (acumulado del HILO). El uso del TURNO —el que lleva su `result` y suma el panel de Uso— es lo
-// que crece `total` durante el turno, actualizacion a actualizacion: una notificacion repetida suma 0, y
-// en el primer dato del proceso (un hilo reanudado arrastra en `total` todo lo anterior) cuenta `last`.
-// Antes se tomaba `last` como uso del turno: un turno con herramientas solo contaba su ultima llamada.
+// Uso de tokens de Codex. `thread/tokenUsage/updated` trae `last` (la ultima llamada al modelo) y `total` (acumulado
+// del hilo). El uso del turno, el que lleva su `result` y suma el panel de Uso, es lo que crece `total` durante el
+// turno: una notificacion repetida suma 0 y en el primer dato del proceso (un hilo reanudado arrastra todo lo anterior
+// en `total`) cuenta `last`. Tomar `last` como uso del turno contaria solo la ultima llamada de un turno con herramientas.
 type TokenBreakdown = Pick<z.infer<typeof TokenBreakdownSchema>, 'inputTokens' | 'cachedInputTokens' | 'outputTokens' | 'reasoningOutputTokens' | 'totalTokens'>;
 
 export interface CodexUsageTracker {
@@ -222,7 +221,8 @@ export const APPROVAL_METHODS = {
   permissions: 'item/permissions/requestApproval',
 } as const;
 
-// Los tres métodos admiten «esta sesión»; «siempre» solo existe como enmienda de execpolicy (otro sistema) y no se ofrece.
+// Los tres métodos admiten «esta sesión». Codex no tiene «siempre» (solo la enmienda de execpolicy, otro sistema que Mage
+// no usa): para comandos y ficheros lo ofrece y lo aplica el adapter con las reglas de la cuenta (codexAdapter.withAlways).
 const SESSION_ONLY: readonly PermissionScope[] = ['session'];
 
 // Peticion de aprobacion -> tarjeta de permiso de Mage. null = un metodo que Mage no sabe contestar.
@@ -245,11 +245,13 @@ export function approvalRequest(requestId: string, method: string, params: unkno
 }
 
 // Respuesta a la aprobación con la decisión de Mage (MEDIDO con el esquema de codex-cli 0.164.0: comandos y ficheros
-// admiten `acceptForSession`; los permisos, `scope: 'session'`). «Siempre» no existe aquí: solo «esta vez» y «esta sesión».
+// admiten `acceptForSession`; los permisos, `scope: 'session'`). «Siempre» en comandos y ficheros es `accept` (esta vez):
+// lo que deja de preguntar es la regla de Mage, no `acceptForSession`, que Codex recordaría en su proceso y que borrar la
+// regla no revocaría. Ampliar permisos no admite «siempre» (es un cambio de seguridad).
 export function approvalResult(method: string, params: unknown, decision: PermissionDecision): unknown {
   const allow = decision.behavior === 'allow';
   const session = allow && decision.scope === 'session';
-  if (allow && decision.scope === 'always') throw new Error(`Codex no admite «permitir siempre» (${method})`);
+  if (allow && decision.scope === 'always' && method === APPROVAL_METHODS.permissions) throw new Error(`Codex no admite «permitir siempre» al ampliar permisos (${method})`);
   if (method === APPROVAL_METHODS.permissions) {
     const requested = isRecord(params) && isRecord(params.permissions) ? params.permissions : {};
     return { permissions: allow ? requested : {}, scope: session ? 'session' : 'turn' };

@@ -1,24 +1,13 @@
-// Set de iconos propio de Mage. UN solo componente y UN solo mapa: `<Icon name="trash" />`.
-//
-// POR QUE EXISTE: el repo ya declara por escrito, en DOS sitios, que la iconografia es monocroma —
-// `panels/panelRegistry.ts` ("un glifo, mismo estilo que ya usa la app, no emoji de color") y
-// `toolClassify.ts` ("MONOCROMO a proposito: un emoji de color se sale de la paleta del tema y no
-// conmuta con el")—. La regla estaba incumplida en ~70 sitios del renderer, todos con emoji de color.
-// Un emoji no hereda `currentColor`, asi que con un tema claro importado quedan manchas de color que
-// no pertenecen a ninguna paleta, y su metrica no es la de la fuente: descuadran la caja.
-//
-// DECISIONES, para no rediscutirlas:
-// - SIN dependencia. ~30 iconos no justifican traerse una libreria entera, y ninguna trae los glifos
-//   propios del proyecto. Los trazos son originales.
+// Set de iconos propio de Mage: un componente y un mapa, `<Icon name="trash" />`. Monocromo a propósito: un emoji
+// no hereda `currentColor`, deja manchas de color fuera de la paleta con un tema claro importado y su métrica no es
+// la de la fuente, así que descuadra la caja.
+// - Sin dependencia: los trazos son originales (una librería no trae los glifos propios del proyecto).
 // - Rejilla de 16 y `stroke`, no `fill`: a 14 px el trazo se lee y el relleno se emborrona.
-// - `currentColor` SIEMPRE. El color lo pone quien lo usa con una clase de texto, que es lo que hace
-//   que el icono conmute con el tema. Ningun icono trae color propio.
-// - `aria-hidden` por defecto. Un icono decorativo al lado de su texto NO debe anunciarse; el que va
-//   solo dentro de un boton recibe `label` y pasa a ser `img` con nombre accesible.
+// - `currentColor` siempre: el color lo pone quien lo usa con una clase de texto y así conmuta con el tema.
+// - `aria-hidden` por defecto: un icono decorativo junto a su texto no debe anunciarse; el que va solo dentro de
+//   un botón recibe `label` y pasa a ser `img` con nombre accesible.
 
-// Trazos en una rejilla de 16x16, dibujados con `stroke`, sin relleno. Suite unificada de 85 iconos
-// generada con Claude Design el 2026-09-29 (P-028, punto 24): redibuja los 40 anteriores y añade los
-// de paneles (`panel*`), herramientas (`tool*`) y utilidad. Fuente: notes/revision-011/icon-paths.ts.
+// Trazos en una rejilla de 16x16, dibujados con `stroke`, sin relleno.
 const PATHS = {
   bell: 'M8 2.2a3.6 3.6 0 0 0-3.6 3.6c0 3-1.1 4-1.1 4h9.4s-1.1-1-1.1-4A3.6 3.6 0 0 0 8 2.2ZM6.7 12a1.4 1.4 0 0 0 2.6 0',
   plug: 'M6 2.4v3.1M10 2.4v3.1M4.4 5.5h7.2v2a3.6 3.6 0 0 1-3.6 3.6A3.6 3.6 0 0 1 4.4 7.5ZM8 11.1v2.5',
@@ -75,7 +64,8 @@ const PATHS = {
   panelArtifacts:'M8 2.2 13.2 5v6L8 13.8 2.8 11V5ZM2.8 5 8 7.8 13.2 5M8 7.8v6',
   panelFiles: 'M2.4 2.4h3.6V5H2.4ZM4.2 5v6.2a1 1 0 0 0 1 1h2M4.2 7.6h3M7.2 6.3h6.2v2.6H7.2ZM7.2 10.9h6.2v2.6H7.2Z',
   panelPullRequests: 'M4.5 2.6a1.4 1.4 0 1 0 0 2.8 1.4 1.4 0 0 0 0-2.8ZM4.5 5.4v5.2M4.5 10.6a1.4 1.4 0 1 0 0 2.8 1.4 1.4 0 0 0 0-2.8ZM11.5 10.6a1.4 1.4 0 1 0 0 2.8 1.4 1.4 0 0 0 0-2.8ZM11.5 10.6V6.8a2 2 0 0 0-2-2H8M9.6 3.2 8 4.8l1.6 1.6',
-  panelActivity: 'M2.6 3.6h10.8M2.6 7h6M2.4 11.4H5l1.4-2.4 2 4.2 1.4-3 .9 1.2H14',
+  panelGit: 'M4.5 2.6a1.4 1.4 0 1 0 0 2.8 1.4 1.4 0 0 0 0-2.8ZM4.5 5.4v5.2M4.5 10.6a1.4 1.4 0 1 0 0 2.8 1.4 1.4 0 0 0 0-2.8ZM11.5 4.6a1.4 1.4 0 1 0 0 2.8 1.4 1.4 0 0 0 0-2.8ZM11.5 7.4V8a2 2 0 0 1-2 2H4.5',
+  panelActivity:'M2.6 3.6h10.8M2.6 7h6M2.4 11.4H5l1.4-2.4 2 4.2 1.4-3 .9 1.2H14',
   toolRead: 'M8 4.4C6.6 3.4 4.8 3 2.4 3.2v9c2.4-.2 4.2.2 5.6 1.2 1.4-1 3.2-1.4 5.6-1.2v-9C11.2 3 9.4 3.4 8 4.4ZM8 4.4v9',
   toolGlob: 'M7.2 11.6H2V3.6h3.3l1.1 1.3h4.4V7M10.6 7.8a2.4 2.4 0 1 0 0 4.8 2.4 2.4 0 0 0 0-4.8ZM12.3 11.9l1.7 1.7',
   toolGrep: 'M2.2 3.6h9.6M2.2 7h4.2M2.2 10.4h3.4M10 6.4a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6ZM12 11.2l2 2',
@@ -110,6 +100,8 @@ const PATHS = {
   ellipsis: 'M3.5 8h.1M8 8h.1M12.5 8h.1',
   // Palma alzada: el modo Manual del prompt («te pregunto antes de cada accion»).
   hand: 'M5.4 8.2V4.2a.9.9 0 0 1 1.8 0v3.4M7.2 7.4V3.2a.9.9 0 0 1 1.8 0v4.2M9 7.4V3.8a.9.9 0 0 1 1.8 0v4.4M10.8 8.2V5.6a.9.9 0 0 1 1.8 0v3.8c0 2.4-1.8 4.2-4.2 4.2h-.6c-1.4 0-2.4-.6-3.2-1.6L2.8 9.6a.9.9 0 0 1 1.3-1.2l1.3 1.2V8.2',
+  // Micrófono: el botón de dictar del prompt.
+  mic: 'M8 2.2a2 2 0 0 0-2 2v3.6a2 2 0 0 0 4 0V4.2a2 2 0 0 0-2-2ZM4 7.6a4 4 0 0 0 8 0M8 11.6v2.2M5.8 13.8h4.4',
   splitView: 'M3.2 3h9.6a1.2 1.2 0 0 1 1.2 1.2v7.6a1.2 1.2 0 0 1-1.2 1.2H3.2A1.2 1.2 0 0 1 2 11.8V4.2A1.2 1.2 0 0 1 3.2 3ZM8 3v10',
 } as const;
 

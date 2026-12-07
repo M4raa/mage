@@ -12,20 +12,15 @@ import {
   type ShikiThemeSpec,
 } from './codeHighlight';
 
-// Resaltador de sintaxis del chat (F4): UN SOLO `HighlighterCore` de shiki para toda la app, creado la
-// primera vez que hace falta y con las gramaticas/temas cargados de uno en uno bajo demanda. Aqui vive
-// todo lo IMPURO (motor, imports dinamicos, estado del modulo, hook de React); las decisiones puras
-// (alias de lenguaje, tema de shiki desde un tema importado) estan en codeHighlight.ts con tests.
+// Resaltador de sintaxis del chat: UN SOLO `HighlighterCore` de shiki para toda la app, creado la primera vez que
+// hace falta y con las gramáticas y los temas cargados de uno en uno bajo demanda. Aquí vive todo lo IMPURO (motor,
+// imports dinámicos, estado del módulo, hook de React); las decisiones puras (alias de lenguaje, tema de shiki desde
+// un tema importado) están en codeHighlight.ts con tests.
 //
-// MOTOR DE REGEX: el de RegExp NATIVO de JS, no el de oniguruma en WASM. Razon medida, no de gusto: la
-// CSP de produccion de Mage es `script-src 'self'` (src/main/index.ts) y Chromium bloquea compilar
-// WebAssembly sin `'wasm-unsafe-eval'` -> con oniguruma el resaltado funcionaria en dev y NO en la app
-// empaquetada. Comparados los dos motores sobre las 11 gramaticas con muestras reales de cada lenguaje:
-// TOKENS IDENTICOS (contenido, color y fontStyle), asi que no se pierde fidelidad. Costes medidos
-// (node 24, Windows): crear el resaltador 0,1 ms (oniguruma 33 ms, incluye el WASM), cargar las 11
-// gramaticas 8 ms (31 ms), y la PRIMERA tokenizacion de cada gramatica ~48 ms (~28 ms) porque traduce sus
-// regex a RegExp nativas; las siguientes ya van cacheadas. Nada de esto pasa por el camino del primer
-// pintado: el bloque se pinta en texto plano y se sustituye cuando los tokens estan listos.
+// MOTOR DE REGEX: el `RegExp` NATIVO de JS, no oniguruma en WASM: la CSP de producción es `script-src 'self'`
+// (src/main/index.ts) y Chromium bloquea compilar WebAssembly sin `'wasm-unsafe-eval'`. Medido: los dos motores dan
+// tokens idénticos sobre las 11 gramáticas. Nada de esto pasa por el camino del primer pintado: el bloque se pinta en
+// texto plano y se sustituye cuando los tokens están listos. Ver docs/arquitectura/interfaz-chat.md#invariantes-y-trampas.
 
 // Import DINAMICO por gramatica: el bundler saca cada una a su propio chunk y no entra ninguna en el
 // bundle inicial. `shiki/langs/<x>.mjs` es el modulo individual (el barril `shiki/langs` arrastraria las

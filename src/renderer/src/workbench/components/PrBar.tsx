@@ -11,9 +11,9 @@ import { describeError } from '../describeError';
 import { prKeyFromUrl } from '../prPanelModel';
 import { usePanelLayoutStore } from '../panelLayoutStore';
 
-// Barra de PR/CI de la sesion (grupo D, como Claude Desktop): el PR vinculado con sus checks, y al
-// desplegarla los que fallan, los runs (relanzar/cancelar), el auto-merge y el auto-fix. Sin PR en la
-// rama no pinta nada. Sin gh o sin sesion, un aviso descartable para siempre (DA-3).
+// Barra de PR/CI de la sesión: el PR vinculado con sus checks y, al desplegarla, los que fallan, los runs
+// (relanzar o cancelar), el auto-merge y el auto-fix. Sin PR en la rama no pinta nada. Sin gh o sin sesión, un
+// aviso descartable para siempre.
 //
 // Va en la fila de informacion del chat; el detalle se abre debajo, a lo ancho de la fila.
 
@@ -110,7 +110,7 @@ function PrDetails({ tabId, pr, autoFix, details, inWorktree }: DetailsProps): R
   };
   const failing = pr.checks.filter((check) => check.state === 'fail');
   return (
-    <div data-pr-details role="region" aria-label={t('app.prBar.regionLabel', { number: pr.number })} className="flex basis-full flex-col gap-[6px] rounded-[8px] border border-mg-border-subtle p-[8px_10px] text-[10.5px]">
+    <div data-pr-details role="region" aria-label={t('app.prBar.regionLabel', { number: pr.number })} className="flex basis-full flex-col gap-[6px] rounded-mg-card border border-mg-border-subtle p-[8px_10px] text-ui-sm">
       <div className="flex flex-wrap items-center gap-[8px]">
         <span className="font-semibold text-mg-body">{pr.title}</span>
         {details.map((detail) => (
@@ -140,7 +140,7 @@ function PrDetails({ tabId, pr, autoFix, details, inWorktree }: DetailsProps): R
   );
 }
 
-// «Traer la base» (como Desktop): fetch de la rama base y merge en la del worktree, nunca rebase. Con
+// «Traer {base}»: fetch de la rama base y merge en la del worktree, nunca rebase. Con
 // cambios sin confirmar main se niega; los conflictos se quedan para el agente.
 function MergeBaseButton({ tabId, base, onError }: { readonly tabId: string; readonly base: string; readonly onError: (error: string | null) => void }): React.JSX.Element {
   const t = useT();
@@ -245,7 +245,7 @@ function Confirm({ tabId, pending, onDone }: { readonly tabId: string; readonly 
     }
   };
   return (
-    <div data-pr-confirm role="alertdialog" aria-label={text} className="flex flex-wrap items-center gap-[8px] rounded-[6px] bg-mg-hover p-[6px_8px] text-mg-body">
+    <div data-pr-confirm role="alertdialog" aria-label={text} className="flex flex-wrap items-center gap-[8px] rounded-mg-ctl bg-mg-hover p-[6px_8px] text-mg-body">
       <span>{text}</span>
       <button disabled={busy} onClick={() => void run()} className="font-semibold hover:underline">
         {t('app.prBar.confirm')}

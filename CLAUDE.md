@@ -37,7 +37,8 @@ multicuenta, análisis de uso/logs y más.
   la de por defecto y sus pestañas dicen «Factura API». La clave de un proveedor del runtime propio
   también vive en la bóveda y solo viaja en la cabecera `Authorization` de sus peticiones (nunca a un
   hijo ni al renderer). Test: `src/main/engine/apiKeyInvariant.test.ts`.
-  Única excepción de prueba (T6): `MAGE_TEST_ANTHROPIC_BASE_URL` apunta el hijo de una cuenta de Claude POR CLAVE DE API a un servidor Messages falso local; solo sin empaquetar y en loopback (`decideTestAnthropicBaseUrl`, `agentEnv.ts`); una cuenta de suscripción nunca la recibe.
+  Primera excepción de prueba (T6): `MAGE_TEST_ANTHROPIC_BASE_URL` apunta el hijo de una cuenta de Claude POR CLAVE DE API a un servidor Messages falso local; solo sin empaquetar y en loopback (`decideTestAnthropicBaseUrl`, `agentEnv.ts`); una cuenta de suscripción nunca la recibe.
+  Segunda excepción de prueba: `MAGE_TEST_VOICE_URL` apunta el dictado (solo cuentas de suscripción) a un servidor de voz falso local; solo sin empaquetar, en loopback y con `MAGE_TEST_HOME` (perfil de prueba, sin las cuentas reales) (`decideVoiceEndpoint`, `voiceEndpoint.ts`).
 - **Multiplataforma (crítico):** Windows/macOS/Linux. Nada de rutas/comandos hardcodeados por SO;
   todo tras abstracción (`LinkService`, `OpenWithService` y los tres resolutores de binario:
   `claudeBinaryResolver`, `agyBinaryResolver` y su núcleo común `agentBinaryResolver`); usar
@@ -94,6 +95,11 @@ Idioma: **identificadores en inglés, comentarios en castellano.** Tres pilares:
   `catch { return default }` silencioso; validar precondiciones en funciones públicas.
 - **`===`/`!==`.** DRY, sin magic numbers (constantes/config). Generalizar con genéricos.
 - **Legibilidad:** arrow simples inline, extraer las complejas; nombres por intención con verbos.
+- **Comentarios:** solo el porqué no obvio y los contratos que el tipo no expresa. Nada de historial
+  ni de referencias a documentos privados, planes o números internos. La explicación larga va a
+  `docs/arquitectura/` y el código la cita (`ver docs/arquitectura/<fichero>.md#<sección>`). Las
+  directivas (`eslint-disable`, `@ts-expect-error`, `/// <reference …>`) no se tocan. Ejemplo bueno:
+  `// El id acaba en un nombre de fichero: uno que no se reconoce cae a la principal.`
 - **Testing (Vitest):** lógica de negocio (parser, cálculo de uso/tokens, `AccountService`,
   `ProviderAdapter`) en módulos **puros**; patrón **AAA**; nombres
   `metodo_condicion_resultadoEsperado`; cubrir happy path + límites (0, negativo, vacío, `null`)

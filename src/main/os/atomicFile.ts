@@ -1,20 +1,11 @@
-// Escritura atomica de ficheros de texto, con y sin compare-and-swap.
-//
-// Por que existe: Mage tenia CUATRO copias del mismo `tmp + rename` (SettingsStore, WorkspaceStore,
-// PanelLayoutStore y SharedConfigService), y ninguna comprobaba si el fichero habia cambiado desde que
-// se leyo. Eso es "el ultimo que escribe gana": una escritura del CLI, de otra instancia de Mage o del
-// propio usuario editando a mano se pierde EN SILENCIO. Es la misma clase de fallo que costo el grupo
-// G (el CLI persiste con tmp+rename), pero vista desde el lado escritor.
-//
-// AVISO IMPORTANTE sobre enlaces: `rename` REEMPLAZA la entrada de directorio, asi que cualquier hard
-// link ajeno al fichero destino queda desenganchado. Por eso `AccountService.seedSettings` escribe
-// PLANO a proposito (invariante del grupo G) y NO debe migrarse a este modulo.
-
-// Contenido observado de un fichero. `null` significa AUSENTE, que no es lo mismo que vacio: un
-// fichero que no existe y uno de 0 bytes son estados distintos para el compare-and-swap.
+// Escritura atomica de ficheros de texto (tmp + rename), con y sin compare-and-swap.
+// `rename` reemplaza la entrada de directorio y deja desenganchado cualquier hard link ajeno al destino:
+// por eso `AccountService.seedSettings` escribe plano a proposito y no debe migrarse a este modulo.
+// ver docs/arquitectura/sistema.md#ficheros-y-rutas
 import { localized, localizedWithParts, type LocalizedText } from '@shared/i18n/localizedText';
 import { renameWithRetry, sleepSync } from './renameRetry';
 
+// Contenido observado de un fichero. `null` es ausente, que no es lo mismo que vacio para el compare-and-swap.
 export type FileSnapshot = string | null;
 
 export interface AtomicWriteDeps {
@@ -22,17 +13,15 @@ export interface AtomicWriteDeps {
   readonly readFile: (path: string) => string;
   readonly writeFile: (path: string, data: string) => void;
   readonly rename: (from: string, to: string) => void;
-  // Sufijo UNICO por escritura para el temporal: un nombre fijo hace que dos escrituras concurrentes se
-  // pisen y el rename de una publique el fichero a medio escribir de la otra.
+  // Sufijo unico por escritura: con un nombre fijo, dos escrituras concurrentes se pisarian el temporal.
   readonly tempSuffix: () => string;
-  // Borrado del temporal cuando NO se llega a publicar (escritura o rename fallidos, CAS rechazado). Obligatorio
-  // desde la devolución 19 (H3): opcional, casi ningún llamante de producción lo pasaba y la limpieza no ocurría.
+  // Borra el temporal cuando no se llega a publicar (escritura o rename fallidos, CAS rechazado).
   readonly removeFile: (path: string) => void;
-  // Espera entre reintentos del rename (H1 de la devolución 17). Opcional: sin ella, `sleepSync`.
+  // Espera entre reintentos del rename; sin ella, `sleepSync`.
   readonly sleep?: (ms: number) => void;
 }
 
-// Lee el estado actual del fichero. Es la foto que hay que pasarle luego a `writeAtomicIfUnchanged`.
+// Estado actual del fichero: la foto que se le pasa luego a `writeAtomicIfUnchanged`.
 export function readSnapshot(deps: AtomicWriteDeps, path: string): FileSnapshot {
   if (!deps.exists(path)) return null;
   return deps.readFile(path);
@@ -48,20 +37,13 @@ export function writeAtomic(deps: AtomicWriteDeps, path: string, content: string
 
 export type AtomicWriteResult =
   | { readonly status: 'written' }
-  // El fichero ya no contiene lo que el llamante leyo: NO se ha escrito nada. `actual` es lo que hay
-  // ahora, para que el llamante pueda releer, fusionar o avisar al usuario.
+  // El fichero ya no contiene lo que el llamante leyo: no se ha escrito nada. `actual` es lo que hay ahora.
   | { readonly status: 'stale'; readonly actual: FileSnapshot };
 
-// Escritura atomica CONDICIONAL: solo publica si el fichero sigue conteniendo exactamente `expected`.
-// `expected === null` significa "lo observe ausente" (creacion); si aparecio entre medias, es stale.
-//
-// La comprobacion se hace DOS veces a proposito: una antes de escribir el temporal (para no escribir en
-// vano ante un conflicto evidente) y otra JUSTO ANTES de publicar, que es la que cuenta.
-//
-// Carrera residual, dicha en voz alta: entre esa ultima lectura y el `rename` queda una ventana estrecha
-// que Node no puede cerrar de forma portable (no hay un compare-and-swap de identidad de ruta). Esto
-// reduce la ventana de "todo el tiempo que el usuario tuvo el editor abierto" a "unos microsegundos",
-// no la elimina.
+// Escritura atomica condicional: solo publica si el fichero sigue conteniendo exactamente `expected`
+// (`null` = se observo ausente; si aparecio entre medias, es stale). Comprueba dos veces: antes del
+// temporal y justo antes de publicar, que es la que cuenta. Queda una ventana de microsegundos entre
+// esa lectura y el `rename` que Node no puede cerrar de forma portable.
 export function writeAtomicIfUnchanged(
   deps: AtomicWriteDeps,
   path: string,
@@ -84,8 +66,7 @@ export function writeAtomicIfUnchanged(
   return { status: 'written' };
 }
 
-// Mensaje de conflicto para el usuario/log. No incluye el CONTENIDO (puede ser largo o sensible):
-// solo la ruta y en que se diferencia el estado, que es lo accionable.
+// Mensaje de conflicto para el usuario y el log. Sin el contenido (largo o sensible): solo ruta y diferencia.
 export function describeStaleWrite(path: string, expected: FileSnapshot, actual: FileSnapshot): LocalizedText {
   const was = expected === null ? localized('errors.config.staleWriteWasMissing') : localized('errors.config.staleWriteWasLength', { length: String(expected.length) });
   const now = actual === null ? localized('errors.config.staleWriteNowGone') : localized('errors.config.staleWriteNowLength', { length: String(actual.length) });
@@ -96,8 +77,7 @@ function tempPathFor(deps: AtomicWriteDeps, path: string): string {
   return `${path}.${deps.tempSuffix()}.tmp`;
 }
 
-// Escribe el temporal. Si la escritura falla (disco lleno: ENOSPC dejaba un `.tmp` de 0 bytes, H3 de la devolución 19),
-// lo borra y propaga el error, como `publish` con el rename.
+// Escribe el temporal; si falla (disco lleno deja un `.tmp` de 0 bytes) lo borra y propaga el error.
 function writeTemp(deps: AtomicWriteDeps, tmp: string, content: string): void {
   try {
     deps.writeFile(tmp, content);
@@ -107,9 +87,8 @@ function writeTemp(deps: AtomicWriteDeps, tmp: string, content: string): void {
   }
 }
 
-// Publica el temporal, reintentando el bloqueo transitorio de Windows (otro proceso leyendo el destino: el CLI sus
-// ajustes, otra instancia el indice). Si el rename falla, se intenta limpiar el temporal antes de propagar el error:
-// sin esto, cada fallo dejaria un `.tmp` huerfano junto al fichero real.
+// Publica el temporal, reintentando el bloqueo transitorio de Windows (otro proceso leyendo el destino).
+// Si el rename falla, limpia el temporal antes de propagar el error.
 function publish(deps: AtomicWriteDeps, tmp: string, path: string): void {
   try {
     renameWithRetry({ rename: deps.rename, sleep: deps.sleep ?? sleepSync }, tmp, path);
@@ -119,8 +98,7 @@ function publish(deps: AtomicWriteDeps, tmp: string, path: string): void {
   }
 }
 
-// Borra el temporal sin ruido: es limpieza, y si falla no hay nada mejor que hacer que seguir (el error
-// que de verdad importa es el que provoco el descarte).
+// Borra el temporal sin ruido: si la limpieza falla, el error que importa es el que provoco el descarte.
 function discard(deps: AtomicWriteDeps, tmp: string): void {
   try {
     deps.removeFile(tmp);

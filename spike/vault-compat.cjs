@@ -1,4 +1,4 @@
-// F2.7, paso previo (devolución 16): ¿una bóveda escrita por una versión anterior de Mage la sigue leyendo la
+// ¿Una bóveda escrita por una versión anterior de Mage la sigue leyendo la
 // actual? Una acción por proceso, como hace la app de verdad: un proceso escribe con la implementación vieja de
 // `SecretStore` y otro lee con la nueva. Solo texto y perfil desechables; nunca un perfil ni un llavero del usuario.
 //

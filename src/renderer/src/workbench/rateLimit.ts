@@ -3,8 +3,8 @@ import type { ChatStatus, RateLimitNotice } from './types';
 import { FIVE_HOUR_WINDOW_MS, formatResetTime } from './usageView';
 import { t } from '../i18n/uiLanguage';
 
-// Limite de uso (P-028, punto 20). PURO: el reductor, la hidratacion, el banner y el temporizador del
-// continuar automatico leen de aqui, asi el aviso dice lo mismo en los cuatro sitios.
+// Límite de uso. PURO: el reductor, la hidratación, el banner y el temporizador del continuar automático leen de
+// aquí, así que el aviso dice lo mismo en los cuatro sitios.
 
 // Comienzo de la linea de limite, en el idioma activo: el store la busca por este prefijo para fundir el
 // segundo aviso del CLI en ella. `chat.rateLimit.lineWithReset` empieza por este mismo texto.

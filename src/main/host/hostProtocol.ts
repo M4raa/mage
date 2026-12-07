@@ -5,26 +5,27 @@ import { renderLocalized, type LocalizedText } from '@shared/i18n/localizedText'
 import type { Translate } from '@shared/i18n/translator';
 import { ELICITATION_ANSWER_SCHEMA } from '@shared/elicitation';
 import { PERMISSION_MODES } from '@shared/ipc';
+import { isAcceptableModelId } from '@shared/providers';
 import { REWIND_POINT_SCHEMA } from '../coordination/rewindInput';
 import { ANSWER_PERMISSION_SCHEMA, SEND_MESSAGE_SCHEMA, SESSION_ID_SCHEMA, MAX_ID_CHARS, MAX_MESSAGE_CHARS, MAX_MODE_CHARS } from '@shared/sessionInput';
 import { CHALLENGE_NONCE_BYTES } from './hostToken';
 import { CLIENT_TOKEN_PATTERN } from './hostAccess';
 import { HOST_CLIENT_KINDS } from '@shared/hostClients';
 
-// Protocolo del host local (F2.6): JSON-RPC 2.0 sobre NDJSON.
+// Protocolo del host local: JSON-RPC 2.0 sobre NDJSON.
 // Una línea = un mensaje. El primero de cada conexión tiene que ser `hello` con el token y la versión, salvo un
-// `host.challenge` previo (F7.1); hasta el `hello` no se atiende nada más. Todo lo que entra se valida con Zod ANTES de tocar el coordinador.
+// `host.challenge` previo; hasta el `hello` no se atiende nada más. Todo lo que entra se valida con Zod ANTES de tocar el coordinador.
 
 export const HOST_PROTOCOL_MAJOR = 1;
-// 1.1 (F3.3): los eventos `notice`, `error` y `queued_message_failed` llevan `localized` (clave y valores) y, para los
+// 1.1: los eventos `notice`, `error` y `queued_message_failed` llevan `localized` (clave y valores) y, para los
 // clientes 1.0, su campo de siempre ya traducido en el idioma de main.
-// 1.2 (F7): `host.challenge` antes de `hello` y los métodos de la terminal.
-// 1.3 (F7): `host.stop`, `accounts.create`, `session.updateQueued` y la notificación `subscription.closed`.
-// 1.4 (0.1.4): `session.rewindPoints`, `session.rewindPlan` y `session.rewind` (el orquestador de la ventana).
-// 1.5 (0.1.4): `hello.caller` y el túnel MCP `mcp.message` para los clientes `mcp` (D-M5).
-// 1.6 (0.1.4): `client.setLanguage` (el idioma del cliente para los mensajes de error) y `error.data.localized`.
-// 1.7 (0.1.4): `session.create` y `session.setOption` rechazan `bypassPermissions` con -32011 (solo se activa desde la ventana).
-// 1.8 (0.1.7): emparejamiento. El token de arranque solo deja leer (y pedir emparejar): el resto responde -32013. El
+// 1.2: `host.challenge` antes de `hello` y los métodos de la terminal.
+// 1.3: `host.stop`, `accounts.create`, `session.updateQueued` y la notificación `subscription.closed`.
+// 1.4: `session.rewindPoints`, `session.rewindPlan` y `session.rewind` (el orquestador de la ventana).
+// 1.5: `hello.caller` y el túnel MCP `mcp.message` para los clientes `mcp`.
+// 1.6: `client.setLanguage` (el idioma del cliente para los mensajes de error) y `error.data.localized`.
+// 1.7: `session.create` y `session.setOption` rechazan `bypassPermissions` con -32011 (solo se activa desde la ventana).
+// 1.8: emparejamiento. El token de arranque solo deja leer (y pedir emparejar): el resto responde -32013. El
 // `hello` acepta `clientToken` (el de un cliente emparejado) y su respuesta dice `access` (`read`, `tunnel` o `full`).
 // `host.pair` pide permiso en la ventana de Mage y devuelve un token de cliente UNA vez; -32014 si no se concede.
 export const HOST_PROTOCOL_MINOR = 8;
@@ -70,14 +71,14 @@ export const HELLO_PARAMS_SCHEMA = z.object({
   protocol: z.string().regex(/^\d+\.\d+$/, 'se esperaba «major.minor»'),
   client: z.object({ kind: z.enum(HOST_CLIENT_KINDS), version: z.string().max(MAX_VERSION_CHARS) }).strict(),
   token: z.string().min(1).max(MAX_TOKEN_CHARS),
-  // Credencial MCP_CALLER de la sesion que lanzo a un cliente `mcp` (D-M6); los demas clientes no la mandan.
+  // Credencial MCP_CALLER de la sesion que lanzó a un cliente `mcp`; los demás clientes no la mandan.
   caller: z.string().regex(/^[0-9a-f]{64}$/).optional(),
   // Token de un cliente emparejado (1.8). `token` sigue siendo el de arranque: los dos van juntos.
   clientToken: z.string().regex(CLIENT_TOKEN_PATTERN).optional(),
 }).strict();
 export type HelloParams = z.infer<typeof HELLO_PARAMS_SCHEMA>;
 
-// Único método admitido ANTES de `hello` (F7.1): el cliente verifica al host sin enviarle el token.
+// Único método admitido ANTES de `hello`: el cliente verifica al host sin enviarle el token.
 export const CHALLENGE_METHOD = 'host.challenge';
 export const CHALLENGE_PARAMS_SCHEMA = z.object({
   nonce: z.string().regex(new RegExp(`^[0-9a-f]{${CHALLENGE_NONCE_BYTES * 2}}$`), `se esperaban ${CHALLENGE_NONCE_BYTES * 2} caracteres hexadecimales en minúscula`),
@@ -89,7 +90,7 @@ const HOST_SEND_SCHEMA = SEND_MESSAGE_SCHEMA.omit({ attachments: true });
 const SESSION_TARGET_SCHEMA = z.object({ sessionId: SESSION_ID_SCHEMA }).strict();
 const UNSUBSCRIBE_SCHEMA = z.object({ subscriptionId: z.string().min(1).max(MAX_ID_CHARS) }).strict();
 
-// Proveedores que la terminal puede lanzar (D2): los de CLI con cuenta. agy y el runtime propio, no.
+// Proveedores que la terminal puede lanzar: los de CLI con cuenta. agy y el runtime propio, no.
 export const HOST_SESSION_PROVIDERS = ['claude', 'codex'] as const;
 export const HOST_OPTION_KEYS = ['model', 'effort', 'permissionMode'] as const;
 export type HostOptionKey = (typeof HOST_OPTION_KEYS)[number];
@@ -113,17 +114,20 @@ const SESSION_CREATE_SCHEMA = z.object({
   provider: z.enum(HOST_SESSION_PROVIDERS),
   accountId: z.string().min(1).max(MAX_PATH_CHARS),
   cwd: z.string().min(1).max(MAX_PATH_CHARS),
-  model: z.string().min(1).max(MAX_MODE_CHARS).optional(),
+  model: z.string().refine(isAcceptableModelId, { message: 'id de modelo no valido' }).optional(),
   effort: z.string().max(MAX_MODE_CHARS).optional(),
   permissionMode: z.enum(PERMISSION_MODES).optional(),
   // Solo dice que el cliente enseñó el aviso de confianza: NO autoriza nada (decide main).
   trust: z.object({ acknowledged: z.boolean() }).strict(),
 }).strict();
 export type HostCreateRequest = z.infer<typeof SESSION_CREATE_SCHEMA>;
+// Lo que main lanza por la frontera del host: lo de la terminal y además agy, que solo crea el MCP de Mage.
+export type HostLaunchRequest = Omit<HostCreateRequest, 'provider'> & { readonly provider: HostCreateRequest['provider'] | 'agy' };
 const SESSION_RESUME_SCHEMA = z.object({ conversationId: hostId }).strict();
 // El esfuerzo vacío es «el del modelo»; modelo y modo de permiso no pueden ir vacíos (igual que el IPC).
 const SET_OPTION_SCHEMA = z.object({ sessionId: SESSION_ID_SCHEMA, key: z.enum(HOST_OPTION_KEYS), value: z.string().max(MAX_MODE_CHARS) }).strict()
-  .refine((option) => option.key === 'effort' || option.value.length > 0, { message: 'el valor solo puede ir vacío en «effort»', path: ['value'] });
+  .refine((option) => option.key === 'effort' || option.value.length > 0, { message: 'el valor solo puede ir vacío en «effort»', path: ['value'] })
+  .refine((option) => option.key !== 'model' || isAcceptableModelId(option.value), { message: 'id de modelo no valido', path: ['value'] });
 const REWIND_ACTION_SCHEMA = z.enum(['rewind', 'retry']);
 const REWIND_POINTS_SCHEMA = z.object({ sessionId: SESSION_ID_SCHEMA }).strict();
 const REWIND_PLAN_SCHEMA = z.object({ sessionId: SESSION_ID_SCHEMA, point: REWIND_POINT_SCHEMA, action: REWIND_ACTION_SCHEMA }).strict();

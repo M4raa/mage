@@ -1,6 +1,6 @@
 import { localized, type LocalizedText } from './i18n/localizedText';
 
-// Control de acceso POR MODELO a las herramientas del runtime propio (§8.1 D10 de P-032): conceder o
+// Control de acceso POR MODELO a las herramientas del runtime propio: conceder o
 // restringir, por proveedor del usuario. Vive en `shared` porque lo edita el renderer (Ajustes) y lo
 // aplica main. PURO.
 //

@@ -1,4 +1,4 @@
-// Entrada del bundle de `library-spike.mjs` (punto de control (a) de la biblioteca): el código de producción, sin copiar nada.
+// Entrada del bundle de `library-spike.mjs` : el código de producción, sin copiar nada.
 export { LibraryService } from '../src/main/capabilities/library/libraryService';
 export { libraryStatePath, saveLibraryState } from '../src/main/capabilities/library/libraryState';
 export { bundledContents, loadBundledCatalog } from '../src/main/capabilities/catalog/libraryCatalog';
@@ -8,6 +8,10 @@ export { execFileRunner } from '../src/main/capabilities/commandRunner';
 export { NativeCommandError, runNativeCommand } from '../src/main/capabilities/nativeRunner';
 export { nativeListCommand } from '../src/main/capabilities/nativeCommands';
 export { parseCodexMcpList } from '../src/main/config/codexMcp';
-export { findCodexBinary } from '../src/main/os/codexBinaryResolver';
-export { resolveClaudeBinary } from '../src/main/os/claudeBinaryResolver';
 export { scrubAgentEnv } from '../src/main/os/agentEnv';
+import { codexResolverDeps, findCodexBinary as findCodexBinaryWith } from '../src/main/os/codexBinaryResolver';
+import { claudeResolverDeps, resolveClaudeBinary as resolveClaudeBinaryWith } from '../src/main/os/claudeBinaryResolver';
+
+// Un spike corre sin empaquetar: valen MAGE_CLAUDE_BIN y MAGE_CODEX_BIN.
+export const findCodexBinary = (): string | null => findCodexBinaryWith(codexResolverDeps(false));
+export const resolveClaudeBinary = (): string => resolveClaudeBinaryWith(claudeResolverDeps(false));

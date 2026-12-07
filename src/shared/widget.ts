@@ -1,8 +1,8 @@
 import type { CoordinatedState } from './coordination';
 
-// Contrato del WIDGET FLOTANTE (M3). Snapshot compacto y de SOLO PRESENTACION que el renderer
-// principal calcula y empuja a la ventana del widget (via main). SEGURIDAD: nunca lleva tokens,
-// credenciales, oauthAccount ni rutas sensibles; solo titulos, %, estado y textos de alerta.
+// Contrato del WIDGET FLOTANTE. Snapshot compacto y de SOLO PRESENTACIÓN que el renderer principal calcula y
+// empuja a la ventana del widget (vía main). SEGURIDAD: nunca lleva tokens, credenciales, oauthAccount ni rutas
+// sensibles; solo títulos, %, estado y textos de alerta.
 
 // Estado de un agente/pestana tal como lo muestra el widget. Identico a ChatStatus del renderer
 // (renderer/.../types.ts) pero redeclarado aqui para no acoplar el contrato compartido al renderer.
@@ -18,7 +18,7 @@ export interface WidgetAgent {
   readonly status: WidgetAgentStatus;
   // Sesión viva de Mage de la pestaña; ausente si aún no tiene.
   readonly sessionId?: string;
-  // La conversación la tiene otra instancia de Mage (#55): solo lectura.
+  // La conversación la tiene otra instancia de Mage: solo lectura.
   readonly readOnly?: boolean;
 }
 
@@ -26,6 +26,8 @@ export interface WidgetAgent {
 export interface WidgetUsageWindow {
   readonly pct: number; // 0..100
   readonly label: string; // cuenta atras hasta el reset ("1 h 24 m")
+  // Tope de aviso de la cuenta (solo la ventana semanal): la barra pasa a aviso al llegar a él o al 80 %.
+  readonly warnPct?: number;
 }
 
 export interface WidgetUsage {
@@ -51,7 +53,7 @@ export interface WidgetSnapshot {
   readonly tokenOverrides?: Readonly<Record<string, string>>;
 }
 
-// Estado de una sesión en el widget (F9), de MÁS a MENOS urgente: el orden de esta lista es la prioridad.
+// Estado de una sesión en el widget, de MÁS a MENOS urgente: el orden de esta lista es la prioridad.
 export const WIDGET_SESSION_STATUSES = ['attention', 'error', 'working', 'read_only', 'finished', 'idle'] as const;
 export type WidgetSessionStatus = (typeof WIDGET_SESSION_STATUSES)[number];
 

@@ -6,11 +6,10 @@ import { findPanelDefinition, PANEL_REGISTRY } from './panelRegistry';
 // entorno de vitest.config.ts es 'node' (sin DOM ni renderer) — aqui solo se verifica la FORMA del
 // catalogo, no el contenido visual de cada panel.
 describe('PANEL_REGISTRY', () => {
-  it('panelRegistry_tieneExactamenteDiecisietePaneles', () => {
-    // 7 + los tres de 2.9.b (instrucciones, comandos, subagentes) + "Herramientas" + "Artifacts" +
-    // "Ficheros" (2.10) + "Actividad" + "Pull requests" (Q08) + "Navegador" (F11b.3) +
-    // "Tareas programadas" (bajo Conversaciones).
-    expect(PANEL_REGISTRY).toHaveLength(17);
+  it('panelRegistry_tieneExactamenteDieciseisPaneles', () => {
+    // 7 + instrucciones, comandos y subagentes + «Herramientas» + «Ficheros» + «Actividad» + «Pull requests» + «Git» +
+    // «Navegador».
+    expect(PANEL_REGISTRY).toHaveLength(16);
   });
 
   it('panelRegistry_catalogoV1_tieneIdsUnicos', () => {
@@ -23,7 +22,7 @@ describe('PANEL_REGISTRY', () => {
     const ids = PANEL_REGISTRY.map((p) => p.id);
 
     expect(ids.sort()).toEqual(
-      ['activity', 'agents', 'artifacts', 'browser', 'commands', 'conversations', 'context', 'files', 'instructions', 'logs', 'mcp', 'memory', 'permissions', 'pullRequests', 'tasks', 'tools', 'usage'].sort(),
+      ['activity', 'agents', 'browser', 'commands', 'conversations', 'context', 'files', 'git', 'instructions', 'logs', 'mcp', 'memory', 'permissions', 'pullRequests', 'tools', 'usage'].sort(),
     );
   });
 
@@ -59,24 +58,18 @@ describe('PANEL_REGISTRY', () => {
   // las cinco a compartir una unica zona (tablist sin pestañas, switch por icono — ver ZonePane.tsx);
   // right/b ("medio") queda libre para lo que el usuario decida mover ahi a mano.
   it('panelRegistry_todosLosDelInspector_compartenUnaSolaZona', () => {
-    // Las cinco de siempre MAS las tres de 2.9.b MAS "Herramientas", "Ficheros" y "Pull requests" (Artifacts se
-    // fue bajo Conversaciones): el tablist del Inspector sigue siendo uno solo, y right/b se queda libre para lo
-    // que el usuario mueva ahi.
+    // Las cinco de siempre MAS las tres de 2.9.b MAS "Herramientas", "Ficheros", "Pull requests" y "Git": el tablist
+    // del Inspector sigue siendo uno solo, y right/b se queda libre para lo que el usuario mueva ahi.
     const zoneA = PANEL_REGISTRY.filter((p) => p.defaultAnchor === 'right' && p.defaultZone === 'a').map((p) => p.id);
     const zoneB = PANEL_REGISTRY.filter((p) => p.defaultAnchor === 'right' && p.defaultZone === 'b').map((p) => p.id);
 
-    expect(zoneA.length).toBe(13);
+    expect(zoneA.length).toBe(14);
     expect(zoneB.length).toBe(0);
   });
 
-  it('panelRegistry_tareasYArtifacts_viveVisiblesBajoConversaciones', () => {
-    for (const id of ['tasks', 'artifacts']) {
-      const panel = findPanelDefinition(id);
-
-      expect(panel?.defaultAnchor).toBe('left');
-      expect(panel?.defaultZone).toBe('b');
-      expect(panel?.defaultHidden).not.toBe(true);
-    }
+  it('panelRegistry_tareasYArtifacts_noSonPaneles', () => {
+    expect(findPanelDefinition('tasks')).toBeUndefined();
+    expect(findPanelDefinition('artifacts')).toBeUndefined();
   });
 
   it('panelRegistry_usage_vivePorDefectoEnElBordeIzquierdoZonaB', () => {

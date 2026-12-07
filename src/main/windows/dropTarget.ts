@@ -1,4 +1,4 @@
-// Donde cayo una pestaña (o una fila del historial) que se solto FUERA de su ventana (P-028, 36).
+// Donde cayo una pestaña (o una fila del historial) que se soltó FUERA de su ventana.
 // Puro: main le pasa el cursor (`screen.getCursorScreenPoint()`, no `e.screenX/Y`, que en GTK llega a
 // veces a 0) y los bounds de las ventanas VISIBLES.
 

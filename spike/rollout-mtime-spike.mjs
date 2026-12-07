@@ -1,4 +1,4 @@
-// Spike (devolución 19, H2): ¿actualiza el sistema de ficheros el mtime y el tamaño de un fichero que OTRO proceso
+// Spike: ¿actualiza el sistema de ficheros el mtime y el tamaño de un fichero que OTRO proceso
 // mantiene abierto y al que va añadiendo líneas, como hace Codex con su rollout? Un proceso hijo escribe (sin cerrar el
 // fichero) y este lo mira con `fs.statSync`, igual que `CodexHistoryService.describe`. Sin CLI ni datos del usuario.
 //

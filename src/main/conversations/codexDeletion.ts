@@ -17,8 +17,8 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-// A5: primero los hijos de review (si no, quedarían huérfanos en sessions/); después el hilo. X-3: con copias divergentes,
-// Codex no deja borrar el padre y el error se traduce.
+// Primero los hijos de review (si no, quedarían huérfanos en sessions/); después el hilo. Con copias divergentes, Codex
+// no deja borrar el padre y el error se traduce.
 export async function deleteCodexConversation(deps: CodexDeletionDeps, home: string, threadId: string): Promise<void> {
   for (const child of deps.history.childThreadsOf(home, threadId)) await deleteChild(deps, home, child);
   try {

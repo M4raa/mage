@@ -1,11 +1,6 @@
-// Politica de reinicio de una sesion de agente (C1, cierra el [~] de M1.1).
-//
-// Hasta ahora, si el proceso del CLI moria (crash, OOM, el usuario matandolo, un cierre del CLI tras
-// un error de red) la pestana se quedaba con un mensaje de error y la conversacion muerta: para
-// seguir, el usuario tenia que cerrar la pestana y abrir otra, perdiendo el hilo. Aqui se decide SI
-// se relanza y CUANDO; el relanzado usa `--resume`, asi que la conversacion continua donde estaba.
-//
-// Modulo PURO: ni timers, ni procesos, ni reloj. Solo la decision.
+// Politica de reinicio de una sesion de agente: decide si se relanza el CLI cuando muere (crash, OOM, cierre tras un
+// error de red) y cuando; el relanzado usa `--resume` y la conversacion continua. Modulo puro: ni timers, ni procesos,
+// ni reloj.
 
 export interface RestartContext {
   readonly attempt: number; // reinicios ya consumidos en esta racha (0 = primera muerte)
@@ -23,10 +18,9 @@ export interface RestartPolicy {
   readonly healthyUptimeMs: number; // vivir esto es "arranco bien" -> la racha se reinicia
 }
 
-// Valores por defecto. Backoff 1s -> 2s -> 4s -> 8s -> 16s (tope 30s) y 5 intentos: cubre un crash
-// puntual o una caida de red pasajera sin quedarse relanzando eternamente un binario que no arranca.
-// Un proceso que aguanta 1 minuto se considera sano: si muere despues, la racha empieza de cero (si
-// no, un dia de trabajo con dos crashes espaciados agotaria los intentos).
+// Valores por defecto: backoff de 1, 2, 4, 8 y 16 s (tope 30 s) y 5 intentos, que cubre un crash puntual o una caida de
+// red sin relanzar eternamente un binario que no arranca. Un proceso que aguanta 1 minuto es sano: si muere despues la
+// racha empieza de cero, o dos crashes espaciados en un dia agotarian los intentos.
 export const DEFAULT_RESTART_POLICY: RestartPolicy = {
   maxAttempts: 5,
   baseDelayMs: 1_000,
@@ -75,16 +69,14 @@ export function decideRestart(
   };
 }
 
-// Backoff exponencial acotado: base * 2^intentos, con tope. Sin jitter a proposito — aqui hay UN
-// cliente reintentando contra un proceso local, no una flota golpeando un servicio remoto, asi que el
+// Backoff exponencial acotado: base * 2^intentos, con tope. Sin jitter: hay un cliente contra un proceso local y el
 // jitter solo restaria determinismo a los tests.
 function backoffDelay(attempt: number, policy: RestartPolicy): number {
   const exponential = policy.baseDelayMs * 2 ** attempt;
   return Math.min(exponential, policy.maxDelayMs);
 }
 
-// Precondiciones explicitas: un contexto o una politica imposibles son un bug del llamador, no un
-// caso a tragarse en silencio.
+// Un contexto o una politica imposibles son un bug del llamador: lanza.
 function assertValid(context: RestartContext, policy: RestartPolicy): void {
   if (!Number.isInteger(context.attempt) || context.attempt < 0) {
     throw new Error(`Numero de intento invalido: ${context.attempt}`);

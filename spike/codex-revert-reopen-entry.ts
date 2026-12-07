@@ -1,6 +1,7 @@
-// Spike de F4.3: reabrir y migrar una conversación de Codex con revert usando el código REAL de Mage contra el CLI real.
+// Spike: reabrir y migrar una conversación de Codex con revert usando el código REAL de Mage contra el CLI real.
 // CODEX_HOME desechable con sesión iniciada (lo prepara quien verifica; nunca el del usuario) y carpetas temporales.
-// Gasta 2 turnos de modelo (gpt-6-luna/low); reabrir, los dos procesos, el hilo sin base y migrar no usan modelo.
+// Gasta 2 turnos de modelo (gpt-6-luna/low): SALE A INTERNET A PROPÓSITO, sin guarda de red; reabrir, los dos procesos,
+// el hilo sin base y migrar no usan modelo.
 // Lo empaqueta y lo lanza `codex-revert-reopen.mjs`. La salida solo lleva recuentos y booleanos, nunca texto.
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -11,7 +12,10 @@ import { randomUUID } from 'node:crypto';
 import { codexTurnsToLines } from '@shared/codexTranscript';
 import type { ProbeProcess } from '../src/main/engine/modelProbe';
 import { scrubAgentEnv } from '../src/main/os/agentEnv';
-import { resolveCodexBinary } from '../src/main/os/codexBinaryResolver';
+import { codexResolverDeps, resolveCodexBinary as resolveCodexBinaryWith } from '../src/main/os/codexBinaryResolver';
+
+// Un spike corre sin empaquetar: vale MAGE_CODEX_BIN.
+const resolveCodexBinary = (): string => resolveCodexBinaryWith(codexResolverDeps(false));
 import { CodexHistoryService } from '../src/main/conversations/codexHistory';
 import { codexThreadDelete, codexThreadTurnsList, type CodexRpcDeps } from '../src/main/conversations/codexRpc';
 import { codexTranscriptSource } from '../src/main/conversations/codexTurnsTranscript';

@@ -7,15 +7,17 @@ import { describeError } from '../../describeError';
 import type { Account } from '../../types';
 import { accountChoice, useClaudeAccountChoice } from './useClaudeAccountChoice';
 import { CatalogList } from './CatalogList';
+import { ProviderSkillsGroup } from './ProviderCapabilityGroups';
+import { NothingForProvider, useProviderFilter } from './ProviderFilterBar';
+import { showsProvider } from './providerFilterModel';
 import { RecordList, type RecordListSpec } from './RecordList';
 import { BUTTON_CLASS, InlineConfirm, SettingsPage } from './SettingsKit';
 import { SkillDetail } from './SkillDetail';
 import { canUninstall, SKILL_GROUP_ORDER, sortByName, type SkillEntry, type SkillOriginKind } from './skillsModel';
 import { useWorkbenchStore } from '../../workbenchStore';
 
-// Skills de Ajustes: las skills de UNA cuenta de Claude con su ORIGEN, agrupadas por él. Las lee main del DISCO (el resumen
-// de capacidades), así que una skill añadida sale sin reiniciar nada. Las propias y las del proyecto se desinstalan;
-// las de la organización y las de los plugins se ven con su candado: se gestionan en su origen.
+// Las lee main del disco (el resumen de capacidades): una skill añadida sale sin reiniciar nada. Las propias y las
+// del proyecto se desinstalan; las de la organización y las de los plugins se ven con su candado: se gestionan en su origen.
 
 const SKILL_LIBRARY_KINDS: readonly LibraryKind[] = ['skill', 'agent', 'hook'];
 const GROUP_LABELS = {
@@ -133,7 +135,7 @@ function SkillsHead({ accounts, accountDir, onAccount, onCatalog }: {
         aria-label={choice.ariaLabel}
         value={choice.value}
         onChange={(e) => choice.onChange(e.target.value)}
-        className="min-w-0 rounded-[7px] border border-mg-border-ctrl bg-mg-window px-[7px] py-[5px] text-[11.5px] text-mg-body"
+        className="min-w-0 rounded-mg-ctl border border-mg-border-ctrl bg-mg-window px-[7px] py-[5px] text-ui-lg text-mg-body"
       >
         {choice.options.map((option) => (
           <option key={option.id} value={option.id}>{option.label}</option>
@@ -168,7 +170,7 @@ function DiscardChangesConfirm({ name, items, onConfirm, onCancel }: DiscardChan
         onConfirm={confirm}
         onCancel={onCancel}
       />
-      {failure !== null && <span role="alert" className="text-[11px] text-mg-danger">{failure}</span>}
+      {failure !== null && <span role="alert" className="text-ui-md text-mg-danger">{failure}</span>}
     </div>
   );
 }
@@ -178,14 +180,15 @@ function listState(state: SkillsState): SkillListDeps['state'] {
   return state.entries === null ? 'loading' : 'ready';
 }
 
-export function SkillsPage(): React.JSX.Element {
+// Las skills de Claude: las propias, las del proyecto, las de la organización y las de sus plugins.
+function ClaudeSkills(): React.JSX.Element {
   const t = useT();
   const { accounts, accountDir, setAccountDir } = useClaudeAccountChoice();
   const [catalog, setCatalog] = useState(false);
   const [discard, setDiscard] = useState<{ readonly name: string; readonly items: readonly string[] } | null>(null);
   const state = useSkillEntries(accountDir);
   const entries = useMemo(() => sortByName(state.entries ?? []), [state.entries]);
-  if (accountDir === null) return <SettingsPage wide><p className="text-[11.5px] text-mg-muted">{t('capabilities.noClaudeAccounts')}</p></SettingsPage>;
+  if (accountDir === null) return <p className="text-ui-lg text-mg-muted">{t('capabilities.noClaudeAccounts')}</p>;
   // Quitarla borra su carpeta (main) y la saca del catálogo cacheado; se vuelve a leer para que desaparezca de la lista.
   // Una del catálogo editada a mano no se toca: queda esperando la segunda confirmación y el pie dice por qué.
   const uninstall = async (entry: SkillEntry, discardChanges = false): Promise<void> => {
@@ -204,22 +207,39 @@ export function SkillsPage(): React.JSX.Element {
   const head = <SkillsHead accounts={accounts} accountDir={accountDir} onAccount={setAccountDir} onCatalog={() => setCatalog(true)} />;
   const spec = skillListSpec({ t, entries, state: listState(state), accountDir, head, uninstall, discard: discardNode, discardFor: discard?.name ?? null });
   return (
+    <div data-capabilities-page="skills" className="flex flex-col gap-[10px]">
+      {catalog ? (
+        <CatalogList
+          kinds={SKILL_LIBRARY_KINDS}
+          preferredAccountDir={accountDir}
+          backLabel={t('settings.skills.backToMine')}
+          onBack={() => {
+            setCatalog(false);
+            state.reload();
+          }}
+        />
+      ) : (
+        <RecordList spec={spec} />
+      )}
+    </div>
+  );
+}
+
+// Cada proveedor enseña SOLO sus skills, en su sitio y sin mezclar: las de Claude como siempre y las de Codex en solo lectura.
+// Con «Todos» salen una debajo de otra con su título. Gemini y los modelos sin CLI no tienen lista que enseñar.
+export function SkillsPage(): React.JSX.Element {
+  const filter = useProviderFilter();
+  const all = filter === 'all';
+  if (!showsProvider(filter, 'claude') && !showsProvider(filter, 'codex')) return <SettingsPage wide><NothingForProvider filter={filter} /></SettingsPage>;
+  return (
     <SettingsPage wide>
-      <div data-capabilities-page="skills" className="flex flex-col gap-[10px]">
-        {catalog ? (
-          <CatalogList
-            kinds={SKILL_LIBRARY_KINDS}
-            preferredAccountDir={accountDir}
-            backLabel={t('settings.skills.backToMine')}
-            onBack={() => {
-              setCatalog(false);
-              state.reload();
-            }}
-          />
-        ) : (
-          <RecordList spec={spec} />
-        )}
-      </div>
+      {showsProvider(filter, 'claude') && (
+        <div data-skills-provider="claude" className="flex flex-col gap-[6px]">
+          {all && <h3 className="text-ui-base font-medium text-mg-ter">Claude</h3>}
+          <ClaudeSkills />
+        </div>
+      )}
+      {showsProvider(filter, 'codex') && <ProviderSkillsGroup />}
     </SettingsPage>
   );
 }

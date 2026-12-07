@@ -1,6 +1,6 @@
 import type { Block } from './types';
 
-// Punto 14 de P-043: lo que vino después del punto rebobinado no se borra de Actividad. Se guarda aparte, con los ids
+// Lo que vino después del punto rebobinado no se borra de Actividad. Se guarda aparte, con los ids
 // prefijados para que nunca choquen con los de la rama vigente (los de la transcripción son deterministas).
 export const DISCARDED_ID_PREFIX = 'discarded:';
 

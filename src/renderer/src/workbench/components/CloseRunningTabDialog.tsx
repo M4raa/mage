@@ -6,11 +6,12 @@ import { MODAL_PANEL_VARIANTS, MODAL_SCRIM_VARIANTS } from '../motionPresets';
 import { displayTitle } from '../conversationTitle';
 import { useT } from '../../i18n/uiLanguage';
 import { DialogButton } from './CloseMageDialog';
+import { DIALOG_PANEL_CLASS, DIALOG_SCRIM_CLASS, DIALOG_TITLE_CLASS } from './dialogSkin';
 
 type CloseTabAction = 'cancel' | 'background' | 'stop';
 
 // «¿Cerrar una conversación que está trabajando?»: sale al cerrar a mano una pestaña con un turno en marcha
-// o un permiso pendiente mientras Configuración › Almacenamiento diga «Preguntar». `Esc` o clic fuera =
+// o un permiso pendiente mientras Ajustes › Conversaciones diga «Preguntar». `Esc` o clic fuera =
 // Cancelar (la única respuesta que no guarda nada ni cierra).
 export function CloseRunningTabDialog(): React.JSX.Element {
   const tabId = useWorkbenchStore((s) => s.closeTabPrompt?.tabId);
@@ -35,7 +36,7 @@ function CloseRunningTabBody({ tabId }: { readonly tabId: string }): React.JSX.E
       initial="initial"
       animate="animate"
       exit="exit"
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-mg-scrim"
+      className={`${DIALOG_SCRIM_CLASS} z-[70] flex items-center justify-center`}
       onClick={cancel}
     >
       <motion.div
@@ -47,14 +48,14 @@ function CloseRunningTabBody({ tabId }: { readonly tabId: string }): React.JSX.E
         aria-describedby="close-tab-body"
         data-close-tab-dialog="true"
         onClick={(e) => e.stopPropagation()}
-        className="flex w-[440px] flex-col gap-[12px] rounded-[11px] border border-mg-border-pop bg-mg-panel p-[18px] text-[12px] mg-shadow-modal"
+        className={`flex w-[440px] flex-col gap-[12px] p-[18px] ${DIALOG_PANEL_CLASS}`}
       >
-        <div id="close-tab-title" className="text-[13px] font-bold text-mg-text">
+        <div id="close-tab-title" className={DIALOG_TITLE_CLASS}>
           {t('dialogs.closeTab.title')}
         </div>
         <div id="close-tab-body" className="flex flex-col gap-[6px] leading-[1.55] text-mg-body2">
           <p>{t('dialogs.closeTab.body', { title: displayTitle(title, t) })}</p>
-          <p className="text-[11px] text-mg-muted">{t('dialogs.closeTab.changeLater')}</p>
+          <p className="text-ui-md text-mg-muted">{t('dialogs.closeTab.changeLater')}</p>
         </div>
         <label className="inline-flex items-center gap-[7px] text-mg-body2">
           <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />

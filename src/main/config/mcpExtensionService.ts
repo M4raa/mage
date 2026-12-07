@@ -6,7 +6,6 @@ import {
   type McpExtensionInstallPreview,
   type McpExtensionList,
   type McpExtensionView,
-  type McpProviderFamily,
   type McpScope,
   type McpUserConfigValue,
 } from '@shared/mcp';
@@ -87,13 +86,13 @@ export class McpExtensionService {
   constructor(private readonly deps: ExtensionServiceDeps) {}
 
   // Lo instalado (con su estado) y lo que hay en Claude Desktop para importar. `commonNames`: comunes
-  // con los que puede chocar; `exportedToAgy`: ids que la ultima sincronizacion dejo en agy.
-  list(commonNames: ReadonlySet<string>, exportedToAgy: ReadonlySet<string>): McpExtensionList {
+  // con los que puede chocar.
+  list(commonNames: ReadonlySet<string>): McpExtensionList {
     const warnings: LocalizedText[] = [];
     const installed = this.readInstalled(warnings);
     const ids = new Set(installed.map((item) => item.id));
     return {
-      extensions: installed.map((item) => this.viewOf(item, commonNames, exportedToAgy.has(item.id))),
+      extensions: installed.map((item) => this.viewOf(item, commonNames)),
       desktop: this.desktopCandidates(ids, warnings),
       warnings,
     };
@@ -223,10 +222,10 @@ export class McpExtensionService {
     );
   }
 
-  private viewOf(item: Installed, commonNames: ReadonlySet<string>, exportedToAgy: boolean): McpExtensionView {
+  private viewOf(item: Installed, commonNames: ReadonlySet<string>): McpExtensionView {
     const fields = buildUserConfigFields(item.manifest, item.settings, (key) => this.deps.vault.has(extensionSecretId(item.id, key)));
     const missingRequired = missingRequiredFields(fields);
-    const providers = familiesInScope(item.settings.onlyIn).filter((family: McpProviderFamily) => family !== 'agy' || exportedToAgy);
+    const providers = familiesInScope(item.settings.onlyIn);
     return {
       id: item.id,
       displayName: item.manifest.display_name ?? item.manifest.name,

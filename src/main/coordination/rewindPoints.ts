@@ -4,7 +4,7 @@ import type { TranscriptEntry } from '@shared/transcripts';
 // Resolucion PURA de los puntos de rewind: de la burbuja de usuario que pinta el renderer al mensaje nativo.
 // Sin fs, sin log y sin Date: recibe la rama activa (Claude) o los turnos (Codex) ya leidos.
 
-// Lo que identifica una burbuja de usuario en el renderer (D-K2).
+// Lo que identifica una burbuja de usuario en el renderer.
 export interface RewindPointRef {
   readonly userIndex: number;
   readonly text: string;
@@ -77,7 +77,7 @@ export function claudeLastSeen(prompts: readonly ClaudePrompt[]): string {
   return last.uuid;
 }
 
-// Hoja del fork (U2: incluye el mensaje y su respuesta): la ULTIMA entrada user|assistant con uuid que va despues
+// Hoja del fork (incluye el mensaje y su respuesta): la ULTIMA entrada user|assistant con uuid que va despues
 // del punto y antes del siguiente prompt (o, si es el ultimo prompt, hasta el final de la rama). Sin respuesta,
 // el propio mensaje.
 export function claudeForkLeaf(entries: readonly TranscriptEntry[], prompts: readonly ClaudePrompt[], point: ClaudePrompt): string {

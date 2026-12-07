@@ -35,11 +35,6 @@ directories:
 files:
   - out/**
   - package.json
-  # Avisos de terceros (B.2/B.3 de la revision legal): las 85 dependencias de produccion exigen
-  # conservar su copyright al redistribuir, y el bundle minificado los borra. Este fichero es lo que
-  # cumple la clausula, y la pantalla «Acerca de» lo lee de la raiz del asar. Se genera con
-  # `pnpm notices`; `pnpm check` falla si se queda desfasado respecto a las dependencias instaladas.
-  - THIRD-PARTY-NOTICES.txt
   - resources/brand/*.png
   - resources/brand/*.ico
   # electron-builder incluye SIEMPRE las dependencies de produccion en node_modules, aunque no esten en
@@ -60,6 +55,13 @@ extraResources:
   - from: scripts/mage-cli
     to: cli
     filter: ['*.mjs', '!*.test.mjs', '!spikes/**']
+
+# Avisos de terceros: las dependencias de produccion exigen conservar su copyright al redistribuir, y el
+# bundle minificado los borra. Este fichero cumple la clausula y viaja junto al ejecutable, al lado de
+# `LICENSES.chromium.html`. Se genera con `pnpm notices`; `pnpm check` falla si se queda desfasado.
+extraFiles:
+  - from: THIRD-PARTY-NOTICES.md
+    to: THIRD-PARTY-NOTICES.md
 
 # Auto-update por GitHub Releases (B2). Esto hace dos cosas: genera `latest.yml` junto al instalador
 # (los metadatos que electron-updater consulta) y mete `app-update.yml` en el bundle (de donde el
@@ -134,6 +136,9 @@ mac:
   category: public.app-category.developer-tools
   # Sin .icns en el repo: electron-builder lo deriva del PNG de 1024 al construir en macOS.
   icon: resources/brand/icon-1024.png
+  # El dictado del prompt usa el micrófono: macOS exige decir para qué en el diálogo de permiso.
+  extendInfo:
+    NSMicrophoneUsageDescription: Mage usa el micrófono solo mientras dictas en el prompt.
   artifactName: mage-${version}-${arch}.${ext}
 
 linux:

@@ -9,13 +9,11 @@ import { Markdown } from '../Markdown';
 import { MCP_BUTTON_CLASS } from './mcpStyles';
 import type { SkillEntry, SkillOriginKind } from './skillsModel';
 
-const TAB_BASE = 'rounded-[7px] px-[10px] py-[4px] text-[11.5px]';
+const TAB_BASE = 'rounded-mg-ctl px-[10px] py-[4px] text-ui-lg';
 const TAB_ACTIVE = `${TAB_BASE} bg-mg-sel font-semibold text-mg-sel-ink`;
 const TAB_IDLE = `${TAB_BASE} text-mg-sec hover:bg-mg-hover`;
 
-// Detalle de una skill dentro del registro abierto: quién la hace y sus acciones (copiar el nombre, abrir su carpeta),
-// «Resumen» y «Contenido» (el SKILL.md con su cabecera en tabla y el cuerpo en Markdown). El fichero lo lee main
-// (`capabilitiesSkillFile`); aquí solo se pinta. El título y desinstalar los pone la lista.
+// El fichero lo lee main (`capabilitiesSkillFile`). El título y desinstalar los pone la lista.
 
 const BY_KEYS = {
   user: 'capabilities.skills.detail.by.user',
@@ -78,7 +76,7 @@ function SkillDetailHeader({ entry, path }: { readonly entry: SkillEntry; readon
   const reveal = (file: string): void => void window.mage.revealFile(file).catch(warn('No se pudo abrir la carpeta de la skill:'));
   return (
     <header className="flex flex-wrap items-center gap-[8px]">
-      <p data-skill-byline="true" className="min-w-0 flex-1 truncate text-[11px] text-mg-ter">{bylineOf(t, entry)}</p>
+      <p data-skill-byline="true" className="min-w-0 flex-1 truncate text-ui-md text-mg-ter">{bylineOf(t, entry)}</p>
       <button type="button" data-skill-copy="true" onClick={copy} className={MCP_BUTTON_CLASS}>{t('capabilities.skills.copy', { name: entry.name })}</button>
       {path !== null && <button type="button" data-skill-folder="true" onClick={() => reveal(path)} className={MCP_BUTTON_CLASS}>{t('capabilities.skills.detail.openFolder')}</button>}
     </header>
@@ -116,7 +114,7 @@ function SkillSummary({ entry, originText, load }: { readonly entry: SkillEntry;
   if (entry.plugin !== null) rows.push(['plugin', t('capabilities.skills.detail.field.plugin'), entry.plugin]);
   if (entry.marketplace !== null) rows.push(['marketplace', t('capabilities.skills.detail.field.marketplace'), entry.marketplace]);
   return (
-    <dl data-skill-summary="true" className="grid grid-cols-[120px_minmax(0,1fr)] gap-x-[12px] gap-y-[8px] text-[11px]">
+    <dl data-skill-summary="true" className="grid grid-cols-[120px_minmax(0,1fr)] gap-x-[12px] gap-y-[8px] text-ui-md">
       {rows.map(([id, label, value]) => (
         <div key={id} data-skill-field={id} className="contents">
           <dt className="text-mg-ter">{label}</dt>
@@ -129,9 +127,9 @@ function SkillSummary({ entry, originText, load }: { readonly entry: SkillEntry;
 
 function SkillContent({ load }: { readonly load: FileLoad }): React.JSX.Element {
   const t = useT();
-  const message = 'text-[11px] text-mg-muted';
+  const message = 'text-ui-md text-mg-muted';
   if (load.kind === 'loading') return <p data-skill-content="loading" className={message}>{t('mcp.common.loading')}</p>;
-  if (load.kind === 'error') return <p role="alert" data-skill-content="error" className="text-[11px] text-mg-danger">{t('capabilities.loadError', { error: load.message })}</p>;
+  if (load.kind === 'error') return <p role="alert" data-skill-content="error" className="text-ui-md text-mg-danger">{t('capabilities.loadError', { error: load.message })}</p>;
   const file = load.file;
   if (file.state === 'missing') return <p data-skill-content="missing" className={message}>{t('capabilities.skills.detail.missing')}</p>;
   if (file.state === 'too_large') return <p data-skill-content="too_large" className={message}>{t('capabilities.skills.detail.tooLarge', { kb: Math.ceil(file.sizeBytes / BYTES_PER_KB) })}</p>;
@@ -150,7 +148,7 @@ function FrontmatterTable({ attributes }: { readonly attributes: Readonly<Record
   const entries = Object.entries(attributes);
   if (entries.length === 0) return null;
   return (
-    <table data-skill-frontmatter="true" aria-label={t('capabilities.skills.detail.frontmatterAria')} className="w-full border-collapse text-[10.5px]">
+    <table data-skill-frontmatter="true" aria-label={t('capabilities.skills.detail.frontmatterAria')} className="w-full border-collapse text-ui-sm">
       <tbody>
         {entries.map(([key, value]) => (
           <tr key={key} data-frontmatter-key={key} className="border-b border-mg-border-subtle">

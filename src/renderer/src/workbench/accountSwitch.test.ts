@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hasConversationBlocks, modelForReassignedTab, planAccountSwitch, type AccountSwitchContext } from './accountSwitch';
+import { hasConversationBlocks, modelForReassignedTab, planAccountSwitch, quickMenuEntries, type AccountSwitchContext } from './accountSwitch';
 
 const A = 'C:/Users/u/.claude';
 const B = 'C:/Users/u/.claude-p';
@@ -119,6 +119,46 @@ describe('hasConversationBlocks', () => {
 
   it.each(['agent', 'tool', 'subagent', 'thinking', 'question', 'permission'])('hasConversationBlocks_bloque_%s_true', (kind) => {
     expect(hasConversationBlocks([{ kind }])).toBe(true);
+  });
+});
+
+describe('quickMenuEntries', () => {
+  const sub = (id: string) => ({ id, apiBilled: false });
+  const api = (id: string) => ({ id, apiBilled: true });
+
+  it('quickMenuEntries_activeFirst', () => {
+    // Arrange
+    const accounts = [sub('a'), sub('b'), sub('c')];
+
+    // Act
+    const result = quickMenuEntries(accounts, 'b', []);
+
+    // Assert
+    expect(result.map((entry) => entry.id)).toEqual(['b', 'a', 'c']);
+  });
+
+  it('quickMenuEntries_excludesHiddenAndApi', () => {
+    // Arrange
+    const accounts = [sub('a'), sub('b'), api('k'), sub('h')];
+
+    // Act
+    const result = quickMenuEntries(accounts, 'a', ['h']);
+
+    // Assert
+    expect(result.map((entry) => entry.id)).toEqual(['a', 'b']);
+  });
+
+  it('quickMenuEntries_noOthers_onlyActive', () => {
+    expect(quickMenuEntries([sub('a'), api('k')], 'a', []).map((entry) => entry.id)).toEqual(['a']);
+  });
+
+  it('quickMenuEntries_hiddenActive_stillListed', () => {
+    // Ocultar la cuenta en uso no la quita: la ventana no puede quedarse sin cuenta a la vista.
+    expect(quickMenuEntries([sub('a'), sub('b')], 'a', ['a']).map((entry) => entry.id)).toEqual(['a', 'b']);
+  });
+
+  it('quickMenuEntries_activeNotInList_returnsOthers', () => {
+    expect(quickMenuEntries([sub('b')], 'zzz', []).map((entry) => entry.id)).toEqual(['b']);
   });
 });
 

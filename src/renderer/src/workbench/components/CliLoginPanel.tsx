@@ -4,9 +4,9 @@ import type { CliLoginStart, EmbeddedLoginResult } from '@shared/accounts';
 import { t as translate, useT } from '../../i18n/uiLanguage';
 import { describeError } from '../describeError';
 
-// Interaccion de login por CLI (Fase 9.2), compartida por el alta de cuenta y el re-login de una
-// cuenta caducada. Vive aparte porque son DOS dialogos: duplicar el campo del *code*, los avisos y el
-// manejo de errores en cada uno seria la forma segura de que acaben divergiendo.
+// Interacción de login por CLI, compartida por el alta de cuenta y el re-login de una cuenta caducada. Vive aparte
+// porque son dos diálogos: duplicar el campo del *code*, los avisos y el manejo de errores en cada uno acabaría
+// divergiendo.
 //
 // El flujo es de dos pasos porque el usuario pega el *code* en medio: Mage arranca el CLI y abre su
 // URL en ventana privada; el usuario autoriza, copia el *code* y lo pega aqui; Mage lo relaya por
@@ -101,15 +101,13 @@ export function CliLoginPanel({ login }: { readonly login: CliLogin }): React.JS
     );
   }
 
-  // El login NUNCA llego a arrancar (auditoria B.1.6): `begin` fallo antes de darnos una URL, asi que
-  // no hay navegador abierto ni proceso esperando. Sin esta rama caia al bloque general y pintaba
-  // "autoriza en el navegador y pega aqui el codigo" con su campo — un formulario imposible de
-  // rellenar. Aqui solo el error: reintentar lo ofrece cada dialogo (AddAccountFlow tiene su
-  // "Reintentar"; NewTabDialog mantiene visible su "Iniciar sesion").
+  // El login nunca llegó a arrancar: `begin` falló antes de dar una URL, así que no hay navegador abierto ni proceso
+  // esperando. Sin esta rama caería al bloque general y pintaría «autoriza en el navegador y pega aquí el código»
+  // con su campo, un formulario imposible de rellenar. Aquí solo el error: reintentar lo ofrece cada diálogo.
   if (login.start === null) {
     return (
       <Box>
-        <div role="alert" className="text-[11px] text-mg-danger">
+        <div role="alert" className="text-ui-md text-mg-danger">
           {login.error ?? t('accounts.cliLogin.startFailed')}
         </div>
       </Box>
@@ -122,7 +120,7 @@ export function CliLoginPanel({ login }: { readonly login: CliLogin }): React.JS
       {login.start?.browser === 'normal' && (
         // No es un fallo, es un AVISO: sin navegador con ventana privada se abre el normal, y si ahi
         // ya hay sesion de otra cuenta, autorizar daria de alta la cuenta equivocada.
-        <div role="alert" className="text-[10.5px] text-mg-warn">
+        <div role="alert" className="text-ui-sm text-mg-warn">
           <Icon name="warning" size={12} /> {t('accounts.cliLogin.normalBrowser.start')} <b>{t('accounts.cliLogin.normalBrowser.emphasis')}</b>
           {t('accounts.cliLogin.normalBrowser.end')}
         </div>
@@ -132,7 +130,7 @@ export function CliLoginPanel({ login }: { readonly login: CliLogin }): React.JS
         {t('accounts.cliLogin.authorize.end')}
       </div>
       <label className="flex flex-col gap-[6px]">
-        <span className="text-[10.5px] font-bold tracking-[.06em] text-mg-ter">{t('accounts.cliLogin.codeLabel')}</span>
+        <span className="text-ui-sm font-medium text-mg-ter">{t('accounts.cliLogin.codeLabel')}</span>
         <input
           value={code}
           autoFocus
@@ -145,7 +143,7 @@ export function CliLoginPanel({ login }: { readonly login: CliLogin }): React.JS
             if (code.trim().length > 0) login.submit(code);
           }}
           placeholder={t('accounts.cliLogin.codePlaceholder')}
-          className="w-full rounded-[7px] border border-mg-border-ctrl bg-mg-window p-[7px_9px] font-mono text-mg-body outline-none disabled:opacity-50"
+          className="w-full rounded-mg-ctl border border-mg-border-ctrl bg-mg-window p-[7px_9px] font-mono text-mg-body outline-none disabled:opacity-50"
         />
       </label>
       <div className="flex items-center gap-[8px]">
@@ -153,7 +151,7 @@ export function CliLoginPanel({ login }: { readonly login: CliLogin }): React.JS
           type="button"
           onClick={() => login.submit(code)}
           disabled={busy || code.trim().length === 0}
-          className="rounded-[7px] bg-mg-primary px-[12px] py-[6px] font-semibold text-mg-primary-ink transition-opacity duration-150 ease-out disabled:opacity-40"
+          className="rounded-mg-ctl bg-mg-primary px-[12px] py-[6px] font-semibold text-mg-primary-ink transition-opacity duration-150 ease-out disabled:opacity-40"
         >
           {busy ? t('accounts.cliLogin.verifying') : t('accounts.cliLogin.continue')}
         </button>
@@ -161,14 +159,14 @@ export function CliLoginPanel({ login }: { readonly login: CliLogin }): React.JS
           <button
             type="button"
             onClick={() => void navigator.clipboard.writeText(login.start?.authorizeUrl ?? '')}
-            className="text-[10.5px] text-mg-ter underline hover:text-mg-body"
+            className="text-ui-sm text-mg-ter underline hover:text-mg-body"
           >
             {t('accounts.cliLogin.copyLink')}
           </button>
         )}
       </div>
       {login.error !== null && (
-        <div role="alert" className="text-[11px] text-mg-danger">
+        <div role="alert" className="text-ui-md text-mg-danger">
           {login.error}
         </div>
       )}
@@ -178,7 +176,7 @@ export function CliLoginPanel({ login }: { readonly login: CliLogin }): React.JS
 
 function Box({ children }: { readonly children: React.ReactNode }): React.JSX.Element {
   return (
-    <div className="flex flex-col gap-[8px] rounded-[8px] border border-mg-sel bg-mg-block p-[10px_12px] text-[11.5px] leading-[1.55] text-mg-body2">
+    <div className="flex flex-col gap-[8px] rounded-mg-card border border-mg-sel bg-mg-block p-[10px_12px] text-ui-lg leading-[1.55] text-mg-body2">
       {children}
     </div>
   );
@@ -196,7 +194,7 @@ function reasonText(result: EmbeddedLoginResult): string {
     case 'bad_code_format':
       return translate('accounts.cliLogin.reason.badCodeFormat');
     case 'cli_invalid_code':
-      // El CLI sigue esperando otro code (medido, S2 de P-026): se puede volver a pegar sin reintentar.
+      // El CLI sigue esperando otro code (medido): se puede volver a pegar sin reintentar.
       return translate('accounts.cliLogin.reason.invalidCode');
     case 'cli_exchange_timeout':
       return translate('accounts.cliLogin.reason.exchangeTimeout');

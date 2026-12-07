@@ -1,3 +1,4 @@
+import { sessionResultMessage } from '@shared/systemWrappers';
 import { SUBAGENT_STATUS, type SubagentStatus } from './engineBlocks';
 import { describe, expect, it } from 'vitest';
 import { activityStepLabel, activityTurns, chatRows, currentTurnSummary, isActivityStep, isChatBlock,runningStepId, stickResetKey } from './chatVisibility';
@@ -237,5 +238,22 @@ describe('ficha de fichero y Actividad', () => {
     const write = tool('w1', { tool: 'Write', filePath: '/p/a.md' });
 
     expect([isChatBlock(write), isActivityStep(write)]).toEqual([true, true]);
+  });
+});
+
+describe('chatRows: respuestas de subsesión', () => {
+  const answer = (id: string, conversationId: string): Block => user(id, sessionResultMessage({ title: `Hija ${id}`, conversationId, text: 'hecho' }));
+
+  it('chatRows_dosRespuestasSeguidas_cadaUnaEsSuPropiaFila', () => {
+    const rows = chatRows([answer('r1', 'c1'), answer('r2', 'c2')]);
+
+    expect(rows.map((row) => row.kind)).toEqual(['block', 'block']);
+    expect(rows.map((row) => (row.kind === 'block' ? row.block.id : ''))).toEqual(['r1', 'r2']);
+  });
+
+  it('chatRows_respuestaConPensamientoInvisibleEntreMedias_siguenSiendoDosFilas', () => {
+    const rows = chatRows([answer('r1', 'c1'), thinking('th'), answer('r2', 'c2')]);
+
+    expect(rows.map((row) => row.kind)).toEqual(['block', 'block']);
   });
 });

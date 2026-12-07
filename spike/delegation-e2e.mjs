@@ -1,7 +1,7 @@
-// Spike del punto de control cp/M-05 (carril M): la «Salida» de F11 con TURNOS REALES (modelo más bajo, contabilizados).
+// Spike: la delegación a subsesiones del MCP de Mage con TURNOS REALES (modelo más bajo, contabilizados).
 // NO lanza Mage: lo usa la sesión de verificación contra un Mage SIN EMPAQUETAR ya abierto con un perfil propio
 // (`--user-data-dir`), con dos cuentas (Claude por suscripción, sin copiar credenciales, y Codex con un CODEX_HOME desechable con
-// `codex login` del usuario) y con «Registrar en todas las cuentas» hecho en Ajustes (cp/M-04 en verde). Es un cliente del host
+// `codex login` del usuario) y con el MCP de Mage registrado en los CLI. Es un cliente del host
 // (`scripts/mage-cli/hostLink.mjs`, `kind: 'terminal'`): crea una sesión, le manda UN prompt que le pide delegar con `mage_create_session`,
 // contesta `allow` a los permisos de las herramientas `mage_*` (y SOLO a esas: cualquier otra se deniega y se anota) y mide.
 //   node spike/delegation-e2e.mjs --user-data-dir <dir> --claude-account <configDir> --codex-account <configDir> --cwd <carpeta> [--reverse]
@@ -12,7 +12,7 @@
 // (una sesión solo crea sesiones NUEVAS): lo cubren los tests unitarios de `src/main/mcpServer/delegation.test.ts`.
 // Medidas (e1-e5, `turnos`; en el modo de rechazo, d1-d2): ver `failures`. La salida solo lleva booleanos, recuentos, ids de sesión y los
 // textos de ESTE spike. Turnos reales: los de `turnos` (típicamente haiku 1 + gpt-6-luna 2). Medido contra: protocolo del host 1.5.
-// U26 (carril M2): la hija pregunta con mage_ask_creator; e4 exige question y waiting_answer en la creadora y answer y el fin de la espera en la hija.
+// La hija pregunta con mage_ask_creator; e4 exige question y waiting_answer en la creadora y answer y el fin de la espera en la hija.
 import { randomBytes, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -46,7 +46,7 @@ const DEPTH_TEXT = 'delegation_depth_exceeded';
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
-// El prompt EXACTO de la devolución (con el proveedor, el modelo y la carpeta del hijo).
+// El prompt EXACTO del escenario (con el proveedor, el modelo y la carpeta del hijo).
 function promptFor({ provider, model, cwd }) {
   const providerName = provider === 'codex' ? 'Codex' : 'Claude';
   return `Usa la herramienta mage_create_session para crear una sesión de ${providerName} (provider ${provider}, model ${model}, cwd ${cwd}) con este prompt: `

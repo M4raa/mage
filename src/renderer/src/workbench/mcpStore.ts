@@ -1,8 +1,7 @@
 import { create } from 'zustand';
 import type {
-  McpAgySyncPreview,
-  McpAgySyncResult,
-  McpAgySyncState,
+  McpAgyCleanup,
+  McpAgyCleanupResult,
   McpCommonMutation,
   McpExtensionList,
   McpImportPick,
@@ -16,7 +15,7 @@ import { useSharedConfigStore } from './sharedConfigStore';
 import { mcpAuthKey, mcpAuthMessage, type McpAuthMessage } from './mcpView';
 import { describeError } from './describeError';
 
-// Store de «MCP y conectores» (P-028 puntos 5 y 34). Dominio propio, como sharedConfigStore. Lo que
+// Store de «MCP y conectores». Dominio propio, como sharedConfigStore. Lo que
 // guarda nunca lleva valores de env/headers: el inventario trae nombres de clave, y los valores que
 // devuelve «mostrar» se quedan en el estado local del editor, no aqui.
 interface McpStoreState {
@@ -42,13 +41,11 @@ interface McpStoreState {
   readonly extensionsError: string | null;
   loadExtensions: () => Promise<void>;
   runExtensionAction: (action: () => Promise<unknown>) => Promise<void>;
-  // «Sincronizar con agy».
-  readonly agy: McpAgySyncState | null;
-  loadAgy: () => Promise<void>;
-  previewAgy: (secretsConfirmed?: readonly string[]) => Promise<McpAgySyncPreview>;
-  applyAgy: (expected: string | null, secretsConfirmed: readonly string[]) => Promise<McpAgySyncResult>;
-  setAgyAuto: (auto: boolean) => Promise<void>;
-  // «Autenticar» (punto 18): uno a la vez (el CLI de esa cuenta queda vivo esperando el navegador).
+  // Lo que exportó «Sincronizar con agy» al mcp_config.json real y se ofrece quitar (null = nada).
+  readonly agyCleanup: McpAgyCleanup | null;
+  loadAgyCleanup: () => Promise<void>;
+  answerAgyCleanup: (remove: boolean) => Promise<McpAgyCleanupResult>;
+  // «Autenticar»: uno a la vez (el CLI de esa cuenta queda vivo esperando el navegador).
   // Clave `mcpAuthKey(cuenta, servidor)`.
   readonly authenticating: string | null;
   readonly authMessages: Readonly<Record<string, McpAuthMessage>>;
@@ -64,7 +61,7 @@ export const useMcpStore = create<McpStoreState>((set, get) => ({
   probing: false,
   extensions: null,
   extensionsError: null,
-  agy: null,
+  agyCleanup: null,
   probeError: null,
   authenticating: null,
   authMessages: {},
@@ -129,27 +126,22 @@ export const useMcpStore = create<McpStoreState>((set, get) => ({
     try {
       await action();
     } finally {
-      await Promise.all([get().loadExtensions(), get().load(get().projectDirs), get().loadAgy()]);
+      await Promise.all([get().loadExtensions(), get().load(get().projectDirs)]);
     }
   },
 
-  loadAgy: async () => {
-    set({ agy: await window.mage.loadMcpAgySync() });
+  loadAgyCleanup: async () => {
+    set({ agyCleanup: await window.mage.loadMcpAgyCleanup() });
   },
 
-  previewAgy: (secretsConfirmed) => window.mage.previewMcpAgySync(secretsConfirmed),
-
-  applyAgy: async (expected, secretsConfirmed) => {
+  // Contestada (o desfasada), se relee: la oferta desaparece o vuelve con la huella nueva. El inventario también,
+  // porque lee el mcp_config.json de agy.
+  answerAgyCleanup: async (remove) => {
     try {
-      return await window.mage.applyMcpAgySync(expected, secretsConfirmed);
+      return await window.mage.answerMcpAgyCleanup(remove, get().agyCleanup?.expected ?? null);
     } finally {
-      await Promise.all([get().loadAgy(), get().load(get().projectDirs), get().loadExtensions()]);
+      await Promise.all([get().loadAgyCleanup(), get().load(get().projectDirs)]);
     }
-  },
-
-  setAgyAuto: async (auto) => {
-    set({ agy: await window.mage.setMcpAgyAutoSync(auto) });
-    await get().load(get().projectDirs);
   },
 
   authenticate: async (accountDir, serverName) => {
@@ -183,5 +175,5 @@ function withoutKey<T>(record: Readonly<Record<string, T>>, key: string): Record
 // Tras escribir mcp-common.json: el inventario (huella nueva) y el snapshot de la config compartida
 // (nombres comunes que usa el Inspector).
 async function reloadAll(get: () => McpStoreState): Promise<void> {
-  await Promise.all([get().load(get().projectDirs), useSharedConfigStore.getState().load(), get().loadAgy()]);
+  await Promise.all([get().load(get().projectDirs), useSharedConfigStore.getState().load()]);
 }

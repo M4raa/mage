@@ -1,4 +1,5 @@
 import type { MessageKey } from '@shared/i18n/messageKeys.generated';
+import type { Translate } from '@shared/i18n/translator';
 import type { McpTone } from '../../mcpView';
 import type { Account } from '../../types';
 import type { ProbeState } from './providerProbeStore';
@@ -23,7 +24,6 @@ export type SectionKey =
   | 'releaseNotes'
   | 'about';
 
-// Los grupos, en el orden de la navegación. Cada uno guarda la CLAVE de su título.
 export const SETTINGS_GROUPS = [
   'settings.groups.general',
   'settings.groups.appearance',
@@ -74,6 +74,12 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   section('about', 'settings.groups.about'),
 ];
 
+// La ruta con la que un texto manda a una sección («Ajustes › Cuentas»), compuesta con las etiquetas del catálogo de
+// Ajustes: así el texto no repite un nombre que puede cambiar.
+export function settingsRoute(t: Translate, key: SectionKey): string {
+  return `${t('settings.dialog.title')} › ${t(sectionByKey(key).nav)}`;
+}
+
 const FIRST_SECTION: SectionKey = 'conversations';
 const SECTION_BY_KEY: ReadonlyMap<string, SettingsSection> = new Map(SETTINGS_SECTIONS.map((s) => [s.key, s]));
 
@@ -83,16 +89,15 @@ export function sectionByKey(key: SectionKey): SettingsSection {
   return found;
 }
 
-// La sección con la que se abre Ajustes: la pedida si existe y, si no (nada pedido, o un id que ya no
-// existe como `storage`, `widget` o `library`), la primera. La sección no se persiste, así que no hay nada que migrar.
+// La sección con la que se abre Ajustes: la pedida si existe y, si no (nada pedido o un id desconocido), la primera.
 export function initialSection(requested: string | null | undefined): SectionKey {
   if (requested === null || requested === undefined) return FIRST_SECTION;
   return SECTION_BY_KEY.get(requested)?.key ?? FIRST_SECTION;
 }
 
-// Contadores de problemas de la navegación (Cuentas, Proveedores y MCP).
+// Contadores de problemas de la navegación (Cuentas, Proveedores y MCP): cada uno recibe solo lo que necesita.
 
-// Lo que el contador de MCP necesita de cada fila de Servidores: su tono y si está apagada.
+// De cada fila de Servidores: su tono y si está apagada.
 export interface McpProblemView {
   readonly tone: McpTone;
   readonly disabled: boolean;
@@ -111,7 +116,6 @@ export function mcpProblems(rows: readonly McpProblemView[]): NavBadgeView | nul
   return { count: problems.length, tone: problems.some((row) => row.tone === 'error') ? 'err' : 'warn' };
 }
 
-// Lo que el contador de Cuentas necesita de cada cuenta.
 export type AccountAttentionView = Pick<Account, 'loginStatus' | 'apiBilled'>;
 
 // Una cuenta «necesita algo» si es de suscripción y no tiene la sesión viva (sin login o caducada). Una de clave de API
@@ -145,7 +149,6 @@ function isProviderProblem({ kind, probe }: ProviderProbeView): boolean {
   return probe.failure !== null || (probe.result?.error ?? null) !== null;
 }
 
-// Cómo se pinta el contador de una sección en la navegación.
 export type NavBadgeTone = 'err' | 'warn';
 export interface NavBadgeView {
   readonly count: number;

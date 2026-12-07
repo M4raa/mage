@@ -219,7 +219,7 @@ describe('buildPluginCatalog', () => {
 });
 
 // Forma MEDIDA el 2026-11-29 en plugins reales instalados con Claude Code 2.1.319: `.claude-plugin/plugin.json` con
-// `hooks` como ruta (ponytail 4.8.4), `skills/<n>/SKILL.md` (frontend-design 1.1.1) y `commands/*.md`.
+// `hooks` como ruta, `skills/<n>/SKILL.md` y `commands/*.md`.
 describe('summarizePluginComponents', () => {
   const ROOT = join('/plugins', 'p', '1.0.0');
   const at = (...parts: string[]): string => join(ROOT, ...parts);

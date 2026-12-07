@@ -2,20 +2,15 @@ import type { ImportedTheme } from '@shared/settings';
 import type { VscodeTokenColor } from '@shared/themeMarket';
 import type { RawThemeSetting, ThemeRegistrationRaw } from 'shiki/types';
 
-// Logica PURA del resaltado de sintaxis del chat (F4): (a) que gramatica corresponde al lenguaje
-// declarado en la valla ```lang y (b) como se convierte un tema importado de VS Code en un tema de
-// shiki. Sin DOM, sin red y sin cargar shiki -> testeable en Vitest. El resaltador real (WASM de
-// oniguruma + gramaticas, todo en diferido) vive en highlighter.ts.
+// Lógica PURA del resaltado de sintaxis del chat: qué gramática corresponde al lenguaje declarado en la valla
+// ```lang y cómo se convierte un tema importado de VS Code en un tema de shiki. Sin DOM, sin red y sin cargar shiki.
+// El resaltador real (gramáticas en diferido) vive en highlighter.ts.
 
-// Gramaticas registrables. Lista ACOTADA a proposito y cargada DE UNA EN UNA (highlighter.ts): cada
-// gramatica TextMate pesa lo suyo (medido en node_modules: typescript 190 KB, tsx 186 KB, python 77 KB,
-// markdown 65 KB, html 62 KB, css 52 KB, shellscript 45 KB, sql 25 KB, yaml 12 KB, json/diff ~3 KB) y
-// Claude Code midio 100-200 ms y ~50 MB por registrar las 190+ de highlight.js de golpe ("several× that
-// on Windows"). Medido aqui: registrar las 11 cuesta 8 ms en total y ninguna se registra hasta que
-// aparece el primer bloque de ese lenguaje (ver highlighter.ts para el desglose por gramatica).
-// ponytail: 11 gramaticas cubren lo que escribe un agente de codigo en este proyecto; el techo es que
-// cualquier otro lenguaje sale en texto plano. Subirlo = una entrada en LANG_LOADERS (highlighter.ts)
-// mas sus alias en LANG_ALIASES.
+// Gramáticas registrables. Lista ACOTADA a propósito y cargada DE UNA EN UNA (highlighter.ts): cada gramática
+// TextMate pesa lo suyo (typescript 190 KB, tsx 186 KB, python 77 KB, markdown 65 KB; json y diff ~3 KB) y registrar
+// 190 de golpe cuesta cientos de ms y decenas de MB. Registrar estas 11 cuesta 8 ms y ninguna se registra hasta que
+// aparece el primer bloque de ese lenguaje. Cualquier otro lenguaje sale en texto plano; añadir uno = una entrada en
+// LANG_LOADERS (highlighter.ts) más sus alias en LANG_ALIASES.
 export const HIGHLIGHT_LANGS = [
   'typescript',
   'tsx',
@@ -89,7 +84,7 @@ export function langFromPath(path: string | null): string | null {
 // --- Temas -------------------------------------------------------------------------------------
 
 // Temas de serie de shiki para los dos temas base de Mage. Neutros y de contraste alto, que es lo que
-// pega con la paleta gris de Mage (--color-mg-code #141414 en oscuro / #f0f0f2 en claro).
+// pega con la paleta de Mage (--color-mg-code #211e1a en oscuro / #fffdf9 en claro).
 export const SHIKI_THEME_DARK = 'github-dark-default';
 export const SHIKI_THEME_LIGHT = 'github-light-default';
 
@@ -131,11 +126,10 @@ export function buildImportedShikiTheme(imported: ImportedTheme): ImportedShikiT
   };
 }
 
-// Nombre con el que shiki registra el tema. Incluye el numero de reglas para que re-importar el MISMO id
-// con otro contenido (una version nueva de la extension usa el mismo id "ovsx:<ns>.<name>") no reutilice
-// el tema ya cargado en la sesion.
-// ponytail: si la version nueva trae EXACTAMENTE el mismo numero de reglas, el codigo sigue con los
-// colores anteriores hasta reiniciar. Subir el techo = versionar el id del tema importado.
+// Nombre con el que shiki registra el tema. Incluye el número de reglas para que re-importar el MISMO id con otro
+// contenido (una versión nueva de la extensión usa el mismo id «ovsx:<ns>.<name>») no reutilice el tema ya cargado en
+// la sesión. Si la versión nueva trae EXACTAMENTE el mismo número de reglas, el código sigue con los colores
+// anteriores hasta reiniciar; versionar el id del tema importado lo evitaría.
 function shikiThemeName(imported: ImportedTheme, ruleCount: number): string {
   return `mage:${imported.id}:${ruleCount}`;
 }

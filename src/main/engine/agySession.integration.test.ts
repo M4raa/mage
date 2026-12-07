@@ -1,15 +1,12 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { MageEvent } from '@shared/events';
-import { agyLinkedPaths } from '@shared/agyRules';
-import { defaultLinkDeps, LinkService } from '../os/linkService';
 import { AgentSession } from './agentSession';
 import { AgyAdapter } from './agyAdapter';
 import { agyProfileSettings, writeAgyProfileSettings, type AgyProfileMode } from './agyProfile';
-import { linkAgyProfile } from './agyProfileLinks';
 
 // Integracion contra el CLI REAL de agy por ACP (consume suscripcion: 4 turnos cortos con el modelo mas barato).
 // No corre en `pnpm test`; solo con MAGE_E2E_AGY=1 (el mismo recorrido contra el servidor falso SI corre siempre:
@@ -17,8 +14,8 @@ import { linkAgyProfile } from './agyProfileLinks';
 // de la suscripcion y en el modo que pregunta (`default`): un comando que pide permiso y se permite, una edicion que
 // pide permiso y escribe en el cwd SIN regla `write_file` en el perfil, interrumpir otro turno a mitad
 // (`session/cancel`, el proceso sigue vivo) y, en un proceso NUEVO, `session/load` de la misma conversacion, que
-// conserva el contexto, con una imagen como bloque. La casa que se enlaza es FALSA (temporal): la config real de agy
-// no se toca (hash antes y despues).
+// conserva el contexto, con una imagen como bloque. Corre con la casa real y una carpeta de cuenta temporal por
+// `--gemini-dir`: la config real de agy no se toca (hash antes y despues).
 const RUN = process.env.MAGE_E2E_AGY === '1';
 const MODEL = 'gemini-3.8-flash-low';
 const TURN_TIMEOUT_MS = 180_000;
@@ -51,34 +48,17 @@ function realConfigFingerprint(): string {
   return createHash('sha256').update(hashes.sort().join('\n')).digest('hex');
 }
 
-// Lo mismo que hace main (prepareAgyProfile en index.ts) con una casa falsa y sin reglas del usuario.
-function prepareProfile(fakeHome: string) {
-  const links = new LinkService(defaultLinkDeps((level, message) => console.warn(`[${level}] ${message}`)));
-  return (profileDir: string, mode: AgyProfileMode): void => {
-    mkdirSync(profileDir, { recursive: true });
-    const profile = realpathSync.native(profileDir);
-    linkAgyProfile(
-      {
-        links,
-        isDirectory: (path) => existsSync(path) && statSync(path).isDirectory(),
-        mkdir: (path) => mkdirSync(path, { recursive: true }),
-        rename: renameSync,
-        readFile: (path) => (existsSync(path) ? readFileSync(path, 'utf8') : null),
-        writeFile: (path, content) => writeFileSync(path, content, 'utf8'),
-        now: () => Date.now(),
-        log: (level, message) => console.warn(`[${level}] ${message}`),
-      },
-      { profileDir: profile, home: fakeHome, paths: agyLinkedPaths([], process.platform === 'win32') },
-    );
-    const settings = agyProfileSettings({ mode, profileDir: profile });
-    writeAgyProfileSettings({ mkdir: (path) => mkdirSync(path, { recursive: true }), writeFile: (path, text) => writeFileSync(path, text, 'utf8') }, profile, settings);
-  };
+// Lo mismo que hace main (prepareAgyProfile en index.ts) sin reglas del usuario.
+function prepareProfile(profileDir: string, mode: AgyProfileMode): void {
+  mkdirSync(profileDir, { recursive: true });
+  const profile = realpathSync.native(profileDir);
+  const settings = agyProfileSettings({ mode, profileDir: profile });
+  writeAgyProfileSettings({ mkdir: (path) => mkdirSync(path, { recursive: true }), writeFile: (path, text) => writeFileSync(path, text, 'utf8') }, profile, settings);
 }
 
 interface E2eDirs {
   readonly root: string;
   readonly cwd: string;
-  readonly fakeHome: string;
   readonly profileDir: string;
 }
 
@@ -117,8 +97,8 @@ class E2eLog {
 
 function e2eDirs(): E2eDirs {
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'mage-agy-e2e-')));
-  const dirs = { root, cwd: join(root, 'ws'), fakeHome: join(root, 'home'), profileDir: join(root, 'agy-profile') };
-  [dirs.cwd, join(dirs.fakeHome, '.gemini', 'config')].forEach((dir) => mkdirSync(dir, { recursive: true }));
+  const dirs = { root, cwd: join(root, 'ws'), profileDir: join(root, 'agy-profile') };
+  mkdirSync(dirs.cwd, { recursive: true });
   writeFileSync(join(dirs.cwd, 'nota.txt'), 'uno', 'utf8');
   return dirs;
 }
@@ -126,7 +106,7 @@ function e2eDirs(): E2eDirs {
 // Sesion de agy real con el perfil de la suscripcion; con `conversationId`, un proceso nuevo que hace `session/load`.
 function e2eSession(dirs: E2eDirs, log: E2eLog, conversationId?: string): AgentSession {
   const session = new AgentSession({
-    adapter: new AgyAdapter({ resolveApiAccount: () => null, subscriptionProfileDir: () => dirs.profileDir, prepareProfile: prepareProfile(dirs.fakeHome) }),
+    adapter: new AgyAdapter({ resolveApiAccount: () => null, subscriptionProfileDir: () => dirs.profileDir, prepareProfile }),
     params: { sessionId: 'e2e', accountDir: '', model: MODEL, cwd: dirs.cwd, ...(conversationId === undefined ? {} : { conversationId, resume: true }) },
     emit: log.emit,
   });
@@ -181,7 +161,6 @@ describe('AgentSession + AgyAdapter por ACP (integracion, agy real)', () => {
         expect(second.text().toLowerCase()).toContain('red');
         expectUsagePerTurn(second.events);
         expect(readdirSync(join(dirs.profileDir, '.gemini', 'antigravity-cli', 'conversations')).length).toBeGreaterThan(0); // en el perfil, no en el real
-        expect(new LinkService(defaultLinkDeps(() => undefined)).classifyLink(join(dirs.profileDir, '.gemini', 'config'))).toBe('link');
         expect(realConfigFingerprint()).toBe(before);
       } finally {
         session.stop();

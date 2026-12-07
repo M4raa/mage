@@ -1,4 +1,5 @@
 // Reintento de Apps: registra conteos y categorías, nunca respuestas de autenticación.
+// SALE A INTERNET A PROPÓSITO: `app/list` con `features.apps` consulta el backend de ChatGPT; no lleva guarda de red.
 import { initialized, rpcSession, verificationContext, verificationDependencies, cleanupContext } from './codex-verification.mjs';
 import { ACCOUNT_RESULT, APPS_RESULT, THREAD_RESULT, validatedResult } from './codex-wire.mjs';
 

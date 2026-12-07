@@ -49,7 +49,7 @@ export function systemPrefersDark(): boolean {
     : false;
 }
 
-// --- Temas importados de Open VSX (M3) ---------------------------------------------------------
+// --- Temas importados de Open VSX ---------------------------------------------------------
 
 // Inyecta (o actualiza) los overrides de un tema importado como variables CSS bajo :root. Solo
 // sobrescribe los tokens mapeados; los no mapeados caen al tema base (data-theme). Guarda el bloque en
@@ -101,9 +101,9 @@ export function readStartupCustomTokens(): Readonly<Record<string, string>> | nu
   }
 }
 
-// Orquestador: aplica el tema EFECTIVO segun la configuracion. Si hay un tema importado activo, fija su
-// tipo como base y sobrescribe sus tokens; si no, aplica el tema base (claro/oscuro/sistema) y limpia
-// cualquier override. Es la unica funcion que el store llama para (re)aplicar el tema.
+// Orquestador: aplica el tema EFECTIVO según los ajustes. Si hay un tema importado activo, fija su tipo como base y
+// sobrescribe sus tokens; si no, aplica el tema base (claro, oscuro o sistema) y limpia cualquier override. Es la
+// única función que el store llama para (re)aplicar el tema.
 export function applyThemeFromSettings(settings: AppSettings, prefersDark: boolean): void {
   const active = findActiveImportedTheme(settings);
   if (active !== null) {
@@ -126,7 +126,7 @@ const SEPARATOR_VARS = { weak: '--color-mg-border-subtle', separator: '--color-m
 const SEPARATOR_PANEL_VAR = '--color-mg-panel';
 const SEPARATOR_FOREGROUND_VAR = '--color-mg-body';
 
-// Contraste de separaciones (U7). El orden importa: primero se QUITAN las tres propiedades en línea (para que mande el
+// Contraste de separaciones. El orden importa: primero se QUITAN las tres propiedades en línea (para que mande el
 // tema), después se lee el estado resultante y solo entonces se fijan; si no, se leería el ajuste anterior. Con
 // `normal` se queda en el primer paso.
 export function applySeparatorContrast(level: SeparatorContrast): void {
@@ -152,12 +152,11 @@ export function applySeparatorContrast(level: SeparatorContrast): void {
   root.style.setProperty(SEPARATOR_VARS.control, adjusted.control);
 }
 
-// Los BOTONES de ventana (minimizar/maximizar/cerrar) los sigue pintando el SO, no el DOM: son la
-// "non-client area" (Ronda 3, item 9 — "el tema no afecta a la titlebar"). Electron deja recolorearlos
-// en caliente con setTitleBarOverlay, asi que se le pasan los colores YA RESUELTOS del tema activo.
-// Se leen del DOM (getComputedStyle) en vez de recalcularlos: asi vale igual para los dos temas base y
-// para cualquier tema importado, sin duplicar el mapeo en main. Fire-and-forget: que el SO no pueda
-// recolorear su barra no debe romper el cambio de tema.
+// Los BOTONES de ventana (minimizar, maximizar, cerrar) los pinta el SO, no el DOM: son el «non-client area».
+// Electron deja recolorearlos en caliente con `setTitleBarOverlay`, así que se le pasan los colores YA RESUELTOS del
+// tema activo. Se leen del DOM (`getComputedStyle`) en vez de recalcularlos: vale igual para los dos temas base y
+// para cualquier tema importado, sin duplicar el mapeo en main. Sin esperar respuesta: que el SO no pueda recolorear
+// su barra no debe romper el cambio de tema.
 export function syncTitleBarOverlay(): void {
   const styles = getComputedStyle(document.documentElement);
   const color = styles.getPropertyValue('--color-mg-rail').trim();

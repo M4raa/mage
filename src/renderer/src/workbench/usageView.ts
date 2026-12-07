@@ -6,7 +6,7 @@ import { formatClockTime, formatDayMonth, formatWeekdayShort, localizeDecimalPoi
 // Mapeo PURO del uso de dominio (UsageInfo, seguro) a la presentacion que consume la UI. Sin efectos
 // ni dependencia del reloj global: `now` se inyecta (para la cuenta atras hasta el reset).
 
-// Umbrales por defecto de alerta sobre el % consumido de una ventana (configurables en M3).
+// Umbrales por defecto de alerta sobre el % consumido de una ventana.
 export const USAGE_WARN_PCT = 80;
 export const USAGE_CRIT_PCT = 95;
 
@@ -61,14 +61,13 @@ export function formatApiCredits(amountMinor: number | null): string {
   return amountMinor === 0 ? t('usage.view.noApiBilling', { amount: major }) : `${major} $`;
 }
 
-// --- Proyeccion de agotamiento -------------------------------------------------------------------
+// --- Proyección de agotamiento -------------------------------------------------------------------
 //
-// El porcentaje solo no contesta la pregunta que de verdad tiene el usuario: "¿me da la ventana para
-// terminar lo que estoy haciendo?". Con `utilization` y `resetsAt` se puede responder sin muestrear
-// nada: sabemos cuanto llevamos consumido y cuanto tiempo de ventana ha pasado, asi que el ritmo medio
-// sale de una division. Es una media de TODA la ventana, no una tasa instantanea -- deliberadamente:
-// el propio spike de M1.0 midio que `utilization` es "un entero grueso CON LAG", asi que una tasa
-// derivada de los ultimos minutos seria ruido con pinta de precision.
+// El porcentaje solo no contesta la pregunta que tiene el usuario: «¿me da la ventana para terminar lo que estoy
+// haciendo?». Con `utilization` y `resetsAt` se responde sin muestrear nada: se sabe cuánto se lleva consumido y
+// cuánto tiempo de ventana ha pasado, así que el ritmo medio sale de una división. Es una media de TODA la ventana,
+// no una tasa instantánea, a propósito: `utilization` es «un entero grueso CON LAG» (medido), así que una tasa de los
+// últimos minutos sería ruido con pinta de precisión.
 
 // Duracion de cada ventana del plan. La de 5h la fija el nombre; la "semanal" del endpoint es
 // `seven_day`, 7 dias exactos.
@@ -143,10 +142,10 @@ export function formatResetTime(resetsAt: number): string {
   return formatClockTime(resetsAt);
 }
 
-// Hora ABSOLUTA del reset para el popover «Uso general» (P-028, punto 22), que esta siempre montado:
-// una cuenta atras se quedaba congelada. Hoy -> «15:00»; en los proximos 6 dias (o siempre que se
-// pida el dia, como en la ventana de 7 d) -> «lun 09:00»; mas lejos, la fecha «12/10 09:00» (un dia
-// de la semana seria ambiguo). Sin dato -> «—»; ya pasado -> «ya». Hora local; `now` inyectado.
+// Hora ABSOLUTA del reset para el popover «Uso general», que está siempre montado: una cuenta atrás se quedaría
+// congelada. Hoy → «15:00»; en los próximos 6 días (o siempre que se pida el día, como en la ventana de 7 d) →
+// «lun 09:00»; más lejos, la fecha «12/10 09:00» (un día de la semana sería ambiguo). Sin dato → «—»; ya pasado →
+// «ya». Hora local; `now` inyectado.
 const WEEKDAY_HORIZON_DAYS = 6;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -163,7 +162,7 @@ export function formatResetAbsolute(resetsAt: number | null, now: number, withWe
 
 // Cuenta atras legible desde un epoch ms de reset. null => "—"; <=0 => "ahora"; si no, la unidad
 // mas gruesa relevante ("2 d 3 h", "1 h 24 m", "24 m").
-// La cuenta atrás en corto para la barra de estado (P-038): solo la unidad mayor y sin espacio («2 h 13 m» → «2h»).
+// La cuenta atrás en corto para la barra de estado: solo la unidad mayor y sin espacio («2 h 13 m» → «2h»).
 export function shortCountdown(label: string): string {
   const [amount, unit] = label.split(' ');
   return unit === undefined ? label : `${amount}${unit}`;

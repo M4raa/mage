@@ -37,9 +37,9 @@ export function PrDetailView({ tabId, prKey, detail, options, sameRepoAsTab, lin
   const key = prKeyToString(prKey);
   const link = useWorkbenchStore((s) => s.linkPrToConversation);
   return (
-    <section data-pr-detail={key} aria-label={t('pr.detailLabel', { key })} className="flex flex-col gap-[8px] border-b border-mg-border-subtle p-[10px] text-[11px] text-mg-body">
+    <section data-pr-detail={key} aria-label={t('pr.detailLabel', { key })} className="flex flex-col gap-[8px] border-b border-mg-border-subtle p-[10px] text-ui-md text-mg-body">
       <div className="flex flex-wrap items-center gap-[8px]">
-        <span className="min-w-0 flex-1 text-[12px] font-semibold">{`#${detail.number} ${detail.title}`}</span>
+        <span className="min-w-0 flex-1 text-ui-base font-semibold">{`#${detail.number} ${detail.title}`}</span>
         <StateBadge pr={detail} />
         <button aria-label={t('pr.openOnGithub')} data-tip={t('pr.openOnGithub')} onClick={() => openExternal(detail.url)} className="text-mg-muted hover:text-mg-body">
           <Icon name="external" size={11} />
@@ -172,7 +172,7 @@ function Files({ detail }: { readonly detail: PrDetail }): React.JSX.Element | n
   return (
     <div className="flex flex-col gap-[2px]">
       <span className={SECTION_TITLE}>{t('pr.files', { count: detail.files.length })}</span>
-      <ul className="flex flex-col gap-[1px] px-[10px] font-mono text-[10.5px]">
+      <ul className="flex flex-col gap-[1px] px-[10px] font-mono text-ui-sm">
         {detail.files.map((file) => (
           <li key={file.path} className="flex items-center gap-[8px]">
             <span className="min-w-0 flex-1 truncate text-mg-body2">{file.path}</span>

@@ -1,6 +1,5 @@
-// HOME de PRUEBA para verify:gui (V6): el harness aísla `userData`, pero las cuentas, su historial y sus MCP se descubren
-// colgando del HOME; sin esto el lateral de todas las cuentas (D6) enseñaba las conversaciones reales del usuario.
-// Solo sin empaquetar y solo una ruta absoluta (patrón de `MAGE_TEST_LIBRARY_CLAUDE_DIR` y T6). null = el HOME real.
+// HOME de prueba para verify:gui: el harness aísla `userData`, pero las cuentas, su historial y sus MCP se descubren
+// colgando del HOME. Solo sin empaquetar y solo una ruta absoluta; null = el HOME real.
 import { isAbsolute, resolve } from 'node:path';
 
 export const TEST_HOME_ENV = 'MAGE_TEST_HOME';

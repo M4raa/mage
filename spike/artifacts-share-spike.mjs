@@ -244,7 +244,7 @@ async function stepDelete(ctx) {
   ctx.results.push({ step: 'S11', deleteStatus: res.status, ownerBootAfter: boot.status });
 }
 
-// D-4: deja el artifact en solo la dueña con una versión recién leída.
+// Deja el artifact en solo la dueña con una versión recién leída.
 async function restore(ctx, reason) {
   ctx.results.push({ step: 'restore', reason });
   const res = await getPerm(ctx, 'restore');

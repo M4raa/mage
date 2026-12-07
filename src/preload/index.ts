@@ -1,7 +1,8 @@
 import { BROWSER_STATE_CHANNEL, type BrowserEntryState } from '@shared/browser';
 import type { ConversationLockParams, ConversationLockRef } from '@shared/conversationLock';
-import type { ArtifactsListParams, ArtifactsMoreParams, ArtifactsOpenParams, ArtifactsVisibilityParams } from '@shared/artifactLibrary';
+import type { ArtifactsListParams, ArtifactsMoreParams, ArtifactsOpenParams, ArtifactsThumbnailParams, ArtifactsVisibilityParams, ArtifactsWebLoginParams, ArtifactsWebLogoutParams } from '@shared/artifactLibrary';
 import type { MentionPreviewParams, MentionResolveParams, MentionSearchParams } from '@shared/mentions';
+import type { VoiceChunkParams, VoiceEvent, VoiceStartParams, VoiceStopParams } from '@shared/voice';
 import { contextBridge, ipcRenderer, webFrame, webUtils } from 'electron';
 import {
   EVENT_CHANNEL,
@@ -18,6 +19,7 @@ import {
   WIDGET_PREFS_CHANNEL,
   SETTINGS_CHANGED_CHANNEL,
   UI_LANGUAGE_CHANGED_CHANNEL,
+  VOICE_EVENT_CHANNEL,
   MODEL_CATALOG_CHANGED_CHANNEL,
   COMMAND_CATALOG_CHANGED_CHANNEL,
   GH_PR_UPDATE_CHANNEL,
@@ -58,6 +60,7 @@ import type {
   RuntimeProbeParams,
   ReadInstructionsParams,
   ReadProjectFileParams,
+  ReadProjectSheetParams,
   WriteProjectFileParams,
   ReadMemoryParams,
   OpenArtifactParams,
@@ -91,9 +94,10 @@ import type { PersistedTab, PersistedWorkspace } from '@shared/state';
 import type { AppSettings } from '@shared/settings';
 import type { PanelLayoutState } from '@shared/panelLayout';
 import type { DeleteConversationParams, MigrateConversationParams, MoveConversationParams } from '@shared/conversations';
+import { CONTENT_SEARCH_CHANNEL, type ContentSearchEvent, type ContentSearchParams } from '@shared/conversationSearch';
 
-// Puente unico entre renderer y main. El renderer solo ve esta API tipada (window.mage);
-// no tiene acceso a Node, FS ni procesos. Cada metodo reenvia por un canal del contrato IPC.
+// Puente único entre renderer y main. El renderer solo ve esta API tipada (window.mage); no tiene acceso a
+// Node, FS ni procesos. Cada método reenvía por un canal del contrato IPC.
 const api: MageApi = {
   sandboxed: process.sandboxed === true,
   isDevelopment: process.argv.includes('--mage-development'),
@@ -108,9 +112,6 @@ const api: MageApi = {
   rewindPlan: (params: RewindPlanParams) => ipcRenderer.invoke(IpcChannel.SessionRewindPlan, params),
   rewindApply: (params: RewindApplyParams) => ipcRenderer.invoke(IpcChannel.SessionRewindApply, params),
   keepAliveStats: () => ipcRenderer.invoke(IpcChannel.KeepAliveStats),
-  mcpRegistrationStatus: () => ipcRenderer.invoke(IpcChannel.McpRegistrationStatus),
-  registerMageMcp: () => ipcRenderer.invoke(IpcChannel.McpRegister),
-  unregisterMageMcp: () => ipcRenderer.invoke(IpcChannel.McpUnregister),
   divergeConversation: (params: DivergeParams) => ipcRenderer.invoke(IpcChannel.SessionDiverge, params),
   takeQueuedMessages: (sessionId: string) => ipcRenderer.invoke(IpcChannel.SessionQueueTake, sessionId),
   setModel: (params: SetModelParams) => ipcRenderer.invoke(IpcChannel.SessionSetModel, params),
@@ -167,8 +168,10 @@ const api: MageApi = {
   pickDirectory: () => ipcRenderer.invoke(IpcChannel.DialogPickDirectory),
   isFolderTrusted: (params) => ipcRenderer.invoke(IpcChannel.TrustIsFolderTrusted, params),
   gitStatus: (params) => ipcRenderer.invoke(IpcChannel.GitStatus, params),
-  gitBranches: (params) => ipcRenderer.invoke(IpcChannel.GitBranches, params),
-  gitSwitch: (params) => ipcRenderer.invoke(IpcChannel.GitSwitch, params),
+  gitRefs: (params) => ipcRenderer.invoke(IpcChannel.GitRefs, params),
+  gitLog: (params) => ipcRenderer.invoke(IpcChannel.GitLog, params),
+  gitAction: (params) => ipcRenderer.invoke(IpcChannel.GitAction, params),
+  gitFileDiff: (params) => ipcRenderer.invoke(IpcChannel.GitFileDiff, params),
   ghBranchPr: (params) => ipcRenderer.invoke(IpcChannel.GhBranchPr, params),
   ghWatch: (params) => ipcRenderer.invoke(IpcChannel.GhWatch, params),
   ghUnwatch: (key) => ipcRenderer.invoke(IpcChannel.GhUnwatch, key),
@@ -233,6 +236,7 @@ const api: MageApi = {
   },
   openTranscript: (transcriptId: string, params: OpenTranscriptParams) => ipcRenderer.invoke(IpcChannel.TranscriptOpen, transcriptId, params),
   cancelTranscript: (transcriptId: string) => ipcRenderer.invoke(IpcChannel.TranscriptCancel, transcriptId),
+  continueTranscript: (transcriptId: string) => ipcRenderer.invoke(IpcChannel.TranscriptContinue, transcriptId),
   onTranscriptBatch: (listener: (payload: TranscriptBatchPayload) => void) => {
     const handler = (_: unknown, payload: TranscriptBatchPayload) => listener(payload);
     ipcRenderer.on(TRANSCRIPT_BATCH_CHANNEL, handler);
@@ -243,9 +247,25 @@ const api: MageApi = {
   searchMentions: (params: MentionSearchParams) => ipcRenderer.invoke(IpcChannel.MentionsSearch, params),
   resolveMentions: (params: MentionResolveParams) => ipcRenderer.invoke(IpcChannel.MentionsResolve, params),
   previewMention: (params: MentionPreviewParams) => ipcRenderer.invoke(IpcChannel.MentionsPreview, params),
+  voiceStart: (params: VoiceStartParams) => ipcRenderer.invoke(IpcChannel.VoiceStart, params),
+  voiceChunk: (params: VoiceChunkParams) => ipcRenderer.send(IpcChannel.VoiceChunk, params),
+  voiceStop: (params: VoiceStopParams) => ipcRenderer.invoke(IpcChannel.VoiceStop, params),
+  onVoiceEvent: (listener: (event: VoiceEvent) => void) => {
+    const handler = (_: unknown, event: VoiceEvent) => listener(event);
+    ipcRenderer.on(VOICE_EVENT_CHANNEL, handler);
+    return () => ipcRenderer.removeListener(VOICE_EVENT_CHANNEL, handler);
+  },
   deleteConversation: (params: DeleteConversationParams) => ipcRenderer.invoke(IpcChannel.ConversationsDelete, params),
   moveConversation: (params: MoveConversationParams) => ipcRenderer.invoke(IpcChannel.ConversationsMove, params),
   migrateConversation: (params: MigrateConversationParams) => ipcRenderer.invoke(IpcChannel.ConversationsMigrate, params),
+  estimateMigration: (params: MigrateConversationParams) => ipcRenderer.invoke(IpcChannel.ConversationsMigrationEstimate, params),
+  searchConversationContent: (params: ContentSearchParams) => ipcRenderer.invoke(IpcChannel.ConversationsContentSearch, params),
+  cancelConversationContentSearch: (searchId: string) => ipcRenderer.invoke(IpcChannel.ConversationsContentSearchCancel, searchId),
+  onContentSearchEvent: (listener: (event: ContentSearchEvent) => void) => {
+    const handler = (_: unknown, event: ContentSearchEvent) => listener(event);
+    ipcRenderer.on(CONTENT_SEARCH_CHANNEL, handler);
+    return () => ipcRenderer.removeListener(CONTENT_SEARCH_CHANNEL, handler);
+  },
   codexLegacyStatus: (params: CodexThreadParams) => ipcRenderer.invoke(IpcChannel.ConversationsCodexLegacyStatus, params),
   updateLegacyCodexConversation: (params: CodexThreadParams) => ipcRenderer.invoke(IpcChannel.ConversationsCodexLegacyUpdate, params),
   loadWorkspace: () => ipcRenderer.invoke(IpcChannel.StateLoad),
@@ -261,11 +281,17 @@ const api: MageApi = {
   listArtifacts: (params: ArtifactsListParams) => ipcRenderer.invoke(IpcChannel.ArtifactsList, params),
   moreArtifacts: (params: ArtifactsMoreParams) => ipcRenderer.invoke(IpcChannel.ArtifactsMore, params),
   openArtifactInViewer: (params: ArtifactsOpenParams) => ipcRenderer.invoke(IpcChannel.ArtifactsOpen, params),
+  artifactWebLogin: (params: ArtifactsWebLoginParams) => ipcRenderer.invoke(IpcChannel.ArtifactsWebLogin, params),
+  artifactWebLogout: (params: ArtifactsWebLogoutParams) => ipcRenderer.invoke(IpcChannel.ArtifactsWebLogout, params),
   artifactVisibility: (params: ArtifactsVisibilityParams) => ipcRenderer.invoke(IpcChannel.ArtifactsVisibility, params),
+  artifactThumbnail: (params: ArtifactsThumbnailParams) => ipcRenderer.invoke(IpcChannel.ArtifactsThumbnail, params),
   readInstructions: (params: ReadInstructionsParams) => ipcRenderer.invoke(IpcChannel.InstructionsRead, params),
   readProjectFile: (params: ReadProjectFileParams) => ipcRenderer.invoke(IpcChannel.ProjectFileRead, params),
   writeProjectFile: (params: WriteProjectFileParams) => ipcRenderer.invoke(IpcChannel.ProjectFileWrite, params),
   approveProjectFileOutside: (params: ReadProjectFileParams) => ipcRenderer.invoke(IpcChannel.ProjectFileApproveOutside, params),
+  projectFileMediaUrl: (params: ReadProjectFileParams) => ipcRenderer.invoke(IpcChannel.ProjectFileMediaUrl, params),
+  projectFileSheet: (params: ReadProjectSheetParams) => ipcRenderer.invoke(IpcChannel.ProjectFileSheet, params),
+  openFileOutside: (params: ReadProjectFileParams) => ipcRenderer.invoke(IpcChannel.OpenFileOutside, params),
   readEffectiveSettings: (params: ReadInstructionsParams) => ipcRenderer.invoke(IpcChannel.EffectiveSettingsRead, params),
   loadSettings: () => ipcRenderer.invoke(IpcChannel.SettingsLoad),
   saveSettings: (settings: AppSettings) => ipcRenderer.invoke(IpcChannel.SettingsSave, settings),
@@ -314,7 +340,7 @@ const api: MageApi = {
     return () => ipcRenderer.removeListener(WIDGET_ENABLED_CHANGED_CHANNEL, handler);
   },
   searchThemes: (query: string, offset?: number) => ipcRenderer.invoke(IpcChannel.ThemeMarketSearch, query, offset),
-  fetchTheme: (params: FetchThemeParams) => ipcRenderer.invoke(IpcChannel.ThemeMarketFetch, params),
+  fetchThemes: (params: FetchThemeParams) => ipcRenderer.invoke(IpcChannel.ThemeMarketFetch, params),
   loadSharedConfig: () => ipcRenderer.invoke(IpcChannel.SharedConfigLoad),
   saveSharedConfig: (params: SaveSharedConfigParams) => ipcRenderer.invoke(IpcChannel.SharedConfigSave, params),
   loadMcpInventory: (params: McpInventoryParams) => ipcRenderer.invoke(IpcChannel.McpInventoryLoad, params),
@@ -333,11 +359,8 @@ const api: MageApi = {
   saveMcpExtensionConfig: (params: McpExtensionConfigParams) => ipcRenderer.invoke(IpcChannel.McpExtensionSaveConfig, params),
   removeMcpExtension: (id: string) => ipcRenderer.invoke(IpcChannel.McpExtensionRemove, id),
   pickMcpFile: () => ipcRenderer.invoke(IpcChannel.McpPickFile),
-  loadMcpAgySync: () => ipcRenderer.invoke(IpcChannel.McpAgySyncState),
-  previewMcpAgySync: (secretsConfirmed?: readonly string[]) => ipcRenderer.invoke(IpcChannel.McpAgySyncPreview, secretsConfirmed),
-  applyMcpAgySync: (expected: string | null, secretsConfirmed: readonly string[]) =>
-    ipcRenderer.invoke(IpcChannel.McpAgySyncApply, { expected, secretsConfirmed }),
-  setMcpAgyAutoSync: (auto: boolean) => ipcRenderer.invoke(IpcChannel.McpAgySyncSetAuto, auto),
+  loadMcpAgyCleanup: () => ipcRenderer.invoke(IpcChannel.McpAgyCleanupLoad),
+  answerMcpAgyCleanup: (remove: boolean, expected: string | null) => ipcRenderer.invoke(IpcChannel.McpAgyCleanupAnswer, { remove, expected }),
   loadPanelLayout: (params: LoadPanelLayoutParams) => ipcRenderer.invoke(IpcChannel.PanelsLoad, params),
   savePanelLayout: (state: PanelLayoutState) => ipcRenderer.invoke(IpcChannel.PanelsSave, state),
   // Varias ventanas del workbench. `loadWorkspace`/`saveWorkspace` NO cambian de firma: main resuelve
@@ -402,10 +425,13 @@ const api: MageApi = {
   libraryApply: (params) => ipcRenderer.invoke(IpcChannel.LibraryApply, params),
   capabilitiesOverview: (accountDir) => ipcRenderer.invoke(IpcChannel.CapabilitiesOverview, accountDir),
   capabilitiesPluginCatalog: (accountDir) => ipcRenderer.invoke(IpcChannel.CapabilitiesPluginCatalog, accountDir),
+  capabilitiesProviderPlugins: (params) => ipcRenderer.invoke(IpcChannel.CapabilitiesProviderPlugins, params),
+  capabilitiesProviderPluginsCached: (params) => ipcRenderer.invoke(IpcChannel.CapabilitiesProviderPluginsCached, params),
+  capabilitiesProviderHooks: (params) => ipcRenderer.invoke(IpcChannel.CapabilitiesProviderHooks, params),
+  capabilitiesProviderSkills: (params) => ipcRenderer.invoke(IpcChannel.CapabilitiesProviderSkills, params),
   capabilitiesPluginAction: (params) => ipcRenderer.invoke(IpcChannel.CapabilitiesPluginAction, params),
   capabilitiesSkillFile: (params) => ipcRenderer.invoke(IpcChannel.CapabilitiesSkillFile, params),
   capabilitiesUninstallSkill: (params) => ipcRenderer.invoke(IpcChannel.CapabilitiesUninstallSkill, params),
-  // Navegador de Mage (F11b.3).
   browserList: () => ipcRenderer.invoke(IpcChannel.BrowserList),
   browserOpen: (sessionId) => ipcRenderer.invoke(IpcChannel.BrowserOpen, sessionId),
   browserNavigate: (params) => ipcRenderer.invoke(IpcChannel.BrowserNavigate, params),
@@ -453,7 +479,7 @@ const api: MageApi = {
 
 contextBridge.exposeInMainWorld('mage', api);
 
-// API del stream de debug (Tarea 1b). Presente en ambas ventanas; en produccion el main no
+// API del stream de debug. Presente en ambas ventanas; en producción el main no
 // crea la ventana de debug ni empuja entradas, pero exponer la API es inocuo (no filtra Node).
 const debugApi: MageDebugApi = {
   reportRendererLog: (input: RendererLogInput) => ipcRenderer.send(DebugChannel.RendererLog, input),

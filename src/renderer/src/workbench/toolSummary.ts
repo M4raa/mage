@@ -1,11 +1,6 @@
-// El UNICO resumen de una llamada a herramienta y el UNICO formato de su estado (2.12.2).
-//
-// Habia DOS de cada, divergentes, y por eso la MISMA tool se veia distinta segun viniera del stream en
-// vivo o de la transcripcion reconstruida: `engineBlocks.summarizeToolInput` no miraba el nombre de la
-// tool (resumia `input.command ?? file_path ?? path ?? pattern`, o el JSON entero) mientras
-// `toolView.summarizeToolInput(name, input)` si; y el estado era `exit 1 · 2.4 s` en una ruta y un
-// `ok`/`error` a pelo en la otra. Un solo modulo puro, y un test que fija que las dos rutas dan lo
-// mismo.
+// El ÚNICO resumen de una llamada a herramienta y el ÚNICO formato de su estado. Si hubiera dos, la MISMA tool se
+// vería distinta según viniera del stream en vivo o de la transcripción reconstruida. Un solo módulo puro, y un test
+// que fija que las dos rutas dan lo mismo.
 
 import { localizeDecimalPoint } from '../i18n/format';
 

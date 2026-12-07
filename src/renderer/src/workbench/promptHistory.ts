@@ -1,3 +1,4 @@
+import { classifySystemWrapper } from '@shared/systemWrappers';
 import type { Block } from './types';
 import type { TextState } from './promptEditing';
 
@@ -10,12 +11,14 @@ export interface PromptHistoryState {
 export const IDLE_PROMPT_HISTORY: PromptHistoryState = { index: null, savedDraft: '' };
 export interface PromptHistoryMove { readonly state: PromptHistoryState; readonly text: TextState }
 
-// Mensajes del usuario, del más reciente al más antiguo, sin vacíos ni repetidos seguidos.
+// Mensajes del usuario, del más reciente al más antiguo, sin vacíos ni repetidos seguidos. La respuesta de una subsesión
+// llega como mensaje de usuario, pero la escribe Mage: no se ofrece.
 export function sentPrompts(blocks: readonly Block[]): readonly string[] {
   const entries: string[] = [];
   for (let i = blocks.length - 1; i >= 0; i -= 1) {
     const block = blocks[i];
     if (block === undefined || block.kind !== 'user' || block.text.trim().length === 0) continue;
+    if (classifySystemWrapper(block.text).kind === 'mage-session-result') continue;
     if (entries.at(-1) !== block.text) entries.push(block.text);
   }
   return entries;
@@ -31,7 +34,8 @@ export function caretOnLastLine(state: TextState): boolean {
 
 const caretAt = (value: string, caret: number): TextState => ({ value, selectionStart: caret, selectionEnd: caret });
 
-// ↑: en la primera línea, con el borrador vacío o igual al mensaje que ya se enseña, el anterior. null = la tecla sigue a CodeMirror.
+// ↑: en la primera línea, con el borrador vacío o igual al mensaje que ya se enseña, el anterior; el cursor queda al final del
+// texto recuperado (en uno multilínea, otro ↑ sube por sus líneas antes de pasar al anterior). null = la tecla sigue a CodeMirror.
 export function historyUp(entries: readonly string[], history: PromptHistoryState, current: TextState): PromptHistoryMove | null {
   if (!caretOnFirstLine(current)) return null;
   const index = history.index;
@@ -40,7 +44,7 @@ export function historyUp(entries: readonly string[], history: PromptHistoryStat
   const next = browsing ? index + 1 : 0;
   const text = entries[next];
   if (text === undefined) return null;
-  return { state: { index: next, savedDraft: browsing ? history.savedDraft : current.value }, text: caretAt(text, 0) };
+  return { state: { index: next, savedDraft: browsing ? history.savedDraft : current.value }, text: caretAt(text, text.length) };
 }
 
 // ↓: en la última línea y con el mensaje recordado intacto, el siguiente; tras el más reciente, el borrador de antes.

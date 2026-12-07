@@ -1,9 +1,9 @@
-// cp/M-03: `mage mcp` contra un Mage REAL sin ventanas (el main construido), SIN turnos de modelo (0 turnos reales).
-// Mide: las siete herramientas `mage_*` (y que `mage_create_session` ofrece model, effort y permissionMode), el rechazo de un cliente sin sesión de Mage (M-U2) con y sin credencial
+// `mage mcp` contra un Mage REAL sin ventanas (el main construido), SIN turnos de modelo (0 turnos reales).
+// Mide: las siete herramientas `mage_*` (y que `mage_create_session` ofrece model, effort y permissionMode), el rechazo de un cliente sin sesión de Mage con y sin credencial
 // inventada, que con Mage parado `mage mcp` sale con 1 sin arrancar nada, y los tiempos de initialize y listTools.
 // Requiere `pnpm build` antes (out/main/index.js). Medido contra: protocolo del host 1.5, SDK MCP del repo.
 // Uso: node spike/mage-mcp-relay.mjs --out <fichero.json> [--packaged <carpeta de win-unpacked>]
-// cp/M-06: con `--packaged` mide lo MISMO (r1-r4) desde el paquete: lanza `<carpeta>\Mage.exe --headless --user-data-dir <tmp>` y `mage mcp` como
+// Con `--packaged` mide lo MISMO (r1-r4) desde el paquete: lanza `<carpeta>\Mage.exe --headless --user-data-dir <tmp>` y `mage mcp` como
 // `<carpeta>\Mage.exe <carpeta>\resources\cli\mageMcp.mjs mcp --user-data-dir <tmp>` con ELECTRON_RUN_AS_NODE=1 (lo que registra `mageMcpLaunch`
 // empaquetado). Sin la opción, nada cambia.
 import { spawn, execFileSync } from 'node:child_process';

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AGY_PROVIDER_ID, agyModelFixesEffort, BUILT_IN_PROVIDERS, chatCompletionsUrl, CODEX_PROVIDER_ID, supportsSteer } from './providers';
+import { AGY_PROVIDER_ID, agyModelFixesEffort, BUILT_IN_PROVIDERS, chatCompletionsUrl, CODEX_PROVIDER_ID, isAcceptableModelId, MAX_MODEL_ID_CHARS, supportsSteer } from './providers';
 import { renderForLog, UserFacingError } from './i18n/localizedText';
 import measuredModels from './__fixtures__/codex-models-0160.json';
 
@@ -16,6 +16,27 @@ describe('Codex fallback catalog', () => {
   });
 });
 
+describe('isAcceptableModelId', () => {
+  it.each(['kev', 'jev', 'llama3:8b', 'org/modelo-v2.1', 'fake:eco', 'claude-sonnet-5[1m]', 'Modelo de decisiones 7', 'x'.repeat(MAX_MODEL_ID_CHARS)])(
+    'isAcceptableModelId_%s_seAcepta',
+    (id) => {
+      expect(isAcceptableModelId(id)).toBe(true);
+    },
+  );
+
+  it.each([
+    ['vacío', ''],
+    ['solo espacios', '   '],
+    ['con salto de línea', 'kev\njev'],
+    ['con tabulador', 'kev\tjev'],
+    ['con carácter nulo', 'kev\u0000'],
+    ['con DEL', 'kev\u007f'],
+    ['más largo que el tope', 'x'.repeat(MAX_MODEL_ID_CHARS + 1)],
+  ])('isAcceptableModelId_%s_seRechaza', (_caso, id) => {
+    expect(isAcceptableModelId(id)).toBe(false);
+  });
+});
+
 describe('BUILT_IN_PROVIDERS labels', () => {
   it('builtInProviders_agy_labelEsLaClaveDeLaEtiqueta', () => {
     const agy = BUILT_IN_PROVIDERS.find((provider) => provider.id === AGY_PROVIDER_ID);
@@ -24,16 +45,22 @@ describe('BUILT_IN_PROVIDERS labels', () => {
     expect(agy === undefined ? '' : renderForLog(agy.label)).toBe('Antigravity · el CLI de Google (agy)');
   });
 
-  it('builtInProviders_agyRespaldo_sinGemini36', () => {
+  it('builtInProviders_agyRespaldo_esElCatalogoDeGemini4ConHighPorDefecto', () => {
     // Preparar.
     const agy = BUILT_IN_PROVIDERS.find((provider) => provider.id === AGY_PROVIDER_ID);
 
     // Ejecutar.
-    const ids = (agy?.models ?? []).map((model) => model.id);
+    const models = agy?.models ?? [];
 
-    // Comprobar: ninguno es un 3.6 y el primero sigue siendo el 3.8 High.
-    expect(ids.filter((id) => id.startsWith('gemini-3.6'))).toEqual([]);
-    expect(ids[0]).toBe('gemini-3.8-flash-high');
+    // Comprobar: el catálogo medido de la cuenta gratuita, con High el primero (el de por defecto).
+    expect(models.map((model) => model.id)).toEqual(['gemini-4-hydrogen-high', 'gemini-4-hydrogen-xhigh', 'gemini-4-hydrogen-medium', 'gemini-4-hydrogen-low']);
+    expect(models[0]?.label).toBe('Gemini 4 Hydrogen (High)');
+  });
+
+  it('builtInProviders_agyRespaldo_todosLosModelosFijanSuEsfuerzo', () => {
+    const agy = BUILT_IN_PROVIDERS.find((provider) => provider.id === AGY_PROVIDER_ID);
+
+    expect((agy?.models ?? []).filter((model) => !agyModelFixesEffort(model.id))).toEqual([]);
   });
 });
 

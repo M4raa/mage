@@ -14,7 +14,6 @@ export interface CapabilityChoice {
   readonly onChange: (value: string) => void;
 }
 
-// Selector de cuenta de la cabecera: una opción por cuenta, con su alias.
 export function accountChoice(t: Translate, accounts: readonly Account[], accountDir: string, onChange: (dir: string) => void): CapabilityChoice {
   return {
     id: 'account',
@@ -25,7 +24,6 @@ export function accountChoice(t: Translate, accounts: readonly Account[], accoun
   };
 }
 
-// Cuentas de Claude del store y la elegida (la activa si es de Claude, si no la primera).
 export function useClaudeAccountChoice(): { readonly accounts: readonly Account[]; readonly accountDir: string | null; readonly setAccountDir: (dir: string) => void } {
   const allAccounts = useWorkbenchStore((s) => s.accounts);
   const activeAccountId = useWorkbenchStore((s) => s.activeAccountId);

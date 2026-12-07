@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { foreignText, localized, USER_FACING_MARK, UserFacingError } from '@shared/i18n/localizedText';
 import type { TranscriptBatch, TranscriptEntry } from '@shared/transcripts';
-import { applyTranscriptBatch, disposeTranscriptStore, transcriptStoreForTab, type TranscriptStoreState } from './transcriptStore';
+import type { TranscriptBatchPayload } from '@shared/ipc';
+import { applyTranscriptBatch, createTranscriptBatchHub, disposeTranscriptStore, transcriptStoreForTab, type TranscriptStoreState } from './transcriptStore';
 import { makeEntry } from '@testing/transcriptEntry';
 
 // Estado minimo que necesita el acumulador (el resto del store no interviene).
@@ -34,7 +35,7 @@ describe('applyTranscriptBatch', () => {
   });
 
   it('applyTranscriptBatch_dosLotesSeguidos_noPierdeElPrimero', () => {
-    // La carrera del hallazgo 8: con `getState()` antes de `setState`, dos lotes del mismo tick
+    // La carrera: con `getState()` antes de `setState`, dos lotes del mismo tick
     // escribian sobre la MISMA instantanea y el segundo se llevaba por delante las entradas del
     // primero. Encadenar los parches es exactamente lo que hace el actualizador funcional.
     const first = applyTranscriptBatch(EMPTY, { transcriptId: 'lectura-1', batch: batch([entry(0)]) });
@@ -44,6 +45,30 @@ describe('applyTranscriptBatch', () => {
 
     expect(second.entries?.map((e) => e.index)).toEqual([0, 1]);
     expect(second.isFinal).toBe(true);
+  });
+
+  it('applyTranscriptBatch_loteCola_tieneElFinalSinDarLaLecturaPorCompleta', () => {
+    const previo: Accumulated = { ...EMPTY, entries: [entry(9)] };
+
+    const patch = applyTranscriptBatch(previo, { transcriptId: 'lectura-1', batch: batch([entry(5), entry(6)], false, { tail: true, reset: true }) });
+
+    expect(patch.entries?.map((e) => e.index)).toEqual([5, 6]);
+    expect({ tailOnly: patch.tailOnly, isFinal: patch.isFinal }).toEqual({ tailOnly: true, isFinal: false });
+  });
+
+  it('applyTranscriptBatch_ramaEnteraTrasLaCola_laSustituyeYCompleta', () => {
+    const cola: Accumulated = { ...EMPTY, entries: [entry(5), entry(6)] };
+
+    const patch = applyTranscriptBatch(cola, { transcriptId: 'lectura-1', batch: batch([entry(0), entry(1), entry(5), entry(6)], true, { reset: true }) });
+
+    expect(patch.entries?.map((e) => e.index)).toEqual([0, 1, 5, 6]);
+    expect({ tailOnly: patch.tailOnly, isFinal: patch.isFinal }).toEqual({ tailOnly: false, isFinal: true });
+  });
+
+  it('applyTranscriptBatch_loteIntermedioDesdeElPrincipio_aunSinElFinal', () => {
+    const patch = applyTranscriptBatch(EMPTY, { transcriptId: 'lectura-1', batch: batch([entry(0)]) });
+
+    expect({ tailOnly: patch.tailOnly, isFinal: patch.isFinal }).toEqual({ tailOnly: false, isFinal: false });
   });
 
   it('applyTranscriptBatch_error_cierraLaCargaConElMensaje', () => {
@@ -78,10 +103,9 @@ describe('applyTranscriptBatch', () => {
   });
 });
 
-// 4.1: el registro por pestaña. Lo que hay que garantizar es que dos paneles NO comparten lectura (es
-// lo que hacia que el panel no enfocado de un split no hidratase, 4.3) y que cerrar la pestaña suelta
-// su store (misma fuga que B12). En Node no hay `window`, asi que el store se crea sin suscripcion al
-// canal — justo el camino que el guard de entorno del modulo protege.
+// El registro por pestaña. Hay que garantizar que dos paneles NO comparten lectura (si no, el panel no enfocado de una
+// división no hidrataría) y que cerrar la pestaña suelta su store. En Node no hay `window`, así que el store se crea
+// sin suscripción al canal: justo el camino que la guarda de entorno del módulo protege.
 describe('transcriptStoreForTab', () => {
   it('transcriptStoreForTab_mismaPestana_devuelveLaMismaInstancia', () => {
     expect(transcriptStoreForTab('tab-1')).toBe(transcriptStoreForTab('tab-1'));
@@ -115,7 +139,7 @@ describe('transcriptStoreForTab', () => {
 });
 
 
-describe('A10 — reemplazo de historial truncado', () => {
+describe('reemplazo de historial truncado', () => {
   it('reset_reemplazaEntradasYErrores_yElLoteSiguienteAcumula', () => {
     const current: Accumulated = { transcriptId: 'lectura-1', entries: [entry(7)], errors: [{ lineNumber: 9, message: 'anterior' }] };
     const reset = { transcriptId: 'lectura-1', batch: batch([entry(0)], false, { reset: true, bytesReadSoFar: 42, rawLineNumber: 1 }) };
@@ -135,6 +159,40 @@ describe('A10 — reemplazo de historial truncado', () => {
     expect(patch.errors).toEqual([]);
     expect(patch.totalLinesSoFar).toBe(0);
     expect(patch.tailPosition).toEqual({ bytesRead: 0, rawLineNumber: 0, totalLinesSoFar: 0 });
+  });
+});
+
+describe('createTranscriptBatchHub', () => {
+  it('hub_variosOyentes_unaSolaSuscripcionAlCanalYCadaUnoRecibeElLote', () => {
+    let channel: ((payload: TranscriptBatchPayload) => void) | null = null;
+    const subscribe = vi.fn((listener: (payload: TranscriptBatchPayload) => void) => { channel = listener; return () => {}; });
+    const hub = createTranscriptBatchHub(subscribe);
+    const a = vi.fn();
+    const b = vi.fn();
+
+    hub.add(a);
+    hub.add(b);
+    channel!({ transcriptId: 'x' });
+
+    expect(subscribe).toHaveBeenCalledTimes(1);
+    expect(a).toHaveBeenCalledWith({ transcriptId: 'x' });
+    expect(b).toHaveBeenCalledWith({ transcriptId: 'x' });
+  });
+
+  it('hub_ultimoOyenteFuera_cancelaLaSuscripcionYLaRehaceAlVolver', () => {
+    const unsubscribe = vi.fn();
+    const subscribe = vi.fn(() => unsubscribe);
+    const hub = createTranscriptBatchHub(subscribe);
+    const removeA = hub.add(vi.fn());
+    const removeB = hub.add(vi.fn());
+
+    removeA();
+    expect(unsubscribe).not.toHaveBeenCalled();
+    removeB();
+    hub.add(vi.fn());
+
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
+    expect(subscribe).toHaveBeenCalledTimes(2);
   });
 });
 

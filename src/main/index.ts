@@ -8,8 +8,7 @@ import { readOnlyLockMessage } from '@shared/conversationLock';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { McpCallers } from './host/mcpCallers';
 import { codexHomeHasMageServer } from './mcpServer/registrationStatus';
-import { MAGE_MCP_OFF_NOTICE, mageMcpLaunch, mageMcpServer, withMageReadOnlyAllow } from './mcpServer/registration';
-import { McpRegistrationService, type McpRegistrationDeps } from './mcpServer/registrationService';
+import { MAGE_MCP_OFF_NOTICE, mageMcpLaunch, mageMcpServer, speaksMageMcp, withMageReadOnlyAllow } from './mcpServer/registration';
 import { DelegationLog } from './mcpServer/delegationLog';
 import { delegateChainOf } from './mcpServer/delegation';
 import { HostSessionsPort } from './mcpServer/hostSessionsPort';
@@ -23,6 +22,9 @@ import { execFile, spawn, spawnSync, type ChildProcessWithoutNullStreams } from 
 import {
   appendFileSync,
   chmodSync,
+  closeSync,
+  openSync,
+  readSync,
   accessSync,
   constants as fsConstants,
   copyFileSync,
@@ -38,7 +40,8 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { glob, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
+import { homedir } from 'node:os';
+import { testFakesFrom } from './os/testFakes';
 import { accountsFetchFor, accountsHomeFrom, decideTestHome } from './os/testHome';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { isUnderCliScratchpad as isUnderCliScratchpadPure } from './files/cliScratchpad';
@@ -59,6 +62,10 @@ import {
   safeStorage,
   screen,
   powerSaveBlocker,
+  protocol,
+  net,
+  systemPreferences,
+  webContents,
 } from 'electron';
 import {
   CLOSE_PROMPT_CHANNEL,
@@ -73,6 +80,7 @@ import {
   NOTIFICATION_CLICKED_CHANNEL,
   SETTINGS_CHANGED_CHANNEL,
   UI_LANGUAGE_CHANGED_CHANNEL,
+  VOICE_EVENT_CHANNEL,
   TRANSCRIPT_BATCH_CHANNEL,
   WIDGET_ENABLED_CHANGED_CHANNEL,
   WIDGET_FOCUS_TAB_CHANNEL,
@@ -113,16 +121,16 @@ import { buildAboutInfo } from './about/aboutService';
 import type { MemoryFile } from '@shared/memory';
 import type { MageEvent, SlashCommandInfo } from '@shared/events';
 import { localized, localizedFromError, localizedWithParts, renderForLog, UserFacingError, type LocalizedText } from '@shared/i18n/localizedText';
-import type { ImageAttachment, KeepAliveStats, LibraryTarget, McpRegistrationResult, ProviderProbeParams } from '@shared/ipc';
-import { base64ByteLength, ERROR_FORMAT_LOCALE, validateAttachmentSet } from '@shared/attachments';
-import type { EffectiveSettings, InstructionsFile, ProjectFileContent, ReadProjectFileParams, WriteProjectFileParams } from '@shared/ipc';
-import type { ConversationSummary, DeleteConversationParams, MigrateConversationResult, MoveConversationParams, MoveConversationResult } from '@shared/conversations';
+import type { KeepAliveStats, LibraryTarget, ProviderProbeParams } from '@shared/ipc';
+import { loadDocuments } from './attachments/documentLoader';
+import { validateAttachments } from './attachments/ipcAttachments';
+import type { EffectiveSettings, InstructionsFile, OpenOutsideResult, ProjectFileContent, ProjectFileMedia, ProjectFileSheet, ReadProjectFileParams, ReadProjectSheetParams, WriteProjectFileParams } from '@shared/ipc';
+import type { ConversationSummary, DeleteConversationParams, MigrateConversationParams, MigrateConversationResult, MigrationEstimate, MoveConversationParams, MoveConversationResult } from '@shared/conversations';
 import type { PersistedWorkspace } from '@shared/state';
 import type { AppSettings } from '@shared/settings';
-import { IMPORTED_CONTEXT_LIMITS } from '@shared/settings';
 import type { PanelLayoutState } from '@shared/panelLayout';
 import type { MenuItemConstructorOptions } from 'electron';
-import { BACKGROUND_TEST_SWITCHES, isBackgroundTestRun, offScreenPosition } from './windows/backgroundTestWindow';
+import { BACKGROUND_TEST_SWITCHES, isBackgroundTestRun, placeOffscreenInactive } from './windows/backgroundTestWindow';
 import { DebugChannel } from '@shared/debug';
 import type { LogLevel, RendererLogInput } from '@shared/debug';
 import { supportsResumeOnReset } from '@shared/resumeOnReset';
@@ -140,7 +148,11 @@ import { registerCapabilitiesIpc } from './capabilities/overview/capabilitiesIpc
 import { managedSettingsDir, readCapabilitiesOverview, readPluginCatalog } from './capabilities/overview/capabilitiesOverview';
 import { readSkillFile, uninstallSkill } from './capabilities/overview/skillFiles';
 import { userSkillCommand, userSkillInFolder } from './capabilities/overview/skillsOnDisk';
-import { runNativeCommand } from './capabilities/nativeRunner';
+import { NATIVE_COMMAND_TIMEOUT_MS, runNativeCommand } from './capabilities/nativeRunner';
+import { registerProviderCapabilitiesIpc } from './capabilities/provider/providerCapabilitiesIpc';
+import { ProviderCapabilitiesService } from './capabilities/provider/providerCapabilitiesService';
+import { createPluginsCacheStore } from './capabilities/provider/providerPluginsCache';
+import type { PluginProvider } from '@shared/providerCapabilities';
 import { BROWSER_STATE_CHANNEL, type BrowserEntryState } from '@shared/browser';
 import { registerBrowserIpc } from './browser/browserIpc';
 import { BROWSER_SWEEP_INTERVAL_MS, BrowserRegistry } from './browser/browserRegistry';
@@ -166,11 +178,15 @@ import { probeMcpStatuses } from './config/mcpStatusProbe';
 import { authenticateMcp } from './config/mcpAuthFlow';
 import { FAKE_AUTH_URL, spawnFakeMcpCli } from './config/mcpFakeCli';
 import type { ProviderModel } from '@shared/providers';
-import { AgyAdapter } from './engine/agyAdapter';
-import { CodexAdapter } from './engine/codexAdapter';
-import { agyProfileSettings, writeAgyProfileSettings, type AgyProfileMode } from './engine/agyProfile';
-import { linkAgyProfile, type AgyProfileLinksDeps } from './engine/agyProfileLinks';
-import { agyLinkedPaths, toAgyPermissionRules } from '@shared/agyRules';
+import { AgyAdapter, type AgyInstructionsBridge } from './engine/agyAdapter';
+import { CodexAdapter, codexModelProviderFor, type CodexAccount } from './engine/codexAdapter';
+import { agyProfileLaunch, agyProfileSettings, writeAgyProfileSettings, type AgyProfileMode } from './engine/agyProfile';
+import { removeAgyProfileLinks } from './engine/agyProfileLinksCleanup';
+import { createSkillSyncScheduler, syncAgySkillCopies } from './engine/agySkillCopies';
+import { nodeSkillCopiesFs } from './engine/skillCopy';
+import { linkCommonSkillsIntoCodex } from './engine/codexHomeSkills';
+import { setAgyCommandVerdict, toAgyPermissionRules } from '@shared/agyRules';
+import { rulesOfAccount, setAccountRuleVerdict, withoutAccountRules } from '@shared/alwaysRules';
 import { AGY_USAGE_ARGS, readAgyUsage } from './usage/agyUsage';
 import type { AgyUsageSnapshot } from '@shared/usage';
 import {
@@ -179,8 +195,8 @@ import {
   probePermissionModes,
   type PermissionModesByProvider,
 } from './engine/permissionModes';
-import { codexSpawnCommand, findCodexBinary, type CodexSpawnCommand } from './os/codexBinaryResolver';
-import { agySpawnCommand, resolveAgyBinary } from './os/agyBinaryResolver';
+import { codexResolverDeps, codexSpawnCommand, findCodexBinary, type CodexSpawnCommand } from './os/codexBinaryResolver';
+import { agyResolverDeps, agySpawnCommand, resolveAgyBinary } from './os/agyBinaryResolver';
 import { ProviderAccountService } from './accounts/providerAccounts';
 import { CodexLoginService, type CodexLoginResult } from './accounts/codexLoginService';
 import { probeCodexAccount } from './accounts/codexAccountProbe';
@@ -212,37 +228,48 @@ import { claudeSharedLaunch } from './config/mcpProviderTranslate';
 import { mergeServerLists, selectForTarget, type ResolvedMcpServer } from './config/mcpResolved';
 import { mcpFamilyOf, mcpTargetFor } from '@shared/mcp';
 import { AccountService } from './accounts/accountService';
-import { ConversationsService, withCreator, withHostOwner, withLastAccount, withScheduledTaskRun, type ConversationsDeps } from './conversations/conversationsService';
+import { accountsByOwnerKey } from './accounts/accountOwnerKey';
+import { OwnerKeys } from './accounts/ownerKeys';
+import { ConversationsService, withCreator, withHostOwner, withLastAccount, withLightCopy, withScheduledTaskRun, type ConversationsDeps } from './conversations/conversationsService';
+import { isUnder } from './capabilities/overview/skillFiles';
 import { taskRunMarker } from './tasks/taskRunMarker';
 import type { TaskRecord } from '@shared/tasks';
 import { migratePrivateConversations } from './conversations/privateConversationsMigration';
 import { CodexHistoryService } from './conversations/codexHistory';
+import { agyConversationCleanArgs, deleteAgyConversation, type AgyDeletionDeps } from './conversations/agyDeletion';
 import { deleteCodexConversation } from './conversations/codexDeletion';
-import { forgetDeletedConversation, forgetMigratedSource } from './conversations/deletedConversation';
+import { forgetDeletedConversation, forgetMigratedSource, removeLightCopyTranscript } from './conversations/deletedConversation';
 import { updateLegacyCodexThread } from './conversations/codexLegacyUpdate';
 import { ConversationMigrationService } from './conversations/conversationMigration';
 import { createMigrationEndpoints } from './conversations/migrationEndpoints';
+import { repairMigratedCodexRollouts, type CodexRepairTarget } from './conversations/codexRolloutRepair';
 import { assertNotCompressedRollout, createRolloutStream, isCompressedRollout, readHeadText, readRolloutText, readTailText, rolloutSizeBytes } from './conversations/rolloutFile';
 import { codexThreadDelete, codexThreadTurnsList } from './conversations/codexRpc';
 import { codexTranscriptSource, codexTurnsBatches } from './conversations/codexTurnsTranscript';
 import type { TranscriptSource } from './transcripts/transcriptSource';
 import type { TranscriptBatch } from '@shared/transcripts';
 import { MIGRATE_CONVERSATION_SCHEMA } from './conversations/migrationParams';
+import { CONTENT_SEARCH_CHANNEL } from '@shared/conversationSearch';
+import { CONTENT_SEARCH_PARAMS_SCHEMA } from './conversations/contentSearchParams';
+import { ContentSearchService } from './conversations/contentSearchService';
+import { ConversationContentIndex } from './conversations/conversationContentIndex';
+import { createContentSource, fileLines } from './conversations/conversationContentSource';
 import { AGY_CONVERSATIONS_DIR, AgyHistoryService } from './conversations/agyHistory';
-import { createAgySqliteStore, writeAgyConversationDb } from './conversations/agySqliteStore';
+import { createAgySqliteStore, repairUnmarkedMageAgyDbs, writeAgyConversationDb } from './conversations/agySqliteStore';
 import { AGY_TOKEN_PARTS } from './accounts/providerAccounts';
 import { AgyLoginService } from './accounts/agyLoginService';
 import { sendToConsole } from './accounts/agyConsoleInput';
-import { AGY_FILE_TOKEN_ENV } from './engine/agyProfile';
+import { logStdinErrors } from './os/childStdin';
 import { staticTranscriptBatch } from './transcripts/staticBatch';
+import { requireConversationAccount, type ConversationAccountKind } from './conversations/conversationAccount';
 import { ConversationAdminService } from './conversations/conversationAdminService';
 import { CliLoginService, type CliLoginProcess } from './accounts/cliLoginService';
 import { writeCredentials } from './accounts/credentialsStore';
 import { TokenRefreshService } from './accounts/tokenRefreshService';
 import { parseStoredOauth } from './accounts/oauthFlow';
 import { defaultLinkDeps, LinkService } from './os/linkService';
-import { resolveClaudeBinary } from './os/claudeBinaryResolver';
-import { scrubAgentEnv, TEST_ANTHROPIC_BASE_URL_ENV } from './os/agentEnv';
+import { claudeResolverDeps, resolveClaudeBinary } from './os/claudeBinaryResolver';
+import { scrubAgentEnv, TEST_ANTHROPIC_BASE_URL_ENV, TEST_VOICE_URL_ENV } from './os/agentEnv';
 import { OpenWithService } from './os/openWithService';
 import { buildJumpListCategories, parseJumpListArgs } from './os/jumpList';
 import { UsageService } from './usage/usageService';
@@ -258,19 +285,24 @@ import { LoginStatusTracker } from './accounts/loginStatusTracker';
 import { refreshAccountLogin } from './accounts/refreshAccountLogin';
 import { DebugWindowController } from './debug/debugWindow';
 import { TranscriptService, type BranchReadOptions } from './transcripts/transcriptService';
+import { deliveryBatches, readTranscriptTail, type TailReadDeps } from './transcripts/transcriptDelivery';
 import { resolveSubagentTranscriptPath, resolveTranscriptPath } from './transcripts/transcriptPath';
 import { MemoryService, resolveMemoryDir } from './memory/memoryService';
 import { WorkspaceStore } from './state/workspaceStore';
 import { CommandCatalogStore } from './state/commandCatalogStore';
-import { openArtifactWindow } from './artifacts/artifactWindow';
+import { closeArtifactWindowsOf, openArtifactWindow, partitionForAccount } from './artifacts/artifactWindow';
+import { forgetClaudeWebPartition, hardenClaudeWebContents, hardenClaudeWebSession, hasClaudeWebSession, onClaudeWebSessionChange } from './artifacts/claudeWeb';
 import { FrameClient } from './artifacts/frameClient';
-import { ArtifactsService, artifactAccountIds } from './artifacts/artifactsService';
+import { ArtifactsService } from './artifacts/artifactsService';
+import { claudeOauthAccountDirs } from './accounts/claudeOauthAccounts';
 import { registerArtifactsIpc } from './artifacts/artifactsIpc';
-import { ArtifactReader } from './artifacts/artifactReader';
-import { ArtifactViewer } from './artifacts/artifactViewer';
+import { ArtifactThumbnails } from './artifacts/artifactThumbnails';
+import { ArtifactViewer, type WebSession } from './artifacts/artifactViewer';
 import { ARTIFACT_VIEWER_SESSION_ID } from '@shared/artifactLibrary';
 import { InstructionsService } from './instructions/instructionsService';
-import { agyBridgeSpec, bridgeDocument, codexBridgeSpec, resolveBridge, type BridgeFs, type BridgeSpec } from './instructions/instructionsBridge';
+import { agyBridgeSpec, agyBridgeText, claudeGlobalInstructions, codexBridgeSpec, resolveBridge, type BridgeFs, type BridgeSpec } from './instructions/instructionsBridge';
+import { placeAgyBridge, refreshAgyBridge, removeAgyBridgeOf, sweepAgyBridges, type AgyBridgeFolderDeps, type AgyBridgeFolderFs } from './instructions/agyBridgeFolder';
+import type { ImportFs } from './instructions/claudeImports';
 import { EffectiveSettingsService } from './config/effectiveSettingsService';
 import { ConversationIndexStore } from './state/conversationIndexStore';
 import { registerSessionIpc } from './coordination/sessionIpc';
@@ -288,7 +320,7 @@ import { readHostMode, startLocalHost } from './host/hostBootstrap';
 import { cliRelayArgs, cliRelayPlan } from './host/cliRelay';
 import { createHostControl, resolveHostLaunchParams } from './host/hostControl';
 import type { HostControlDeps } from './host/hostControl';
-import { HOST_SESSION_PROVIDERS } from './host/hostProtocol';
+import { DELEGATE_PROVIDERS } from './mcpServer/schemas';
 import type { HostMode, HostServerHandle } from './host/hostServer';
 import { HOST_STOP_DELAY_MS } from './host/hostStop';
 import { HEADLESS_GUI_UNAVAILABLE, isHeadlessHost, lockFailureMessage, startupWarnings } from './startupMode';
@@ -302,7 +334,12 @@ import { SessionCoordinator } from './coordination/sessionCoordinator';
 import { ResumeOnReset } from './coordination/resumeOnReset';
 import { SessionTitles } from './coordination/sessionTitles';
 import { DelegatedCloser } from './mcpServer/delegatedCloser';
-import { ProjectFileService, resolveProjectFilePath } from './files/projectFileService';
+import { NEVER_SERVED_FILE_NAMES, ProjectFileService, resolveProjectFilePath } from './files/projectFileService';
+import { TouchedPathRegistry } from './files/touchedPaths';
+import { countPdfFilePages, isBinaryFile, isRegularFile } from './files/fileProbes';
+import { openRegularFile } from './files/openRegularFile';
+import { createMediaHandler, MEDIA_SCHEME, MediaTokenRegistry } from './files/mediaProtocol';
+import { appliesContentSecurityPolicy, contentSecurityPolicy } from './windows/contentSecurityPolicy';
 import { resolvedPath } from './os/resolvedPath';
 import { readSnapshot, writeAtomic, type AtomicWriteDeps } from './os/atomicFile';
 import { HOST_CLIENTS_FILE, HostClientStore, parseClientId } from './host/hostClients';
@@ -315,6 +352,12 @@ import { SecretStore } from './secrets/secretStore';
 import type { VaultStatus } from './secrets/vaultGate';
 import { assessVaultForProcess } from './secrets/vaultBootstrap';
 import { isCommandOnPath, isExecutableFile } from './os/commandOnPath';
+import { installMediaPermissionHandlers } from './os/mediaPermissions';
+import { ensureMicrophoneAccess } from './os/microphoneAccess';
+import { decideVoiceEndpoint } from './voice/voiceEndpoint';
+import { registerVoiceIpc } from './voice/voiceIpc';
+import { VoiceService } from './voice/voiceService';
+import { createNodeVoiceSocket } from './voice/voiceWebSocket';
 import {
   migrateLegacyProviderKeys,
   parseApiKeySetParams,
@@ -325,13 +368,15 @@ import {
 import { expiredScratchDirs, SWEEP_INTERVAL_MS } from './state/scratchRetention';
 import { ThinkingBuffer, ThinkingStore } from './state/thinkingStore';
 import { isTrusted, readCliTrustedFolders } from './os/workspaceTrust';
-import { findGitBinary } from './os/gitBinaryResolver';
+import { findGitBinary, gitResolverDeps } from './os/gitBinaryResolver';
 import { resolveShell } from './os/shellResolver';
 import { execCapturingStdout } from './os/execCapture';
-import { createGitService, findRepoRootWith, type GitService } from './git/gitService';
-import type { GitParams, GitSnapshot, GitSwitchParams } from '@shared/git';
+import { createGitService, findRepoRootWith, type GitRunner, type GitService } from './git/gitService';
+import { createGitActions, parseGitAction, type GitActions } from './git/gitActions';
+import { parseFileDiffMode, parseOrigPath } from './git/gitParse';
+import type { GitActionParams, GitCommit, GitFileDiff, GitFileDiffParams, GitParams, GitRefs, GitSnapshot } from '@shared/git';
 import type { GhAutoMergeParams, GhRunActionParams, GhRunsParams, GhRunsSnapshot, GhSnapshot, GhWatchParams } from '@shared/gh';
-import { findGhBinary } from './os/ghBinaryResolver';
+import { findGhBinary, ghResolverDeps } from './os/ghBinaryResolver';
 import { createGhService, type GhRunner, type GhService } from './gh/ghService';
 import { PrMonitor } from './gh/prMonitor';
 import { migrateTabPr, PrCatalogStore } from './gh/prCatalogStore';
@@ -348,7 +393,7 @@ import type { WidgetPrefs, WidgetSnapshot } from '@shared/widget';
 import { ThemeMarketService } from './theme/themeMarketService';
 import type { FetchThemeParams } from '@shared/themeMarket';
 import { checkForUpdatesNow, flushPendingUpdatePrompt, getUpdateState, installUpdate, startAutoUpdate } from './update/autoUpdate';
-import { isPathUnder, pathEquals } from './os/pathUtils';
+import { isPathUnder, pathEquals, realPathOfMaybeMissing } from './os/pathUtils';
 import { isWindowId, MAIN_WINDOW_ID, WindowManager, type WindowPlacement } from './windows/windowManager';
 import { installExternalLinkHandler, type ExternalLinkDeps } from './windows/externalLinks';
 import { resolveDropTarget } from './windows/dropTarget';
@@ -378,64 +423,64 @@ if (developmentProfile !== null) app.setPath('userData', developmentProfile);
 // __dirname no existe en modulos ESM: lo derivamos de import.meta.url.
 const currentDir = dirname(fileURLToPath(import.meta.url));
 
-// Cada cuanto puede refrescarse la jump list como mucho (P1). El disparador es el foco de ventana, y
-// un alt-tab seguido la llamaria varias veces por segundo sobre un escaneo de disco de cientos de ms.
-// Un minuto es de sobra: lo que muestra son conversaciones recientes, no algo que cambie por segundo.
 // HOME para descubrir y validar cuentas, historial y MCP: el de prueba de verify:gui o el real (ver `os/testHome.ts`).
 const accountsHome = (): string => accountsHomeFrom(decideTestHome({ env: process.env, isPackaged: app.isPackaged }), homedir());
 
-// ¿La ruta cuelga del home del usuario? Se compara segmento a segmento con `pathEquals`, que en
-// win32 ignora mayusculas y en POSIX no (donde SI son directorios distintos).
+// ¿La ruta cuelga del home del usuario? Se compara con `pathEquals`, que en win32 ignora mayusculas.
 function isInsideHome(resolved: string): boolean {
   const home = accountsHome();
   return resolved.length > home.length + 1 && pathEquals(resolved.slice(0, home.length), home) && resolved[home.length] === sep;
 }
 
+// Intervalo minimo entre refrescos de la jump list: el disparador es el foco y un alt-tab la llamaria varias
+// veces por segundo sobre un escaneo de disco de cientos de ms.
 const JUMP_LIST_MIN_INTERVAL_MS = 60_000;
 
-// Cada cuanto se vuelve a sondear si `agy` esta instalado (P12).
+// Cada cuanto se vuelve a sondear si `agy` esta instalado.
 const AGY_PROBE_TTL_MS = 60_000;
 
-// Entorno de desarrollo (no empaquetado): habilita la ventana de debug y una CSP relajada para HMR.
+// Desarrollo (sin empaquetar): habilita la ventana de debug y una CSP relajada para HMR.
 const isDev = !app.isPackaged;
+// Falsos en proceso de verify:gui: con la app empaquetada ninguna variable los activa.
+const testFakes = testFakesFrom(app.isPackaged, process.env);
+// «(dev)» en el título y `isDevelopment` en el renderer: sin empaquetar, salvo en las capturas de la documentación.
+const developmentBrand = isDev && !testFakes.productionBrand;
+// Binarios de los CLI que lanza main: las variables MAGE_<CLI>_BIN solo valen sin empaquetar (`testOnlyEnv`).
+const claudeBinaryPath = (): string => resolveClaudeBinary(claudeResolverDeps(app.isPackaged));
+const codexBinaryPath = (): string | null => findCodexBinary(codexResolverDeps(app.isPackaged));
+const gitBinaryPath = (): string | null => findGitBinary(gitResolverDeps(app.isPackaged));
+const ghBinaryPath = (): string | null => findGhBinary(ghResolverDeps(app.isPackaged));
 const preloadPath = join(currentDir, '../preload/index.cjs');
 const rendererDir = join(currentDir, '../renderer');
 
-// Dimensiones iniciales de la ventana (sin magic numbers dispersos).
 const WINDOW = { width: 1200, height: 800, minWidth: 900, minHeight: 600 } as const;
 
-// Ventanas del workbench (peticion del usuario: la app en dos pantallas). UNA instancia, N ventanas:
-// todo lo que vive en main —ajustes, temas, permisos, carpetas de confianza, cuentas, sesiones— es el
-// mismo objeto para todas, asi que no puede haber discrepancia de configuracion. Lo que cambia por
-// ventana es el workspace del renderer (pestañas, paneles, cuenta activa y conversaciones abiertas).
-// La configuracion de la ventana (webPreferences incluidas) vive SOLO en `createWorkbenchWindow`.
+// Ventanas del workbench: una instancia, N ventanas. Lo que vive en main (ajustes, temas, permisos, cuentas,
+// sesiones) es comun a todas; por ventana solo cambia el workspace del renderer. La configuracion de la ventana
+// (webPreferences incluidas) vive solo en `createWorkbenchWindow`.
 const windowManager = new WindowManager<BrowserWindow, PersistedTab>({
   createWindow: (windowId, placement) => createWorkbenchWindow(windowId, placement),
   discardState: (windowId) => discardWindowState(windowId),
 });
 
-// La app esta saliendo (`before-quit`). Lo lee el `close` de cada ventana para no interponer el dialogo
-// de cierre en una salida ya decidida: «Salir» de la bandeja, Cmd+Q y, sobre todo, `quitAndInstall`
-// del autoupdater, que se quedaria sin instalar si una ventana cancelara la salida.
+// La app esta saliendo (`before-quit`): el `close` de cada ventana no interpone el dialogo de cierre en una salida
+// ya decidida (bandeja, Cmd+Q y `quitAndInstall`, que no se instalaria si una ventana cancelara la salida).
 let isQuitting = false;
-// Ventana con el dialogo de cierre abierto, o null. Uno solo a la vez: dos clics seguidos en la X no abren
-// dos. Se libera al contestar y tambien si esa ventana recarga o su renderer cae (ver
-// `createWorkbenchWindow`): si no, una recarga con el dialogo abierto dejaria la X muerta para siempre.
+// Ventana con el dialogo de cierre abierto, o null: uno solo a la vez. Se libera al contestar y si esa ventana
+// recarga o su renderer cae (ver `createWorkbenchWindow`): si no, la X quedaria muerta.
 let closePromptWindow: BrowserWindow | null = null;
 
-// La ventana principal SOLO si sigue viva. Su X puede ocultarla (segundo plano) o destruirla (ver
-// `onWorkbenchClose`) y Mage sigue en el tray. Quien quiera ENSEÑARLA usa `focusMainWindow()`, que ademas
-// la recrea; esto es para los que solo la usan si esta.
+// La ventana principal solo si sigue viva (su X puede ocultarla o destruirla y Mage sigue en el tray). Para
+// enseñarla se usa `focusMainWindow()`, que ademas la recrea.
 function liveMainWindow(): BrowserWindow | null {
   return windowManager.get(MAIN_WINDOW_ID);
 }
 
-// Ventana que origino un mensaje IPC. Es como main sabe QUIEN habla (para servirle SU workspace o
-// para excluirla de una difusion) sin fiarse de un id que mande el renderer.
+// Ventana que origino un mensaje IPC: main sabe quien habla sin fiarse de un id que mande el renderer.
 function senderWindowId(event: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent): string {
   return windowManager.windowIdOf(event.sender.id) ?? MAIN_WINDOW_ID;
 }
-// Notificaciones del SO con clic que lleva a la conversacion (P-028 40).
+// Notificaciones del SO con clic que lleva a la conversacion.
 const notificationCenter = new NotificationCenter({
   isSupported: () => Notification.isSupported(),
   create: (options) => new Notification(options),
@@ -448,23 +493,20 @@ const notificationCenter = new NotificationCenter({
   sendClicked: (windowId, target) => windowManager.get(windowId)?.webContents.send(NOTIFICATION_CLICKED_CHANNEL, target),
 });
 
-// AppUserModelID de Windows: sin el, las notificaciones salen como «electron.app.Mage» y el Centro de
-// actividades no las asocia a la app. Es el `appId` de electron-builder.yml (el acceso directo del
-// instalador lo lleva). En desarrollo no hay acceso directo con ese id: se usa el del ejecutable, que es
-// lo que Electron recomienda para que se vean.
+// AppUserModelID de Windows (el `appId` de electron-builder.yml): sin el las notificaciones salen como
+// «electron.app.Mage». En desarrollo no hay acceso directo con ese id y se usa el del ejecutable.
 const WINDOWS_APP_USER_MODEL_ID = 'com.m4raa.mage';
 
 let tray: Tray | null = null;
-// Controlador del widget flotante (M3): lazy (necesita app.whenReady para userData/preload).
+// Controlador del widget flotante: perezoso (necesita app.whenReady para userData y preload).
 let widgetWindow: WidgetWindowController | null = null;
-// Seguimiento de las sesiones vivas para el widget acompañante (F9) y sus preferencias: también perezosos.
+// Seguimiento de las sesiones vivas para el widget acompañante y sus preferencias: también perezosos.
 let widgetSessionTracker: WidgetSessionTracker | null = null;
 let widgetPrefsSingleton: WidgetPrefsStore | null = null;
 
 const killTreeDeps = defaultKillTreeDeps();
 
-// Bus central de logs (dev): unico punto por el que pasan main + motor + renderer, con redaccion
-// de credenciales antes de emitir. La ventana de debug se suscribe a el.
+// Bus central de logs: por el pasan main, motor y renderer, con redaccion de credenciales antes de emitir.
 const logBus = new LogBus();
 const mainLog = logBus.loggerFor('main');
 let debugWindow: DebugWindowController | null = null;
@@ -506,10 +548,10 @@ function trackLoginStatus(configDir: string, state: AccountLoginState): void {
   if (line !== null) authLogFn('info', line);
 }
 
-// Config comun de Mage (D1 Fase 1): dos ficheros propiedad de Mage, FUERA de cualquier
-// CLAUDE_CONFIG_DIR (ver PLAN-D1-CONFIGURACION.md). Lazy: app.getPath('userData') solo esta
-// disponible tras app.whenReady, igual que SettingsStore/WorkspaceStore (mas abajo).
+// Config comun de Mage: dos ficheros fuera de cualquier CLAUDE_CONFIG_DIR. Perezoso: `userData` solo esta
+// disponible tras app.whenReady. ver docs/arquitectura/sistema.md#configuración-compartida-y-mcp
 const SHARED_CONFIG_DIR_NAME = 'shared-config';
+const LIGHT_COPIES_DIR_NAME = 'light-copies';
 const MCP_COMMON_FILE = 'mcp-common.json';
 const SETTINGS_COMMON_FILE = 'settings-common.json';
 
@@ -521,7 +563,7 @@ function getSharedConfigService(): SharedConfigService {
   return sharedConfigServiceSingleton;
 }
 
-// Rutas fijas de los dos ficheros (lazy: dependen de app.getPath('userData'), tras whenReady).
+// Rutas de los dos ficheros (dependen de `userData`, tras whenReady).
 function mcpCommonPath(): string {
   return join(app.getPath('userData'), SHARED_CONFIG_DIR_NAME, MCP_COMMON_FILE);
 }
@@ -529,10 +571,8 @@ function settingsCommonPath(): string {
   return join(app.getPath('userData'), SHARED_CONFIG_DIR_NAME, SETTINGS_COMMON_FILE);
 }
 
-// Importacion inicial de mcp-common.json (P-026 2.5, D10): Mage pasa a ser la fuente de verdad de los
-// MCP compartidos. Solo si el fichero no existe: se crea con `~/.claude/mcp-shared.json` (el que
-// regeneraba el script del usuario) + los MCP de ambito usuario del `.claude.json` de cada cuenta. Las
-// notas (colisiones de nombre) se enseñan en Ajustes -> MCP y conectores en esta ejecucion.
+// Importacion inicial de mcp-common.json, solo si el fichero no existe: `~/.claude/mcp-shared.json` mas los MCP de
+// ambito usuario del `.claude.json` de cada cuenta. Las notas (colisiones de nombre) se enseñan en Ajustes.
 const LEGACY_SHARED_MCP_FILE = 'mcp-shared.json';
 let mcpImportNotes: readonly LocalizedText[] = [];
 
@@ -542,7 +582,7 @@ function importSharedMcpOnce(): void {
   try {
     const accounts = accountService.listAccounts().map((account) => ({
       label: account.name,
-      // La principal guarda su estado en HOME, no dentro de `~/.claude` (mismo criterio que AccountService).
+      // La principal guarda su estado en HOME, no dentro de `~/.claude`.
       text: readIfExists(account.isMain ? join(accountsHome(), stateFileName) : join(account.configDir, stateFileName)),
     }));
     const shared = { label: LEGACY_SHARED_MCP_FILE, text: readIfExists(join(accountsHome(), mainDirName, LEGACY_SHARED_MCP_FILE)) };
@@ -556,12 +596,11 @@ function importSharedMcpOnce(): void {
   }
 }
 
-// Fuentes FALSAS para `verify:gui` (P-028): con MAGE_MCP_FAKE_SOURCES=<dir>, el inventario lee el
-// `.claude.json` de cada cuenta como `<dir>/<nombre de la cuenta>.json`, Claude Desktop como `<dir>/Claude`
-// y el legado como `<dir>/mcp-shared.json`. Nunca se lee lo real de la maquina en una verificacion.
+// Fuentes falsas para `verify:gui`: con MAGE_MCP_FAKE_SOURCES=<dir>, el inventario lee el `.claude.json` de cada
+// cuenta como `<dir>/<nombre de la cuenta>.json`, Claude Desktop como `<dir>/Claude` y el legado como
+// `<dir>/mcp-shared.json`; nunca lo real de la maquina.
 function mcpFakeSourcesPath(name: string): string | null {
-  const dir = process.env.MAGE_MCP_FAKE_SOURCES;
-  return dir === undefined || dir.length === 0 ? null : join(dir, name);
+  return testFakes.mcpFakeSourcesDir === null ? null : join(testFakes.mcpFakeSourcesDir, name);
 }
 
 // `.claude.json` de cada cuenta de Claude (la principal lo guarda en HOME, como en importSharedMcpOnce).
@@ -575,20 +614,18 @@ function mcpAccountLocations(): readonly McpAccountLocation[] {
   }));
 }
 
-// Sondeo de estado de MCP (mcp_status, sin turno): como el de modelos, pero CON la config comun, que es
-// lo que carga una sesion real de Mage. Plazo holgado: los MCP tardan en pasar de `pending`.
+// Sondeo de estado de MCP (mcp_status, sin turno), con la config comun que carga una sesion real. Plazo holgado:
+// los MCP tardan en pasar de `pending`.
 const MCP_STATUS_TIMEOUT_MS = 20_000;
 const MCP_STATUS_POLL_MS = 1_000;
-// «Autenticar» (punto 18): el CLI tiene que seguir vivo hasta que el usuario acabe en el navegador.
+// «Autenticar»: el CLI tiene que seguir vivo hasta que el usuario acabe en el navegador.
 const MCP_AUTH_TIMEOUT_MS = 5 * 60_000;
 const MCP_AUTH_POLL_MS = 2_000;
-// verify:gui: CLI falso en proceso (config/mcpFakeCli.ts). Nunca se spawnea nada ni se abre el navegador.
-const MCP_FAKE_CLI = process.env.MAGE_MCP_FAKE_CLI === '1';
 
-// Mismo proceso que el sondeo de modelos, pero con lo compartido de esa cuenta (--mcp-config,
-// --settings y el interruptor de conectores): es lo que carga una sesion.
+// Como el sondeo de modelos, pero con lo compartido de esa cuenta (--mcp-config, --settings y el interruptor de conectores).
+// verify:gui: el CLI falso en proceso (config/mcpFakeCli.ts) no spawnea nada ni abre el navegador.
 function spawnMcpStatusProbe(configDir: string): ProbeProcess {
-  if (MCP_FAKE_CLI) return spawnFakeMcpCli(configDir);
+  if (testFakes.mcpFakeCli) return spawnFakeMcpCli(configDir);
   const shared = claudeSharedLaunch(loadSharedLaunch('claude', configDir, null), configDir, getMcpServices().writeClaudeMcpConfig);
   return spawnModelProbe(configDir, shared.args, shared.env);
 }
@@ -601,15 +638,14 @@ const externalLinkDeps: ExternalLinkDeps = {
 
 // La URL de autorizacion va al navegador del sistema por OpenWithService (solo https, multiplataforma).
 function openMcpAuthUrl(url: string): Promise<void> {
-  if (MCP_FAKE_CLI) {
+  if (testFakes.mcpFakeCli) {
     mainLog('info', 'MCP falso: no se abre el navegador', { esLaFalsa: url === FAKE_AUTH_URL });
     return Promise.resolve();
   }
   return openWithService.openExternal(url);
 }
 
-// MCP de Mage (extensiones, sincronizacion con agy, cache de estado, --mcp-config generados). Lazy:
-// depende de app.getPath('userData').
+// MCP de Mage (extensiones, limpieza de lo exportado a agy, cache de estado, --mcp-config generados). Perezoso: depende de `userData`.
 let mcpServicesSingleton: McpServices | null = null;
 function getMcpServices(): McpServices {
   if (mcpServicesSingleton === null) {
@@ -632,8 +668,9 @@ function getMcpServices(): McpServices {
   return mcpServicesSingleton;
 }
 
-// mcp_config.json de agy: su raiz sigue al perfil del usuario (medido en 1.2.14, no hay variable para
-// moverla). En verify:gui, el falso de MAGE_MCP_FAKE_SOURCES.
+// mcp_config.json REAL de agy, el del usuario (medido en 1.2.14, no hay variable para moverlo). Las pestañas de agy
+// de Mage no lo leen (corren con `--gemini-dir` a su carpeta de cuenta y reciben los comunes por sesión): se lee para
+// el inventario y para ofrecer quitar lo que exportó una versión anterior. En verify:gui, el falso de MAGE_MCP_FAKE_SOURCES.
 function agyMcpConfigPath(): string {
   return mcpFakeSourcesPath(join('agy', 'mcp_config.json')) ?? join(accountsHome(), '.gemini', 'config', 'mcp_config.json');
 }
@@ -644,21 +681,12 @@ function mcpDesktopDirs(): readonly string[] {
   return resolveClaudeDesktopDirs({ platform: process.platform, env: process.env, homedir: accountsHome(), exists: existsSync, listDir: (path) => readdirSync(path) });
 }
 
-// Tras cambiar lo que Mage comparte: sincronizacion automatica con agy (si el usuario la activo). Un
-// fallo no tumba el guardado que la disparo: queda en el estado de la sincronizacion y en el LogBus.
-function onSharedMcpChanged(): void {
-  const result = getMcpServices().agySync.autoSync();
-  if (result === null) return;
-  if (result.status === 'stale') mainLog('warn', 'Sincronizacion automatica con agy no aplicada', { motivo: result.message });
-  else mainLog('info', 'Sincronizado con agy', { cambios: result.changes.length });
-}
-
-// Carpetas extra de la tarea que se está lanzando (F8); solo vive durante `sessionCoordinator.create`.
-// ponytail: canal por variable de módulo porque create() es síncrono; si deja de serlo, pasar las carpetas por SharedLaunchConfig
+// Carpetas extra de la tarea que se está lanzando; solo vive durante `sessionCoordinator.create`. Es una variable de
+// módulo porque create() es síncrono: si deja de serlo, hay que pasarlas por SharedLaunchConfig.
 let launchingTaskExtras: readonly string[] = [];
 
-// Lo comun de UN lanzamiento (proveedor + cuenta). Se re-lee en CADA lanzamiento (nunca se cachea):
-// son ficheros que el usuario puede editar entre una sesion y la siguiente.
+// Lo comun de un lanzamiento (proveedor + cuenta). Se relee en cada lanzamiento, sin cache: el usuario puede
+// editar los ficheros entre una sesion y la siguiente.
 function loadSharedLaunch(provider: string, accountDir: string, sessionId: string | null): SharedLaunchConfig {
   const family = mcpFamilyOf(provider);
   const account = accountDir;
@@ -672,20 +700,21 @@ function loadSharedLaunch(provider: string, accountDir: string, sessionId: strin
     mcpServers: withMageServer(servers, settings.mageMcpEnabled, caller.mageCaller),
     settingsFragment: family === 'claude' ? claudeSettingsFragment(withTaskDirectories(buildSettingsFragment(settingsCommon), launchingTaskExtras), settings.mageMcpEnabled && caller.mageCaller !== undefined) : buildSettingsFragment(settingsCommon),
     claudeAiConnectors: !settings.claudeAiConnectorsOff.includes(account),
-    // Apagado: el modelo lo sabe y avisa en vez de sustituirlo (solo Claude y Codex, los que hablan con `mage mcp`).
+    // Apagado: el modelo lo sabe y avisa en vez de sustituirlo (lo entregan Claude y Codex; agy aún no lo lee).
     ...(!settings.mageMcpEnabled && caller.mageCaller !== undefined ? { systemNotice: MAGE_MCP_OFF_NOTICE } : {}),
     // Inyectado, el servidor ya lleva la credencial en su `env`: el `env_vars` aparte de Codex lo pisaría.
     ...(settings.mageMcpEnabled && caller.mageCaller !== undefined ? { mageCaller: { ...caller.mageCaller, forwardToCodexMcp: false } } : caller),
   };
 }
 
-// P-038 V14: con el MCP de Mage cargado, sus herramientas de solo lectura no piden permiso.
+// Con el MCP de Mage cargado, sus herramientas de solo lectura no piden permiso.
 function claudeSettingsFragment(fragment: Readonly<Record<string, unknown>> | null, mageLoaded: boolean): Readonly<Record<string, unknown>> | null {
   return mageLoaded ? withMageReadOnlyAllow(fragment) : fragment;
 }
 
-// P-038 V7: el MCP de Mage por el mismo camino que los demás MCP comunes. Solo con sesión (hay credencial) y solo
-// Claude y Codex (D-M6); con el mismo nombre que uno común, gana el de Mage (es el que sabe hablar con este host).
+// El MCP de Mage va por el mismo camino que los demás MCP comunes, solo con sesión (hay credencial) y solo para
+// los CLI que hablan con `mage mcp`; con el mismo nombre que uno común, gana el de Mage (es el que sabe hablar con
+// este host).
 function withMageServer(servers: readonly ResolvedMcpServer[], enabled: boolean, caller: SharedLaunchConfig['mageCaller']): readonly ResolvedMcpServer[] {
   if (!enabled || caller === undefined) return servers;
   const launch = mageMcpLaunch({
@@ -696,8 +725,7 @@ function withMageServer(servers: readonly ResolvedMcpServer[], enabled: boolean,
   return [...servers.filter((server) => server.name !== mage.name), mage];
 }
 
-// Degradación registrada a propósito: un library.json corrupto no impide lanzar ninguna sesión
-// (la pantalla de la biblioteca sigue mostrando el error).
+// Un library.json corrupto no impide lanzar ninguna sesión (la pantalla de la biblioteca sigue mostrando el error).
 function libraryMcpOrNull(family: 'claude' | 'codex', account: string): ReturnType<ReturnType<typeof getMcpServices>['libraryMcp']> | null {
   try {
     return getMcpServices().libraryMcp(family, account);
@@ -717,11 +745,11 @@ function withLibraryServers(servers: readonly ResolvedMcpServer[], family: strin
   return merged.servers;
 }
 
-// D-M6: solo Claude y Codex hablan con `mage mcp`; los demas proveedores no reciben credencial.
-// Sin sesion (sondeos de estado de MCP) no hay llamante: `sessionId` null -> sin credencial.
+// Solo los CLI que hablan con `mage mcp` (speaksMageMcp) reciben credencial; el runtime propio no. Sin sesion
+// (sondeos de estado de MCP) no hay llamante: `sessionId` null da sin credencial.
 function mageCallerFor(provider: string, accountDir: string, sessionId: string | null): Pick<SharedLaunchConfig, 'mageCaller'> {
   if (sessionId === null) return {};
-  if (provider !== 'claude' && provider !== 'codex') return {};
+  if (!speaksMageMcp(provider)) return {};
   const codexHome = provider === 'codex' ? getProviderAccounts().find('codex', accountDir)?.home : undefined;
   const forwardToCodexMcp = codexHome !== undefined && codexHomeHasMageServer(codexHome, {
     exists: existsSync,
@@ -732,9 +760,8 @@ function mageCallerFor(provider: string, accountDir: string, sessionId: string |
   return { mageCaller: { credential: mcpCallers.mint(sessionId), forwardToCodexMcp } };
 }
 
-// Gestor de sesiones del motor. La fabrica elige el runtime por proveedor (`sessionFactory.ts`): los
-// CLI reales (Claude, `agy`, codex) sobre AgentSession y los del usuario por el runtime propio (P-032).
-// defaults resuelve cuenta/cwd por defecto contra el FS real; el logger del motor va al LogBus.
+// Gestor de sesiones del motor. La fabrica elige el runtime por proveedor (`sessionFactory.ts`): los CLI reales
+// sobre AgentSession y los del usuario por el runtime propio. ver docs/arquitectura/motor.md#cómo-funciona
 const sessionManager = new SessionManager(
   (provider, base) =>
     createSessionFor(provider, base, {
@@ -753,7 +780,7 @@ const sessionManager = new SessionManager(
   logBus.loggerFor('engine'),
 );
 
-// Coordinacion de sesiones (F2.1): crear y parar pasan por aqui; da a cada evento su conversacion y su
+// Coordinacion de sesiones: crear y parar pasan por aqui; da a cada evento su conversacion y su
 // secuencia y guarda la instantanea de cada sesion viva. El indice se resuelve perezoso (userData).
 const sessionCoordinator = new SessionCoordinator({
   sessions: sessionManager,
@@ -771,7 +798,7 @@ const sessionCoordinator = new SessionCoordinator({
     const timer = setTimeout(fn, ms);
     return () => clearTimeout(timer);
   },
-  // #55 (F2.8): una sesion en segundo plano con turno sigue teniendo su conversacion frente a otras instancias.
+  // Una sesion en segundo plano con turno sigue teniendo su conversacion frente a otras instancias.
   conversationHold: {
     hold: (sessionId, ref) => {
       const status = getConversationLocks().acquire(ref, `session:${sessionId}`);
@@ -781,26 +808,26 @@ const sessionCoordinator = new SessionCoordinator({
   },
   // El navegador de Mage vive lo que su sesión: se cierra con ella (y su ventana propia), sin esperar al barrido.
   onReleased: (sessionId) => { resumeOnReset.forget(sessionId); delegatedCloser.forget(sessionId); sessionTitles.forget(sessionId); void browserRegistry.close(sessionId); },
-  // «Continuar al restablecerse»: main reacciona a los `rate_limit` de cada sesión y a cualquier envío que se adelante.
-  // Y el título de una conversación nueva de Claude: su primer mensaje lo describe y se pide tras su primer turno.
+  // «Continuar al restablecerse» reacciona a los `rate_limit` y a cualquier envío que se adelante; el título de una
+  // conversación nueva de Claude se pide tras su primer turno.
   onSessionEvent: (sessionId, event) => { resumeOnReset.onEvent(sessionId, event); sessionTitles.onEvent(sessionId, event); },
   onSend: (sessionId, text) => { resumeOnReset.onUserSend(sessionId); delegatedCloser.cancel(sessionId); sessionTitles.onSend(sessionId, text); },
-  // A8: el corte pendiente de un rewind de Claude se borra en cuanto sale el siguiente mensaje.
+  // El corte pendiente de un rewind de Claude se borra en cuanto sale el siguiente mensaje.
   onUserMessageSent: (ref) => { if (ref.provider === 'claude') getRewindState().clearPendingCut(ref.nativeId); },
-  // Keep-alive de la cache (F4.6). Para saber si una cuenta es de API basta su ficha: no se lee la clave de la boveda.
+  // Keep-alive de la cache. Para saber si una cuenta es de API basta su ficha: no se lee la clave de la boveda.
   keepAliveSettings: () => getSettingsStore().load().keepAlive,
   isApiKeyAccount: (dir) => getProviderAccounts().find('claude', dir)?.authKind === 'api-key',
   onKeepAliveDone: (ref, sample, rewound, kaUuid) => {
     getRewindState().recordKeepAlive(ref.nativeId, sample);
-    // Tras el rewind el fichero sigue terminando en la respuesta del keep-alive: el corte pendiente (A8) hace que
+    // Tras el rewind el fichero sigue terminando en la respuesta del keep-alive: el corte pendiente hace que
     // reabrir la conversacion no la ensene; se borra con el siguiente mensaje real.
     if (rewound) getRewindState().setPendingCut(ref.nativeId, kaUuid);
     mainLog('info', 'Keep-alive hecho', { sessionId: ref.nativeId, rewound, ...sample });
   },
 });
 
-// Bloqueo de conversacion entre instancias (#55, F2.8): un fichero por conversacion abierta en `<raiz local>/mage/locks`,
-// compartido por todos los perfiles. Perezoso: necesita userData. El instanceId es nuevo en cada arranque.
+// Bloqueo de conversacion entre instancias: un fichero por conversacion abierta en `<raiz local>/mage/locks`, compartido
+// por todos los perfiles. Perezoso: necesita userData. El instanceId es nuevo en cada arranque.
 let conversationLocksSingleton: ConversationLocks | null = null;
 function getConversationLocks(): ConversationLocks {
   if (conversationLocksSingleton === null) {
@@ -818,8 +845,7 @@ function getConversationLocks(): ConversationLocks {
   return conversationLocksSingleton;
 }
 
-// El latido de las conversaciones de esta instancia; las que haya PERDIDO se avisan a las ventanas (solo lectura). El
-// tick nunca deja escapar una excepcion.
+// El latido de las conversaciones de esta instancia; las que haya perdido se avisan a las ventanas (solo lectura).
 function startConversationLockHeartbeat(): void {
   setInterval(() => {
     runLockHeartbeatTick({
@@ -830,8 +856,7 @@ function startConversationLockHeartbeat(): void {
   }, HEARTBEAT_MS).unref();
 }
 
-// Una conversacion que tiene OTRA instancia no se reanuda aqui (la pestaña ya esta en solo lectura; esto lo hace
-// cierto aunque el renderer se salte el paso).
+// Una conversacion que tiene otra instancia no se reanuda aqui, aunque el renderer se salte el paso.
 function assertConversationNotLockedElsewhere(params: CreateSessionParams): void {
   if (params.resumeSessionId === undefined) return;
   const status = getConversationLocks().peek({ provider: params.provider, accountDir: params.accountDir, nativeId: params.resumeSessionId });
@@ -839,8 +864,8 @@ function assertConversationNotLockedElsewhere(params: CreateSessionParams): void
   throw new UserFacingError(localizedWithParts('errors.app.lockedElsewhere', {}, { lock: readOnlyLockMessage(status.profile), hint: localized('errors.app.lockedElsewhereClose') }));
 }
 
-// Lo que el runtime propio necesita de main: el proveedor de los ajustes, su clave de la boveda (en
-// cada peticion, nunca al renderer) y la red.
+// Lo que el runtime propio necesita de main: el proveedor de los ajustes, su clave de la boveda (en cada
+// peticion, nunca al renderer) y la red.
 function runtimeEnv(): RuntimeEnv {
   return {
     findProvider: (id) => getSettingsStore().load().customProviders.find((provider) => provider.id === id) ?? null,
@@ -862,11 +887,11 @@ function runtimeEnv(): RuntimeEnv {
         fileExists: existsSync,
         commandInPath: isCommandOnPath,
         programFiles: process.env.ProgramFiles,
-        gitBinary: findGitBinary(),
+        gitBinary: gitBinaryPath(),
         envShell: process.env.SHELL,
       }),
     spawn: (command, args, options) => spawn(command, [...args], options),
-    // Los comandos del modelo tampoco ven ninguna clave del usuario (invariante de facturacion).
+    // Los comandos del modelo tampoco ven ninguna clave del usuario.
     commandEnv: () => scrubAgentEnv(process.env),
     killTree: (child) => killProcessTree(child, killTreeDeps),
     transcriptRoot: runtimeTranscriptRoot(),
@@ -887,26 +912,24 @@ function runtimeEnv(): RuntimeEnv {
   };
 }
 
-// Logins OAuth pendientes de los MCP del runtime propio, uno por servidor para toda la app (D3 de P-033).
+// Logins OAuth pendientes de los MCP del runtime propio, uno por servidor para toda la app.
 const mcpLogins = new McpLoginRegistry({ openUrl: (url) => openOAuthUrl(url), newId: randomUUID });
 
-// La pagina de login de un servidor MCP remoto (OAuth del runtime propio) se abre en el navegador del
-// sistema cuando el usuario pulsa «Iniciar sesión». Se abre por OpenWithService: https, o http a esta máquina (H7).
+// La pagina de login de un servidor MCP remoto se abre en el navegador del sistema por OpenWithService: https, o http a esta máquina.
 async function openOAuthUrl(url: string): Promise<void> {
   await openWithService.openAuthorizationUrl(url);
 }
 
-// Ventana y herramientas de los modelos del runtime propio, con cache compartida entre sesiones (R5).
+// Ventana y herramientas de los modelos del runtime propio, con cache compartida entre sesiones.
 const runtimeModelCatalog = new ModelCatalog({ fetch: globalThis.fetch, now: Date.now });
 
-// Transcripciones del runtime propio (P-032, ficha D3): de Mage, fuera de las cuentas de Claude.
+// Transcripciones del runtime propio: de Mage, fuera de las cuentas de Claude.
 function runtimeTranscriptRoot(): string {
   return join(app.getPath('userData'), 'runtime');
 }
 
-// Donde esta la transcripcion de una conversacion: la de la cuenta si existe y, si no, la del runtime
-// propio. Una pestaña del runtime conserva su cuenta de Claude (los paneles que la usan siguen igual) y
-// es aqui donde se encuentra su fichero. Los ids son UUID: no hay dos conversaciones con el mismo.
+// Donde esta la transcripcion de una conversacion: la de la cuenta si existe y, si no, la del runtime propio
+// (una pestaña del runtime conserva su cuenta de Claude). Los ids son UUID: no hay dos conversaciones con el mismo.
 function conversationTranscriptPath(accountDir: string, cwd: string, sessionId: string): string {
   const own = resolveTranscriptPath(accountDir, cwd, sessionId);
   if (existsSync(own)) return own;
@@ -914,11 +937,10 @@ function conversationTranscriptPath(accountDir: string, cwd: string, sessionId: 
   return existsSync(runtime) ? runtime : own;
 }
 
-// Lo que las herramientas del runtime leen y escriben del disco (fs/promises, asincrono: no bloquea main).
+// Lo que las herramientas del runtime leen y escriben del disco (fs/promises: no bloquea main).
 const runtimeFs = { stat, readFile, glob: glob as RuntimeEnv['fs']['glob'] };
 
-// Layout de cuentas de un proveedor. Solo lo tiene quien autentica por CLI con config dir propio;
-// pedirselo a un proveedor por api-key o externo es un error de programacion, no un caso a tragar.
+// Layout de cuentas de un proveedor. Solo lo tiene quien autentica por CLI con config dir propio: pedirselo a otro es un error de programacion.
 function accountLayoutOf(adapter: ProviderAdapter): AccountLayout {
   if (adapter.auth.kind !== 'cli-oauth') {
     throw new Error(`El proveedor no gestiona cuentas por config dir (auth: ${adapter.auth.kind})`);
@@ -929,12 +951,13 @@ function accountLayoutOf(adapter: ProviderAdapter): AccountLayout {
 // Adapter del CLI de un proveedor. Solo hay tres; el resto va por el runtime propio (sessionFactory.ts).
 function buildAdapter(provider: string): ProviderAdapter {
   const writeMcpConfig = getMcpServices().writeClaudeMcpConfig;
-  // La clave de una cuenta por API la pone SOLO el adapter de su CLI, y solo en el hijo de esa cuenta
-  // (agentEnv.ts, excepcion 2). Las de suscripcion resuelven null.
+  // La clave de una cuenta por API la pone solo el adapter de su CLI, y solo en el hijo de esa cuenta
+  // (ver `scrubAgentEnv`). Las de suscripcion resuelven null.
   if (provider === 'claude') {
     return new ClaudeAdapter({
       writeMcpConfig,
       resolveApiKey: claudeApiKeyFor,
+      resolveGlobalInstructions: claudeGlobalInstructionsFor,
       testBaseUrl: () => process.env[TEST_ANTHROPIC_BASE_URL_ENV],
       isPackaged: () => app.isPackaged,
       log: mainLog,
@@ -945,8 +968,8 @@ function buildAdapter(provider: string): ProviderAdapter {
   throw new Error(`Proveedor sin CLI: ${JSON.stringify(provider)}`);
 }
 
-// Clave de una cuenta de Claude por API (null en las de suscripcion). Una cuenta de API nunca inicia
-// sesion: si aparece un login del CLI en su dir, se avisa (no se ha medido que credencial preferiria).
+// Clave de una cuenta de Claude por API (null en las de suscripcion). Una cuenta de API nunca inicia sesion: si
+// aparece un login del CLI en su dir, se avisa (no se midio que credencial preferiria).
 function claudeApiKeyFor(dir: string): string | null {
   const key = getProviderAccounts().apiKeyFor('claude', dir);
   if (key !== null && existsSync(join(dir, '.credentials.json'))) {
@@ -958,38 +981,49 @@ function claudeApiKeyFor(dir: string): string | null {
 // Carpeta (en userData) del perfil de agy por suscripcion. Las cuentas por clave tienen el suyo.
 const AGY_SUBSCRIPTION_PROFILE = 'agy-profile';
 
-// Deja el perfil de agy listo ANTES de lanzar: enlaces a la casa del usuario y settings.json con las
-// reglas imprescindibles mas las del usuario. Rutas LARGAS: con la 8.3 las reglas no casan (medido).
+// Deja la carpeta de cuenta de agy lista ANTES de lanzar: settings.json con las reglas del usuario y las skills copiadas.
+// Ruta LARGA: con la 8.3 las rutas de las reglas no casan (medido).
 function prepareAgyProfile(profileDir: string, mode: AgyProfileMode): void {
   mkdirSync(profileDir, { recursive: true });
   const profile = realpathSync.native(profileDir);
-  const settings = getSettingsStore().load();
-  const paths = agyLinkedPaths(settings.agyLinkedPaths, process.platform === 'win32');
-  linkAgyProfile(agyProfileLinksDeps(), { profileDir: profile, home: homedir(), paths });
-  const extra = toAgyPermissionRules(settings.agyCommandRules);
+  const extra = toAgyPermissionRules(getSettingsStore().load().agyCommandRules);
   const content = agyProfileSettings({ mode, profileDir: profile, extra });
   writeAgyProfileSettings({ mkdir: (path) => mkdirSync(path, { recursive: true }), writeFile: (path, text) => writeFileSync(path, text, 'utf8') }, profile, content);
+  copyCommonSkillsForAgy(profile);
 }
 
-function agyProfileLinksDeps(): AgyProfileLinksDeps {
-  return {
-    links: linkService,
-    isDirectory: (path) => existsSync(path) && statSync(path).isDirectory(),
-    mkdir: (path) => mkdirSync(path, { recursive: true }),
-    rename: renameSync,
-    readFile: (path) => (existsSync(path) ? readFileSync(path, 'utf8') : null),
-    writeFile: (path, content) => writeFileSync(path, content, 'utf8'),
-    now: () => Date.now(),
-    log: (level, message, data) => mainLog(level, message, data),
-  };
+// Las skills comunes (la carpeta que comparten las cuentas de Claude) llegan a agy como copias en su carpeta de cuenta
+// (ver agySkillCopies.ts), en SEGUNDO PLANO y una sincronización por carpeta a la vez: con una skill grande, copiarla o
+// solo calcular su huella bloqueaba la ventana (medido: 1,3 s y 190 ms con 2 000 ficheros y 50 MB). El lanzamiento no la
+// espera; por eso también se sincronizan al arrancar. Sin ellas la pestaña sigue funcionando: un fallo se avisa.
+const agySkillSync = createSkillSyncScheduler(async (profileDir) => {
+  const deps = { ...nodeSkillCopiesFs, links: linkService, log: (level: 'warn', message: string, data?: Record<string, unknown>) => mainLog(level, message, data) };
+  await syncAgySkillCopies(deps, profileDir, join(claudeUserDir(), 'skills'));
+});
+
+function copyCommonSkillsForAgy(profileDir: string): void {
+  agySkillSync.request(profileDir).catch((err: unknown) => {
+    mainLog('warn', 'No se pudieron sincronizar las skills comunes en la carpeta de cuenta de agy', { profileDir, error: renderForLog(localizedFromError(err)) });
+  });
 }
 
-// --- Puente de instrucciones (grupo H) -------------------------------------------------------------
+// Al arrancar, las carpetas de cuenta de agy que ya existen: la primera pestaña encuentra las copias al día.
+function syncAgySkillsInBackground(): void {
+  for (const profile of mageAgyProfiles()) if (existsSync(profile)) copyCommonSkillsForAgy(realpathSync.native(profile));
+}
+
+// --- Puente de instrucciones ---
 
 const instructionsFs: BridgeFs = { exists: existsSync, readFile: (path) => readFileSync(path, 'utf8') };
-// El CLAUDE.md global que se puentea: el de la cuenta de Claude principal.
-// ponytail: siempre ~/.claude; si el usuario solo tiene cuentas alternativas con su propio CLAUDE.md,
-// resolver aqui la cuenta por defecto como sessionDefaults.ts.
+const claudeImportFs: ImportFs = { ...instructionsFs, isFile: (path) => existsSync(path) && statSync(path).isFile() };
+const CASE_INSENSITIVE_PATHS = process.platform === 'win32' || process.platform === 'darwin';
+
+// El CLAUDE.md global de la cuenta principal para una conversacion de Claude con otra cuenta (null = nada que anadir).
+function claudeGlobalInstructionsFor(accountDir: string): string | null {
+  return claudeGlobalInstructions(claudeImportFs, { accountDir, claudeUserDir: claudeUserDir(), caseInsensitive: CASE_INSENSITIVE_PATHS, homeDir: accountsHome() });
+}
+// El CLAUDE.md global que se puentea: el de la cuenta de Claude principal (siempre `~/.claude`; con solo cuentas
+// alternativas habria que resolver la cuenta por defecto como `sessionDefaults.ts`).
 const claudeUserDir = (): string => join(accountsHome(), '.claude');
 
 function codexHomeFor(accountDir: string): string {
@@ -1001,22 +1035,68 @@ function agyProfileFor(accountDir: string): string {
   return entry !== null ? entry.home : join(app.getPath('userData'), AGY_SUBSCRIPTION_PROFILE);
 }
 
-// Que es "el fichero propio" del CLI de una pestaña; null = el proveedor no lleva puente.
+// El fichero propio del CLI de una pestaña; null = el proveedor no lleva puente.
 function bridgeSpecFor(provider: string, accountDir: string): BridgeSpec | null {
   if (provider === CODEX_PROVIDER_ID) return codexBridgeSpec(codexHomeFor(accountDir));
-  if (provider === AGY_PROVIDER_ID) return agyBridgeSpec(agyProfileFor(accountDir));
+  if (provider === AGY_PROVIDER_ID) return agyBridgeSpec();
   return null;
 }
 
-// GEMINI.md de una sesion de agy en una carpeta suya del temporal (nunca en el repo ni en el perfil).
-// ponytail: no se barren; las limpia el SO con su temporal. Si pesan, barrerlas con scratchRetention.
-function bridgeAgyInstructions(sessionId: string, cwd: string, profileDir: string, projectInstructions?: string): string | null {
-  const files = resolveBridge(instructionsFs, { cwd, claudeUserDir: claudeUserDir(), spec: agyBridgeSpec(profileDir) });
-  if (files.length === 0 && !projectInstructions) return null;
-  const dir = join(tmpdir(), 'mage-agy-instructions', sessionId.replace(/[^A-Za-z0-9-]/g, '_'));
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, 'GEMINI.md'), [files.length === 0 ? '' : bridgeDocument(files), projectInstructions ?? ''].filter(Boolean).join('\n\n'), 'utf8');
-  return realpathSync.native(dir);
+// Carpetas del puente de instrucciones de agy, una por conversacion (ver agyBridgeFolder.ts): en userData, que es del
+// usuario y no la limpia el SO, nunca en el repo ni en la carpeta de cuenta.
+const AGY_INSTRUCTIONS_DIR = 'agy-instructions';
+
+const agyBridgeFolderFs: AgyBridgeFolderFs = {
+  readFile: (path) => (existsSync(path) ? readFileSync(path, 'utf8') : null),
+  writeFile: (path, text) => writeFileSync(path, text, 'utf8'),
+  mkdir: (path) => mkdirSync(path, { recursive: true }),
+  removeFile: (path) => rmSync(path, { force: true }),
+  removeDir: (path) => rmSync(path, { recursive: true, force: true }),
+  listDirs: (path) => (existsSync(path) ? readdirSync(path, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name) : []),
+};
+
+function agyBridgeFolderDeps(): AgyBridgeFolderDeps {
+  const index = getConversationIndexStore();
+  return {
+    root: join(app.getPath('userData'), AGY_INSTRUCTIONS_DIR),
+    fs: agyBridgeFolderFs,
+    bridgeText: (cwd) => agyBridgeText(instructionsFs, { cwd, claudeUserDir: claudeUserDir(), realHome: accountsHome() }),
+    keys: {
+      keyOf: (id) => index.agyBridgeOf(id),
+      record: (id, key) => index.recordAgyBridge(id, key),
+      forkParentOf: (id) => getRewindState().forkOf(id)?.parent ?? null,
+      entries: () => index.agyBridgeEntries(),
+    },
+    newKey: randomUUID,
+  };
+}
+
+const agyInstructionsBridge: AgyInstructionsBridge = {
+  place: (conversationId, cwd) => placeAgyBridge(agyBridgeFolderDeps(), conversationId, cwd),
+  refresh: (key, cwd) => { refreshAgyBridge(agyBridgeFolderDeps(), key, cwd); },
+  bind: (conversationId, key) => getConversationIndexStore().recordAgyBridge(conversationId, key),
+};
+
+// La carpeta del puente se va con su conversacion. Un fallo se avisa y no impide el borrado (la limpieza del arranque la
+// quitara: ya no tiene conversacion).
+function removeAgyBridgeOfConversation(conversationId: string): void {
+  try {
+    removeAgyBridgeOf(agyBridgeFolderDeps(), conversationId);
+  } catch (err) {
+    mainLog('warn', 'No se pudo borrar la carpeta del puente de instrucciones de agy', { conversationId, error: renderForLog(localizedFromError(err)) });
+  }
+}
+
+// Antes de cualquier sesion: fuera las carpetas del puente sin conversacion de agy que exista en los perfiles de Mage.
+function sweepAgyBridgesOnce(): void {
+  const conversationDirs = mageAgyConversationDirs();
+  const exists = (id: string): boolean => conversationDirs.some((dir) => existsSync(join(dir, `${id}.db`)));
+  try {
+    const removed = sweepAgyBridges(agyBridgeFolderDeps(), exists);
+    if (removed.length > 0) mainLog('info', 'Carpetas del puente de instrucciones de agy sin conversacion borradas', { count: removed.length });
+  } catch (err) {
+    mainLog('warn', 'No se pudieron revisar las carpetas del puente de instrucciones de agy', { error: renderForLog(localizedFromError(err)) });
+  }
 }
 
 function buildAgyAdapter(): AgyAdapter {
@@ -1028,28 +1108,91 @@ function buildAgyAdapter(): AgyAdapter {
       const apiKey = getProviderAccounts().apiKeyFor('agy', dir);
       return apiKey === null ? null : { profileDir: entry.home, apiKey };
     },
-    // La suscripcion de una cuenta de Mage guarda su login en el fichero de token de SU perfil (ver AGY_FILE_TOKEN_ENV).
+    // La suscripcion de una cuenta de Mage guarda su login en el fichero de token de su perfil (ver AGY_FILE_TOKEN_ENV).
     resolveSubscriptionAccount: (dir) => {
       const entry = getProviderAccounts().find('agy', dir);
       return entry !== null && entry.authKind === 'subscription' ? { profileDir: entry.home } : null;
     },
     hasSubscriptionLogin: (profileDir) => existsSync(join(profileDir, ...AGY_TOKEN_PARTS)),
-    // Sin cuenta registrada (conversaciones antiguas), el perfil comun de siempre: las reglas de Mage nunca tocan el settings.json real.
+    // Sin cuenta registrada, el perfil comun: las reglas de Mage nunca tocan el settings.json real.
     subscriptionProfileDir: () => join(app.getPath('userData'), AGY_SUBSCRIPTION_PROFILE),
     prepareProfile: prepareAgyProfile,
-    bridgeInstructions: bridgeAgyInstructions,
+    instructionsBridge: agyInstructionsBridge,
+    commandRules: () => getSettingsStore().load().agyCommandRules,
+    rememberAlwaysCommand: rememberAgyCommand,
+    realPathOf: alwaysRulePath,
   });
+}
+
+// Ruta real (enlaces y nombres 8.3 resueltos) para las reglas de carpeta de «Siempre». Un fallo que no es «no existe»
+// se registra y la ruta no casa ninguna regla: la petición pregunta.
+function alwaysRulePath(path: string): string | null {
+  try {
+    return realPathOfMaybeMissing(path, (target) => realpathSync.native(target));
+  } catch (err) {
+    mainLog('warn', 'No se pudo resolver una ruta para las reglas de Siempre: se pregunta', { path, error: renderForLog(localizedFromError(err)) });
+    return null;
+  }
+}
+
+// «Siempre» en un permiso de agy: la linea exacta (o la regla `mcp(<servidor>/<herramienta>)`) va a las reglas de agy
+// (Ajustes › Hooks y permisos, grupo «Gemini (agy)»). La guarda main y la
+// difunde a todas las ventanas, como `rememberCloseBehavior`: el renderer la adopta y la lista se ve al momento. Si no se
+// puede guardar devuelve false (la pestaña la recuerda aparte y lo avisa) y se registra el fallo.
+function rememberAgyCommand(command: string): boolean {
+  try {
+    const store = getSettingsStore();
+    const current = store.load();
+    const next: AppSettings = { ...current, agyCommandRules: setAgyCommandVerdict(current.agyCommandRules, command, 'allow') };
+    store.save(next);
+    // Con las marcas de clave, como `SettingsLoad`: el renderer sustituye sus ajustes por estos.
+    windowManager.broadcast(SETTINGS_CHANGED_CHANNEL, withApiKeyFlags(next, getSecretStore()));
+    return true;
+  } catch (err) {
+    mainLog('error', 'No se pudo guardar «Siempre» en los comandos de agy', { error: renderForLog(localizedFromError(err)) });
+    return false;
+  }
+}
+
+// La cuenta de Codex con la que se lanza `dir`; también decide el proveedor que escribe la migración hacia ella.
+function resolveCodexAccount(dir: string): CodexAccount | null {
+  const entry = getProviderAccounts().find('codex', dir);
+  if (entry === null) return null;
+  mkdirSync(entry.home, { recursive: true }); // codex se niega a arrancar si CODEX_HOME no existe (medido)
+  return { home: entry.home, apiKey: getProviderAccounts().apiKeyFor('codex', dir) };
+}
+
+// Lo que se resuelve al LANZAR codex: la cuenta y, antes de que arranque, sus skills comunes.
+function resolveCodexAccountForLaunch(dir: string): CodexAccount | null {
+  const account = resolveCodexAccount(dir);
+  if (account !== null) linkCommonSkillsForCodex(account.home);
+  return account;
+}
+
+// Las skills comunes (la carpeta que comparten las cuentas de Claude) llegan a cada cuenta de Codex de Mage con un enlace
+// por skill (ver codexHomeSkills.ts). El `~/.codex` por defecto no es de Mage y no se toca. Un fallo se avisa y no impide lanzar.
+function linkCommonSkillsForCodex(codexHome: string): void {
+  const deps = {
+    links: linkService,
+    exists: existsSync,
+    mkdir: (path: string) => mkdirSync(path, { recursive: true }),
+    realpath: (path: string) => realpathSync(path),
+    log: (level: 'warn', message: string, data?: Record<string, unknown>) => mainLog(level, message, data),
+    listSkillNames: (dir: string) => readdirSync(dir).filter((name) => existsSync(join(dir, name, 'SKILL.md'))),
+    readFile: (path: string) => (existsSync(path) ? readFileSync(path, 'utf8') : null),
+    writeFile: (path: string, text: string) => writeFileSync(path, text, 'utf8'),
+  };
+  try {
+    linkCommonSkillsIntoCodex(deps, codexHome, join(claudeUserDir(), 'skills'));
+  } catch (err) {
+    mainLog('warn', 'No se pudieron enlazar las skills comunes en la cuenta de Codex', { codexHome, error: renderForLog(localizedFromError(err)) });
+  }
 }
 
 function buildCodexAdapter(): CodexAdapter {
   return new CodexAdapter({
     spawnCommand: codexSpawn,
-    resolveAccount: (dir) => {
-      const entry = getProviderAccounts().find('codex', dir);
-      if (entry === null) return null;
-      mkdirSync(entry.home, { recursive: true }); // codex se niega a arrancar si CODEX_HOME no existe (medido)
-      return { home: entry.home, apiKey: getProviderAccounts().apiKeyFor('codex', dir) };
-    },
+    resolveAccount: resolveCodexAccountForLaunch,
     resolveInstructions: (cwd, codexHome) =>
       resolveBridge(instructionsFs, { cwd, claudeUserDir: claudeUserDir(), spec: codexBridgeSpec(codexHome ?? join(accountsHome(), '.codex')) }),
     codexConfig: {
@@ -1057,10 +1200,30 @@ function buildCodexAdapter(): CodexAdapter {
       read: (path) => (existsSync(path) ? readFileSync(path, 'utf8') : null),
       warn: (message, data) => mainLog('warn', message, data),
     },
+    alwaysRules: (accountDir) => rulesOfAccount(getSettingsStore().load().codexAlwaysRules, accountDir),
+    rememberAlways: rememberCodexAlways,
+    realPathOf: alwaysRulePath,
   });
 }
 
-// --- Sondeos gratis de los CLI (grupo E): ninguno abre un turno ---------------------------------
+// «Siempre» en una aprobación de Codex: la regla va a las de esa cuenta (Ajustes › Hooks y permisos › Codex), en los ajustes de
+// Mage (userData), nunca en el CODEX_HOME. Como `rememberAgyCommand`: se guarda, se difunde a las ventanas y, si falla, se
+// registra y devuelve false (la pestaña la recuerda aparte y lo avisa).
+function rememberCodexAlways(accountDir: string, rule: string): boolean {
+  try {
+    const store = getSettingsStore();
+    const current = store.load();
+    const next: AppSettings = { ...current, codexAlwaysRules: setAccountRuleVerdict(current.codexAlwaysRules, accountDir, rule, 'allow') };
+    store.save(next);
+    windowManager.broadcast(SETTINGS_CHANGED_CHANNEL, withApiKeyFlags(next, getSecretStore()));
+    return true;
+  } catch (err) {
+    mainLog('error', 'No se pudo guardar «Siempre» en las reglas de Codex', { accountDir, error: renderForLog(localizedFromError(err)) });
+    return false;
+  }
+}
+
+// --- Sondeos gratis de los CLI: ninguno abre un turno ---
 
 const CLI_PROBE_TIMEOUT_MS = 20_000;
 const AGY_USAGE_TTL_MS = 180_000;
@@ -1092,19 +1255,21 @@ function runCliCapture(command: string, args: readonly string[], env: NodeJS.Pro
   });
 }
 
-// `/usage` de una cuenta de agy con TTL (no gasta, pero es un proceso), POR CUENTA: cada una tiene su perfil y su
-// login. verify:gui: MAGE_AGY_USAGE_FAKE=<fichero>.
+// `/usage` de una cuenta de agy con TTL, por cuenta (cada una tiene su perfil y su login). verify:gui: MAGE_AGY_USAGE_FAKE=<fichero>.
 const agyUsageCache = new Map<string, AgyUsageSnapshot>();
 async function readAgyUsageCached(accountDir: string): Promise<AgyUsageSnapshot> {
   const cached = agyUsageCache.get(accountDir);
   if (cached !== undefined && Date.now() - cached.fetchedAt < AGY_USAGE_TTL_MS) return cached;
   const fresh = await readAgyUsage({
     now: () => Date.now(),
-    runUsage: async () => {
-      const fake = process.env.MAGE_AGY_USAGE_FAKE;
-      if (fake !== undefined && fake.length > 0) return readFileSync(fake, 'utf8');
-      const result = await runCliCapture(resolveAgyBinary(), AGY_USAGE_ARGS, agyAccountEnv(accountDir));
+    runUsage: async (args) => {
+      if (testFakes.agyUsageFakeFile !== null) return readFileSync(testFakes.agyUsageFakeFile, 'utf8');
+      // Como `agy acp` y `agy plugin`: un MAGE_AGY_BIN que es un script de Node (solo sin empaquetar) se lanza con Node.
+      const launch = agySpawnCommand(args, { isPackaged: app.isPackaged, execPath: process.execPath, log: mainLog });
+      const result = await runCliCapture(launch.command, launch.args, { ...agyAccountEnv(accountDir), ...launch.env });
       if (result === null) throw new Error('No se pudo lanzar agy');
+      // Sin sesion agy sale con 1 y sin stdout; lo que dice por stderr es el motivo (y lo que decide el reintento).
+      if (result.stdout.trim().length === 0) throw new Error(result.output.trim() || 'agy usage no devolvio nada');
       return result.stdout;
     },
   });
@@ -1112,22 +1277,27 @@ async function readAgyUsageCached(accountDir: string): Promise<AgyUsageSnapshot>
   return fresh;
 }
 
-// Entorno con el que se lanza agy para una cuenta de suscripcion registrada: su perfil y el marcador de token en fichero.
+// Entorno con el que se lanza agy para una cuenta de suscripcion registrada: su carpeta y el token en fichero.
 function agyAccountEnv(accountDir: string): NodeJS.ProcessEnv {
   const entry = getProviderAccounts().find('agy', accountDir);
   if (entry === null || entry.authKind !== 'subscription') throw new Error(`Cuenta de agy por suscripcion no valida: ${accountDir}`);
-  return { ...scrubAgentEnv(process.env), USERPROFILE: entry.home, HOME: homedir(), ...AGY_FILE_TOKEN_ENV };
+  return agySubcommandEnv(entry.home);
 }
 
-// Modos de permiso leidos de cada CLI, una vez por ejecucion de Mage (no cambian sin actualizar el CLI).
+// Subcomandos de agy que no son `acp` (`usage`, el login): no aceptan `--gemini-dir`, la carpeta va como casa.
+function agySubcommandEnv(profileDir: string): NodeJS.ProcessEnv {
+  return { ...scrubAgentEnv(process.env), ...agyProfileLaunch('other', { profileDir, home: homedir(), fileToken: true }).env };
+}
+
+// Modos de permiso leidos de cada CLI, una vez por ejecucion.
 let permissionModesPromise: Promise<PermissionModesByProvider> | null = null;
 let permissionModesProbed: PermissionModesByProvider | null = null;
 function loadPermissionModes(): Promise<PermissionModesByProvider> {
   // verify:gui no lanza ningun CLI (MAGE_SKIP_MODEL_PROBE): ahi manda la lista fija de Mage.
-  if (process.env.MAGE_SKIP_MODEL_PROBE === '1') return Promise.resolve({ claude: null, codex: null });
+  if (testFakes.skipModelProbe) return Promise.resolve({ claude: null, codex: null });
   permissionModesPromise ??= probePermissionModes({
     runClaudeOracle: async () => {
-      const result = await runCliCapture(resolveClaudeBinary(), ['-p', '--permission-mode', PERMISSION_MODE_ORACLE_VALUE], scrubAgentEnv(process.env));
+      const result = await runCliCapture(claudeBinaryPath(), ['-p', '--permission-mode', PERMISSION_MODE_ORACLE_VALUE], scrubAgentEnv(process.env));
       return result?.output ?? null;
     },
     readCodexProfiles: () => readCodexPermissionProfiles(),
@@ -1152,7 +1322,7 @@ function codexSpawn(args: readonly string[]): CodexSpawnCommand {
 // `permissionProfile/list` de un app-server de codex con un CODEX_HOME de Mage (nunca el del usuario):
 // los perfiles integrados no dependen de la cuenta (medido sin cuenta). null si no hay codex o no contesta.
 async function readCodexPermissionProfiles(): Promise<unknown> {
-  if (findCodexBinary() === null) return null;
+  if (codexBinaryPath() === null) return null;
   const home = join(app.getPath('userData'), 'codex-probe');
   mkdirSync(home, { recursive: true });
   const codex = codexSpawn(['app-server']);
@@ -1166,6 +1336,7 @@ async function readCodexPermissionProfiles(): Promise<unknown> {
     };
     const timer = setTimeout(() => done(null), CLI_PROBE_TIMEOUT_MS);
     child.on('error', () => done(null));
+    logStdinErrors(child, mainLog, 'codex-permission-probe');
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (chunk: string) => {
       buffer += chunk;
@@ -1189,7 +1360,7 @@ function safeJson(line: string): { id?: unknown; result?: unknown } | null {
   try {
     return JSON.parse(line) as { id?: unknown; result?: unknown };
   } catch {
-    return null; // una linea de aviso del CLI no es una respuesta
+    return null;
   }
 }
 
@@ -1204,12 +1375,13 @@ function getCodexLogin(): CodexLoginService {
     killTree: (child) => {
       killProcessTree(child, defaultKillTreeDeps());
     },
+    log: mainLog,
     timeoutMs: CODEX_LOGIN_TIMEOUT_MS,
   });
   return codexLoginSingleton;
 }
 
-// Cuentas que no son la suscripcion de Claude (grupo E): registro en userData, claves en la boveda.
+// Cuentas que no son la suscripcion de Claude: registro en userData, claves en la boveda.
 let providerAccountsSingleton: ProviderAccountService | null = null;
 function getProviderAccounts(): ProviderAccountService {
   if (providerAccountsSingleton === null) {
@@ -1244,7 +1416,7 @@ function listAllAccounts(): readonly AccountInfo[] {
 
 function isAgyInstalledCached(): boolean {
   const nowMs = Date.now();
-  if (agyProbe === null || nowMs - agyProbe.atMs > AGY_PROBE_TTL_MS) agyProbe = { atMs: nowMs, installed: findAgyBinary() !== null };
+  if (agyProbe === null || nowMs - agyProbe.atMs > AGY_PROBE_TTL_MS) agyProbe = { atMs: nowMs, installed: findAgyBinary(agyResolverDeps(app.isPackaged)) !== null };
   return agyProbe.installed;
 }
 
@@ -1263,7 +1435,7 @@ function codexAccountProbeDeps(): import('./accounts/codexAccountProbe').CodexAc
     const child = spawn(codex.command, codex.args, {
       env: { ...scrubAgentEnv(process.env), ...codex.env, CODEX_HOME: home }, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
     });
-    child.stderr.resume(); // Consumir sin registrar: puede llevar detalles OAuth.
+    child.stderr.resume(); // se consume sin registrar: puede llevar detalles OAuth
     return {
       onStdout: (listener) => { child.stdout.setEncoding('utf8'); child.stdout.on('data', listener); },
       onExit: (listener) => { child.on('exit', listener); child.on('error', listener); },
@@ -1274,15 +1446,15 @@ function codexAccountProbeDeps(): import('./accounts/codexAccountProbe').CodexAc
   } };
 }
 
-// ¿Puede una sesion lanzarse con este dir de cuenta? Un config dir de Claude bajo HOME, o una cuenta
-// del registro (CODEX_HOME de codex, perfil de agy por clave). Nunca una ruta arbitraria por IPC.
+// ¿Puede una sesion lanzarse con este dir de cuenta? Un config dir de Claude bajo HOME o una cuenta del registro
+// (CODEX_HOME de codex, perfil de agy por clave); nunca una ruta arbitraria por IPC.
 function isLaunchableAccountDir(dir: string): boolean {
   if (isManagedAccountConfigDir(dir)) return true;
   return getProviderAccounts().find('codex', dir) !== null || getProviderAccounts().find('agy', dir) !== null;
 }
 
-// Guarda de `SessionCreate`. Un proveedor del runtime propio (P-032) no corre bajo ninguna cuenta: basta
-// con que exista en los ajustes; la carpeta, como siempre, tiene que ser de confianza.
+// Guarda de `SessionCreate`. Un proveedor del runtime propio no corre bajo ninguna cuenta: basta con que exista
+// en los ajustes; la carpeta tiene que ser de confianza.
 function assertLaunchable(params: CreateSessionParams): void {
   if (runsOnMageRuntime(params.provider)) {
     if (!getSettingsStore().load().customProviders.some((provider) => provider.id === params.provider)) {
@@ -1305,8 +1477,7 @@ function hasClaudeLogin(accountDir: string): boolean {
   return entry !== null && entry.authKind === 'api-key' && getProviderAccounts().apiKeyFor('claude', accountDir) !== null;
 }
 
-// Servicio "abrir con": revelar en el gestor de archivos y guardar-como (copiar) los ficheros que
-// generan las tools. Toda la especificidad de SO/electron queda inyectada aqui (DI, testable).
+// Servicio «abrir con»: revelar en el gestor de archivos y guardar como los ficheros que generan las tools.
 const openWithService = new OpenWithService({
   reveal: (path) => shell.showItemInFolder(path),
   showSaveDialog: async (defaultName) => {
@@ -1320,9 +1491,9 @@ const openWithService = new OpenWithService({
   openPath: (path) => shell.openPath(path),
   openExternal: (url) => shell.openExternal(url),
   platform: process.platform,
-  // Solo se leen de aqui las rutas de instalacion de navegadores (ventana privada del alta, 9.2).
+  // Solo se leen de aqui las rutas de instalacion de navegadores (ventana privada del alta).
   env: process.env,
-  // detached + unref: la terminal sobrevive a Mage; stdio ignorado. `cwd` fija el directorio inicial.
+  // detached + unref: el proceso sobrevive a Mage; stdio ignorado. `cwd` fija el directorio inicial.
   spawnDetached: (command, args, cwd) => {
     const child = spawn(command, [...args], { detached: true, stdio: 'ignore', cwd });
     child.unref();
@@ -1338,16 +1509,12 @@ async function pickNativeFile(filters: Electron.FileFilter[]): Promise<string | 
   return result.canceled || result.filePaths.length === 0 ? null : (result.filePaths[0] ?? null);
 }
 
-// Servicios de cuentas: LinkService (enlaces por SO), AccountService (descubre/crea cuentas en disco;
-// solo expone datos seguros). DI con FS real y reloj del sistema. readJson tolera fichero ausente/JSON
-// invalido (frontera segura).
-// El log va al LogBus: una carpeta compartida que dejo de estar enlazada (p.ej. porque una sesion
-// del CLI la recreo como dir real) tiene que ser VISIBLE, no un no-op silencioso.
+// Servicios de cuentas: LinkService (enlaces por SO) y AccountService (descubre y crea cuentas en disco; solo
+// expone datos seguros). `readJson` tolera fichero ausente o JSON invalido. El log va al LogBus: una carpeta
+// compartida que dejo de estar enlazada tiene que ser visible.
 const linkService = new LinkService(defaultLinkDeps(mainLog));
 const accountService = new AccountService({
-  // El layout de cuentas ya no vive dentro de AccountService: lo declara el ProviderAdapter (9.1).
-  // Hoy el unico proveedor con multicuenta gestionada por Mage es Claude; cuando otro la tenga,
-  // aqui se elegira el suyo y AccountService no cambia una linea.
+  // El layout de cuentas lo declara el ProviderAdapter; AccountService solo gestiona las de Claude.
   layout: accountLayoutOf(new ClaudeAdapter()),
   homedir: accountsHome(),
   listHome: () => readdirSync(accountsHome()),
@@ -1356,21 +1523,18 @@ const accountService = new AccountService({
   exists: existsSync,
   readJson: (path) => tryReadJson(path),
   mkdir: (path) => mkdirSync(path, { recursive: true }),
-  // Escritura PLANA a proposito (NO writeFileAtomic): trunca in situ y preserva los hard links del
-  // settings.json compartido entre instalaciones. Ver la invariante en AccountService.seedSettings.
+  // Escritura plana a proposito (no writeFileAtomic): trunca in situ y preserva los hard links del settings.json
+  // compartido entre instalaciones. Ver `AccountService.seedSettings`.
   writeFile: (path, content) => writeFileSync(path, content),
   rmrf: (path) => rmSync(path, { recursive: true, force: true, maxRetries: RMRF_RETRIES, retryDelay: RMRF_RETRY_DELAY_MS }),
-  // Convergencia de credenciales cuenta <-> perfil privado (grupo G). Antes esto era un hard link,
-  // sobre la premisa de que el CLI reescribe el fichero in-place sobre el mismo inode: se comprobo en
-  // disco que es FALSO (tmp+rename -> inode nuevo -> el enlace muere en silencio y los dos lados
-  // divergen). Ahora se COPIA el lado con el token vigente; ver credentialsConvergence.ts.
+  // Copia el fichero de credenciales de una cuenta (lo usa `adoptLogin`). El CLI reescribe con tmp+rename, asi que
+  // un hard link moriria en silencio.
   copyCredentialsFile: (from, to) => copyCredentialsFile(from, to),
   now: () => Date.now(),
   linkService,
   log: mainLog,
 });
-// Historial de conversaciones en disco (M2.6). Lee prefijos de los .jsonl bajo projects/ de la cuenta.
-// Solo FS de lectura.
+// Historial de conversaciones en disco: lee prefijos de los .jsonl bajo projects/ de la cuenta (solo lectura).
 const conversationFsDeps: ConversationsDeps = {
   exists: existsSync,
   listDir: (path) => readdirSync(path),
@@ -1385,14 +1549,13 @@ const conversationFsDeps: ConversationsDeps = {
 };
 const conversationsService = new ConversationsService(conversationFsDeps);
 // Historial de las cuentas de Codex: sus rollouts, medidos con codex-cli 0.160.0.
-// El tercer argumento titula una copia de «Guardar una copia antes» (U3) como «Copia de …»; `getRewindState` es lazy y solo se llama al listar.
+// El tercer argumento titula una copia de «Guardar una copia antes» como «Copia de …»; `getRewindState` es perezoso y solo se llama al listar.
 const codexHistory = new CodexHistoryService(conversationFsDeps, mainLog, (id, title) => (getRewindState().copyOrigin(id) === null ? title : getUiLanguageService().translate('chat.rewind.copyTitle', { title })));
 // Historial de agy: las bases SQLite de los perfiles con los que Mage lo lanza (resumibles con `--conversation`).
 const agyHistory = new AgyHistoryService(createAgySqliteStore(), mainLog);
 
-// FS del fichero de credenciales, compartido por los DOS escritores del token: el login y la
-// renovacion de sesion. 0600 en el tmp ANTES del rename (no tras publicar el fichero final): cierra la
-// ventana TOCTOU en la que el token OAuth quedaba mundo-legible en POSIX entre el write y el chmod600.
+// FS del fichero de credenciales (lo escribe la renovacion de sesion). 0600 en el tmp antes del rename: asi el token
+// OAuth nunca queda legible por otros en POSIX entre el write y el chmod.
 const credentialsDeps = {
   readJson: (path: string) => tryReadJson(path),
   writeFileAtomic: (path: string, content: string) => writeFileAtomic(path, content, 0o600),
@@ -1400,19 +1563,11 @@ const credentialsDeps = {
   exists: existsSync,
 };
 
-// Login OAuth EMBEBIDO (M3, Decision 9): ventana propia dentro de Mage + captura del callback en un
-// servidor local; TODA la red (exchange/profile/roles) ocurre aqui en main. DI con FS/red/crypto
-// reales. SEGURIDAD: es el UNICO writer del token en disco (.credentials.json 0600 + oauthAccount de
-// .claude.json), replicando el formato del CLI; nunca loguea/emite el token (el resultado es SAFE).
-// Login por el CLI (Fase 9.2): Mage spawnea `claude auth login`, abre su URL en ventana privada y
-// relaya el *code*. **Mage ya no toca el token**: lo escribe el CLI, que es lo que exige la pagina
-// legal de Anthropic (su puerto seguro esta redactado alrededor del binario sin modificar).
-//
-// El subcomando y la variable de config dir NO estan cableados aqui: los declara el adapter del
-// proveedor en su `AuthModel` (9.1), y estan MEDIDOS contra el binario real.
-// Ruta que no existe en ningun SO. `BROWSER` apuntando aqui SUPRIME que el CLI abra el navegador
-// (medido el 2026-09-11 y re-medido el 2026-09-14), que es lo que deja a Mage abrir la URL en
-// ventana PRIVADA en su lugar.
+// Login por el CLI: Mage spawnea `claude auth login`, abre su URL en ventana privada y relaya el codigo. Mage no
+// toca el token: lo escribe el CLI. El subcomando y la variable de config dir los declara el adapter del proveedor
+// en su `AuthModel`.
+// Ruta que no existe en ningun SO: con `BROWSER` apuntando aqui el CLI no abre el navegador (medido) y Mage abre la
+// URL en ventana privada.
 const NO_BROWSER_PATH =
   process.platform === 'win32' ? 'C:\\mage-no-browser\\nope.exe' : '/nonexistent/mage-no-browser';
 const claudeAuth = new ClaudeAdapter().auth;
@@ -1422,7 +1577,7 @@ const cliLogin =
     : (() => {
         throw new Error(`El proveedor de cuentas no autentica por CLI (auth: ${claudeAuth.kind})`);
       })();
-// Config dir del login en curso: al confirmarse, se sondean los modelos de esa cuenta (P-026 2.4).
+// Config dir del login en curso: al confirmarse, se sondean los modelos de esa cuenta.
 let loginConfigDir: string | null = null;
 const cliLoginService = new CliLoginService({
   log: authLogFn,
@@ -1432,15 +1587,10 @@ const cliLoginService = new CliLoginService({
   validateConfigDir: (configDir) => isManagedAccountConfigDir(configDir),
 });
 
-// Entorno del CLI de login: el config dir de la cuenta y NADA de credenciales heredadas. Se usa el
-// mismo saneo que para un agente (`scrubAgentEnv`), porque el riesgo es el mismo: un
-// `ANTHROPIC_AUTH_TOKEN` o un `ANTHROPIC_BASE_URL` del entorno desactivarian el OAuth o
-// redirigirian el Bearer a otro sitio.
-//
-// `BROWSER` apunta a una ruta inexistente A PROPOSITO (medido el 2026-09-11 y el 2026-09-14): eso
-// SUPRIME la apertura del navegador por parte del CLI y deja que Mage abra la URL en ventana
-// PRIVADA. Sin esto el CLI abriria el navegador por defecto, donde una sesion ya iniciada daria de
-// alta la cuenta equivocada.
+// Entorno del CLI de login: el config dir de la cuenta y ninguna credencial heredada (`scrubAgentEnv`: un
+// `ANTHROPIC_AUTH_TOKEN` o `ANTHROPIC_BASE_URL` del entorno desactivarian el OAuth o redirigirian el Bearer).
+// `BROWSER` apunta a una ruta inexistente a proposito: sin ello el CLI abriria el navegador por defecto, donde una
+// sesion ya iniciada daria de alta la cuenta equivocada.
 function cliLoginEnv(configDir: string): NodeJS.ProcessEnv {
   return {
     ...scrubAgentEnv(process.env),
@@ -1451,13 +1601,14 @@ function cliLoginEnv(configDir: string): NodeJS.ProcessEnv {
 
 function spawnCliLogin(configDir: string, email: string | null): CliLoginProcess {
   const args = [...cliLogin.loginArgs, ...(email === null ? [] : ['--email', email])];
-  const child = spawn(resolveClaudeBinary(), args, {
+  const child = spawn(claudeBinaryPath(), args, {
     env: cliLoginEnv(configDir),
     stdio: ['pipe', 'pipe', 'pipe'],
     windowsHide: true,
   });
   child.stdout.setEncoding('utf8');
   child.stderr.setEncoding('utf8');
+  logStdinErrors(child, mainLog, 'claude-login');
   return {
     // La URL puede salir por cualquiera de los dos: se escuchan ambos.
     onOutput: (listener: (chunk: string) => void) => {
@@ -1474,12 +1625,11 @@ function spawnCliLogin(configDir: string, email: string | null): CliLoginProcess
   };
 }
 
-// `auth status --json` contra un config dir concreto. MEDIDO: responde sin TTY y trae
-// {loggedIn, email, orgName}. Nunca lanza hacia fuera: una salida vacia ya significa "no se sabe",
-// y el servicio la trata como fallo explicito.
+// `auth status --json` contra un config dir concreto: responde sin TTY y trae {loggedIn, email, orgName} (medido).
+// Nunca lanza hacia fuera: una salida vacia significa «no se sabe» y el servicio la trata como fallo explicito.
 function readCliAuthStatus(configDir: string): Promise<string> {
   return new Promise((resolve) => {
-    const child = spawn(resolveClaudeBinary(), ['auth', 'status', '--json'], {
+    const child = spawn(claudeBinaryPath(), ['auth', 'status', '--json'], {
       env: cliLoginEnv(configDir),
       stdio: ['ignore', 'pipe', 'ignore'],
       windowsHide: true,
@@ -1492,8 +1642,8 @@ function readCliAuthStatus(configDir: string): Promise<string> {
   });
 }
 
-// Renovacion de sesion para el panel de Uso. Quien renueva normalmente es el CLI al correr un turno;
-// esto cubre la cuenta inactiva, que es justo la que quieres consultar y la unica que da 401.
+// Renovacion de sesion para el panel de Uso: normalmente renueva el CLI al correr un turno; esto cubre la cuenta
+// inactiva, que es la unica que da 401.
 // HOME de prueba (verify:gui): las cuentas son de prueba y su token no sale a la red (ver `os/testHome.ts`).
 const accountsFetch = accountsFetchFor(decideTestHome({ env: process.env, isPackaged: app.isPackaged }), fetch);
 const tokenRefreshService = new TokenRefreshService({
@@ -1504,24 +1654,20 @@ const tokenRefreshService = new TokenRefreshService({
   log: authLogFn,
 });
 
-// Servicios de uso/estado (M1.3). SEGURIDAD: UsageService es el UNICO que lee el token OAuth, y solo
-// para el header Authorization del endpoint de uso; nunca lo loguea/emite. readAccessToken se llama en
-// cada miss de cache (el CLI puede refrescar el fichero). El User-Agent lleva la version del CLI
-// (imprescindible o el endpoint devuelve 429); se resuelve una vez y cachea. fetch es el global de
-// Node 22 (toda la red va en main: la CSP del renderer es connect-src 'self').
+// Servicios de uso y estado. UsageService lee el token OAuth solo para el header Authorization del endpoint de
+// uso; nunca lo loguea ni lo emite. `readAccessToken` se llama en cada fallo de cache (el CLI puede refrescar el
+// fichero). Toda la red va en main (la CSP del renderer es connect-src 'self').
 const usageService = new UsageService({
   fetch: accountsFetch,
   readAccessToken: (configDir) => readAccessToken(configDir),
   now: () => Date.now(),
-    // Getter, no valor: `claudeUserAgent()` hace un `execFileSync` del binario para leer su version
-    // (27-39 ms medidos) y se evaluaba al CONSTRUIR el servicio, o sea antes de `whenReady`. Con el
-    // getter se paga en la primera consulta de uso, y la propia funcion ya cachea.
+    // Getter, no valor: `claudeUserAgent()` hace un `execFileSync` del binario (27-39 ms medidos) y no debe
+    // evaluarse al construir el servicio, antes de `whenReady`.
     get userAgent() {
-      return claudeUserAgent();
+      return claudeUserAgent(claudeBinaryPath);
     },
-  // Un 401 (sesion caducada) no falla: se intenta renovar una vez y, si no cuaja, se sirve el ultimo
-  // uso conocido. Sin traza, esa degradacion seria invisible — y es justo la que explica por que el
-  // panel no se actualiza.
+  // Un 401 (sesion caducada) no falla: se intenta renovar una vez y, si no cuaja, se sirve el ultimo uso conocido;
+  // se deja traza porque esa degradacion explica un panel que no se actualiza.
   log: (level, message) => mainLog(level, message),
   // Dev no añade otro renovador de Mage a los tokens de HOME compartidos con la instalada.
   refreshSession: isDev ? undefined : (configDir) => tokenRefreshService.refresh(configDir),
@@ -1533,11 +1679,56 @@ const frameClient = new FrameClient({
   readAccessToken: (configDir) => readAccessToken(configDir),
   refreshSession: isDev ? undefined : (configDir) => tokenRefreshService.refresh(configDir),
   get cliVersion() {
-    return resolveClaudeVersion();
+    return resolveClaudeVersion(claudeBinaryPath);
   },
   sessionId: randomUUID(),
 });
 const artifactsService = new ArtifactsService({ client: frameClient, now: () => Date.now() });
+const artifactThumbnails = new ArtifactThumbnails({ service: artifactsService, client: frameClient });
+// Dictado por voz de las cuentas de Claude por suscripción. El token solo sale de main, en las cabeceras hacia
+// api.anthropic.com. Con el HOME de prueba no hay red salvo el servidor falso de loopback (`MAGE_TEST_VOICE_URL`).
+const voiceEndpointDecision = decideVoiceEndpoint({
+  value: process.env[TEST_VOICE_URL_ENV],
+  isPackaged: app.isPackaged,
+  testHome: decideTestHome({ env: process.env, isPackaged: app.isPackaged }) ?? undefined,
+});
+if (voiceEndpointDecision.ignored !== undefined) {
+  mainLog('warn', 'Se ignora la URL de pruebas del dictado', { reason: voiceEndpointDecision.ignored });
+}
+function watchWebContents(senderId: number, release: () => void): void {
+  const contents = webContents.fromId(senderId);
+  if (contents === undefined || contents.isDestroyed()) return release();
+  // Destruirse y recargarse sueltan el flujo; el que no ocurra deja de escuchar para no acumular oyentes.
+  const once = (): void => {
+    contents.off('destroyed', once);
+    contents.off('did-start-loading', once);
+    release();
+  };
+  contents.on('destroyed', once);
+  contents.on('did-start-loading', once);
+}
+const voiceService = new VoiceService({
+  accountDirs: () => claudeOauthAccountDirs(listAllAccounts()),
+  readAccessToken: (configDir) => readAccessToken(configDir),
+  readOauthExpiry: (configDir) => readOauthBlock(configDir)?.expiresAt ?? null,
+  // Dev no añade otro renovador de Mage a los tokens de HOME compartidos con la instalada.
+  refreshSession: isDev ? undefined : (configDir) => tokenRefreshService.refresh(configDir),
+  cliVersion: () => resolveClaudeVersion(claudeBinaryPath),
+  uiLanguage: () => getUiLanguageService().current().language,
+  ensureMicrophoneAccess: () => ensureMicrophoneAccess({ platform: process.platform, systemPreferences }),
+  endpoint: voiceEndpointDecision.endpoint,
+  fetch,
+  createSocket: createNodeVoiceSocket,
+  timers: { setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (handle) => clearTimeout(handle as NodeJS.Timeout) },
+  now: () => Date.now(),
+  newStreamId: () => randomUUID(),
+  emit: (senderId, event) => {
+    const contents = webContents.fromId(senderId);
+    if (contents !== undefined && !contents.isDestroyed()) contents.send(VOICE_EVENT_CHANNEL, event);
+  },
+  watchSender: watchWebContents,
+  log: mainLog,
+});
 const apiUsageStore = new ApiUsageStore({
   read: () => {
     const path = join(app.getPath('userData'), 'api-usage.json');
@@ -1548,7 +1739,7 @@ const apiUsageStore = new ApiUsageStore({
 });
 const statusService = new StatusService({ fetch, now: () => Date.now() });
 
-// «Cuentas y consumo» (P-038 V11). Caché en userData: por transcripción, hasta qué byte se leyó y lo que sumaba.
+// «Cuentas y consumo». Caché en userData: por transcripción, hasta qué byte se leyó y lo que sumaba.
 const USAGE_HISTORY_FILE = 'usage-history.json';
 // Un rollout comprimido que no se puede leer se salta del consumo; se avisa una vez por fichero (el sondeo se repite).
 const warnedUsageRollouts = new Set<string>();
@@ -1557,6 +1748,17 @@ function warnUsageRolloutOnce(path: string, error: Error): void {
   warnedUsageRollouts.add(path);
   mainLog('warn', 'Rollout comprimido ilegible: no cuenta en el consumo', { path, error: error.message });
 }
+// La clave local de las claves de dueño: aleatoria, en userData y fuera de la caché de consumo.
+const USAGE_OWNER_SECRET_FILE = 'usage-owner.key';
+const usageOwnerKeys = new OwnerKeys({
+  readSecret: () => {
+    const path = join(app.getPath('userData'), USAGE_OWNER_SECRET_FILE);
+    return existsSync(path) ? readFileSync(path, 'utf8') : null;
+  },
+  writeSecret: (text) => writeAtomic(fileSystemDeps(), join(app.getPath('userData'), USAGE_OWNER_SECRET_FILE), text),
+  randomBytes,
+  warn: (message, data) => mainLog('warn', message, data),
+});
 const usageHistoryService = new UsageHistoryService({
   roots: usageHistoryRoots,
   listTranscripts: (root, format) => listTranscriptsOf(root, format, warnUsageRolloutOnce),
@@ -1572,13 +1774,22 @@ const usageHistoryService = new UsageHistoryService({
     const prefs = getConversationIndexStore().loadPrefs(sessionId);
     return prefs?.hostOwnerAccountId ?? prefs?.accountId;
   },
+  // Lo lanzado fuera de Mage se atribuye por la cuenta que anota el CLI: solo las suscripciones de Claude tienen login.
+  accountsByOwnerKey: () =>
+    accountsByOwnerKey(
+      listAllAccounts()
+        .filter((account) => account.providerId === 'claude' && account.authKind === 'subscription')
+        .map((account) => ({ accountId: account.configDir, ownerKey: accountService.ownerKeyOf(account.configDir, usageOwnerKeys.keyOf) })),
+    ),
+  ownerKeyOf: usageOwnerKeys.keyOf,
+  ownerKeyId: () => usageOwnerKeys.id(),
   now: () => Date.now(),
   offsetMinutes: () => -new Date().getTimezoneOffset(),
   log: (level, message, data) => mainLog(level, message, data),
 });
 
-// Los `projects/` de Claude: el pozo común (las cuentas lo comparten enlazado: se resuelve para no contarlo dos veces) y
-// el perfil privado de cada cuenta, cuyas conversaciones son de esa cuenta.
+// Los `projects/` de Claude: el pozo común (las cuentas lo comparten enlazado: se resuelve para no contarlo dos
+// veces) y los de cada cuenta.
 function usageHistoryRoots(): readonly TranscriptRoot[] {
   const seen = new Set<string>();
   const roots: TranscriptRoot[] = [];
@@ -1590,9 +1801,9 @@ function usageHistoryRoots(): readonly TranscriptRoot[] {
     roots.push({ dir, ...(ownerAccountId === undefined ? {} : { ownerAccountId }), ...(format === undefined ? {} : { format }) });
   };
   for (const account of listAllAccounts()) {
-    // Codex (P-039 F2): cada cuenta es su CODEX_HOME y sus registros son suyos.
+    // Codex: cada cuenta es su CODEX_HOME y sus registros son suyos.
     if (account.providerId === 'codex') add(join(account.configDir, 'sessions'), account.configDir, 'codex');
-    // agy (P-039 F3): las conversaciones de su perfil y, si es de suscripción, las del agy propio del usuario, que gastan de
+    // agy: las conversaciones de su perfil y, si es de suscripción, las del agy propio del usuario, que gastan de
     // la misma suscripción (como el historial). Una carpeta ya vista no se cuenta dos veces.
     const agyProfile = account.providerId === 'agy' ? agyProfileOfAccount(account.configDir) : null;
     if (agyProfile !== null) for (const profile of [agyProfile, ...agyExternalProfileOf(account.configDir)]) add(join(profile, ...AGY_CONVERSATIONS_DIR), account.configDir, 'agy');
@@ -1609,13 +1820,11 @@ function recordUsageWindows(accountId: string, info: UsageInfo | null): void {
   usageHistoryService.recordWindows(accountId, { fiveHourMax: pctOf(info.fiveHour), sevenDayMax: pctOf(info.sevenDay) });
 }
 
-// Mercado de temas Open VSX (M3): busca/trae temas de color de VS Code. Solo lee datos de tema
-// (colores); nunca ejecuta codigo de la extension. La red va en main (CSP del renderer 'self').
-const themeMarketService = new ThemeMarketService({ fetch });
+// Mercado de temas Open VSX: busca y trae temas de color de VS Code. Solo lee datos de tema; nunca ejecuta codigo de la extension.
+const themeMarketService = new ThemeMarketService({ fetch, warn: (message) => console.warn(message) });
 
-// Servicio de transcripciones (M2.2.1): lee ~/.claude*/projects/**/*.jsonl en streaming. No
-// conoce IPC ni cancelacion por transcriptId: eso lo orquesta registerIpcHandlers con un
-// AbortController por lectura en curso (openTranscriptControllers).
+// Servicio de transcripciones: lee ~/.claude*/projects/**/*.jsonl en streaming. La cancelacion por transcriptId
+// la orquesta registerIpcHandlers con un AbortController por lectura (openTranscriptControllers).
 const transcriptService = new TranscriptService({
   exists: existsSync,
   sizeOf: (path) => (existsSync(path) ? rolloutSizeBytes(path) : -1),
@@ -1626,55 +1835,60 @@ const transcriptService = new TranscriptService({
 // Un AbortController por transcriptId en curso; se limpia solo al terminar o al cancelar.
 const openTranscriptControllers = new Map<string, AbortController>();
 
-// Servicio de memoria (M2.2.4): lee los .md de <cuenta>/projects/<cwd-encoded>/memory/. Solo FS; el
-// parseo (frontmatter/wikilinks) vive en el renderer (memoryView.ts).
+// Lectura de un tramo del fichero para la cola de una transcripción grande (solo `.jsonl` de Claude, nunca un rollout).
+const transcriptTailDeps: TailReadDeps = {
+  sizeOf: (path) => (existsSync(path) ? statSync(path).size : -1),
+  readRange: (path, start, end) => {
+    const fd = openSync(path, 'r');
+    try {
+      const buffer = Buffer.alloc(end - start);
+      const read = readSync(fd, buffer, 0, buffer.length, start);
+      return buffer.subarray(0, read);
+    } finally {
+      closeSync(fd);
+    }
+  },
+};
+
+// Servicio de memoria: lee los .md de <cuenta>/projects/<cwd-encoded>/memory/; el parseo vive en el renderer (memoryView.ts).
 const memoryService = new MemoryService({
   exists: existsSync,
   readdir: (dir) => readdirSync(dir),
   readFile: (path) => readFileSync(path, 'utf8'),
 });
-// Nombres de dir de config de Claude bajo HOME: .claude, .claude-<algo>, .claude<digitos> (mismo
-// patron que accountService.CONFIG_DIR_PATTERN; duplicado aqui a proposito: es el whitelisting de
-// IPC, una frontera de seguridad distinta de la logica de cuentas).
+// Nombres de dir de config de Claude bajo HOME: .claude, .claude-<algo>, .claude<digitos>. Mismo patron que
+// accountService.CONFIG_DIR_PATTERN, duplicado a proposito: es la lista blanca del IPC, otra frontera de seguridad.
 const ACCOUNT_DIR_PATTERN = /^\.claude(-.*|\d*)$/;
 
-// Verifica que una ruta (transcripcion o carpeta de memoria) cae bajo <cuenta>/projects/ de alguna
-// cuenta gestionada bajo HOME (nunca una ruta arbitraria via IPC). No exige que exista (eso lo validan los servicios al leer).
+// Verifica que una ruta (transcripcion o carpeta de memoria) cae bajo <cuenta>/projects/ de una cuenta gestionada
+// bajo HOME, nunca una ruta arbitraria via IPC. No exige que exista: lo validan los servicios al leer.
 function isUnderManagedProjects(targetPath: string): boolean {
   const resolved = resolve(targetPath);
-  // Las transcripciones del runtime propio (P-032, ficha D3) viven en userData/runtime/projects.
+  // Las transcripciones del runtime propio viven en userData/runtime/projects.
   if (isPathUnder(join(runtimeTranscriptRoot(), 'projects'), resolved)) return true;
-  // Comparacion por `pathEquals` y no por `startsWith` crudo (B13f): en Windows las rutas no
-  // distinguen mayusculas, asi que una ruta con la unidad en minusculas se rechazaba con
-  // `bad_request_invalid_config_dir`. `pathEquals` ya resuelve eso, y solo en win32.
+  // `isInsideHome` compara con `pathEquals` y no con `startsWith`: en Windows una ruta con la unidad en minusculas es la misma.
   if (!isInsideHome(resolved)) return false;
   const segments = resolved.slice(accountsHome().length).split(sep).filter(Boolean);
   if (segments.length < 2 || !ACCOUNT_DIR_PATTERN.test(segments[0] ?? '')) return false;
   return segments[1] === 'projects';
 }
 
-// Verifica que una ruta cae bajo <cuenta>/plans/ de alguna cuenta
-// gestionada bajo HOME. Es donde el CLI escribe los PLANES del modo plan, que no viven bajo el cwd de
-// ninguna conversacion: sin esta raiz, el panel de Ficheros listaba el plan y luego se negaba a abrirlo
-// ("el fichero está fuera de la carpeta de la conversación" — reporte del usuario).
-//
-// SOLO `plans`, nunca el config dir entero: ahi tambien vive `.credentials.json`, y abrir un canal de
-// lectura de fichero arbitrario sobre el directorio de la cuenta seria regalar las credenciales.
+// Verifica que una ruta cae bajo <cuenta>/plans/ de una cuenta gestionada bajo HOME: ahi escribe el CLI los planes
+// del modo plan, que no viven bajo el cwd de ninguna conversacion. Solo `plans`, nunca el config dir entero: ahi
+// vive `.credentials.json`.
 function isUnderManagedPlans(targetPath: string): boolean {
   const rest = segmentsInsideManagedConfigDir(targetPath);
   return rest !== null && rest[0] === 'plans' && rest.length >= 2;
 }
 
-// Tercera raiz (P-028, 15): la MEMORIA del CLI, `<cuenta>/projects/<slug>/memory/…`. Un tercio de los ficheros que el panel no abria eran estos `.md`. Anclada por estructura
-// como `plans`: solo el subdirectorio `memory` de un proyecto, nunca `projects` entero (ahi viven las
-// transcripciones de todas las conversaciones).
+// La memoria del CLI, `<cuenta>/projects/<slug>/memory/…`. Anclada por estructura como `plans`: solo el
+// subdirectorio `memory` de un proyecto, nunca `projects` entero (ahi viven las transcripciones).
 function isUnderManagedMemory(targetPath: string): boolean {
   const rest = segmentsInsideManagedConfigDir(targetPath);
   return rest !== null && rest[0] === 'projects' && rest[2] === 'memory' && rest.length >= 4;
 }
 
-// Segmentos de la ruta DENTRO del config dir de una cuenta gestionada, o null si no cuelga de ninguna.
-// Es la base comun de las raices ancladas por estructura.
+// Segmentos de la ruta dentro del config dir de una cuenta gestionada, o null si no cuelga de ninguna.
 function segmentsInsideManagedConfigDir(targetPath: string): readonly string[] | null {
   const resolved = resolve(targetPath);
   if (!isInsideHome(resolved)) return null;
@@ -1683,18 +1897,36 @@ function segmentsInsideManagedConfigDir(targetPath: string): readonly string[] |
   return segments.slice(1);
 }
 
-// Ficheros de fuera del cwd que el usuario aprobo abrir EN ESTA EJECUCION (P-028, 15). En memoria a
-// proposito: la aprobacion es por fichero y por ejecucion. Clave canonica (8.3 resuelto y, en win32,
-// sin mayusculas), la misma que se consulta al leer.
+// Ficheros de fuera del cwd que el usuario aprobo abrir en esta ejecucion. Solo en memoria: la aprobacion es por
+// fichero y por ejecucion. Clave canonica (8.3 resuelto y, en win32, sin mayusculas), la misma que se consulta al leer.
 const approvedOutsidePaths = new Set<string>();
-
-// Nombres que nunca se aprueban, se pregunte lo que se pregunte: son las credenciales y el estado
-// (`oauthAccount`, `userID`) de una cuenta del CLI. Un clic de mas en el dialogo no puede sacarlos.
-const NEVER_APPROVED_FILE_NAMES: ReadonlySet<string> = new Set(['.credentials.json', '.claude.json']);
 
 function approvalKey(targetPath: string): string {
   const canonical = canonicalPath(targetPath);
   return process.platform === 'win32' ? canonical.toLowerCase() : canonical;
+}
+
+// Ficheros que las conversaciones de esta ejecucion han tocado con una herramienta (Ficheros los abre sin preguntar).
+// Se alimenta de los eventos en vivo y de las transcripciones que main ya lee, antes de que lleguen al renderer.
+const touchedPaths = new TouchedPathRegistry({ canonicalKey: approvalKey });
+
+// Esquema de solo lectura con el que Ficheros pinta imágenes y PDF (ver files/mediaProtocol.ts). El registro de
+// privilegios tiene que ir ANTES de `ready`; el manejador se instala después, en la sesión por defecto.
+const mediaTokens = new MediaTokenRegistry();
+protocol.registerSchemesAsPrivileged([
+  { scheme: MEDIA_SCHEME, privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true } },
+]);
+
+function installMediaProtocol(): void {
+  session.defaultSession.protocol.handle(
+    MEDIA_SCHEME,
+    createMediaHandler({
+      registry: mediaTokens,
+      realPathOf: resolvedPath,
+      // Streaming desde el descriptor del fichero ya resuelto: lo que se comprueba y lo que se sirve es el mismo fichero.
+      open: (path) => openRegularFile(path),
+    }),
+  );
 }
 
 function isApprovedOutside(targetPath: string): boolean {
@@ -1708,7 +1940,7 @@ async function approveOutsideFile(event: Electron.IpcMainInvokeEvent, params: Re
     throw new Error(`Carpeta o ruta vacia al aprobar un fichero: ${JSON.stringify(params)}`);
   }
   const path = resolvedPath(resolveProjectFilePath(params));
-  if (NEVER_APPROVED_FILE_NAMES.has(basename(path).toLowerCase())) {
+  if (NEVER_SERVED_FILE_NAMES.has(basename(path).toLowerCase())) {
     throw new UserFacingError(localized('errors.app.credentialFileBlocked', { path }));
   }
   if (isApprovedOutside(path)) return true;
@@ -1729,34 +1961,22 @@ async function approveOutsideFile(event: Electron.IpcMainInvokeEvent, params: Re
   return true;
 }
 
-// Lleva una ruta a su forma CANONICA del sistema de ficheros. En Windows la misma carpeta se escribe
-// de dos maneras —`C:\Users\USUARIO\…` (8.3) y `C:\Users\usuario\…`— segun quien la imprima, y el
-// CLI reporta una mientras Electron da la otra: compararlas en crudo da un "fuera del sitio" que no lo
-// es. `realpathSync.native` resuelve el 8.3, pero EXIGE QUE LA RUTA EXISTA, y aqui llegan tambien
-// ficheros que aun no existen (un guardado nuevo), asi que se canonicaliza el ancestro mas profundo que
-// SI exista y se le vuelve a pegar el resto. El bucle esta acotado por la profundidad de la ruta.
-
-// Segunda raiz permitida fuera del cwd, junto a los planes: el SCRATCHPAD del CLI (reporte del usuario
-// del 2026-09-21). La decision de que forma vale vive en `files/cliScratchpad.ts`, que es puro y tiene
-// sus pruebas; aqui solo se aporta el temp real y la canonicalizacion.
+// Segunda raiz permitida fuera del cwd, junto a los planes: el scratchpad del CLI. Que forma vale lo decide
+// `files/cliScratchpad.ts` (puro); aqui solo se aporta el temp real y la canonicalizacion.
 function isUnderCliScratchpad(targetPath: string): boolean {
   return isUnderCliScratchpadPure(canonicalPath(app.getPath('temp')), canonicalPath(targetPath));
 }
 
-// Verifica que una ruta es un dir de cuenta gestionado (directamente bajo HOME, patron .claude*),
-// para el listado de conversaciones (M2.6). Frontera IPC: nunca listar una ruta arbitraria.
+// Verifica que una ruta es un dir de cuenta gestionado (directamente bajo HOME, patron .claude*). Frontera IPC:
+// nunca se lista una ruta arbitraria.
 function isManagedAccountConfigDir(dir: string): boolean {
   const resolved = resolve(dir);
-  // Comparacion por `pathEquals` y no por `startsWith` crudo (B13f): en Windows las rutas no
-  // distinguen mayusculas, asi que una ruta con la unidad en minusculas se rechazaba con
-  // `bad_request_invalid_config_dir`. `pathEquals` ya resuelve eso, y solo en win32.
   if (!isInsideHome(resolved)) return false;
   const segments = resolved.slice(accountsHome().length).split(sep).filter(Boolean);
   return segments.length === 1 && ACCOUNT_DIR_PATTERN.test(segments[0] ?? '');
 }
 
-// Lee y parsea un JSON del FS; devuelve null si no existe o es invalido (la validacion de forma la
-// hace AccountService con guardas de campo). No lanza: es la lectura tolerante de config local.
+// Lee y parsea un JSON; null si no existe o es invalido (la forma la valida quien lo consume). No lanza.
 function tryReadJson(path: string): unknown {
   try {
     return JSON.parse(readFileSync(path, 'utf8'));
@@ -1765,15 +1985,14 @@ function tryReadJson(path: string): unknown {
   }
 }
 
-// Lee <configDir>/.credentials.json -> claudeAiOauth.accessToken. Se relee en cada consulta de uso
-// (el CLI refresca el fichero); el token NUNCA se cachea en memoria ni se loguea. Lanza Error (sin el
-// token) si falta el fichero o el campo, para que el renderer muestre "sin login/credenciales".
-// Bloque claudeAiOauth completo (incluido el refreshToken) para renovar la sesion. Solo lo consume
+// Bloque claudeAiOauth completo (con el refreshToken) para renovar la sesion. Solo lo consume
 // TokenRefreshService, en main; nada de esto cruza el IPC.
 function readOauthBlock(configDir: string): ReturnType<typeof parseStoredOauth> {
   return parseStoredOauth(tryReadJson(join(configDir, '.credentials.json')));
 }
 
+// `<configDir>/.credentials.json` -> claudeAiOauth.accessToken. Se relee en cada consulta (el CLI refresca el
+// fichero); nunca se cachea ni se loguea. Lanza (sin el token) si falta el fichero o el campo.
 function readAccessToken(configDir: string): string {
   const credPath = join(configDir, '.credentials.json');
   const parsed = tryReadJson(credPath);
@@ -1795,10 +2014,8 @@ function tryIsDirectory(path: string): boolean {
   }
 }
 
-// Escritura ATOMICA (tmp + rename): evita dejar un .credentials.json/.claude.json a medias si el
-// proceso muere a mitad. El tmp lleva un sufijo unico para no colisionar entre escrituras concurrentes.
-// `mode`, si se pasa, se aplica al tmp ANTES del rename (evita la ventana en que el fichero final
-// existe con permisos por defecto, mundo-legible en POSIX; mismo patron que copyCredentialsFile).
+// Escritura atomica (tmp + rename) con sufijo unico por escritura. `mode`, si se pasa, se aplica al tmp antes del
+// rename: asi el fichero final nunca existe con permisos por defecto (legible por otros en POSIX).
 function writeFileAtomic(path: string, content: string, mode?: number): void {
   const tmp = `${path}.${randomUUID()}.tmp`;
   writeFileSync(tmp, content, 'utf8');
@@ -1806,10 +2023,8 @@ function writeFileAtomic(path: string, content: string, mode?: number): void {
   renameSync(tmp, path);
 }
 
-// Copia un .credentials.json de forma ATOMICA y con permisos restringidos: se escribe en un tmp de
-// nombre unico, se le aplican los permisos ANTES de publicarlo y se renombra. Asi nunca queda un
-// fichero de credenciales a medias (que dejaria la cuenta sin login) ni una ventana con permisos
-// abiertos. Multiplataforma: copyFileSync/renameSync y chmod600 (no-op documentado en win32).
+// Copia un .credentials.json de forma atomica y con permisos restringidos (tmp unico, permisos antes de publicar):
+// nunca queda un fichero a medias, que dejaria la cuenta sin login.
 function copyCredentialsFile(from: string, to: string): void {
   if (from === to) throw new Error(`Copia de credenciales con origen y destino iguales: ${from}`);
   const tmp = `${to}.${randomUUID()}.tmp`;
@@ -1818,15 +2033,14 @@ function copyCredentialsFile(from: string, to: string): void {
   renameSync(tmp, to);
 }
 
-// Restringe permisos a 0600 (solo el usuario). En win32 es un no-op documentado: los permisos POSIX no
-// aplican y el CLI se comporta igual (los ACL de Windows ya limitan el acceso al perfil del usuario).
+// Restringe permisos a 0600. En win32 no hace nada: los permisos POSIX no aplican y los ACL del perfil ya limitan el acceso.
 function chmod600(path: string): void {
   if (process.platform === 'win32') return;
   chmodSync(path, 0o600);
 }
 
-// Idioma de la interfaz (F3.1). Lazy por lo mismo que el SettingsStore. La preferencia inicial es la del instalador
-// de Windows (U3, F3.7): `installerLanguage.ts` la lee de userData mientras no haya una guardada en Ajustes.
+// Idioma de la interfaz. Perezoso como el SettingsStore. La preferencia inicial es la del instalador de Windows
+// (`installerLanguage.ts` la lee de userData mientras no haya una guardada en Ajustes).
 let uiLanguageServiceSingleton: UiLanguageService | null = null;
 function getUiLanguageService(): UiLanguageService {
   uiLanguageServiceSingleton ??= new UiLanguageService({
@@ -1848,8 +2062,8 @@ function getUiLanguageService(): UiLanguageService {
   return uiLanguageServiceSingleton;
 }
 
-// SettingsStore compartido (M3): lo usan el IPC de settings y createMainWindow (para el tema de
-// arranque). Lazy: app.getPath('userData') solo esta disponible tras app.whenReady.
+// SettingsStore compartido: lo usan el IPC de settings y la ventana (tema de arranque). Perezoso: `userData`
+// solo esta disponible tras app.whenReady.
 let settingsStoreSingleton: SettingsStore | null = null;
 function getSettingsStore(): SettingsStore {
   if (settingsStoreSingleton === null) {
@@ -1862,12 +2076,13 @@ function getSettingsStore(): SettingsStore {
       removeFile: (path) => rmSync(path, { force: true }),
       tempSuffix: () => randomUUID(),
       mtimeMs: (path) => statSync(path).mtimeMs,
+      warn: (message) => console.warn(message),
     });
   }
   return settingsStoreSingleton;
 }
 
-// Estado propio del rewind (corte pendiente, forks y copias de Codex). Lazy como SettingsStore: `userData` solo existe tras `ready`.
+// Estado propio del rewind (corte pendiente, forks y copias de Codex). Perezoso como SettingsStore.
 let rewindStateSingleton: RewindStateStore | null = null;
 function getRewindState(): RewindStateStore {
   if (rewindStateSingleton === null) {
@@ -1885,7 +2100,7 @@ function getRewindState(): RewindStateStore {
   return rewindStateSingleton;
 }
 
-// Rewind, Reintentar y Divergir (F4.4/F4.5): sobre la coordinacion, con la rama activa leida como la ve el renderer.
+// Rewind, Reintentar y Divergir: sobre la coordinacion, con la rama activa leida como la ve el renderer.
 function createRewindCoordinator(): RewindCoordinator {
   return new RewindCoordinator({
     coordinator: sessionCoordinator,
@@ -1905,8 +2120,7 @@ function createRewindCoordinator(): RewindCoordinator {
   });
 }
 
-// Boveda de secretos (claves de API de proveedores): cifrada con `safeStorage` (DPAPI en Windows).
-// Lazy por el mismo motivo que SettingsStore, y ademas porque `safeStorage` no cifra antes de `ready`.
+// Boveda de secretos (claves de API de proveedores): cifrada con `safeStorage`, que no cifra antes de `ready`.
 let secretStoreSingleton: SecretStore | null = null;
 function getSecretStore(): SecretStore {
   if (secretStoreSingleton === null) {
@@ -1925,8 +2139,8 @@ function getSecretStore(): SecretStore {
   return secretStoreSingleton;
 }
 
-// Si la bóveda se puede usar en ESTE proceso (D1, F2.7). Se decide una vez, tras `ready` y antes de admitir sesiones
-// (IPC y host); no cambia mientras el proceso viva: para habilitarla después hay que cerrar y volver a abrir Mage.
+// Si la bóveda se puede usar en este proceso. Se decide una vez, tras `ready` y antes de admitir sesiones (IPC y
+// host); no cambia mientras el proceso viva: para habilitarla hay que cerrar y volver a abrir Mage.
 let vaultStatus: VaultStatus | null = null;
 function currentVaultStatus(): VaultStatus {
   if (vaultStatus === null) throw new Error('La bóveda se ha usado antes de comprobarla al arrancar');
@@ -1953,10 +2167,9 @@ function readCustomProviderApiKey(providerId: string): string {
   return getSecretStore().get(providerApiKeySecretId(providerId)) ?? '';
 }
 
-// La 0.1.1 guardaba la api key de los proveedores del usuario EN CLARO en `app-settings.json`. Al
-// arrancar, antes de que exista ningun renderer, se pasan a la boveda y se reescribe el fichero sin
-// ellas (el esquema ya no las conserva). Si la boveda falla no se reescribe nada: las claves siguen
-// donde estaban y se vuelve a intentar en el proximo arranque.
+// Una `app-settings.json` antigua puede guardar la api key de los proveedores en claro: al arrancar, antes de que
+// exista ningun renderer, pasan a la boveda y el fichero se reescribe sin ellas. Si la boveda falla no se
+// reescribe nada y se reintenta en el proximo arranque.
 function migrateLegacyProviderKeysOnce(): void {
   const filePath = join(app.getPath('userData'), 'app-settings.json');
   try {
@@ -1970,8 +2183,17 @@ function migrateLegacyProviderKeysOnce(): void {
   }
 }
 
-// Cache del catalogo de comandos "/" (2.2) e indice propio por conversacion (2.1). Lazy por el mismo
-// motivo que los otros dos: `app.getPath('userData')` solo vale tras `whenReady`.
+// Residuo de versiones que descargaban los artifacts a esta carpeta: se borra en cada arranque (con `force`).
+const LEGACY_ARTIFACT_CACHE_DIR = 'artifact-cache';
+function removeLegacyArtifactCache(): void {
+  try {
+    rmSync(join(app.getPath('userData'), LEGACY_ARTIFACT_CACHE_DIR), { recursive: true, force: true, maxRetries: RMRF_RETRIES, retryDelay: RMRF_RETRY_DELAY_MS });
+  } catch (err) {
+    mainLog('warn', 'No se pudo borrar la caché antigua de artifacts', { error: err instanceof Error ? err.message : String(err) });
+  }
+}
+
+// Cache del catalogo de comandos «/» e indice propio por conversacion. Perezosos: `userData` solo vale tras `whenReady`.
 let commandCatalogStoreSingleton: CommandCatalogStore | null = null;
 function getCommandCatalogStore(): CommandCatalogStore {
   if (commandCatalogStoreSingleton === null) {
@@ -1983,29 +2205,46 @@ function getCommandCatalogStore(): CommandCatalogStore {
   return commandCatalogStoreSingleton;
 }
 
-// Pensamientos del agente (peticion del usuario: "es Mage quien deberia guardar lo que no guarda el
-// CLI"). Un fichero por sesion bajo userData/thinking/: se escribe en cada turno y puede pesar, asi que
-// no entra en `conversation-index.json`, que esta pensado para lo que se escribe poco.
-// Git de la carpeta de cada conversacion (P-026 3.5). Perezoso: el binario se busca la primera vez que
-// una pestaña lo pide, y la confianza es la MISMA que decide si arranca un agente.
+// Git de la carpeta de cada conversacion. Perezoso: el binario se busca la primera vez que una pestaña lo pide, y la
+// confianza es la misma que decide si arranca un agente.
 const GIT_TIMEOUT_MS = 10_000;
+// Un fetch, un pull o un push hablan con la red y el gestor de credenciales del sistema puede abrir su ventana.
+const GIT_NETWORK_TIMEOUT_MS = 120_000;
 const GIT_MAX_BUFFER_BYTES = 8 * 1024 * 1024;
+const runGit: GitRunner = (bin, args, options) => execCapturingStdout(bin, args, { ...options, timeoutMs: options.timeoutMs ?? GIT_TIMEOUT_MS, maxBufferBytes: GIT_MAX_BUFFER_BYTES });
 let gitServiceSingleton: GitService | null = null;
 function getGitService(): GitService {
   gitServiceSingleton ??= createGitService({
-    findBin: () => findGitBinary(),
-    run: (bin, args, options) => execCapturingStdout(bin, args, { ...options, timeoutMs: GIT_TIMEOUT_MS, maxBufferBytes: GIT_MAX_BUFFER_BYTES }),
+    findBin: () => gitBinaryPath(),
+    run: runGit,
     isTrusted: isFolderTrusted,
     findRepoRoot: (cwd) => findRepoRootWith(cwd, existsSync),
     baseEnv: process.env,
     now: Date.now,
+    statMtime: (path) => (existsSync(path) ? statSync(path).mtimeMs : null),
+    byteLength: (path) => statSync(path).size,
   });
   return gitServiceSingleton;
 }
 
-// Frontera de los canales de git: una ruta absoluta y una cuenta gestionada, como el resto de canales
-// con ruta. La cuenta solo se usa para la confianza, pero sin validarla cualquiera podria señalar un
-// config dir ajeno que «autoriza» la carpeta.
+let gitActionsSingleton: GitActions | null = null;
+function getGitActions(): GitActions {
+  gitActionsSingleton ??= createGitActions({
+    findBin: () => gitBinaryPath(),
+    run: runGit,
+    isTrusted: isFolderTrusted,
+    findRepoRoot: (cwd) => findRepoRootWith(cwd, existsSync),
+    baseEnv: process.env,
+    reads: getGitService(),
+    localTimeoutMs: GIT_TIMEOUT_MS,
+    networkTimeoutMs: GIT_NETWORK_TIMEOUT_MS,
+    platform: process.platform,
+  });
+  return gitActionsSingleton;
+}
+
+// Frontera de los canales de git: una ruta absoluta y una cuenta gestionada. La cuenta solo se usa para la
+// confianza, pero sin validarla cualquiera podria señalar un config dir ajeno que «autoriza» la carpeta.
 function assertGitParams(params: GitParams): void {
   if (typeof params?.cwd !== 'string' || !isAbsolute(params.cwd)) throw new Error(`Carpeta no valida para git: ${String(params?.cwd)}`);
   if (typeof params.accountDir !== 'string' || !isLaunchableAccountDir(params.accountDir)) {
@@ -2018,20 +2257,27 @@ function registerGitHandlers(): void {
     assertGitParams(params);
     return getGitService().status(params.cwd, params.accountDir);
   });
-  ipcMain.handle(IpcChannel.GitBranches, (_e, params: GitParams): Promise<readonly string[]> => {
+  ipcMain.handle(IpcChannel.GitRefs, (_e, params: GitParams): Promise<GitRefs> => {
     assertGitParams(params);
-    return getGitService().branches(params.cwd, params.accountDir);
+    return getGitService().refs(params.cwd, params.accountDir);
   });
-  ipcMain.handle(IpcChannel.GitSwitch, (_e, params: GitSwitchParams): Promise<void> => {
+  ipcMain.handle(IpcChannel.GitLog, (_e, params: GitParams): Promise<readonly GitCommit[]> => {
     assertGitParams(params);
-    if (typeof params.name !== 'string') throw new Error(`Rama no valida: ${String(params.name)}`);
-    return getGitService().switchBranch(params.cwd, params.accountDir, params.name);
+    return getGitService().log(params.cwd, params.accountDir);
+  });
+  ipcMain.handle(IpcChannel.GitAction, (_e, params: GitActionParams): Promise<void> => {
+    assertGitParams(params);
+    return getGitActions().run(params.cwd, params.accountDir, parseGitAction(params.action));
+  });
+  ipcMain.handle(IpcChannel.GitFileDiff, (_e, params: GitFileDiffParams): Promise<GitFileDiff> => {
+    assertGitParams(params);
+    if (typeof params.path !== 'string') throw new Error(`Ruta no valida para el diff: ${String(params.path)}`);
+    return getGitService().fileDiff(params.cwd, params.accountDir, params.path, { mode: parseFileDiffMode(params.mode), origPath: parseOrigPath(params.origPath) });
   });
 }
 
-// PR y CI con el GitHub CLI (grupo D). Mismo timeout y buffer que git; `gh` falso en proceso con
-// MAGE_GH_FAKE=1 (verify:gui). El runner traduce la salida a un codigo: el «sin sesion» de gh es el 4.
-const GH_FAKE = process.env.MAGE_GH_FAKE === '1';
+// PR y CI con el GitHub CLI. Mismo timeout y buffer que git; `gh` falso en proceso con MAGE_GH_FAKE=1 (verify:gui, solo sin empaquetar).
+// El runner traduce la salida a un codigo: el «sin sesion» de gh es el 4.
 const runRealGh: GhRunner = async (bin, args, options) => {
   try {
     return { code: 0, stdout: await execCapturingStdout(bin, args, { ...options, timeoutMs: GIT_TIMEOUT_MS, maxBufferBytes: GIT_MAX_BUFFER_BYTES }) };
@@ -2046,8 +2292,8 @@ const runRealGh: GhRunner = async (bin, args, options) => {
 let ghServiceSingleton: GhService | null = null;
 function getGhService(): GhService {
   ghServiceSingleton ??= createGhService({
-    findBin: () => (GH_FAKE ? FAKE_GH_BIN : findGhBinary()),
-    run: GH_FAKE ? runFakeGh : runRealGh,
+    findBin: () => (testFakes.ghFake ? FAKE_GH_BIN : ghBinaryPath()),
+    run: testFakes.ghFake ? runFakeGh : runRealGh,
     git: getGitService(),
     baseEnv: process.env,
     now: Date.now,
@@ -2055,9 +2301,8 @@ function getGhService(): GhService {
   return ghServiceSingleton;
 }
 
-// Cada ventana vigila sus pestañas: la clave en main es `<webContents>:<pestaña>` (los ids de pestaña
-// son por ventana) y la lectura vuelve SOLO a esa ventana. Al cerrarse o recargarse, sus vigilancias se
-// sueltan: una ventana recargada vuelve a pedirlas al restaurar.
+// Cada ventana vigila sus pestañas: la clave en main es `<webContents>:<pestaña>` (los ids de pestaña son por
+// ventana) y la lectura vuelve solo a esa ventana. Al cerrarse o recargarse se sueltan sus vigilancias.
 const ghWatchers = new Map<number, Electron.WebContents>();
 function ghWatchKey(sender: Electron.WebContents, key: string): string {
   if (!ghWatchers.has(sender.id)) {
@@ -2087,12 +2332,12 @@ function assertPositiveInteger(value: unknown, what: string): asserts value is n
   if (typeof value !== 'number' || !Number.isInteger(value) || value <= 0) throw new Error(`${what} no valido: ${String(value)}`);
 }
 
-// Worktrees (grupo D, bloque 3). La confianza es la misma que la de git; `core.hooksPath` apunta a una
-// carpeta de userData que nunca se crea, para que el checkout del worktree no ejecute hooks del repo.
+// Worktrees. La confianza es la de git; `core.hooksPath` apunta a una carpeta de userData que nunca se crea, para
+// que el checkout del worktree no ejecute hooks del repo.
 let worktreeServiceSingleton: WorktreeService | null = null;
 function getWorktreeService(): WorktreeService {
   worktreeServiceSingleton ??= createWorktreeService({
-    findBin: () => findGitBinary(),
+    findBin: () => gitBinaryPath(),
     run: (bin, args, options) => execCapturingStdout(bin, args, { ...options, timeoutMs: WORKTREE_TIMEOUT_MS, maxBufferBytes: GIT_MAX_BUFFER_BYTES }),
     isTrusted: isFolderTrusted,
     findRepoRoot: (cwd) => findRepoRootWith(cwd, existsSync),
@@ -2180,9 +2425,8 @@ function getThinkingStore(): ThinkingStore {
       appendFile: (path, data) => appendFileSync(path, data, 'utf8'),
       readFile: (path) => readFileSync(path, 'utf8'),
       removeFile: (path) => rmSync(path, { force: true }),
-      // ATOMICA: la compactacion REESCRIBE el fichero entero, y un corte a mitad se llevaria todo el
-      // pensamiento de esa conversacion. Aqui no hay hard links ajenos que preservar (es un fichero de
-      // userData, solo de Mage), asi que el aviso de `atomicFile` sobre `rename` no aplica.
+      // Atomica: la compactacion reescribe el fichero entero y un corte a mitad se llevaria el pensamiento de la
+      // conversacion. Es un fichero de userData, solo de Mage: no hay hard links ajenos que preservar.
       writeFile: (path, data) => writeAtomic(fileSystemDeps(), path, data),
     });
   }
@@ -2200,7 +2444,7 @@ function getConversationIndexStore(): ConversationIndexStore {
   return conversationIndexStoreSingleton;
 }
 
-// Catalogo de PR por clave con su vinculo a conversaciones (F5.5).
+// Catalogo de PR por clave con su vinculo a conversaciones.
 let prCatalogStoreSingleton: PrCatalogStore | null = null;
 function getPrCatalogStore(): PrCatalogStore {
   prCatalogStoreSingleton ??= new PrCatalogStore({
@@ -2211,7 +2455,7 @@ function getPrCatalogStore(): PrCatalogStore {
   return prCatalogStoreSingleton;
 }
 
-// Dependencias de FS que comparten todos los stores con escritura atomica.
+// Dependencias de FS de los stores con escritura atomica.
 function fileSystemDeps(): Omit<AtomicWriteDeps, never> {
   return {
     exists: existsSync,
@@ -2223,28 +2467,12 @@ function fileSystemDeps(): Omit<AtomicWriteDeps, never> {
   };
 }
 
-// Valida los adjuntos que llegan por IPC. Lanza con el motivo (el renderer lo pinta): un adjunto que se
-// cae en silencio es peor que un error, porque el usuario cree que mando algo que no mando.
-function validateAttachments(attachments: readonly ImageAttachment[] | undefined): readonly ImageAttachment[] {
-  if (attachments === undefined || attachments.length === 0) return [];
-  validateAttachmentSet(
-    [],
-    attachments.map((attachment) => ({ mediaType: attachment.mediaType, byteLength: base64ByteLength(attachment.data) })),
-    ERROR_FORMAT_LOCALE,
-  );
-  return attachments;
-}
-
-// Escribe la cache del catalogo de una cuenta. Best-effort: un fallo de disco aqui NO puede tumbar la
-// sesion (es una cache que se regenera al siguiente turno), pero tampoco se traga en silencio.
-// Ultimo catalogo escrito por cuenta, serializado. El catalogo se re-pide al final de CADA turno y
-// casi nunca cambia (solo al instalar un plugin), pero se reescribia entero igual: 74 kB con read +
-// parse + Zod + stringify + write + rename, todo SINCRONO, justo cuando el usuario espera el
-// resultado del turno.
+// Ultimo catalogo de comandos escrito por cuenta, serializado. Se re-pide al final de cada turno y casi nunca
+// cambia (solo al instalar un plugin): reescribirlo entero (74 kB, todo sincrono) justo cuando el usuario espera
+// el resultado del turno no compensa.
 const lastCommandCatalogJson = new Map<string, string>();
 
-// Buffer de pensamiento por sesion. A nivel de modulo y no en el store: es estado en vuelo de un turno
-// (lo que aun no se ha cerrado), no algo que deba sobrevivir a un reinicio.
+// Buffer de pensamiento por sesion: estado en vuelo de un turno, que no debe sobrevivir a un reinicio.
 const thinkingBuffers = new Map<string, ThinkingBuffer>();
 
 function captureThinking(sessionId: string, event: MageEvent): void {
@@ -2255,21 +2483,17 @@ function captureThinking(sessionId: string, event: MageEvent): void {
     try {
       getThinkingStore().append(sessionId, closed);
     } catch (err) {
-      // Nunca rompe el turno: perder un pensamiento degrada una vista, y el evento tiene que llegar al
-      // renderer pase lo que pase.
+      // Nunca rompe el turno: perder un pensamiento degrada una vista y el evento tiene que llegar al renderer.
       const detail = err instanceof Error ? err.message : String(err);
       mainLog('warn', `No se pudo guardar el pensamiento de la sesion: ${detail}`);
     }
   }
-  // Fin de turno: el buffer ya quedo vacio en el `accept` de arriba (`result` no es un delta, asi que
-  // cierra el bloque), pero la ENTRADA del Map sigue ahi. Se suelta para que no crezca una entrada por
-  // sesion durante toda la vida del proceso.
+  // Fin de turno: el buffer ya cerro el bloque, pero la entrada del Map sigue; se suelta para que no crezca una por sesion.
   if (event.kind === 'result') thinkingBuffers.delete(sessionId);
 }
 
-// Catalogo de modelos (P-026 2.4). Mismo criterio que el de comandos: solo se escribe si cambia (el
-// `initialize` se repite al final de cada turno), y ademas se AVISA a las ventanas, porque el sondeo de
-// arranque termina cuando el selector ya esta pintado.
+// Catalogo de modelos. Como el de comandos, solo se escribe si cambia (el `initialize` se repite al final de cada
+// turno) y ademas se avisa a las ventanas, porque el sondeo de arranque termina cuando el selector ya esta pintado.
 const lastModelCatalogJson = new Map<string, string>();
 
 function cacheModelCatalog(configDir: string, models: readonly ProviderModel[]): void {
@@ -2286,23 +2510,22 @@ function cacheModelCatalog(configDir: string, models: readonly ProviderModel[]):
   windowManager.broadcast(MODEL_CATALOG_CHANGED_CHANNEL, change);
 }
 
-// Sondeo del catalogo de modelos SIN turno (D7): al arrancar Mage y al añadir una cuenta. Un proceso por
-// cuenta, en serie. Tiempos MEDIDOS en S1 (2.1.283): 0,6–1,6 s hasta la respuesta.
+// Sondeo del catalogo de modelos sin turno: al arrancar Mage y al añadir una cuenta, un proceso por cuenta y en
+// serie. Medido en 2.1.283: 0,6–1,6 s hasta la respuesta.
 const MODEL_PROBE_START_DELAY_MS = 5_000; // tras abrir la ventana, para no competir con el arranque
 const MODEL_PROBE_TIMEOUT_MS = 5_000; // ~3× lo medido; si vence, se mata y se queda la cache anterior
 const MODEL_PROBE_EXIT_GRACE_MS = 3_000; // tras cerrar la entrada, antes de matar el arbol
 
 function spawnModelProbe(configDir: string, extraArgs: readonly string[] = [], extraEnv: Readonly<Record<string, string>> = {}): ProbeProcess {
-  const child = spawn(resolveClaudeBinary(), [...CLAUDE_BASE_ARGS, ...extraArgs], {
-    // HOME como cwd: el sondeo no es de ningun proyecto, y asi no lee la configuracion de una carpeta
-    // cualquiera (la del ejecutable de Mage).
+  const child = spawn(claudeBinaryPath(), [...CLAUDE_BASE_ARGS, ...extraArgs], {
+    // HOME como cwd: el sondeo no es de ningun proyecto y no debe leer la configuracion de una carpeta cualquiera.
     cwd: homedir(),
     env: { ...scrubAgentEnv(process.env), CLAUDE_CONFIG_DIR: configDir, ...extraEnv },
     stdio: ['pipe', 'pipe', 'ignore'],
     windowsHide: true,
   });
   child.stdout.setEncoding('utf8');
-  // Un EPIPE al escribir en un CLI que ya murio no puede tumbar main: la salida ya lo trata como fallo.
+  // Un EPIPE al escribir en un CLI que ya murio no puede tumbar main.
   child.stdin.on('error', (err) => mainLog('debug', 'Sondeo del CLI: stdin cerrado', { error: err.message }));
   return {
     onStdout: (listener) => child.stdout.on('data', listener),
@@ -2329,8 +2552,8 @@ function probeModelsInBackground(configDirs: readonly string[]): void {
   });
 }
 
-// Las expiradas TAMBIÉN: tienen token de renovación y el `initialize` del sondeo hace que su CLI lo renueve (medido,
-// spike/token-refresh-spike.mjs, 2.1.319). Antes se saltaban y seguían «expiradas» hasta que algo usara la cuenta.
+// Las expiradas también: tienen token de renovación y el `initialize` del sondeo hace que su CLI lo renueve
+// (medido en 2.1.319, spike/token-refresh-spike.mjs).
 function probeLoggedInAccounts(): void {
   const dirs = accountService
     .listAccounts()
@@ -2340,8 +2563,7 @@ function probeLoggedInAccounts(): void {
 }
 
 function cacheCommandCatalog(accountDir: string, commands: readonly SlashCommandInfo[], cwd: string): void {
-  // Si el catalogo es identico al ultimo escrito, no se toca el disco (P12). Solo cambia al instalar
-  // o quitar un plugin; el resto de los turnos reescribia 74 kB para dejarlos igual.
+  // Si el catalogo es identico al ultimo escrito, no se toca el disco: solo cambia al instalar o quitar un plugin.
   const json = JSON.stringify({ commands, cwd });
   if (lastCommandCatalogJson.get(accountDir) === json) return;
   lastCommandCatalogJson.set(accountDir, json);
@@ -2353,24 +2575,18 @@ function cacheCommandCatalog(accountDir: string, commands: readonly SlashCommand
   }
 }
 
-// WorkspaceStore: lo usan el IPC de estado y la jump list (Ronda 3, item 10 — las "cuentas mas
-// usadas" se aproximan contando `accountId` en las pestañas persistidas, que es la unica señal de uso
-// que existe hoy). Lazy, mismo motivo que SettingsStore.
-//
-// UN fichero de workspace POR VENTANA. La principal conserva `workspace-state.json` tal cual: nadie
-// pierde sus pestañas al estrenar la multi-ventana, y el fichero no cambia de FORMA (ni migracion ni
-// esquema tolerante que mantener). Las secundarias usan `workspace-state-<windowId>.json`, y como el
-// id es estable (se reasigna el hueco libre mas bajo), la segunda ventana recupera lo que tenia la
-// segunda ventana la vez anterior en vez de dejar un fichero huerfano por apertura.
+// WorkspaceStore: lo usan el IPC de estado y la jump list (las «cuentas mas usadas» se cuentan por `accountId`
+// en las pestañas persistidas). Perezoso como SettingsStore. Un fichero de workspace por ventana: la principal
+// usa `workspace-state.json` y las secundarias `workspace-state-<windowId>.json`; el id es estable (se reasigna
+// el hueco libre mas bajo), asi que cada ventana recupera lo suyo sin dejar ficheros huerfanos.
 const workspaceStoresByWindow = new Map<string, WorkspaceStore>();
 function workspaceFilePath(windowId: string): string {
-  // Guarda: el id acaba en un nombre de fichero. Todos los ids los acuña el WindowManager, pero esta
-  // es la frontera y un id que no reconoce cae a la ventana principal en vez de a una ruta rara.
+  // El id acaba en un nombre de fichero: uno que no se reconoce cae a la ventana principal en vez de a una ruta rara.
   const safeId = isWindowId(windowId) ? windowId : MAIN_WINDOW_ID;
   const name = safeId === MAIN_WINDOW_ID ? 'workspace-state.json' : `workspace-state-${safeId}.json`;
   return join(app.getPath('userData'), name);
 }
-// Tamaño y posicion de cada ventana (P-028, 29 bug 3): un solo fichero con una entrada por id.
+// Tamaño y posicion de cada ventana: un solo fichero con una entrada por id.
 let windowBoundsStoreSingleton: WindowBoundsStore | null = null;
 function getWindowBoundsStore(): WindowBoundsStore {
   windowBoundsStoreSingleton ??= new WindowBoundsStore({
@@ -2385,8 +2601,8 @@ function getWindowBoundsStore(): WindowBoundsStore {
   return windowBoundsStoreSingleton;
 }
 
-// Bounds guardados de esa ventana si siguen cayendo en una pantalla conectada; null = por defecto.
-// Un fallo de lectura no puede impedir abrir la ventana: se traza y se abre con el tamaño de siempre.
+// Bounds guardados de esa ventana si siguen cayendo en una pantalla conectada; null = por defecto. Un fallo de
+// lectura no puede impedir abrir la ventana.
 function restoredWindowBounds(windowId: string): SavedWindowBounds | null {
   try {
     const workAreas = screen.getAllDisplays().map((display) => display.workArea);
@@ -2397,8 +2613,8 @@ function restoredWindowBounds(windowId: string): SavedWindowBounds | null {
   }
 }
 
-// Se guarda al CERRAR (tambien al salir: `app.quit()` cierra cada ventana, oculta o no). Con la
-// ventana maximizada se guardan sus bounds NORMALES, que son a los que vuelve al desmaximizar.
+// Se guarda al cerrar (tambien al salir: `app.quit()` cierra cada ventana, oculta o no). Maximizada, se guardan los
+// bounds normales, a los que vuelve al desmaximizar.
 function saveWindowBounds(window: BrowserWindow, windowId: string): void {
   if (window.isDestroyed()) return;
   const normal = window.getNormalBounds();
@@ -2440,13 +2656,9 @@ function getWorkspaceStore(windowId: string = MAIN_WINDOW_ID): WorkspaceStore {
   return store;
 }
 
-// PanelLayoutStore compartido (F6 Fase 2): lo usa el IPC de panels. Lazy, mismo motivo que
-// SettingsStore/WorkspaceStore (app.getPath('userData') solo tras app.whenReady). El registro contra
-// el que reconcilia NO vive aqui (ver cabecera de panelLayoutStore.ts): lo manda el renderer en cada
-// llamada a `load`.
-// POR VENTANA, igual que el workspace y por el mismo motivo: el usuario pidio que la disposicion de
-// paneles sea de cada ventana (lo compartido son ajustes, temas, permisos y carpetas de confianza).
-// La principal conserva `panels-layout.json`; las secundarias usan `panels-layout-<windowId>.json`.
+// PanelLayoutStore: lo usa el IPC de panels. Perezoso como SettingsStore. El registro contra el que reconcilia lo
+// manda el renderer en cada `load`. Es por ventana, como el workspace: la principal usa `panels-layout.json` y las
+// secundarias `panels-layout-<windowId>.json`.
 const panelLayoutStoresByWindow = new Map<string, PanelLayoutStore>();
 function getPanelLayoutStore(windowId: string = MAIN_WINDOW_ID): PanelLayoutStore {
   const cached = panelLayoutStoresByWindow.get(windowId);
@@ -2467,85 +2679,83 @@ function getPanelLayoutStore(windowId: string = MAIN_WINDOW_ID): PanelLayoutStor
   return store;
 }
 
-// Color de fondo de la ventana segun el tema persistido: evita el flash al tema equivocado antes de que
-// el renderer aplique data-theme. Resuelve 'system' con nativeTheme y fija themeSource (UI nativa:
-// menus, scrollbars, dialogos del SO coherentes con el tema de la app). Neutro por tema (M3).
+// Color de fondo de la ventana segun el tema persistido, para evitar el flash al tema equivocado antes de que el
+// renderer aplique data-theme. Resuelve 'system' con nativeTheme y fija themeSource (menus, scrollbars y dialogos del SO).
 function resolveWindowBackground(): string {
   const pref = getSettingsStore().load().theme;
   nativeTheme.themeSource = pref; // 'system' | 'light' | 'dark'
   return resolveThemeBackgroundColor();
 }
 
-// Solo el color de fondo neutro por tema (sin fijar themeSource): lo usa la ventana del widget, que
-// debe adoptar el fondo del tema actual pero no re-configurar la UI nativa (ya lo hace la principal).
+// `--color-mg-window` de cada tema base (index.css del renderer): el fondo de la ventana antes de que cargue la UI.
+const THEME_WINDOW_DARK = '#161412';
+const THEME_WINDOW_LIGHT = '#f5f1e9';
+
+// Solo el color de fondo por tema, sin fijar themeSource: lo usa la ventana del widget, que no debe reconfigurar la UI nativa.
 function resolveThemeBackgroundColor(): string {
   const pref = getSettingsStore().load().theme;
   const dark = pref === 'system' ? nativeTheme.shouldUseDarkColors : pref === 'dark';
-  return dark ? '#141414' : '#f4f4f5';
+  return dark ? THEME_WINDOW_DARK : THEME_WINDOW_LIGHT;
 }
 
-// Alto de la cabecera propia, compartido con TitleBar.tsx (la franja de botones del SO debe medir lo
-// MISMO que la cabecera del DOM o queda un escalon).
+// Alto de la cabecera propia, compartido con TitleBar.tsx: la franja de botones del SO debe medir lo mismo que la del DOM.
 const TITLE_BAR_HEIGHT_PX = 32;
 
-// Colores de arranque de la franja de botones. Solo conoce los dos temas base: en cuanto el renderer
-// aplica el tema real (incluido uno importado) manda los suyos por IPC y estos se sustituyen.
+// Colores de arranque de la franja de botones (solo los dos temas base): el renderer manda los del tema real por IPC.
 function titleBarOverlayFromTheme(): { color: string; symbolColor: string; height: number } {
-  const dark = resolveThemeBackgroundColor() === '#141414';
+  const dark = resolveThemeBackgroundColor() === THEME_WINDOW_DARK;
   return {
-    color: dark ? '#131313' : '#ececed', // --color-mg-rail de cada tema base
-    symbolColor: dark ? '#9a9a9a' : '#6b6b73', // --color-mg-sec
+    color: dark ? '#1a1815' : '#eee8dd', // --color-mg-rail de cada tema base
+    symbolColor: dark ? '#9a9082' : '#71675a', // --color-mg-sec
     height: TITLE_BAR_HEIGHT_PX,
   };
 }
 
-// Crea UNA ventana del workbench con el aislamiento de seguridad obligatorio: contextIsolation
-// activado y sin nodeIntegration -> el renderer no toca Node/procesos. Es la UNICA fabrica de
-// ventanas del workbench: la principal y las secundarias salen de aqui, asi que comparten
-// literalmente las mismas `webPreferences` (no hay forma de abrir una ventana menos aislada).
+// Los `webContents` de las ventanas del workbench: la política de permisos de la sesión por defecto solo da el micrófono a estos.
+const workbenchContents = new WeakSet<Electron.WebContents>();
+
+// Crea una ventana del workbench con el aislamiento obligatorio (contextIsolation y sin nodeIntegration). Es la unica
+// fabrica de ventanas del workbench: todas comparten las mismas `webPreferences`.
 function createWorkbenchWindow(windowId: string, placement?: WindowPlacement): BrowserWindow {
   // Una ventana abierta al soltar una pestaña nace bajo el cursor con el tamaño por defecto; las demas
   // recuperan sus bounds guardados.
   const saved = placement === undefined ? restoredWindowBounds(windowId) : null;
   const window = new BrowserWindow({
-    title: isDev ? 'Mage (dev)' : 'Mage',
+    title: developmentBrand ? 'Mage (dev)' : 'Mage',
     ...windowGeometry(saved, placement),
     minWidth: WINDOW.minWidth,
     minHeight: WINDOW.minHeight,
     show: false,
-    // Icono de la marca (circulo de invocacion). En Windows se usa el .ico MULTI-TAMAÑO (los tamaños
-    // pequeños llevan un glifo simplificado y grueso, nitido a 16px); en el resto, el PNG de 256. En
-    // prod el icono del bundle lo pone electron-builder desde resources/brand/icon-1024.png.
+    // Icono de la marca. En Windows el .ico multi-tamaño (los pequeños llevan un glifo mas grueso, nitido a 16px); en el
+    // resto, el PNG de 256. Empaquetado, el del bundle lo pone electron-builder desde resources/brand/icon-1024.png.
     icon: join(
       currentDir,
       process.platform === 'win32' ? '../../resources/brand/icon.ico' : '../../resources/brand/icon-256.png',
     ),
     backgroundColor: resolveWindowBackground(),
-    // Cabecera propia (Ronda 3, item 9): la barra de titulo NATIVA no se puede tematizar — vive fuera
-    // del DOM, la pinta el gestor de ventanas. Con `hidden` la dibuja la app (ver TitleBar.tsx) y en
-    // Windows/Linux queda solo la franja de botones de sistema, que SI admite color y se recolorea en
-    // caliente al cambiar de tema (setTitleBarOverlay, canal window:titleBarOverlay).
-    // Contrapartida asumida: en Windows esto oculta ademas la barra de MENU clasica; por eso la
-    // cabecera propia trae su propio boton "Editar", que despliega el MISMO Menu nativo con .popup()
-    // (conserva los aceleradores del SO en vez de reimplementarlos).
+    // Cabecera propia: la barra de titulo nativa no se puede tematizar. Con `hidden` la dibuja la app (TitleBar.tsx) y
+    // en Windows/Linux queda solo la franja de botones del sistema, que se recolorea al cambiar de tema
+    // (setTitleBarOverlay). En Windows tambien oculta la barra de menu clasica: la cabecera trae su boton «Editar»,
+    // que despliega el mismo menu nativo con .popup() y conserva los aceleradores del SO.
     titleBarStyle: 'hidden',
     // macOS dibuja sus semaforos y no admite overlay: alli basta con `hidden` + el hueco que deja
     // TitleBar.tsx a la izquierda.
     ...(process.platform === 'darwin' ? {} : { titleBarOverlay: titleBarOverlayFromTheme() }),
     webPreferences: {
-      additionalArguments: isDev ? ['--mage-development'] : [],
+      additionalArguments: developmentBrand ? ['--mage-development'] : [],
       preload: preloadPath,
       contextIsolation: true,
       nodeIntegration: false,
-      // F2.6: el renderer corre en el sandbox de Chromium. El preload es un unico fichero CommonJS que solo pide
+      // El renderer corre en el sandbox de Chromium. El preload es un unico fichero CommonJS que solo pide
       // `electron` (contextBridge, ipcRenderer, webFrame) y habla con main por IPC: no necesita Node.
       sandbox: true,
     },
   });
+  workbenchContents.add(window.webContents);
   // La ventana solo carga el renderer de Mage: soltar un enlace o un .html no la lleva a otra página con el preload.
   installNavigationGuard(window.webContents, (url) => isRendererUrl(url, { devUrl: process.env['ELECTRON_RENDERER_URL'], rendererDir }), logBlockedNavigation);
 
-  if (isDev) {
+  if (developmentBrand) {
     window.on('page-title-updated', (event, title) => {
       event.preventDefault();
       window.setTitle(`${title.replace(/ \(dev\)$/, '')} (dev)`);
@@ -2554,9 +2764,7 @@ function createWorkbenchWindow(windowId: string, placement?: WindowPlacement): B
   window.on('ready-to-show', () => {
     if (backgroundTestRun) {
       // Las pruebas no saltan delante de la app del usuario: fuera de la pantalla y sin activarla.
-      const { x, y } = offScreenPosition(screen.getAllDisplays().map((display) => display.bounds), window.getBounds().width);
-      window.setPosition(x, y);
-      window.showInactive();
+      placeOffscreenInactive(window, screen.getAllDisplays().map((display) => display.bounds));
       return;
     }
     if (saved?.maximized === true) window.maximize();
@@ -2568,10 +2776,9 @@ function createWorkbenchWindow(windowId: string, placement?: WindowPlacement): B
   window.webContents.on('render-process-gone', () => releaseClosePrompt(window));
   // Una actualizacion lista espera a que alguna ventana tenga el foco para enseñar su dialogo.
   window.on('focus', flushPendingUpdatePrompt);
-  // La jump list muestra conversaciones recientes: se refresca cuando CUALQUIER ventana recupera el
-  // foco, no solo la principal (el propio `refreshJumpList` ya se limita con su intervalo minimo).
+  // La jump list se refresca cuando cualquier ventana recupera el foco (`refreshJumpList` ya se limita con su intervalo minimo).
   window.on('focus', () => refreshJumpList());
-  // En dev, electron-vite sirve el renderer por URL; en prod, se carga el HTML compilado.
+  // En desarrollo electron-vite sirve el renderer por URL; empaquetado se carga el HTML compilado.
   const devUrl = process.env['ELECTRON_RENDERER_URL'];
   if (devUrl) {
     void window.loadURL(devUrl);
@@ -2592,8 +2799,7 @@ function logBlockedNavigation(url: string): void {
   mainLog('warn', 'Navegación bloqueada: la ventana solo carga el renderer de Mage', { origin: originForLog(url) });
 }
 
-// Una pestaña que llega por IPC se valida con el MISMO esquema con que se lee el workspace: lo que
-// cruza a otra ventana acaba persistido en su fichero.
+// Una pestaña que llega por IPC se valida con el mismo esquema con que se lee el workspace: acaba persistida en su fichero.
 function parsePersistedTab(value: unknown): PersistedTab {
   const result = PERSISTED_TAB_SCHEMA.safeParse(value);
   if (!result.success) throw new Error(`Pestaña no valida para otra ventana: ${result.error.message}`);
@@ -2604,9 +2810,9 @@ function parsePersistedTab(value: unknown): PersistedTab {
 // pestañas y no en la esquina exacta, donde el SO pone el tirador de redimension.
 const DROP_WINDOW_OFFSET_PX = { x: 60, y: 16 } as const;
 
-// Se solto una pestaña fuera de su ventana (P-028, 36). Sobre otra ventana visible de Mage -> se le
-// entrega; fuera de todas -> ventana nueva bajo el cursor; dentro de la propia -> nada. En Wayland no
-// hay posicion global del cursor fiable fuera de la app: se deja el menu contextual (D36-5).
+// Se solto una pestaña fuera de su ventana: sobre otra ventana visible de Mage se le entrega; fuera de todas, ventana
+// nueva bajo el cursor; dentro de la propia, nada. En Wayland no hay posicion global del cursor fiable fuera de la app:
+// se deja el menu contextual.
 function dropTabOutside(senderId: string, tab: PersistedTab): DropTabOutcome {
   if (process.platform === 'linux' && process.env['XDG_SESSION_TYPE'] === 'wayland') return 'none';
   const cursor = screen.getCursorScreenPoint();
@@ -2640,7 +2846,7 @@ function visibleWorkbenchWindowCount(): number {
   return windowManager.list().filter((windowId) => windowManager.get(windowId)?.isVisible() === true).length;
 }
 
-// La X de una ventana (P-028, 17). La decision es pura (`resolveCloseAction`); aqui solo se ejecuta.
+// La X de una ventana. La decision es pura (`resolveCloseAction`); aqui solo se ejecuta.
 function onWorkbenchClose(window: BrowserWindow, windowId: string, event: Electron.Event): void {
   saveWindowBounds(window, windowId);
   const action = resolveCloseAction({
@@ -2663,9 +2869,8 @@ function onWorkbenchClose(window: BrowserWindow, windowId: string, event: Electr
   askCloseBehavior(window);
 }
 
-// «¿Cerrar Mage?». Lo pinta el renderer de la ventana (dialogo propio, sabe cuantas conversaciones
-// trabajan) y contesta por `IpcChannel.CloseAnswer`. Si ese renderer no puede pintarlo —caido o a
-// medio cargar—, el nativo de siempre: la X nunca se queda sin respuesta.
+// «¿Cerrar Mage?». Lo pinta el renderer de la ventana (sabe cuantas conversaciones trabajan) y contesta por
+// `IpcChannel.CloseAnswer`. Si ese renderer no puede pintarlo (caido o a medio cargar), el nativo: la X nunca se queda sin respuesta.
 function askCloseBehavior(window: BrowserWindow): void {
   if (closePromptWindow !== null) return;
   closePromptWindow = window;
@@ -2676,7 +2881,7 @@ function askCloseBehavior(window: BrowserWindow): void {
   window.webContents.send(CLOSE_PROMPT_CHANNEL);
 }
 
-// Respuesta del dialogo propio. Solo la acepta de la ventana a la que se le pregunto.
+// Respuesta del dialogo propio: solo se acepta de la ventana a la que se le pregunto.
 function answerClosePrompt(event: Electron.IpcMainInvokeEvent, value: unknown): void {
   const window = closePromptWindow;
   if (window === null || window.isDestroyed() || window.webContents.id !== event.sender.id) {
@@ -2709,8 +2914,7 @@ async function askCloseBehaviorNatively(window: BrowserWindow): Promise<void> {
   }
 }
 
-// «Recordar mi decisión» lo guarda main (es el unico que lo sabe) y lo difunde a TODAS las ventanas,
-// la que pregunto incluida: ninguna lo tiene aplicado todavia.
+// «Recordar mi decisión» lo guarda main y lo difunde a todas las ventanas, la que pregunto incluida.
 function applyCloseOutcome(window: BrowserWindow, outcome: CloseDialogOutcome): void {
   if (outcome.remember !== null) rememberCloseBehavior(outcome.remember);
   if (outcome.action === 'hide' && !window.isDestroyed()) window.hide();
@@ -2724,22 +2928,10 @@ function rememberCloseBehavior(closeBehavior: CloseBehavior): void {
   windowManager.broadcast(SETTINGS_CHANGED_CHANNEL, next);
 }
 
-// Menu de aplicacion MINIMO propio (D5 §6, prerrequisito): sustituye el menu POR DEFECTO de Electron,
-// que trae sus propios acceleradores ocultos (Ctrl+R, Ctrl+Shift+R, Ctrl+Shift+I/F12, Ctrl+W, Ctrl+M,
-// Ctrl+Z/X/C/V/A) y podia chocar en silencio con el catalogo de atajos de la app (ver PLAN-D5-KEYBINDINGS.md
-// §1.2). Solo "Editar" (deshacer/cortar/copiar/pegar siguen haciendo falta en campos de texto nativos)
-// + los roles que macOS espera siempre presentes (appMenu/windowMenu). El diseño completo del menu
-// (estilo JetBrains) es un encargo aparte, todavia sin ejecutar (`PROMPT-F6-PANELES-ACOPLABLES.md`):
-// esto solo quita la colision, no lo sustituye.
-// Menu de aplicacion NATIVO. Mage no pinta ninguna barra de menus dentro de la ventana; el nativo se
-// queda SOLO en macOS y solo por una razon concreta: alli la barra de menus es del SISTEMA OPERATIVO
-// y, sin `role: 'editMenu'`, los Cmd+C/Cmd+V (y Cmd+Q con `appMenu`) dejan de funcionar.
-//
-// En Windows/Linux se quita del todo (`null`): Chromium maneja Ctrl+C/V/X/A/Z dentro de campos
-// editables sin necesidad de acelerador de menu — y eso NO se da por supuesto, lo mide la comprobacion
-// "copiar y pegar siguen funcionando en el prompt sin el menu nativo" de `pnpm verify:gui`.
-//
-// macOS queda SIN VERIFICAR (no hay maquina; decision ya registrada en el ROADMAP).
+// Menu de aplicacion nativo, solo en macOS: alli la barra de menus es del sistema y, sin `role: 'editMenu'`, Cmd+C y
+// Cmd+V (y Cmd+Q con `appMenu`) dejan de funcionar. En Windows/Linux se quita (`null`): Chromium maneja Ctrl+C/V/X/A/Z
+// en los campos editables sin acelerador (lo mide la comprobacion «copiar y pegar siguen funcionando en el prompt sin el
+// menu nativo» de `pnpm verify:gui`). El menu por defecto de Electron trae aceleradores ocultos que chocarian con los atajos de la app.
 function buildApplicationMenu(): Menu | null {
   if (process.platform !== 'darwin') return null;
   const template: MenuItemConstructorOptions[] = [
@@ -2755,18 +2947,17 @@ function buildTrayMenu(): Menu {
   const translate = getUiLanguageService().translate;
   return Menu.buildFromTemplate([
     { label: translate('tray.open'), click: () => focusMainWindow() },
-    // Widget flotante (M3): alterna la ventana y sincroniza la preferencia via el renderer.
+    // Widget flotante: alterna la ventana y sincroniza la preferencia via el renderer.
     { label: translate('tray.toggleWidget'), click: () => toggleWidgetFromTray() },
-    // Entrada de debug solo en desarrollo (la ventana no existe en produccion).
+    // La ventana de debug solo existe en desarrollo.
     ...(isDev ? [{ label: translate('tray.debugWindow'), click: () => openDebugWindow() }] : []),
     { type: 'separator' as const },
     { label: translate('tray.quit'), click: () => app.quit() },
   ]);
 }
 
-// Tray con el glifo de la marca; cerrar la ventana no mata la app (patron de app de escritorio).
-// En macOS se usa una imagen TEMPLATE (negra) que la barra de menus invierte segun su tema; en el
-// resto, el glifo blanco. El @2x lo resuelve Electron solo (busca el fichero hermano @2x).
+// Tray con el glifo de la marca; cerrar la ventana no mata la app. En macOS una imagen template (negra) que la barra
+// de menus invierte segun su tema; en el resto, el glifo blanco. Electron resuelve el @2x buscando el fichero hermano.
 function createTray(): Tray {
   const brandDir = join(currentDir, '../../resources/brand');
   const isMac = process.platform === 'darwin';
@@ -2779,8 +2970,7 @@ function createTray(): Tray {
   return trayInstance;
 }
 
-// Alterna el widget desde el tray y avisa al renderer del nuevo estado (para sincronizar el checkbox
-// de Configuracion y que lo persista; el renderer es el unico escritor de settings).
+// Alterna el widget desde el tray y avisa al renderer del nuevo estado, que es el unico escritor de settings.
 function toggleWidgetFromTray(): void {
   const enabled = !getWidgetWindow().isOpen();
   if (enabled) openWidget();
@@ -2788,11 +2978,11 @@ function toggleWidgetFromTray(): void {
   notifyWidgetEnabledChanged(enabled);
 }
 
-// Menciones @ (Q05): el indice de ficheros usa `git ls-files` (respeta .gitignore) y, sin repo, un
-// recorrido propio. Mismo criterio de confianza que git y que el arranque de un agente.
+// Menciones @: el indice de ficheros usa `git ls-files` (respeta .gitignore) y, sin repo, un recorrido propio.
+// Mismo criterio de confianza que git y que el arranque de un agente.
 const MENTION_INDEX_MAX_BUFFER_BYTES = 32 * 1024 * 1024;
 async function listGitFilesForMentions(cwd: string): Promise<readonly string[] | null> {
-  const bin = findGitBinary();
+  const bin = gitBinaryPath();
   if (bin === null) return null;
   try {
     const stdout = await execCapturingStdout(bin, ['-c', 'core.fsmonitor=false', 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
@@ -2826,30 +3016,25 @@ function mentionResolverDeps(): MentionResolverDeps {
   return { isTrusted: isFolderTrusted, realpath: nodeRealpath, platform: process.platform, stat: statBytes, readHead: readHeadBytes, readFile };
 }
 
-// Confia el usuario en esta carpeta? Suman DOS fuentes, y las dos son decisiones suyas:
-//  - `trustedFolders` de los ajustes de Mage: lo que contesto en el dialogo de Mage.
-//  - `projects[<ruta>].hasTrustDialogAccepted` del config del CLI de esa cuenta: lo que ya contesto en
-//    el CLI. Solo se LEE (ese fichero lo reescribe el CLI mientras corre y ademas guarda credenciales);
-//    esta ahi para no volver a preguntar lo que el usuario ya autorizo.
-// La comprobacion sube por los directorios padre en las dos, igual que hace el CLI.
+// ¿Confia el usuario en esta carpeta? Suman dos fuentes: `trustedFolders` de los ajustes de Mage y
+// `projects[<ruta>].hasTrustDialogAccepted` del config del CLI de esa cuenta (solo se lee: lo reescribe el CLI y
+// guarda credenciales). La comprobacion sube por los directorios padre, como el CLI.
 function isFolderTrusted(cwd: string, accountDir: string): boolean {
   const settings = getSettingsStore().load();
   if (workspaceTrusted(cwd, [], scratchRoots())) return true;
   if (workspaceTrusted(cwd, settings.distrustedFolders ?? [], [])) return false;
   const own = settings.trustedFolders;
   if (workspaceTrusted(cwd, own, scratchRoots())) return true;
-  // Una pestaña del runtime sin cuenta (A6): no hay config del CLI que leer, solo las confianzas de Mage.
+  // Una pestaña del runtime sin cuenta: no hay config del CLI que leer, solo las confianzas de Mage.
   if (accountDir.length === 0) return false;
   const fromCli = readCliTrustedFolders(accountDir, { exists: existsSync, readFile: (path) => readFileSync(path, 'utf8') });
   return workspaceTrusted(cwd, fromCli, []);
 }
 
-// Cuantas rutas acepta `existsDirs` de una vez: el renderer pide las tarjetas de proyectos recientes
-// (6) y el ultimo proyecto (1). Un tope holgado impide que un mensaje IPC ponga a main a hacer stat
-// de miles de rutas.
+// Cuantas rutas acepta `existsDirs` de una vez: el tope impide que un mensaje IPC ponga a main a hacer stat de miles de rutas.
 const EXISTS_DIRS_MAX = 64;
 
-// ¿Existe cada carpeta? Solo dice si/no (ni contenido ni metadatos) y solo de rutas ABSOLUTAS.
+// ¿Existe cada carpeta? Solo si o no (ni contenido ni metadatos) y solo de rutas absolutas.
 function existsDirs(paths: unknown): readonly boolean[] {
   if (!Array.isArray(paths) || paths.length > EXISTS_DIRS_MAX || !paths.every((p) => typeof p === 'string')) {
     throw new Error(`existsDirs espera hasta ${EXISTS_DIRS_MAX} rutas de texto: ${JSON.stringify(paths)?.slice(0, 200)}`);
@@ -2857,8 +3042,7 @@ function existsDirs(paths: unknown): readonly boolean[] {
   return (paths as readonly string[]).map((path) => isAbsolute(path) && existsSync(path) && statSync(path).isDirectory());
 }
 
-// Raiz de los directorios de borrador. Un solo sitio: si la calculan dos, un dia divergen y la fila de
-// informacion deja de reconocer el scratchpad sin que nada falle.
+// Raiz de los directorios de borrador, calculada en un solo sitio para que la fila de informacion reconozca el scratchpad.
 function scratchPaths(): Parameters<typeof localScratchRoot>[0] {
   const paths = { platform: process.platform, home: homedir(), userData: app.getPath('userData'), temp: app.getPath('temp'), env: process.env };
   return scratchWorkspacePaths(paths, decideTestHome({ env: process.env, isPackaged: app.isPackaged }));
@@ -2866,21 +3050,18 @@ function scratchPaths(): Parameters<typeof localScratchRoot>[0] {
 function scratchRoot(): string {
   return localScratchRoot(scratchPaths());
 }
-// La raiz local ENTERA cuenta como borrador: cada perfil (instalada, `pnpm dev`, verify:gui) tiene su
-// `<hash>/mage-scratch`, y un chat sin carpeta de OTRO perfil salia en el lateral como proyecto con nombre de uuid.
-// Cada raiz va tal cual Y canonizada: el temporal de Windows puede venir en forma 8.3 (`DMARAT~1`) y las
-// conversaciones guardan la ruta con la que se lanzaron, no la canonica.
+// La raiz local entera cuenta como borrador: cada perfil (instalada, `pnpm dev`, verify:gui) tiene su
+// `<hash>/mage-scratch` y un chat sin carpeta de otro perfil no debe salir en el lateral como proyecto. Cada raiz va
+// tal cual y canonizada: el temporal de Windows puede venir en forma 8.3 y las conversaciones guardan la ruta con la
+// que se lanzaron.
 function scratchRoots(): readonly string[] {
   const raw = [scratchRoot(), localMageRoot(scratchPaths()), join(app.getPath('temp'), 'mage-scratch'), join(app.getPath('userData'), 'mage-scratch')];
   return [...new Set([...raw.map(root => canonicalPath(root)), ...raw])];
 }
 
-// Barrido de scratchpads (auditoria B.4.2). La POLITICA la elige el usuario y por defecto es 'never':
-// esto borra ficheros de su disco, asi que no puede pasar sin que lo haya pedido. Quien decide QUE
-// sobra es el modulo puro; aqui solo se lee el directorio y se borra.
-//
-// Nunca lanza: un barrido que falla (un antivirus reteniendo un handle en Windows, permisos) no puede
-// impedir que la app arranque ni que se cierre. Lo que no se pudo borrar se intenta al siguiente pase.
+// Barrido de scratchpads. La politica la elige el usuario y por defecto es 'never': borra ficheros de su disco y no
+// puede pasar sin que lo haya pedido. Que sobra lo decide el modulo puro. Nunca lanza: un barrido que falla (un
+// antivirus reteniendo un handle) no puede impedir arrancar ni cerrar; lo pendiente se intenta en el siguiente pase.
 function sweepScratchDirs(): void {
   const retention = getSettingsStore().load().scratchRetention;
   if (retention === 'never') return;
@@ -2891,8 +3072,7 @@ function sweepScratchDirs(): void {
       .filter((entry) => entry.isDirectory())
       .map((entry) => {
         const path = join(root, entry.name);
-        // `mtimeMs` de la carpeta: cambia al crear o borrar algo dentro, que es lo que se quiere medir
-        // ("¿se uso esto?"). Un stat que falle deja NaN y el modulo puro CONSERVA la carpeta.
+        // `mtimeMs` de la carpeta cambia al crear o borrar algo dentro (¿se uso?). Un stat que falla deja NaN y el modulo puro conserva la carpeta.
         try {
           return { name: entry.name, mtimeMs: statSync(path).mtimeMs };
         } catch {
@@ -2910,9 +3090,8 @@ function sweepScratchDirs(): void {
 // webContents a los que ya se engancho el `destroyed` (uno por ventana, no uno por sesion).
 const sessionOwnersWatched = new Set<number>();
 
-// Las sesiones mueren con la ventana que las creo (P-028, raiz de 17 y 36). Sin esto, cerrar una
-// ventana dejaba sus CLI vivos y mudos: los eventos se tiraban (`sender.isDestroyed()`), un permiso
-// pendiente se quedaba colgado y reabrir la pestaña chocaba con "ya esta abierta en otra pestaña".
+// Las sesiones mueren con la ventana que las creo: si no, quedarian CLI vivos y mudos (los eventos se tiran con
+// `sender.isDestroyed()`), un permiso pendiente colgado y la pestaña no se podria reabrir.
 function stopSessionsWhenDestroyed(sender: Electron.WebContents): void {
   if (sessionOwnersWatched.has(sender.id)) return;
   sessionOwnersWatched.add(sender.id);
@@ -2929,22 +3108,21 @@ function stopSessionsWhenDestroyed(sender: Electron.WebContents): void {
 function relaySessionEvent(payload: { readonly sessionId: string; readonly event: MageEvent },
   { sender, configDir, accountDir, cwd }: { sender: Electron.WebContents | null; configDir: string; accountDir: string; cwd: string }): void {
   sessionSettings.observe(payload.sessionId, payload.event);
-      // Cache del catalogo "/" (2.2): la sesion es la UNICA fuente del catalogo real, y una
-      // conversacion recien abierta no tiene sesion. Se escribe con el config dir de la sesion: si no,
-      // la cache de una cuenta acabaria con el catalogo de otra.
+      // Antes del `send`: el renderer nunca tiene un bloque con un fichero que main aun no conoce.
+      touchedPaths.recordEvent(cwd, payload.event);
+      // Cache del catalogo «/»: la sesion es la unica fuente del catalogo real. Se escribe con el config dir de la
+      // sesion: si no, la cache de una cuenta acabaria con el catalogo de otra.
       if (payload.event.kind === 'commands_available') {
         cacheCommandCatalog(configDir, payload.event.commands, cwd);
       }
-      // Y el de modelos (P-026 2.4), del mismo `initialize` y con el mismo config dir.
+      // Y el de modelos, del mismo `initialize` y con el mismo config dir.
       if (payload.event.kind === 'models_available') {
         cacheModelCatalog(configDir, payload.event.models);
       }
-      // Pensamiento: el CLI lo emite en vivo y luego lo persiste VACIO en su transcripcion (medido), asi
-      // que si no lo guarda Mage aqui, se pierde al reanudar. Se acumula por sesion y se cierra el
-      // bloque en cuanto llega un evento que no es un delta de pensamiento.
+      // Pensamiento: el CLI lo emite en vivo y luego lo persiste vacio en su transcripcion (medido): si Mage no lo
+      // guarda aqui, se pierde al reanudar. Se acumula por sesion y se cierra con el primer evento que no es un delta.
       captureThinking(payload.sessionId, payload.event);
-      // Uso por stream (9.3): el CLI regala la foto de consumo en cada turno, sin que Mage gaste una
-      // peticion.
+      // Uso por stream: el CLI da la foto de consumo en cada turno sin gastar una peticion.
       if (payload.event.kind === 'usage_limits') {
         // Con la clave de la CUENTA: `UsageGet` solo sirve cuentas gestionadas.
         usageService.recordStreamUsage(accountDir, {
@@ -2959,17 +3137,14 @@ function relaySessionEvent(payload: { readonly sessionId: string; readonly event
       if (sender !== null && !sender.isDestroyed()) sender.send(EVENT_CHANNEL, payload);
     }
 
-// Sin ventana (sender null) la crea el host local (F7.2): nadie es su dueño, no muere con ninguna ventana y sus eventos no van a ningún renderer; las guardas son las mismas.
+// Sin ventana (sender null) la crea el host local: nadie es su dueño, no muere con ninguna ventana y sus eventos no
+// van a ningún renderer; las guardas son las mismas.
 function launchSession(params: CreateSessionParams, sender: Electron.WebContents | null): CreateSessionResult {
-    // FRONTERA DE CONFIANZA. Lanzar el CLI en una carpeta ejecuta lo que esa carpeta traiga (hooks,
-    // `.claude/settings.json`, servidores MCP del repo), asi que abrir un repositorio ajeno es ejecutar
-    // codigo ajeno. La guarda va AQUI y no en el selector de carpeta porque este es el unico punto por
-    // el que pasan TODOS los arranques: pestana nueva, `--resume`, restaurar el workspace al abrir la
-    // app y dividir el panel. El renderer pregunta antes para que el usuario vea un dialogo y no un
-    // error; esto es lo que lo hace cierto aunque el renderer se salte el paso.
-    // Y la CUENTA se valida como en el resto de canales con ruta (`UsageGet`, `ConversationsList`…):
-    // este es el unico que LANZA UN PROCESO, asi que un `accountDir` arbitrario seria un CLI corriendo
-    // contra un config dir ajeno —con sus credenciales y sus hooks— por un solo mensaje IPC.
+    // Frontera de confianza: lanzar el CLI en una carpeta ejecuta lo que esa carpeta traiga (hooks, MCP del repo). La
+    // guarda va aqui, y no en el selector de carpeta, porque es el unico punto por el que pasan todos los arranques
+    // (pestaña nueva, `--resume`, restaurar el workspace, dividir el panel); el renderer pregunta antes solo para
+    // enseñar un dialogo. La cuenta tambien se valida: este canal lanza un proceso y un `accountDir` arbitrario
+    // correria un CLI contra un config dir ajeno, con sus credenciales y hooks.
     const recreated = ensureWorkingDirectory(params.cwd, scratchRoots(), { exists: path => existsSync(path) && statSync(path).isDirectory(), mkdir: path => { mkdirSync(path, { recursive: true }); } });
     assertLaunchable(params);
     assertConversationNotLockedElsewhere(params);
@@ -2980,7 +3155,7 @@ function launchSession(params: CreateSessionParams, sender: Electron.WebContents
     const task = params.provider === 'claude' || params.provider === 'codex'
       ? getTaskService().claimForLaunch({ provider: params.provider, accountDir: params.accountDir, cwd: params.cwd, resumeSessionId: params.resumeSessionId, taskId: params.taskId })
       : null;
-    const projectInstructions = [task === null ? undefined : buildTaskInstructions(task), project?.instructions.trim().slice(0, 8000), params.contextImport?.slice(0, IMPORTED_CONTEXT_LIMITS.max)]
+    const projectInstructions = [task === null ? undefined : buildTaskInstructions(task), project?.instructions.trim().slice(0, 8000)]
       .filter((text): text is string => text !== undefined && text.length > 0).join('\n\n') || undefined;
     const effectiveParams = { ...params, accountDir: configDir, projectInstructions };
     launchingTaskExtras = task === null ? [] : getTaskService().launchExtrasFor(task, params.cwd);
@@ -2999,10 +3174,10 @@ function launchSession(params: CreateSessionParams, sender: Electron.WebContents
     if (task !== null) getTaskService().bindSession(task.id, sessionId, task.provider);
     if (params.forkFrom !== undefined) recordClaudeFork(sessionId, params.forkFrom.sessionId);
     if (sender !== null) stopSessionsWhenDestroyed(sender);
-    return { sessionId, configDir, ...(recreated ? { workspaceWarning: localized('events.workspace.scratchRecreatedKept', { path: params.cwd }) } : {}) };
+    return { sessionId, configDir, startSeq: sessionCoordinator.snapshot(sessionId).lastSeq, ...(recreated ? { workspaceWarning: localized('events.workspace.scratchRecreatedKept', { path: params.cwd }) } : {}) };
   }
 
-// Una conversación NUEVA que lanza una tarea de Mage queda marcada en el índice en cuanto tiene id. Reanudarla no la vuelve a marcar.
+// Una conversación nueva que lanza una tarea de Mage queda marcada en el índice en cuanto tiene id; reanudarla no la marca de nuevo.
 function taskRunMarkerFor(task: TaskRecord | null, params: CreateSessionParams): (conversationId: string | null) => void {
   if (task === null || params.resumeSessionId !== undefined) return () => undefined;
   return taskRunMarker({
@@ -3011,7 +3186,7 @@ function taskRunMarkerFor(task: TaskRecord | null, params: CreateSessionParams):
   });
 }
 
-// U17: sesiones del host (sin ventana) que la ventana principal puede adoptar, y quién sigue cuál.
+// Sesiones del host (sin ventana) que la ventana principal puede adoptar, y quién sigue cuál.
 const adoptableSessions = new AdoptableSessions();
 // Cuenta dueña y modelo de cada sesión del host, guardados en el índice para que la ventana nunca la abra con otra cuenta.
 const hostOwnership = new HostOwnership({
@@ -3019,7 +3194,7 @@ const hostOwnership = new HostOwnership({
   index: { recordHostSession: (id, record) => getConversationIndexStore().recordHostSession(id, record) },
   log: mainLog,
 });
-// D-M6: credencial por sesion que identifica al hijo ante `mage mcp`.
+// Credencial por sesion que identifica al hijo ante `mage mcp`.
 const mcpCallers = new McpCallers({ randomBytes, isLive: (id) => sessionCoordinator.ownerOf(id) !== undefined });
 // Clientes emparejados del host (la terminal) y las peticiones de emparejar que esperan respuesta en la ventana.
 const hostClientStore = new HostClientStore({
@@ -3054,13 +3229,13 @@ function showWindowForPairing(): boolean {
   else focusMainWindow();
   return true;
 }
-// Navegador de Mage (F11b): uno por sesión viva (D-S1), en la ventana de su panel o, sin panel, en la de aparcamiento (D-S3, Z01).
+// Navegador de Mage: uno por sesión viva, en la ventana de su panel o, sin panel, en la de aparcamiento.
 const viewPlacement = new ViewPlacement<PopoutWindow>(createParkingHost(createParkingWindow));
 // El visor de artifacts es una entrada más del registro, con su id reservado (ver `artifactViewer.ts`).
 const browserRegistry: BrowserRegistry = new BrowserRegistry({
   createBrowser: (instanceId, sessionId) => sessionId === ARTIFACT_VIEWER_SESSION_ID
     ? artifactViewer.createBrowser(instanceId)
-    : new IsolatedBrowser(instanceId, electronBrowserDeps, sessionCoordinator.rewindContext(sessionId).cwd),
+    : new IsolatedBrowser(instanceId, electronBrowserDeps, { fileRoot: sessionCoordinator.rewindContext(sessionId).cwd }),
   newId: randomUUID,
   isLive: (sessionId) => sessionId === ARTIFACT_VIEWER_SESSION_ID ? artifactViewer.isOpen() : sessionCoordinator.ownerOf(sessionId) !== undefined,
   onChange: broadcastBrowserStates,
@@ -3073,30 +3248,44 @@ const browserRegistry: BrowserRegistry = new BrowserRegistry({
   isPoppedOut: (handle) => viewPlacement.detachedWindowOf(handle) !== null,
   log: mainLog,
 });
-// Visor de artifacts: lee el artifact desde main (boot + ficheros, sin cookies) a una cache bajo los datos de Mage y lo
-// abre en un navegador aislado con esa carpeta como raiz. SIN la segunda raiz del navegador normal (el scratchpad del
-// CLI): una pagina ajena no lee nada de fuera de su carpeta. Sus enlaces http(s) van al navegador del sistema.
-const artifactReader = new ArtifactReader({
-  client: frameClient,
-  get userDataDir() {
-    return app.getPath('userData');
-  },
-  fs: {
-    exists: existsSync,
-    mkdir: (target) => mkdirSync(target, { recursive: true }),
-    writeFile: (target, bytes) => writeFileSync(target, bytes),
-    rename: renameSync,
-    rmrf: (target) => rmSync(target, { recursive: true, force: true, maxRetries: RMRF_RETRIES, retryDelay: RMRF_RETRY_DELAY_MS }),
-  },
-  newId: randomUUID,
-});
+// Visor de artifacts: carga la URL real en un navegador aislado con la sesion web de claude.ai de la cuenta (particion
+// persistente propia, endurecida en `claudeWeb.ts`). Sus enlaces https externos van al navegador del sistema.
 const artifactViewer: ArtifactViewer = new ArtifactViewer({
-  reader: artifactReader,
   registry: () => browserRegistry,
-  createBrowser: (instanceId, root) =>
-    new IsolatedBrowser(instanceId, { ...electronBrowserDeps, isAllowedOutsideRoot: undefined }, root, openViewerLinkOutside),
-  toFileUrl: (filePath) => pathToFileURL(filePath).href,
+  createBrowser: (instanceId, accountDir) =>
+    new IsolatedBrowser(instanceId, electronBrowserDeps, {
+      fileRoot: null,
+      claudeWeb: {
+        partition: partitionForAccount(accountDir),
+        harden: (browserSession, contents) => {
+          hardenClaudeWebSession(browserSession);
+          hardenClaudeWebContents(contents, openViewerLinkOutside);
+        },
+      },
+    }),
+  sessionOf: webSessionOf,
+  closeWindowsOf: closeArtifactWindowsOf,
+  log: (message, detail) => mainLog('warn', message, { error: detail }),
 });
+
+// La sesion web de claude.ai de una cuenta, sobre su particion (se crea al usarla por primera vez).
+function webSessionOf(accountDir: string): WebSession {
+  const partition = partitionForAccount(accountDir);
+  return {
+    hasSession: () => hasClaudeWebSession(session.fromPartition(partition)),
+    onSessionChange: (callback) => onClaudeWebSessionChange(session.fromPartition(partition), callback),
+    forget: async () => void (await forgetWebPartition(accountDir)),
+  };
+}
+
+// Vacia la particion web de una cuenta si existe (si no, no se crea una vacia); devuelve si habia algo que olvidar.
+function forgetWebPartition(accountDir: string): Promise<boolean> {
+  return forgetClaudeWebPartition(partitionForAccount(accountDir), {
+    userDataDir: app.getPath('userData'),
+    exists: existsSync,
+    sessionFor: (partition) => session.fromPartition(partition),
+  });
+}
 
 // Un enlace del artifact hacia fuera: al navegador del sistema (su guarda solo deja https). Un fallo se registra.
 function openViewerLinkOutside(url: string): void {
@@ -3112,7 +3301,7 @@ const browserPopoutWindows = new Map<number, BrowserWindow>();
 const browserPopouts = new BrowserPopouts({ registry: browserRegistry, placement: viewPlacement, createWindow: createBrowserPopoutWindow });
 const penSessions = new PenSessions({ registry: browserRegistry, imageDeps: electronImageDeps, newId: randomUUID });
 const windowAttachments = new WindowAttachments({ coordinator: sessionCoordinator, eventChannel: EVENT_CHANNEL });
-// D-M11: registro de main de las delegadas del MCP (uno para todas las conexiones).
+// Registro de main de las delegadas del MCP (uno para todas las conexiones).
 const delegationLog = new DelegationLog({ coordinator: sessionCoordinator, now: Date.now, onTurnDone: (child, resultDelivered) => delegatedCloser.turnDone(child.sessionId, resultDelivered) });
 // Cierra las delegadas al acabar (o a petición) según su `onDone`; una cerrada deja de ser adoptable hasta que un envío la reabra.
 const delegatedCloser = new DelegatedCloser({
@@ -3151,7 +3340,7 @@ const sessionTitles = new SessionTitles({
 const sessionSettings = new SessionSettingsRegistry();
 // Delegadas pedidas sin modelo o sin esfuerzo que esperan a la tarjeta «Lanzar» de su creadora (una para todas las conexiones).
 const pendingLaunches = new PendingLaunches();
-// D-M11: UN almacén de idempotencia para todas las conexiones MCP.
+// Un almacén de idempotencia para todas las conexiones MCP.
 const mcpIdempotency = new MemoryIdempotencyStore();
 
 // Los ids vivos de una sesión del host; null si el coordinador ya no la sigue.
@@ -3161,7 +3350,7 @@ function liveIdsOf(sessionId: string): { conversationId: string | null; nativeId
   return { conversationId: snapshot.conversationId, nativeId: snapshot.nativeRef?.nativeId ?? null };
 }
 
-// Una sesión del host (sin ventana): se lanza como siempre y queda adoptable por la ventana principal (U17).
+// Una sesión del host (sin ventana): se lanza como siempre y queda adoptable por la ventana principal.
 function launchHostSession(params: CreateSessionParams, origin: AdoptableSession['origin'], createdBy: AdoptableSession['createdBy'] = null, title?: string): string {
   const { sessionId, configDir } = launchSession(params, null);
   const entry = {
@@ -3188,7 +3377,7 @@ function attachWindowToHostSession(sender: Electron.WebContents, sessionId: stri
   return windowAttachments.attach(toAttachTarget(sender), sessionId);
 }
 
-// Divergir: la sesion ya esta creada; anotar de quien nacio no debe tumbarla si el disco falla.
+// Divergir: la sesion ya esta creada y anotar de quien nacio no debe tumbarla si el disco falla.
 function recordClaudeFork(childId: string, parentId: string): void {
   try {
     getRewindState().recordFork(childId, parentId, 'claude', Date.now());
@@ -3269,13 +3458,15 @@ function createIpcConversationAdminService() {
 }
 
 function createIpcRequireSafeConversation() {
-  return (accountDir: string, sessionId: string): void => {
-    if (!isManagedAccountConfigDir(accountDir)) {
-      throw new Error(`Cuenta no valida para administrar conversaciones: ${accountDir}`);
-    }
+  return (accountDir: string, sessionId: string): ConversationAccountKind => {
+    const kind = requireConversationAccount({
+      isClaudeConfigDir: isManagedAccountConfigDir,
+      isRegistered: (provider, dir) => getProviderAccounts().find(provider, dir) !== null,
+    }, accountDir);
     if (!/^[A-Za-z0-9_-]+$/.test(sessionId)) {
       throw new Error(`sessionId no valido: ${JSON.stringify(sessionId)}`);
     }
+    return kind;
   };
 }
 
@@ -3284,7 +3475,7 @@ function createIpcSettingsStore() {
 }
 
 function createIpcInstructionsService() {
-  return new InstructionsService({ ...instructionsFs, bridgeSpecFor, claudeUserDir: claudeUserDir() });
+  return new InstructionsService({ ...instructionsFs, bridgeSpecFor, claudeUserDir: claudeUserDir(), caseInsensitivePaths: CASE_INSENSITIVE_PATHS });
 }
 
 function createIpcEffectiveSettingsService() {
@@ -3298,16 +3489,20 @@ function createIpcEffectiveSettingsService() {
 
 function createIpcProjectFileService() {
   return new ProjectFileService({
-    exists: existsSync,
+    isRegularFile,
     readFile: (path) => readFileSync(path, 'utf8'),
     writeFile: (path, content) => writeFileSync(path, content, 'utf8'),
     mtimeMs: (path) => (existsSync(path) ? statSync(path).mtimeMs : null),
     byteLength: (path) => statSync(path).size,
-    // TRES raices fuera del cwd sin pregunta: los planes del CLI, su memoria y su scratchpad. Las tres
-    // ancladas por estructura, nunca por prefijo — ver el comentario de cada una. El resto de fuera
-    // solo con aprobacion del usuario (dialogo nativo de `approveOutsideFile`).
+    // Tres raices fuera del cwd sin pregunta (planes del CLI, su memoria y su scratchpad), ancladas por estructura y
+    // nunca por prefijo. El resto de fuera solo con aprobacion del usuario (dialogo nativo de `approveOutsideFile`).
     isAllowedOutsideCwd: (path: string) => isUnderManagedPlans(path) || isUnderManagedMemory(path) || isUnderCliScratchpad(path),
     isApprovedOutside,
+    isTouchedByConversation: (path: string) => touchedPaths.has(path),
+    isBinary: isBinaryFile,
+    issueMediaUrl: (realPath, mtimeMs) => mediaTokens.issue(realPath, mtimeMs),
+    countPages: countPdfFilePages,
+    readBytes: (path) => readFileSync(path),
   });
 }
 
@@ -3328,6 +3523,7 @@ function registerApplicationIpc(deps: IpcDependencies): void {
   registerTranscriptIpc2(deps);
   registerConversationsIpc1(deps);
   registerConversationMigrationIpc();
+  registerContentSearchIpc();
   registerCodexLegacyIpc(deps.requireSafeConversation);
   registerSettingsIpc1(deps);
   registerThinkingIpc1();
@@ -3336,7 +3532,15 @@ function registerApplicationIpc(deps: IpcDependencies): void {
     handle: (channel, listener) => ipcMain.handle(channel, listener),
     service: artifactsService,
     viewer: artifactViewer,
-    accountIds: () => artifactAccountIds(listAllAccounts()),
+    thumbnails: artifactThumbnails,
+    accountIds: () => claudeOauthAccountDirs(listAllAccounts()),
+  });
+  registerVoiceIpc({
+    handle: (channel, listener) => ipcMain.handle(channel, listener),
+    listen: (channel, listener) => ipcMain.on(channel, listener),
+    service: voiceService,
+    log: mainLog,
+    isWorkbench: (sender) => workbenchContents.has(sender),
   });
   registerProjectIpc1(deps);
   registerSharedIpc1();
@@ -3344,10 +3548,9 @@ function registerApplicationIpc(deps: IpcDependencies): void {
   registerPromptIpc2();
   registerThemeIpc1();
   ipcMain.handle(IpcChannel.KeepAliveStats, (): KeepAliveStats => getRewindState().keepAliveTotals());
-  registerMcpRegistrationIpc();
 }
 
-// Solo la ventana que creo la sesion y la principal le dan ordenes (F2.6).
+// Solo la ventana que creo la sesion y la principal le dan ordenes.
 function windowControlsSession(senderId: number, sessionId: string): boolean {
   return canControlSession({
     ownerOf: (id) => sessionCoordinator.ownerOf(id),
@@ -3364,16 +3567,17 @@ function registerSessionIpc1(): void {
     rewind: createRewindCoordinator(),
     createSession: createSessionFromIpc,
     validateAttachments,
+    loadDocuments: (refs, existing) => loadDocuments(refs, { realpath: nodeRealpath, stat: statBytes, readHead: readHeadBytes, readFile }, existing),
     listAdoptable: () => adoptableSessions.list(liveIdsOf),
     attachWindow: (event, sessionId) => attachWindowToHostSession(event.sender, sessionId),
-    // D-M11: el registro de delegaciones es un suscriptor más del coordinador; no cuenta como cliente que mantenga viva la sesión; tampoco la marca de la cuenta dueña.
+    // El registro de delegaciones y la marca de la cuenta dueña son suscriptores del coordinador: no cuentan como cliente que mantenga viva la sesión.
     closeFromWindow: (event, sessionId) => closeSessionFromWindow({
       attachments: windowAttachments,
       coordinator: { subscriberCount: (id) => sessionCoordinator.subscriberCount(id) - delegationLog.watchCount(id) - hostOwnership.watchCount(id), close: (id) => sessionCoordinator.close(id) },
     }, event.sender.id, sessionId),
     canControl: windowControlsSession,
-    // Carpeta scratch AISLADA por conversacion (subdir unico y vacio): asi crear un archivo nuevo
-    // funciona a la primera, sin el "read first" de Claude Code por ficheros preexistentes.
+    // Carpeta scratch aislada por conversacion (subdir unico y vacio): crear un archivo nuevo funciona a la primera,
+    // sin el «read first» de Claude Code por ficheros preexistentes.
     newScratchDir: () => {
       const dir = join(scratchRoot(), randomUUID());
       mkdirSync(dir, { recursive: true });
@@ -3395,33 +3599,30 @@ function trackedSessionCommands(): SessionCommands {
 }
 
 function registerSessionIpc2(): void {
-  // La RAIZ, sin crear nada. Existe porque `getScratchDir` no sirve para saberla: acuña un
-  // subdirectorio NUEVO en cada llamada, asi que preguntarla para averiguar la raiz devolvia un
-  // hermano del que se buscaba —y de paso dejaba una carpeta vacia por cada arranque—. La usa la fila
-  // de informacion del chat para saber si la conversacion vive en el scratchpad.
+  // La raiz, sin crear nada: `getScratchDir` acuña un subdirectorio nuevo en cada llamada y no sirve para saberla.
+  // La usa la fila de informacion del chat para saber si la conversacion vive en el scratchpad.
   ipcMain.handle(IpcChannel.SessionGetScratchRoot, () => scratchRoot());
   ipcMain.handle(IpcChannel.SessionGetScratchRoots, () => scratchRoots());
   // Solo lectura: la carpeta de usuario, para marcarla como riesgo en Carpetas de confianza.
   ipcMain.handle(IpcChannel.SystemHomeDir, (): string => accountsHome());
   ipcMain.handle(IpcChannel.FsExistsDirs, (_e, paths: unknown): readonly boolean[] => existsDirs(paths));
-  ipcMain.handle(IpcChannel.CodexInstalled, (): boolean => findCodexBinary() !== null);
-  // Uso de la suscripcion de agy (`/usage`, gratis: 0 turnos, medido en 1.2.14), con TTL.
+  ipcMain.handle(IpcChannel.CodexInstalled, (): boolean => codexBinaryPath() !== null);
+  // Uso de la suscripcion de agy (`/usage`, sin gastar turno, medido en 1.2.14), con TTL.
   ipcMain.handle(IpcChannel.AgyUsageRead, (_e, accountDir: string): Promise<AgyUsageSnapshot> => readAgyUsageCached(accountDir));
-  // Modos de permiso que expone cada CLI (respuesta 18): leidos del propio CLI, no de una lista fija.
+  // Modos de permiso que expone cada CLI, leidos del propio CLI y no de una lista fija.
   ipcMain.handle(IpcChannel.PermissionModesList, (): Promise<PermissionModesByProvider> => loadPermissionModes());
   ipcMain.handle(IpcChannel.AgyInstalled, () => {
     return isAgyInstalledCached();
   });
-  // Sondeo de un proveedor para Configuracion (D2): ruta del binario detectada o URL del endpoint, y
-  // los modelos que ofrece de verdad. Sin cache: se pide al abrir la seccion y al pulsar "Reintentar",
-  // que es justo cuando el usuario acaba de cambiar algo (instalar el CLI, arrancar Ollama...).
+  // Sondeo de un proveedor para Ajustes: binario detectado o URL del endpoint y los modelos que ofrece. Sin
+  // cache: se pide al abrir la seccion y al pulsar «Reintentar», cuando el usuario acaba de cambiar algo.
   ipcMain.handle(IpcChannel.ProviderProbe, (_e, params: ProviderProbeParams) =>
     probeProvider(
       params,
-      defaultProbeDeps(() => getCommandCatalogStore().loadModels(join(accountsHome(), cliLogin.accounts.mainDirName)), readCustomProviderApiKey),
+      defaultProbeDeps(() => getCommandCatalogStore().loadModels(join(accountsHome(), cliLogin.accounts.mainDirName)), readCustomProviderApiKey, app.isPackaged),
     ),
   );
-  // «Iniciar sesión» del aviso de un MCP del runtime propio (D3 de P-033).
+  // «Iniciar sesión» del aviso de un MCP del runtime propio.
   ipcMain.handle(IpcChannel.McpLoginOpen, (_e, loginId: unknown): Promise<void> => {
     if (typeof loginId !== 'string' || loginId.length === 0) throw new Error(`Id de inicio de sesión MCP inválido: ${JSON.stringify(loginId)}`);
     return mcpLogins.open(loginId);
@@ -3429,7 +3630,7 @@ function registerSessionIpc2(): void {
 }
 
 function registerRuntimeIpc1(): void {
-  // «Probar conexión» del runtime propio (P-032 R7): la clave, si la hay, sale de la boveda aqui.
+  // «Probar conexión» del runtime propio: la clave, si la hay, sale de la boveda aqui.
   ipcMain.handle(IpcChannel.RuntimeProbe, (_e, raw: unknown) =>
     probeRuntimeEndpoint(parseRuntimeProbeParams(raw), {
       catalog: runtimeModelCatalog,
@@ -3437,8 +3638,7 @@ function registerRuntimeIpc1(): void {
       savedBaseUrlFor: (id) => getSettingsStore().load().customProviders.find((provider) => provider.id === id)?.baseUrl ?? null,
     }),
   );
-  // Clave de un proveedor del usuario: sube UNA vez, al guardarla, y se cifra en main. No hay canal para
-  // leerla de vuelta: el renderer solo ve `hasApiKey` en los ajustes.
+  // Clave de un proveedor del usuario: sube una vez, al guardarla, y se cifra en main; el renderer solo ve `hasApiKey`.
   ipcMain.handle(IpcChannel.ProviderApiKeySet, (_e, raw: unknown): void => {
     const { providerId, apiKey } = parseApiKeySetParams(raw);
     getSecretStore().set(providerApiKeySecretId(providerId), apiKey);
@@ -3446,15 +3646,13 @@ function registerRuntimeIpc1(): void {
   ipcMain.handle(IpcChannel.ProviderApiKeyDelete, (_e, raw: unknown): void => {
     getSecretStore().delete(providerApiKeySecretId(parseProviderId(raw)));
   });
-  // Abrir con: revelar en el gestor / guardar-como los archivos generados por las tools.
+  // Abrir con: revelar en el gestor o guardar como los archivos generados por las tools.
   ipcMain.handle(IpcChannel.FileReveal, (_e, path: string) => openWithService.reveal(path));
   ipcMain.handle(IpcChannel.FileSaveAs, (_e, path: string) => openWithService.saveAs(path));
   ipcMain.handle(IpcChannel.OpenPath, (_e, path: string) => openWithService.openPath(path));
   ipcMain.handle(IpcChannel.OpenExternal, (_e, url: string) => openWithService.openExternal(url));
-  // Cabecera propia (Ronda 3, item 9). setTitleBarOverlay solo existe en Windows/Linux y lanza si la
-  // ventana no se creo con titleBarStyle:'hidden' -> guarda explicita, no try/catch mudo.
-  // Sobre la ventana QUE LLAMA (no sobre la principal): con varias ventanas abiertas, recolorear la
-  // franja de botones de la principal desde otra dejaba la que cambio de tema con los colores viejos.
+  // Cabecera propia: `setTitleBarOverlay` solo existe en Windows/Linux y lanza si la ventana no se creo con
+  // titleBarStyle:'hidden'. Se aplica a la ventana que llama, no a la principal, para que cada una tome su tema.
   ipcMain.handle(IpcChannel.TitleBarOverlay, (event, colors: TitleBarOverlayColors) => {
     if (process.platform === 'darwin') return;
     const window = BrowserWindow.fromWebContents(event.sender);
@@ -3463,8 +3661,8 @@ function registerRuntimeIpc1(): void {
   });
 }
 
-// «Volver a comprobar» y fin de turno: relee del disco el login de una cuenta de Claude por suscripción. Ni CLI ni endpoint:
-// recoge lo que haya escrito otra instalación. Una cuenta por clave de API no tiene login que releer.
+// «Volver a comprobar» y fin de turno: relee del disco el login de una cuenta de Claude por suscripción (ni CLI ni
+// endpoint: recoge lo que escribiera otra instalación). Una cuenta por clave de API no tiene login que releer.
 function reloadAccountLogin(configDir: unknown): AccountLoginState {
   if (typeof configDir !== 'string') throw new Error(`Cuenta inválida al releer la sesión: ${JSON.stringify(configDir)}`);
   if (getProviderAccounts().find('claude', configDir)?.authKind === 'api-key') {
@@ -3476,8 +3674,8 @@ function reloadAccountLogin(configDir: unknown): AccountLoginState {
   return state;
 }
 
-// «Refrescar sesión»: solo cuentas de Claude por suscripción que Mage conoce. Lo renueva su CLI, no Mage, y solo si el
-// disco no trae ya una sesión vigente.
+// «Refrescar sesión»: solo cuentas de Claude por suscripción que Mage conoce. La renueva su CLI y solo si el disco no
+// trae ya una sesión vigente.
 async function refreshClaudeLogin(configDir: unknown): Promise<void> {
   const account = accountService.listAccounts().find((candidate) => candidate.configDir === configDir);
   if (account === undefined) throw new Error(`Cuenta desconocida para refrescar la sesión: ${JSON.stringify(configDir)}`);
@@ -3491,8 +3689,7 @@ async function refreshClaudeLogin(configDir: unknown): Promise<void> {
 }
 
 function registerAccountsIpc1(): void {
-  // Cuentas: listar (datos seguros), crear (dir + enlaces + settings) y lanzar login interactivo
-  // en terminal externa (headless no puede loguear). El binario se resuelve por SO.
+  // Cuentas: listar (datos seguros) y crear (dir + enlaces + settings).
   ipcMain.handle(IpcChannel.AccountsList, () => listAllAccounts());
   ipcMain.handle(IpcChannel.AccountsRefreshLogin, (_e, configDir: unknown) => refreshClaudeLogin(configDir));
   ipcMain.handle(IpcChannel.AccountsReloadLogin, (_e, configDir: unknown) => reloadAccountLogin(configDir));
@@ -3500,10 +3697,9 @@ function registerAccountsIpc1(): void {
   ipcMain.handle(IpcChannel.AccountsCreate, (_e, name: string): AccountInfo =>
     accountService.createAccount(name),
   );
-  // Alta de la matriz (grupo E): Claude por API, Codex (ChatGPT o clave) y agy por clave. La clave sube
-  // aqui UNA vez y se cifra; nunca vuelve al renderer.
+  // Alta de Claude por API, Codex (ChatGPT o clave) y agy por clave. La clave sube aqui una vez y se cifra; nunca vuelve al renderer.
   ipcMain.handle(IpcChannel.AccountsCreateFor, (_e, params: AccountCreateParams): AccountInfo => getProviderAccounts().create(params));
-  // Login de ChatGPT de una cuenta de Codex por su CLI (sin verificar). Solo cuentas del registro.
+  // Login de ChatGPT de una cuenta de Codex por su CLI (sin verificar con una cuenta real). Solo cuentas del registro.
   ipcMain.handle(IpcChannel.CodexLoginStart, (_e, configDir: unknown): Promise<CodexLoginResult> => {
     const entry = requireCodexSubscription(configDir, (home) => getProviderAccounts().find('codex', home));
     return getCodexLogin().login(entry.home).then((result) => {
@@ -3516,8 +3712,8 @@ function registerAccountsIpc1(): void {
     const entry = requireCodexSubscription(configDir, (home) => getProviderAccounts().find('codex', home));
     return probeCodexAccount(codexAccountProbeDeps(), { home: entry.home, includeApps: true });
   });
-  // Login por el CLI (Fase 9.2), en tres pasos porque el usuario pega el *code* en medio. El
-  // whitelisting del configDir vive dentro del servicio (`validateConfigDir`), que es su frontera.
+  // Login por el CLI, en tres pasos porque el usuario pega el codigo en medio. La lista blanca del configDir vive
+  // en el servicio (`validateConfigDir`).
   ipcMain.handle(IpcChannel.AccountsLoginStart, (_e, params: LoginStartParams): Promise<CliLoginStart> => {
     loginConfigDir = params.configDir;
     return cliLoginService.start(params.configDir, params.email);
@@ -3529,9 +3725,13 @@ function registerAccountsIpc1(): void {
 let agyLoginService: AgyLoginService | null = null;
 function getAgyLogin(): AgyLoginService {
   agyLoginService ??= new AgyLoginService({
-    spawnLogin: (profileDir) => spawn(resolveAgyBinary(), AGY_USAGE_ARGS, {
-      cwd: profileDir, env: { ...scrubAgentEnv(process.env), USERPROFILE: profileDir, HOME: homedir(), ...AGY_FILE_TOKEN_ENV }, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
-    }),
+    spawnLogin: (profileDir) => {
+      const child = spawn(resolveAgyBinary(agyResolverDeps(app.isPackaged)), AGY_USAGE_ARGS, {
+        cwd: profileDir, env: agySubcommandEnv(profileDir), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
+      });
+      logStdinErrors(child, mainLog, 'agy-login');
+      return child;
+    },
     openUrl: (url) => openWithService.openExternal(url),
     killTree: (child) => killProcessTree(child, defaultKillTreeDeps()),
     sendCode: (child, code) => sendAgyLoginCode(child, code),
@@ -3545,7 +3745,7 @@ function getAgyLogin(): AgyLoginService {
   return agyLoginService;
 }
 
-// agy lee el codigo de su CONSOLA, no de stdin (ver agyConsoleInput.ts): en Windows se le escribe como pulsaciones.
+// agy lee el codigo de su consola, no de stdin (ver agyConsoleInput.ts): en Windows se le escribe como pulsaciones.
 function sendAgyLoginCode(child: ChildProcessWithoutNullStreams, code: string): Promise<void> {
   if (process.platform !== 'win32' || child.pid === undefined) {
     child.stdin.write(`${code}
@@ -3554,6 +3754,7 @@ function sendAgyLoginCode(child: ChildProcessWithoutNullStreams, code: string): 
   }
   return sendToConsole({
     timeoutMs: AGY_CONSOLE_INPUT_TIMEOUT_MS,
+    log: mainLog,
     spawnHelper: (script, pid) => spawn('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', `& { ${script} } -TargetPid ${pid}`], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }),
   }, child.pid, code);
 }
@@ -3569,14 +3770,14 @@ function registerAgyAccountIpc(): void {
 }
 
 function registerAccountsIpc2(): void {
-  // Cuenta recien añadida (D7): se sondean sus modelos en cuanto tiene sesion, sin esperar al reinicio.
+  // Cuenta recien añadida: se sondean sus modelos en cuanto tiene sesion, sin esperar al reinicio.
   ipcMain.handle(IpcChannel.AccountsLoginSubmitCode, async (_e, code: string): Promise<EmbeddedLoginResult> => {
     const result = await cliLoginService.submitCode(code);
     if (result.status === 'ok' && loginConfigDir !== null) probeModelsInBackground([loginConfigDir]);
     return result;
   });
   ipcMain.handle(IpcChannel.AccountsLoginCancel, (): void => cliLoginService.cancel());
-  // El whitelisting de las dos rutas lo hace AccountService.adoptLogin, que es su frontera.
+  // La lista blanca de las dos rutas la aplica `AccountService.adoptLogin`.
   ipcMain.handle(IpcChannel.AccountsAdoptLogin, (_e, params: AdoptLoginParams): void => {
     accountService.adoptLogin(params.sourceConfigDir, params.targetConfigDir);
     probeModelsInBackground([params.targetConfigDir]);
@@ -3584,11 +3785,9 @@ function registerAccountsIpc2(): void {
   ipcMain.handle(IpcChannel.ModelCatalogLoad, (_e, accountDir: string): readonly ProviderModel[] =>
     getCommandCatalogStore().loadModels(accountDir),
   );
-  // Borrar una cuenta (P-028, punto 30). Antes del borrado se paran sus sesiones en TODAS las ventanas
-  // (un CLI vivo recrearia el dir o escribiria en uno borrado). NO se hace `claude auth logout`: las
-  // cuentas que adoptaron el login comparten refresh token y revocarlo cerraria las demas.
-  // Las guardas de datos (principal, carpeta compartida real con datos, enlace que no se quita) viven
-  // en `AccountService.deleteAccount`, que es la frontera.
+  // Borrar una cuenta: antes se paran sus sesiones en todas las ventanas (un CLI vivo recrearia el dir). No se hace
+  // `claude auth logout`: las cuentas que adoptaron el login comparten refresh token y revocarlo cerraria las demas.
+  // Las guardas de datos viven en `AccountService.deleteAccount`.
   ipcMain.handle(IpcChannel.AccountsDelete, async (_e, configDir: string) => {
     if (!isLaunchableAccountDir(configDir)) {
       throw new Error(`Cuenta no valida para borrar: ${configDir}`);
@@ -3600,21 +3799,46 @@ function registerAccountsIpc2(): void {
     // Una cuenta del registro (API, Codex) se borra con su clave; una suscripcion de Claude, como siempre.
     if (!getProviderAccounts().delete(configDir)) accountService.deleteAccount(configDir);
     apiUsageStore.forget(configDir);
+    forgetCodexAlwaysRules(configDir);
     getCommandCatalogStore().forgetAccount(
       configDir,
       (key) => pathEquals(key, configDir) || pathEquals(dirname(key), configDir),
     );
+    await forgetArtifactWebSession(configDir);
   });
 }
 
-// Uso de una cuenta para `UsageGet`, con la foto de sus ventanas para «Cuentas y consumo» (P-038 V11).
+// Las reglas de «Siempre» de Codex de una cuenta borrada se van con ella; se difunden como `rememberCodexAlways` para que
+// ninguna ventana las vuelva a guardar con sus ajustes viejos.
+function forgetCodexAlwaysRules(configDir: string): void {
+  const store = getSettingsStore();
+  const current = store.load();
+  const codexAlwaysRules = withoutAccountRules(current.codexAlwaysRules, (account) => pathEquals(account, configDir));
+  if (codexAlwaysRules === current.codexAlwaysRules) return;
+  const next: AppSettings = { ...current, codexAlwaysRules };
+  store.save(next);
+  windowManager.broadcast(SETTINGS_CHANGED_CHANNEL, withApiKeyFlags(next, getSecretStore()));
+}
+
+// Olvida la sesion web de claude.ai de una cuenta borrada: cierra sus ventanas de artifact y vacia su particion. Un
+// fallo aqui se registra, no deshace el borrado.
+async function forgetArtifactWebSession(configDir: string): Promise<void> {
+  closeArtifactWindowsOf(configDir);
+  try {
+    await forgetWebPartition(configDir);
+  } catch (error) {
+    mainLog('warn', 'No se pudo olvidar la sesion web de claude.ai de una cuenta borrada', { error: error instanceof Error ? error.message : String(error) });
+  }
+}
+
+// Uso de una cuenta para `UsageGet`, con la foto de sus ventanas para «Cuentas y consumo».
 async function usageOfAccount(configDir: string): Promise<UsageInfo | null> {
   if (getProviderAccounts().find('claude', configDir)?.authKind === 'api-key') {
     const apiUsage = apiUsageStore.get(configDir);
     return { fiveHour: { utilization: 0, resetsAt: null }, sevenDay: { utilization: 0, resetsAt: null },
       limits: [], apiCreditsMinor: null, fetchedAt: Date.now(), ...(apiUsage === null ? {} : { apiUsage }) };
   }
-  // Una cuenta de Codex no tiene endpoint de uso de Mage: lo que trajo su sesion (grupo E).
+  // Una cuenta de Codex no tiene endpoint de uso de Mage: se sirve lo que trajo su sesion.
   if (getProviderAccounts().find('codex', configDir) !== null) {
     const stream = usageService.getStreamUsage(configDir);
     recordUsageWindows(configDir, stream);
@@ -3629,25 +3853,22 @@ async function usageOfAccount(configDir: string): Promise<UsageInfo | null> {
 }
 
 function registerDialogIpc1(): void {
-  // Selector de carpeta de proyecto (cwd de una pestana). Devuelve null si el usuario cancela.
+  // Selector de carpeta de proyecto (cwd de una pestaña); null si el usuario cancela.
   ipcMain.handle(IpcChannel.DialogPickDirectory, async (): Promise<string | null> => {
     const options = { properties: ['openDirectory' as const] };
     const parent = liveMainWindow();
     const result = parent !== null ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options);
     return result.canceled || result.filePaths.length === 0 ? null : (result.filePaths[0] ?? null);
   });
-  // Uso por cuenta (datos agregados seguros; el token no sale de main) y estado del servicio.
-  // Whitelisting IPC (auditoria de seguridad, 2026-08-10): sin esto, un configDir arbitrario haria que
-  // main leyera .credentials.json de CUALQUIER ruta y usara ese token contra la API de uso — mismo
-  // patron que ConversationsList/AccountsDelete.
+  // Uso por cuenta (datos agregados seguros; el token no sale de main) y estado del servicio. Lista blanca IPC: con un
+  // configDir arbitrario main leeria `.credentials.json` de cualquier ruta y usaria ese token contra la API de uso.
   ipcMain.handle(IpcChannel.UsageGet, (_e, configDir: string) => usageOfAccount(configDir));
   ipcMain.handle(IpcChannel.UsageHistoryGet, () => usageHistoryService.history());
   ipcMain.handle(IpcChannel.StatusGet, () => statusService.getStatus());
-  // `app.getVersion()` lee el package.json de la app EMPAQUETADA, que es la version que el usuario
-  // tiene instalada — no la del arbol de fuentes.
+  // `app.getVersion()` lee el package.json de la app empaquetada: la version instalada, no la del arbol de fuentes.
   ipcMain.handle(IpcChannel.AppVersionGet, () => app.getVersion());
   ipcMain.handle(IpcChannel.UiLanguageGet, () => getUiLanguageService().current());
-  // Grupo B: dialogos propios de cierre y de actualizacion.
+  // Dialogos propios de cierre y de actualizacion.
   ipcMain.handle(IpcChannel.CloseAnswer, (event, answer: unknown) => answerClosePrompt(event, answer));
   ipcMain.handle(IpcChannel.HostPairPending, () => hostPairing.pending());
   ipcMain.handle(IpcChannel.HostPairAnswer, (_event, answer: unknown) => {
@@ -3662,44 +3883,33 @@ function registerDialogIpc1(): void {
 }
 
 function registerAboutIpc1(): void {
-  // «Acerca de» (B.2/B.3): versiones del runtime y los avisos de terceros. Las rutas se calculan aqui
-  // —es lo unico que sabe de Electron— y el servicio decide que existe y que se puede enseñar.
-  // Avisos persistentes de inicio (F2.6, D-AppImage): hoy, Linux arrancado con el switch `no-sandbox`.
-  // Espera a que el host local arranque o falle: así su aviso no depende de quién llega antes.
+  // Avisos persistentes de inicio (hoy, Linux arrancado con el switch `no-sandbox`). Espera a que el host local
+  // arranque o falle, para que su aviso no dependa de quien llega antes.
   ipcMain.handle(IpcChannel.StartupWarningsGet, async () =>
     startupWarnings({ platform: process.platform, hasNoSandboxSwitch: app.commandLine.hasSwitch('no-sandbox'), hostFailure: await hostFailure }));
+  // «Acerca de»: versiones del runtime y el enlace a los avisos de terceros de esta versión.
   ipcMain.handle(IpcChannel.AboutGet, () =>
     buildAboutInfo(
-      {
-        appPath: app.getAppPath(),
-        exeDir: dirname(app.getPath('exe')),
-        electronDistDir: join(app.getAppPath(), 'node_modules', 'electron', 'dist'),
-      },
       {
         app: app.getVersion(),
         electron: process.versions.electron,
         chromium: process.versions.chrome,
         node: process.versions.node,
       },
+      app.isPackaged,
     ),
   );
 }
 
 function registerWindowIpc1(): void {
-  // Opacidad de fondo (peticion del usuario): el alfa de las superficies lo pinta el renderer, pero
-  // sin material detras el resultado seria alfa sobre NEGRO, no translucidez. En Windows 11 se activa
-  // el acrilico del sistema, que es lo unico que hace que se vea el escritorio; y para que asome, el
-  // color de fondo de la ventana tiene que ser transparente.
-  //
-  // Es win32 y punto: `setBackgroundMaterial` no existe en macOS/Linux (alli el equivalente es
-  // `vibrancy`, que no se puede verificar sin maquina — riesgo asumido y escrito, como el resto del
-  // empaquetado de esos dos SO). Fuera de Windows el ajuste sigue funcionando, pero mezcla contra el
-  // color de fondo en vez de contra el escritorio.
+  // Opacidad de fondo: el renderer pinta el alfa de las superficies, pero sin material detras seria alfa sobre
+  // negro. En Windows 11 se activa el acrilico del sistema y el color de fondo de la ventana pasa a transparente.
+  // Solo win32: `setBackgroundMaterial` no existe en macOS/Linux (alli seria `vibrancy`, sin verificar); fuera de
+  // Windows el ajuste mezcla contra el color de fondo y no contra el escritorio.
   ipcMain.handle(IpcChannel.WindowOpacitySet, (_e, percent: number) => {
     if (process.platform !== 'win32') return;
     const translucida = percent < 100;
-    // A TODAS las ventanas: la opacidad es un ajuste compartido, asi que el material del SO tiene que
-    // quedar igual en las dos pantallas (el que llama incluido: ahi el cambio es de main, no del DOM).
+    // A todas las ventanas: la opacidad es un ajuste compartido y el material del SO debe quedar igual en todas.
     for (const windowId of windowManager.list()) {
       const window = windowManager.get(windowId);
       if (window === null) continue;
@@ -3710,19 +3920,17 @@ function registerWindowIpc1(): void {
 }
 
 function registerTranscriptIpc1(): void {
-  // Transcripciones (M2.2.1): abre en streaming y empuja lotes por TRANSCRIPT_BATCH_CHANNEL sin
-  // bloquear el invoke (devuelve el transcriptId de inmediato). Whitelisting de ruta: solo
-  // ~/.claude*/projects/** (nunca una ruta arbitraria via IPC).
+  // Transcripciones: abre en streaming y empuja lotes por TRANSCRIPT_BATCH_CHANNEL sin bloquear el invoke. Lista
+  // blanca de ruta: solo ~/.claude*/projects/** (nunca una ruta arbitraria via IPC).
   ipcMain.handle(IpcChannel.TranscriptOpen, (event, transcriptId: string, params: OpenTranscriptParams): void => {
     if (params.provider === 'agy') openAgyTranscript(event.sender, transcriptId, params);
     else streamTranscript(event.sender, transcriptId, params);
   });
 }
 
-// Ruta de la transcripción y, si el CLI no es Claude, cómo traducir sus líneas. Con `agentId` se abre el
-// transcript del SUBAGENTE (drill-down, M2.2.3b). Los resolvers de Claude validan sus segmentos
-// (anti path-traversal) y su ruta cae bajo projects/; la de Codex sale de su cuenta registrada y de un id.
-// null: la conversación de Codex no existe en esa cuenta (ver `sendMissingConversation`).
+// Ruta de la transcripción y, si el CLI no es Claude, cómo traducir sus líneas. Con `agentId` se abre la del
+// subagente. Los resolvers de Claude validan sus segmentos (anti path-traversal) y la ruta cae bajo projects/; la de
+// Codex sale de su cuenta registrada y de un id. null: la conversación de Codex no existe en esa cuenta.
 function resolveTranscriptSource(params: OpenTranscriptParams): TranscriptSource | null {
   if (params.provider === 'codex') return codexSourceOf(params);
   const filePath =
@@ -3736,13 +3944,72 @@ function resolveTranscriptSource(params: OpenTranscriptParams): TranscriptSource
   return { kind: 'file', filePath, activeBranch: params.agentId === undefined };
 }
 
-// Opciones de la lectura por rama activa: respeta el corte pendiente de un rewind de Claude (A8).
+// Opciones de la lectura por rama activa: respeta el corte pendiente de un rewind de Claude.
 function branchOptions(sessionId: string, transcriptId: string): BranchReadOptions {
   const pendingCutUuid = isUuid(sessionId) ? getRewindState().pendingCut(sessionId) : null;
   return {
     ...(pendingCutUuid === null ? {} : { pendingCutUuid }),
     onMissingParent: (uuid) => mainLog('warn', 'Transcripcion con un padre inexistente: la rama se corta ahi', { transcriptId, uuid }),
   };
+}
+
+// Lecturas que esperan a que el renderer pida lo anterior a la cola (`continueTranscript`).
+const transcriptContinuations = new Map<string, () => void>();
+
+interface TranscriptDelivery {
+  readonly sender: Electron.WebContents;
+  readonly transcriptId: string;
+  readonly signal: AbortSignal;
+}
+
+// Envía los lotes de una lectura; tras la primera (la cola) espera a que el renderer pida el resto, o a que se cancele.
+// La espera se registra en el mismo turno en que sale la cola, así que la petición nunca llega antes que ella.
+async function sendTranscriptParts(delivery: TranscriptDelivery, parts: readonly TranscriptBatch[]): Promise<void> {
+  const { sender, transcriptId, signal } = delivery;
+  for (const [index, part] of parts.entries()) {
+    if (index > 0 && !(await waitForTranscriptContinue(transcriptId, signal))) return;
+    if (sender.isDestroyed()) return;
+    sender.send(TRANSCRIPT_BATCH_CHANNEL, { transcriptId, batch: part });
+  }
+}
+
+// Al abrir desde el principio la conversación principal de Claude, su cola sale leyendo solo el final del fichero, antes
+// que la lectura entera (ver transcriptDelivery.ts). Devuelve la espera a que el renderer pida la rama entera, ya
+// registrada (la petición puede llegar mientras main aún la lee); null si no envió cola.
+async function sendBranchTail(delivery: TranscriptDelivery, source: TranscriptSource, params: OpenTranscriptParams): Promise<{ readonly continued: Promise<boolean> } | null> {
+  if (source.kind !== 'file' || !source.activeBranch || (params.resumeFrom?.bytesRead ?? 0) !== 0) return null;
+  const { pendingCutUuid } = branchOptions(params.sessionId, delivery.transcriptId);
+  let tail: TranscriptBatch | null;
+  try {
+    tail = await readTranscriptTail(transcriptTailDeps, source.filePath, pendingCutUuid === undefined ? {} : { pendingCutUuid });
+  } catch (err) {
+    // Sin cola (p. ej. un corte pendiente que el tramo no contiene) se lee entera como siempre: más lento, no peor.
+    mainLog('warn', 'No se pudo leer la cola de la transcripcion; se lee entera', { transcriptId: delivery.transcriptId, error: renderForLog(localizedFromError(err)) });
+    return null;
+  }
+  if (tail === null || delivery.signal.aborted || delivery.sender.isDestroyed()) return null;
+  delivery.sender.send(TRANSCRIPT_BATCH_CHANNEL, { transcriptId: delivery.transcriptId, batch: tail });
+  return { continued: waitForTranscriptContinue(delivery.transcriptId, delivery.signal) };
+}
+
+// true cuando el renderer lo pide; false si la lectura se cancela antes.
+function waitForTranscriptContinue(transcriptId: string, signal: AbortSignal): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (signal.aborted) {
+      resolve(false);
+      return;
+    }
+    const onAbort = (): void => {
+      transcriptContinuations.delete(transcriptId);
+      resolve(false);
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    transcriptContinuations.set(transcriptId, () => {
+      signal.removeEventListener('abort', onAbort);
+      transcriptContinuations.delete(transcriptId);
+      resolve(true);
+    });
+  });
 }
 
 // Abre en streaming y empuja lotes por TRANSCRIPT_BATCH_CHANNEL sin bloquear el invoke.
@@ -3761,15 +4028,22 @@ function streamTranscript(sender: Electron.WebContents, transcriptId: string, pa
       if (source.kind === 'codexTurns') batches = codexTurnsBatches(() => codexThreadTurnsList({ spawnProbe: codexAccountProbeDeps().spawnProbe, timeoutMs: CLI_PROBE_TIMEOUT_MS }, source.home, source.threadId));
       else if (source.activeBranch) batches = transcriptService.openBranchStream(source.filePath, controller.signal, params.resumeFrom, branchOptions(params.sessionId, transcriptId));
       else batches = transcriptService.openStream(source.filePath, controller.signal, params.resumeFrom, source.adapt);
+      const delivery: TranscriptDelivery = { sender, transcriptId, signal: controller.signal };
+      const tail = await sendBranchTail(delivery, source, params);
+      let first = true;
       for await (const batch of batches) {
         if (sender.isDestroyed()) break;
-        sender.send(TRANSCRIPT_BATCH_CHANNEL, { transcriptId, batch });
+        touchedPaths.recordBatch(params.cwd, batch);
+        // Un único lote final desde el principio (o que sustituye) es la transcripción entera: cruza en dos, cola primero.
+        const whole = first && batch.isFinal && (batch.reset === true || (params.resumeFrom?.bytesRead ?? 0) === 0);
+        first = false;
+        if (tail === null) await sendTranscriptParts(delivery, deliveryBatches(batch, whole));
+        else if (await tail.continued) await sendTranscriptParts(delivery, [{ ...batch, reset: true }]);
       }
     } catch (err) {
       const error = localizedFromError(err);
       mainLog('error', 'Fallo leyendo transcripcion', { transcriptId, error: renderForLog(error) });
-      // Propaga el fallo al renderer (no solo al log): sin esto el panel se queda "Cargando…"
-      // para siempre. Es terminal (cierra la lectura igual que un lote final).
+      // Se propaga al renderer, no solo al log: si no, el panel se queda «Cargando…». Es terminal, como un lote final.
       if (!sender.isDestroyed()) sender.send(TRANSCRIPT_BATCH_CHANNEL, { transcriptId, error });
     } finally {
       openTranscriptControllers.delete(transcriptId);
@@ -3777,7 +4051,7 @@ function streamTranscript(sender: Electron.WebContents, transcriptId: string, pa
   })();
 }
 
-// Perfil (`USERPROFILE`) con el que Mage lanza agy para esa cuenta, o null si no es una cuenta de agy.
+// Carpeta de cuenta con la que Mage lanza agy para esa cuenta (ver agyProfileLaunch), o null si no es una cuenta de agy.
 function agyProfileOfAccount(accountDir: string): string | null {
   return getProviderAccounts().find('agy', accountDir)?.home ?? null;
 }
@@ -3808,6 +4082,7 @@ function openAgyTranscript(sender: Electron.WebContents, transcriptId: string, p
   }
   try {
     const batch = staticTranscriptBatch(agyHistory.readLines(dbPath));
+    touchedPaths.recordBatch(params.cwd, batch);
     if (!sender.isDestroyed()) sender.send(TRANSCRIPT_BATCH_CHANNEL, { transcriptId, batch });
   } catch (err) {
     const error = localizedFromError(err);
@@ -3824,9 +4099,9 @@ function codexSourceOf(params: OpenTranscriptParams): TranscriptSource | null {
   return codexTranscriptSource(codexHistory, account.home, params.sessionId);
 }
 
-// La conversación que se pidió no existe en la cuenta: fallo terminal, marcado `missing` para que el renderer lo distinga
-// de un error de lectura. Es el caso de un workspace de 0.1.2 que guardó el UUID de la sesión de Mage en vez del hilo
-// (devolución 19): la pestaña lo dice y deja de reanudar ese id.
+// La conversación pedida no existe en la cuenta: fallo terminal, marcado `missing` para que el renderer lo distinga de
+// un error de lectura (un workspace antiguo pudo guardar el UUID de la sesión de Mage en vez del hilo): la pestaña lo
+// dice y deja de reanudar ese id.
 function sendMissingConversation(sender: Electron.WebContents, transcriptId: string, error: LocalizedText): void {
   mainLog('warn', 'Conversacion inexistente al abrir su transcripcion', { transcriptId, error: renderForLog(error) });
   const payload: TranscriptBatchPayload = { transcriptId, error, missing: true };
@@ -3846,11 +4121,12 @@ function listClaudeConversations(accountDir: string): readonly ConversationSumma
   return withHostOwner(listed, (id) => getConversationIndexStore().loadPrefs(id)?.hostOwnerAccountId);
 }
 
-// Lo que sabe el índice de Mage y no el disco: quién creó cada conversación por delegación y cuáles creó una tarea suya.
+// Lo que sabe el índice de Mage y no el disco: quién creó cada conversación por delegación, cuáles creó una tarea suya y
+// cuáles son copias ligeras de otra.
 function withIndexMarks(items: readonly ConversationSummary[]): ConversationSummary[] {
   const index = getConversationIndexStore();
   const withCreators = withCreator(items, (id) => index.delegationOf(id).createdBy?.conversationId);
-  return withScheduledTaskRun(withCreators, (id) => index.taskRunOf(id));
+  return withLightCopy(withScheduledTaskRun(withCreators, (id) => index.taskRunOf(id)), (id) => index.lightCopyOf(id));
 }
 
 function registerTranscriptIpc2(deps: IpcDependencies): void {
@@ -3859,9 +4135,11 @@ function registerTranscriptIpc2(deps: IpcDependencies): void {
     openTranscriptControllers.get(transcriptId)?.abort();
     openTranscriptControllers.delete(transcriptId);
   });
-  // Memoria del proyecto (M2.2.4): lee los .md crudos de <cuenta>/projects/<cwd-encoded>/memory/.
-  // Whitelisting de ruta como en transcripciones (solo bajo <cuenta>/projects). Ficheros pequenos
-  // (KB) -> lectura sincrona y respuesta directa por invoke (no hace falta streaming).
+  ipcMain.handle(IpcChannel.TranscriptContinue, (_e, transcriptId: string) => {
+    transcriptContinuations.get(transcriptId)?.();
+  });
+  // Memoria del proyecto: lee los .md crudos de <cuenta>/projects/<cwd-encoded>/memory/ (solo bajo
+  // <cuenta>/projects, como las transcripciones). Son ficheros de KB: lectura sincrona y respuesta directa.
   ipcMain.handle(IpcChannel.MemoryRead, (_e, params: ReadMemoryParams): readonly MemoryFile[] => {
     const dir = resolveMemoryDir(params.accountDir, params.cwd);
     if (!isUnderManagedProjects(dir)) {
@@ -3869,8 +4147,7 @@ function registerTranscriptIpc2(deps: IpcDependencies): void {
     }
     return memoryService.read(dir);
   });
-  // Historial de conversaciones de una cuenta (M2.6, sidebar = historial). Whitelisting: la ruta debe
-  // ser un dir de cuenta gestionado bajo HOME (nunca una ruta arbitraria via IPC).
+  // Historial de conversaciones de una cuenta: la ruta debe ser un dir de cuenta gestionado bajo HOME (nunca una ruta arbitraria via IPC).
   ipcMain.handle(IpcChannel.ConversationsList, (_e, accountDir: string): readonly ConversationSummary[] => {
     const codex = getProviderAccounts().find('codex', accountDir);
     if (codex !== null) return withIndexMarks(codexHistory.list(codex.home));
@@ -3879,11 +4156,15 @@ function registerTranscriptIpc2(deps: IpcDependencies): void {
     return withIndexMarks(listClaudeConversations(accountDir));
   });
   ipcMain.handle(IpcChannel.ConversationsDelete, async (_e, params: DeleteConversationParams): Promise<void> => {
-    requireSafeConversation(params.accountDir, params.sessionId);
-    const codex = getProviderAccounts().find('codex', params.accountDir);
-    // Codex borra por su app-server (y primero los hijos de review); el resto, por los ficheros de Claude.
-    if (codex === null) conversationAdminService.deleteConversation(params);
-    else await deleteCodexConversation(codexDeletionDeps(), codex.home, params.sessionId);
+    const kind = requireSafeConversation(params.accountDir, params.sessionId);
+    // Cada proveedor borra a su manera: Codex por su app-server (y primero los hijos de review), agy por su CLI y
+    // Claude por los ficheros de su transcripcion.
+    if (kind === 'codex') await deleteCodexConversation(codexDeletionDeps(), codexHomeOfThread({ accountDir: params.accountDir, threadId: params.sessionId }), params.sessionId);
+    else if (kind === 'agy') {
+      await deleteAgyConversation(agyDeletionDeps(), agyProfileFor(params.accountDir), agyExternalProfileOf(params.accountDir), params.sessionId);
+      removeAgyBridgeOfConversation(params.sessionId);
+    } else conversationAdminService.deleteConversation(params);
+    removeLightCopyTranscript({ lightCopyOf: (id) => getConversationIndexStore().lightCopyOf(id), lightCopiesDir: lightCopiesDir(), removeFile: (path) => rmSync(path, { force: true }), log: (level, message) => mainLog(level, message) }, params.sessionId);
     forgetDeletedConversation({ index: getConversationIndexStore(), prCatalog: getPrCatalogStore(), thinking: getThinkingStore(), rewindState: getRewindState() }, params.sessionId);
   });
 }
@@ -3897,7 +4178,21 @@ function codexDeletionDeps(): Parameters<typeof deleteCodexConversation>[0] {
   };
 }
 
-// Un CLI de una sola pasada (U13, H4): tope de 60 s, al vencer mata SU árbol de procesos. Solo captura stderr.
+function agyDeletionDeps(): AgyDeletionDeps {
+  return {
+    findDb: (profileDir, sessionId, externalDirs) => agyHistory.findDb(profileDir, sessionId, externalDirs),
+    clean: cleanAgyConversation,
+  };
+}
+
+// `agy conversations clean --yes <id>` con el perfil de la cuenta como casa: sin red ni sesion, solo toca su almacen.
+async function cleanAgyConversation(profileDir: string, sessionId: string): Promise<void> {
+  const env = { ...scrubAgentEnv(process.env), USERPROFILE: profileDir, HOME: homedir() };
+  const { exitCode, stderr } = await runCliForStderr(resolveAgyBinary(agyResolverDeps(app.isPackaged)), agyConversationCleanArgs(sessionId), env);
+  if (exitCode !== 0) throw new Error(`agy conversations clean fallo (codigo ${String(exitCode)}) con ${sessionId}: ${stderr.trim()}`);
+}
+
+// Un CLI de una sola pasada: tope de 60 s, al vencer mata su árbol de procesos. Solo captura stderr.
 const CLI_ONESHOT_TIMEOUT_MS = 60_000;
 function runCliForStderr(command: string, args: readonly string[], env: NodeJS.ProcessEnv): Promise<{ readonly exitCode: number | null; readonly stderr: string }> {
   const child = spawn(command, args, { env, stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
@@ -3911,53 +4206,10 @@ function runCliForStderr(command: string, args: readonly string[], env: NodeJS.P
   });
 }
 
-// `codex migrate-rollouts` (U13).
+// `codex migrate-rollouts`.
 function runCodex(home: string, args: readonly string[]): Promise<{ readonly exitCode: number | null; readonly stderr: string }> {
   const launch = codexSpawn(args);
   return runCliForStderr(launch.command, launch.args, { ...scrubAgentEnv(process.env), ...launch.env, CODEX_HOME: home });
-}
-
-// `claude mcp add|remove` (H4) en el config dir de una cuenta.
-function runClaudeCli(configDir: string, args: readonly string[]): Promise<{ readonly exitCode: number | null; readonly stderr: string }> {
-  return runCliForStderr(resolveClaudeBinary(), args, { ...scrubAgentEnv(process.env), CLAUDE_CONFIG_DIR: configDir });
-}
-
-// Registro del servidor MCP de Mage en las cuentas de Claude y Codex (H4, D-M10). Nunca perfiles privados.
-type McpAccount = ReturnType<McpRegistrationDeps['accounts']>[number];
-function mcpRegistrationAccounts(): readonly McpAccount[] {
-  const result: McpAccount[] = [];
-  for (const account of listAllAccounts()) {
-    const base = { id: account.configDir, name: account.name };
-    if (account.providerId === 'claude') result.push({ ...base, provider: 'claude', configHome: account.configDir });
-    const codex = account.providerId === 'codex' ? getProviderAccounts().find('codex', account.configDir) : null;
-    if (codex !== null) result.push({ ...base, provider: 'codex', configHome: codex.home });
-  }
-  return result;
-}
-
-let mcpRegistrationSingleton: McpRegistrationService | null = null;
-function getMcpRegistration(): McpRegistrationService {
-  mcpRegistrationSingleton ??= new McpRegistrationService({
-    accounts: mcpRegistrationAccounts,
-    readText: (path) => (existsSync(path) ? readFileSync(path, 'utf8') : null),
-    runCli: (provider, configHome, args) => (provider === 'codex' ? runCodex(configHome, args) : runClaudeCli(configHome, args)),
-    launch: () => mageMcpLaunch({
-      isPackaged: app.isPackaged, execPath: process.execPath, resourcesPath: process.resourcesPath,
-      appPath: app.getAppPath(), appImage: process.env['APPIMAGE'], userDataDir: app.getPath('userData'),
-    }),
-    log: (level, message, data) => mainLog(level, message, data),
-  });
-  return mcpRegistrationSingleton;
-}
-
-function registerMcpRegistrationIpc(): void {
-  const requireMain = (event: Electron.IpcMainInvokeEvent): void => {
-    const windowId = senderWindowId(event);
-    if (windowId !== MAIN_WINDOW_ID) throw new Error(`Solo la ventana principal puede cambiar el registro MCP: ${windowId}`);
-  };
-  ipcMain.handle(IpcChannel.McpRegistrationStatus, (): McpRegistrationResult => getMcpRegistration().status());
-  ipcMain.handle(IpcChannel.McpRegister, (event): Promise<McpRegistrationResult> => { requireMain(event); return getMcpRegistration().registerAll(); });
-  ipcMain.handle(IpcChannel.McpUnregister, (event): Promise<McpRegistrationResult> => { requireMain(event); return getMcpRegistration().unregisterAll(); });
 }
 
 // Cuenta de Codex de un hilo pedido por el renderer: solo cuentas registradas y ids validados.
@@ -3986,17 +4238,89 @@ function registerCodexLegacyIpc(requireSafeConversation: (accountDir: string, se
 }
 
 // Migración de una conversación a una cuenta de otro proveedor (formato nativo del destino). La frontera valida la
-// forma y que cada cuenta sea REALMENTE del proveedor que dice el renderer; el servicio lo demás.
+// forma y que cada cuenta sea realmente del proveedor que dice el renderer; el servicio, lo demás.
 function registerConversationMigrationIpc(): void {
   ipcMain.handle(IpcChannel.ConversationsMigrate, async (_e, input: unknown): Promise<MigrateConversationResult> => {
-    const params = MIGRATE_CONVERSATION_SCHEMA.parse(input);
-    for (const [dir, provider] of [[params.sourceAccountDir, params.sourceProvider], [params.destAccountDir, params.destProvider]] as const) {
-      if (accountProviderOf(dir) !== provider) throw new Error(`La cuenta ${dir} no es de ${provider}`);
+    const params = parseMigrationParams(input);
+    const { sourceSegment, lightCopyOf, ...result } = await conversationMigration().migrate(params);
+    // La copia ligera deja la original como estaba: solo se marca la copia.
+    if (lightCopyOf !== null) {
+      getConversationIndexStore().recordLightCopy(result.sessionId, lightCopyOf);
+      return result;
     }
-    const result = await conversationMigration().migrate(params);
+    // Los tramos se heredan del origen: se apuntan ANTES de olvidarlo.
+    getConversationIndexStore().recordMigration(params.sessionId, result.sessionId, sourceSegment);
     forgetMigratedSource({ index: getConversationIndexStore(), prCatalog: getPrCatalogStore(), thinking: getThinkingStore(), rewindState: getRewindState() }, params.sessionId, result.sessionId);
     return result;
   });
+  ipcMain.handle(IpcChannel.ConversationsMigrationEstimate, (_e, input: unknown): Promise<MigrationEstimate> => conversationMigration().estimate(parseMigrationParams(input)));
+}
+
+function parseMigrationParams(input: unknown): MigrateConversationParams {
+  const params = MIGRATE_CONVERSATION_SCHEMA.parse(input);
+  for (const [dir, provider] of [[params.sourceAccountDir, params.sourceProvider], [params.destAccountDir, params.destProvider]] as const) {
+    if (accountProviderOf(dir) !== provider) throw new Error(`La cuenta ${dir} no es de ${provider}`);
+  }
+  return params;
+}
+
+// Las transcripciones enteras de las copias ligeras, una por copia: el resumen de la copia remite a ellas por su ruta.
+function lightCopiesDir(): string {
+  return join(app.getPath('userData'), LIGHT_COPIES_DIR_NAME);
+}
+
+function lightCopyTranscriptPath(sourceSessionId: string, atMs: number): string {
+  return join(lightCopiesDir(), `${sourceSessionId}-${atMs}.md`);
+}
+
+// Búsqueda por el contenido de las conversaciones: empuja los resultados por CONTENT_SEARCH_CHANNEL a medida que los
+// encuentra. El renderer solo manda cuenta, id y huella; la ruta de cada conversación la resuelve main (y falla con ella si
+// la cuenta no es del proveedor que dice o la ruta cae fuera de lo permitido).
+function registerContentSearchIpc(): void {
+  ipcMain.handle(IpcChannel.ConversationsContentSearch, (event, input: unknown): void => {
+    const params = CONTENT_SEARCH_PARAMS_SCHEMA.parse(input);
+    contentSearch().start(params, (payload) => {
+      if (event.sender.isDestroyed()) return false;
+      event.sender.send(CONTENT_SEARCH_CHANNEL, payload);
+      return true;
+    });
+  });
+  ipcMain.handle(IpcChannel.ConversationsContentSearchCancel, (_e, searchId: unknown): void => {
+    if (typeof searchId === 'string') contentSearch().cancel(searchId);
+  });
+}
+
+let contentSearchService: ContentSearchService | null = null;
+function contentSearch(): ContentSearchService {
+  contentSearchService ??= new ContentSearchService(
+    new ConversationContentIndex({
+      source: createContentSource({
+        claudeFile: (target) => {
+          const path = conversationTranscriptPath(target.accountDir, target.cwd, target.sessionId);
+          if (!isUnderManagedProjects(path)) throw new Error(`Ruta de transcripcion no permitida (debe caer bajo ~/.claude*/projects): ${path}`);
+          return existsSync(path) ? path : null;
+        },
+        codexRollout: (target) => {
+          const account = getProviderAccounts().find('codex', target.accountDir);
+          if (account === null) throw new Error(`Cuenta de Codex no valida para buscar en una conversacion: ${target.accountDir}`);
+          return codexHistory.findRollout(account.home, target.sessionId);
+        },
+        agyDb: (target) => {
+          const profile = agyProfileOfAccount(target.accountDir);
+          if (profile === null) throw new Error(`Cuenta de agy no valida para buscar en una conversacion: ${target.accountDir}`);
+          return agyHistory.findDb(profile, target.sessionId, agyExternalProfileOf(target.accountDir));
+        },
+        openLines: fileLines,
+        readRolloutText,
+        readAgyLines: (dbPath) => agyHistory.readLines(dbPath),
+      }),
+      yieldToLoop: () => new Promise((resolveYield) => { setImmediate(resolveYield); }),
+      nowMs: Date.now,
+      log: mainLog,
+    }),
+    mainLog,
+  );
+  return contentSearchService;
 }
 
 // Proveedor al que pertenece un directorio de cuenta, o null si no es una cuenta de Mage.
@@ -4009,6 +4333,7 @@ function accountProviderOf(dir: string): AccountProviderId | null {
 let conversationMigrationService: ConversationMigrationService | null = null;
 function conversationMigration(): ConversationMigrationService {
   conversationMigrationService ??= new ConversationMigrationService(createMigrationEndpoints({
+    exists: existsSync,
     // Lee también los rollouts de Codex comprimidos (.zst); escribir en uno nunca: lanza con la ruta.
     readText: readRolloutText,
     writeText: (path, text) => { assertNotCompressedRollout(path); mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text, 'utf8'); },
@@ -4017,16 +4342,28 @@ function conversationMigration(): ConversationMigrationService {
     nowMs: Date.now,
     newId: randomUUID,
     claude: {
+      readActiveBranch: (path, pendingCutUuid) => readActiveBranchEntries(transcriptService, path, {
+        ...(pendingCutUuid === null ? {} : { pendingCutUuid }),
+        onMissingParent: (uuid) => mainLog('warn', 'Transcripcion con un padre inexistente al migrar', { uuid }),
+      }),
+      pendingCutOf: (sessionId) => (isUuid(sessionId) ? getRewindState().pendingCut(sessionId) : null),
       deleteConversation: (ref) => createIpcConversationAdminService().deleteConversation({ accountDir: ref.accountDir, sessionId: ref.sessionId, cwd: ref.cwd }),
     },
     codex: {
       homeOf: (accountDir) => getProviderAccounts().find('codex', accountDir)?.home ?? failMigration(`Cuenta de Codex no valida: ${accountDir}`),
+      providerOf: (accountDir) => codexModelProviderFor(resolveCodexAccount(accountDir)),
       history: codexHistory,
       deleteThread: (home, threadId) => codexThreadDelete({ spawnProbe: codexAccountProbeDeps().spawnProbe, timeoutMs: CLI_PROBE_TIMEOUT_MS }, home, threadId),
       listTurns: (home, threadId) => codexThreadTurnsList({ spawnProbe: codexAccountProbeDeps().spawnProbe, timeoutMs: CLI_PROBE_TIMEOUT_MS }, home, threadId),
     },
     agy: { profileOf: (accountDir) => agyProfileOfAccount(accountDir) ?? failMigration(`Cuenta de agy no valida: ${accountDir}`), externalOf: agyExternalProfileOf, history: agyHistory, writeDb: writeAgyConversationDb },
-  }));
+  }), {
+    transcriptPathFor: lightCopyTranscriptPath,
+    writeText: (path, text) => { mkdirSync(dirname(path), { recursive: true }); writeAtomic(fileSystemDeps(), path, text); },
+    removeFile: (path) => rmSync(path, { force: true }),
+    nowMs: Date.now,
+    isInside: isUnder,
+  });
   return conversationMigrationService;
 }
 
@@ -4037,28 +4374,24 @@ function failMigration(message: string): never {
 function registerConversationsIpc1(deps: IpcDependencies): void {
   const { conversationAdminService, requireSafeConversation, settingsStore } = deps;
   ipcMain.handle(IpcChannel.ConversationsMove, (_e, params: MoveConversationParams): MoveConversationResult => {
-    requireSafeConversation(params.accountDir, params.sessionId);
+    const kind = requireSafeConversation(params.accountDir, params.sessionId);
+    if (kind !== 'claude') throw new Error(`Solo se mueven entre cuentas las conversaciones de Claude (la cuenta es de ${kind}): ${params.accountDir}`);
     if (!isManagedAccountConfigDir(params.destAccountDir)) {
       throw new Error(`Cuenta destino no valida: ${params.destAccountDir}`);
     }
     return conversationAdminService.moveConversation(params);
   });
-  // Persistencia del workspace (M2.5): lista de pestanas + activa, en un JSON bajo userData. Escritura
-  // atomica (tmp + rename); lectura tolerante (corrupto -> null). NO guarda credenciales ni el
-  // contenido de las conversaciones (eso vive en las transcripciones del CLI).
-  // POR VENTANA (multi-ventana): la firma del canal no cambia, main resuelve a que ventana pertenece
-  // la llamada por su `event.sender`. El renderer nunca manda su windowId (podria mentir, y ademas no
-  // tiene por que conocerlo para guardar lo suyo).
+  // Persistencia del workspace: pestañas y activa, en un JSON bajo userData (escritura atomica; lectura tolerante:
+  // corrupto da null). No guarda credenciales ni el contenido de las conversaciones. Es por ventana: main la resuelve
+  // por `event.sender` y el renderer nunca manda su windowId.
   ipcMain.handle(IpcChannel.StateLoad, (event): PersistedWorkspace | null =>
     getWorkspaceStore(senderWindowId(event)).load(),
   );
   ipcMain.handle(IpcChannel.StateSave, (event, state: PersistedWorkspace) => {
     getWorkspaceStore(senderWindowId(event)).save(state);
-    // NO se refresca la jump list aqui (P1). Este handler lo dispara el store en 16 sitios (abrir,
-    // cerrar y cambiar de pestaña, cambiar de modelo o de cwd...), y `refreshJumpList` escanea el
-    // disco entero de forma SINCRONA: medido, 319 ms de main bloqueado por cambio de pestaña.
-    // La jump list se sigue refrescando al arrancar y al recuperar el foco, que es cuando de verdad
-    // puede haber cambiado lo que muestra. Lo mide `verify:gui` 0.3.
+    // No se refresca la jump list aqui: este handler se dispara en cada cambio de pestaña, modelo o cwd y
+    // `refreshJumpList` escanea el disco entero de forma sincrona (medido: 319 ms de main bloqueado por cambio de
+    // pestaña). Se refresca al arrancar y al recuperar el foco; lo mide `verify:gui`.
   });
   // Las claves de los proveedores no viajan: solo `hasApiKey`, que dice la boveda.
   ipcMain.handle(IpcChannel.SettingsLoad, (): AppSettings => withApiKeyFlags(settingsStore.load(), getSecretStore()));
@@ -4066,10 +4399,8 @@ function registerConversationsIpc1(deps: IpcDependencies): void {
 
 function registerSettingsIpc1(deps: IpcDependencies): void {
   const { settingsStore } = deps;
-  // Los ajustes son COMPARTIDOS entre ventanas (ajustes, temas, permisos y carpetas de confianza viven
-  // todos en `app-settings.json`): tras guardar, se avisa a TODAS las demas para que apliquen lo mismo.
-  // Se excluye a la que lo origino —ya lo tiene aplicado— para no devolverle un eco que pisaria una
-  // edicion en curso suya. Esto es el nucleo de "que no surjan discrepancias entre configuraciones".
+  // Los ajustes son compartidos entre ventanas (viven todos en `app-settings.json`): tras guardar se avisa a las demas
+  // para que apliquen lo mismo. Se excluye a la que lo origino para no devolverle un eco que pisaria una edicion en curso.
   ipcMain.handle(IpcChannel.SettingsSave, (event, settings: AppSettings) => {
     const trustedFolders = settings.trustedFolders.filter(folder => folder.trim().length > 0).map(folder => canonicalPath(folder));
     const distrustedFolders = (settings.distrustedFolders ?? []).map(folder => canonicalPath(folder)).filter(folder => !trustedFolders.some(own => (process.platform === 'win32' ? own.toLowerCase() === folder.toLowerCase() : own === folder)));
@@ -4083,28 +4414,25 @@ function registerSettingsIpc1(deps: IpcDependencies): void {
 
 // Varias ventanas del workbench: abrir, cerrar, listar y mover pestañas entre ellas.
 function registerWindowsIpc(): void {
-  // Abrir una ventana NUEVA: misma instancia, mismo main, mismos ajustes; workspace propio.
+  // Abrir una ventana nueva: misma instancia y ajustes, workspace propio.
   ipcMain.handle(IpcChannel.WindowsOpen, (): string => windowManager.open().windowId);
-  // Solo la ventana del workbench que lo pide, y solo ELLA (nunca la principal por defecto, como `senderWindowId`).
+  // Cierra solo la ventana del workbench que lo pide (nunca la principal por defecto, como `senderWindowId`).
   ipcMain.handle(IpcChannel.WindowClose, (event): void => {
     const windowId = windowManager.windowIdOf(event.sender.id);
     if (windowId === null || !windowManager.close(windowId)) throw new Error(`Esta ventana no es del workbench y no se puede cerrar por aqui (webContents ${event.sender.id})`);
   });
-  // Ventanas abiertas, marcando cual es la que pregunta (para que el menu de "mover a..." no se
-  // ofrezca a si misma).
+  // Ventanas abiertas, marcando la que pregunta (el menu «mover a…» no se ofrece a si misma).
   ipcMain.handle(IpcChannel.WindowsList, (event): readonly MageWindowInfo[] => {
     const current = senderWindowId(event);
     return windowManager.list().map((windowId) => ({ windowId, isCurrent: windowId === current }));
   });
-  // Mover una pestaña a otra ventana. El ARRASTRE es DOM (renderer); esto es el transporte: se entrega
-  // el estado persistido de la pestaña a la ventana destino y se la trae al frente. Lanza si esa
-  // ventana ya no existe, para que el origen NO borre su pestaña (perderla en silencio seria lo peor).
+  // Mover una pestaña a otra ventana: el arrastre es del renderer y esto es el transporte (entrega el estado
+  // persistido y trae la ventana al frente). Lanza si la ventana ya no existe, para que el origen no borre su pestaña.
   ipcMain.handle(IpcChannel.WindowsMoveTab, (_e, params: MoveTabToWindowParams): void => {
     windowManager.sendTo(params.targetWindowId, WINDOW_TAB_RECEIVED_CHANNEL, params.tab);
     windowManager.focus(params.targetWindowId);
   });
-  // P-028, 36: la ventana NUEVA no recibe la pestaña empujada (su renderer aun no escucha): la espera
-  // en main y la recoge ella con WindowsTakePendingTabs.
+  // La ventana nueva no recibe la pestaña empujada (su renderer aun no escucha): la espera en main y la recoge con WindowsTakePendingTabs.
   ipcMain.handle(IpcChannel.WindowsOpenWithTab, (_e, tab: unknown): string => windowManager.openWith(parsePersistedTab(tab)));
   ipcMain.handle(IpcChannel.WindowsTakePendingTabs, (event): readonly PersistedTab[] => windowManager.takePending(senderWindowId(event)));
   ipcMain.handle(IpcChannel.WindowsDropTab, (event, tab: unknown): DropTabOutcome =>
@@ -4117,17 +4445,15 @@ function registerThinkingIpc1(): void {
     if (sessionId.length === 0) return [];
     return getThinkingStore().read(sessionId);
   });
-  // Consulta de confianza para el renderer (que pregunta ANTES de arrancar, para poder mostrar un
-  // dialogo). No concede nada: conceder es guardar `trustedFolders` por SettingsSave, como cualquier
-  // otro ajuste.
+  // Consulta de confianza para el renderer (pregunta antes de arrancar para poder mostrar un dialogo). No concede
+  // nada: conceder es guardar `trustedFolders` por SettingsSave.
   ipcMain.handle(IpcChannel.TrustIsFolderTrusted, (_e, params: { cwd: string; accountDir: string }): boolean =>
     isFolderTrusted(params.cwd, params.accountDir),
   );
   registerGitHandlers();
   registerGhHandlers();
   registerWorktreeHandlers();
-  // Cache del catalogo "/" (2.2) e indice propio por conversacion (2.1). La cache solo se LEE por IPC:
-  // la escribe main en el sink de la sesion, que es quien ve el catalogo real.
+  // Cache del catalogo «/»: solo se lee por IPC; la escribe main en el sink de la sesion, que ve el catalogo real.
   ipcMain.handle(IpcChannel.CommandCatalogLoad, (_e, accountDir: string): readonly SlashCommandInfo[] =>
     getCommandCatalogStore().load(accountDir),
   );
@@ -4149,8 +4475,8 @@ function registerThinkingIpc1(): void {
 
 function registerArtifactIpc1(deps: IpcDependencies): void {
   const { instructionsService, effectiveSettingsService, projectFileService } = deps;
-  // Abrir un artifact (2.4). La cuenta la manda el renderer o sale del indice; si no hay ninguna, se
-  // LANZA: abrirlo con una cuenta arbitraria es exactamente el fallo que este punto viene a arreglar.
+  // Abrir un artifact. La cuenta la manda el renderer o sale del indice; si no hay ninguna, lanza: abrirlo con una
+  // cuenta arbitraria mostraria el de otra.
   ipcMain.handle(IpcChannel.ArtifactOpen, (_e, params: OpenArtifactParams): void => {
     const accountDir = params.accountDir ?? getConversationIndexStore().loadArtifact(params.url)?.accountDir;
     if (accountDir === undefined || accountDir.length === 0) {
@@ -4159,15 +4485,13 @@ function registerArtifactIpc1(deps: IpcDependencies): void {
     if (!isManagedAccountConfigDir(accountDir)) {
       throw new Error(`Cuenta no gestionada por Mage para abrir un artifact: ${JSON.stringify(accountDir)}`);
     }
-    openArtifactWindow(params.url, accountDir);
+    openArtifactWindow(params.url, accountDir, { onExternal: openViewerLinkOutside, backgroundTest: backgroundTestRun });
   });
   ipcMain.handle(IpcChannel.ArtifactPublisherLookup, (_e, url: string): string | null =>
     getConversationIndexStore().loadArtifact(url)?.accountDir ?? null,
   );
   ipcMain.handle(IpcChannel.InstructionsRead, (_e, params: ReadInstructionsParams): readonly InstructionsFile[] => {
-    // Whitelisting, igual que el resto de canales que reciben una ruta: el config dir tiene que ser
-    // una cuenta gestionada bajo HOME, nunca una ruta arbitraria por IPC.
-    // Con codex o agy vale tambien una cuenta de su registro (CODEX_HOME, perfil de agy por clave).
+    // El config dir tiene que ser una cuenta gestionada bajo HOME (o, con codex o agy, una de su registro), nunca una ruta arbitraria por IPC.
     if (!isLaunchableAccountDir(params.accountDir)) {
       throw new Error(`Cuenta no valida para leer instrucciones: ${params.accountDir}`);
     }
@@ -4192,10 +4516,18 @@ function registerProjectIpc1(deps: IpcDependencies): void {
   ipcMain.handle(IpcChannel.ProjectFileApproveOutside, (event, params: ReadProjectFileParams): Promise<boolean> =>
     approveOutsideFile(event, params),
   );
-  // Layout de paneles acoplables (F6 Fase 2): userData/panels-layout.json, global (§5.3). El
-  // renderer manda su catalogo real (sin `render`) en cada `load`; ver cabecera de panelLayoutStore.ts.
-  // POR VENTANA (como el workspace): main resuelve la ventana por el `event.sender`, la firma del
-  // canal no cambia.
+  ipcMain.handle(IpcChannel.ProjectFileMediaUrl, (_e, params: ReadProjectFileParams): ProjectFileMedia =>
+    projectFileService.media(params),
+  );
+  ipcMain.handle(IpcChannel.ProjectFileSheet, (_e, params: ReadProjectSheetParams): ProjectFileSheet =>
+    projectFileService.sheet(params),
+  );
+  // Abre fuera de Mage solo lo que Ficheros ya puede leer y solo un documento de la lista blanca; lo demás se muestra en su carpeta.
+  ipcMain.handle(IpcChannel.OpenFileOutside, (_e, params: ReadProjectFileParams): Promise<OpenOutsideResult> =>
+    openWithService.openOutside(projectFileService.openablePath(params)),
+  );
+  // Layout de paneles acoplables, por ventana como el workspace (main la resuelve por `event.sender`). El renderer
+  // manda su catalogo real (sin `render`) en cada `load`.
   ipcMain.handle(IpcChannel.PanelsLoad, (event, params: LoadPanelLayoutParams): PanelLayoutState =>
     getPanelLayoutStore(senderWindowId(event)).load(params.registry),
   );
@@ -4205,12 +4537,11 @@ function registerProjectIpc1(deps: IpcDependencies): void {
 }
 
 function registerSharedIpc1(): void {
-  // Config compartida entre cuentas (D1 Fase 2): editor de mcp-common.json/settings-common.json.
-  // Los avisos del snapshot (formas descartadas) salen de re-parsear el texto ya guardado, NO de
-  // loadMcpCommon/loadSettingsCommon (esos van al LogBus en cada lanzamiento real, no a la UI).
+  // Config compartida entre cuentas: editor de settings-common.json. Los avisos del snapshot salen de re-parsear el
+  // texto guardado, no de `loadMcpCommon`/`loadSettingsCommon` (esos van al LogBus en cada lanzamiento).
   ipcMain.handle(IpcChannel.SharedConfigLoad, (): SharedConfigSnapshot => {
     const service = getSharedConfigService();
-    // El TEXTO de mcp-common.json no sale de main (P-028): lleva los `env` de los servidores.
+    // El texto de mcp-common.json no sale de main: lleva los `env` de los servidores.
     const mcpParsed = parseMcpCommonJson(service.readMcpCommonText(mcpCommonPath()));
     const settingsCommonText = service.readSettingsCommonText(settingsCommonPath());
     const settingsParsed = parseSettingsCommonJson(settingsCommonText);
@@ -4220,8 +4551,7 @@ function registerSharedIpc1(): void {
       settingsCommonWarnings: settingsParsed.warnings,
       mcpCommonServerNames: mcpCommonServerNames(mcpParsed.value),
       mcpCommonImportNotes: mcpImportNotes,
-      // Base del compare-and-swap al guardar: los bytes reales, no el texto de arranque que devuelve
-      // read*Text cuando el fichero no existe.
+      // Base del compare-and-swap al guardar: los bytes reales, no el texto de arranque de read*Text.
       settingsCommonBaseline: service.readBaseline(settingsCommonPath()),
     };
   });
@@ -4231,11 +4561,11 @@ function registerSharedIpc1(): void {
   });
 }
 
-// Biblioteca de capacidades (F6): perezosa porque depende de app.getPath('userData').
+// Biblioteca de capacidades: perezosa porque depende de `userData`.
 let librarySingleton: LibraryService | null = null;
 
 function codexBinaryOrThrow(): string {
-  const binary = findCodexBinary();
+  const binary = codexBinaryPath();
   if (binary === null) throw new UserFacingError(localized('errors.capabilities.cliMissing', { engine: 'codex' }));
   return binary;
 }
@@ -4248,7 +4578,7 @@ function libraryAccounts(): readonly LibraryAccount[] {
   return [...real, ...testLibraryAccounts({ claude: decideTestLibraryClaudeDir(input), codex: decideTestLibraryCodexDir(input) })];
 }
 
-// Modo de tareas (F8): perezoso porque depende de app.getPath('userData').
+// Modo de tareas: perezoso porque depende de `userData`.
 let taskSingleton: TaskService | null = null;
 
 function getTaskService(): TaskService {
@@ -4333,7 +4663,7 @@ function getLibraryService(): LibraryService {
     platform: process.platform,
     caseInsensitivePaths: process.platform === 'win32' || process.platform === 'darwin',
     listAccounts: libraryAccounts,
-    binaryFor: (engine) => (engine === 'claude' ? resolveClaudeBinary() : codexBinaryOrThrow()),
+    binaryFor: (engine) => (engine === 'claude' ? claudeBinaryPath() : codexBinaryOrThrow()),
     runner: execFileRunner,
     baseEnv: () => process.env,
     isCommandAvailable: isCommandOnPath,
@@ -4343,7 +4673,7 @@ function getLibraryService(): LibraryService {
 }
 
 function registerPromptIpc1(): void {
-  // MCP y conectores (P-028 puntos 5 y 34).
+  // MCP y conectores.
   registerMcpIpc({
     handle: (channel, listener) => ipcMain.handle(channel, listener as Parameters<typeof ipcMain.handle>[1]),
     service: getSharedConfigService(),
@@ -4354,12 +4684,11 @@ function registerPromptIpc1(): void {
     desktopDirs: mcpDesktopDirs,
     agyConfigPath: agyMcpConfigPath,
     extensions: getMcpServices().extensions,
-    agySync: getMcpServices().agySync,
+    agyCleanup: getMcpServices().agyCleanup,
     loadStatusCache: () => getMcpServices().loadStatusCache(),
     saveStatuses: (fresh) => getMcpServices().saveStatuses(fresh),
     pickArchive: () => pickNativeFile([{ name: getUiLanguageService().translate('dialogs.mcpExtensionFilter'), extensions: ['mcpb', 'dxt'] }]),
     pickFile: () => pickNativeFile([]),
-    onSharedChanged: onSharedMcpChanged,
     commonSecrets: { vault: getSecretStore(), usable: () => currentVaultStatus().usable, newId: randomUUID },
     probeStatuses: () => {
       const dirs = accountService.listAccounts().filter((a) => a.loginStatus === 'logged_in').map((a) => a.configDir);
@@ -4374,6 +4703,7 @@ function registerPromptIpc1(): void {
     afterApply: refreshCachedLibrarySkillLogged,
   });
   registerCapabilitiesIpcFromMain();
+  registerProviderCapabilitiesIpcFromMain();
   registerBrowserIpcFromMain();
   wireTaskIpc();
 }
@@ -4388,6 +4718,49 @@ function libraryTargetOfSkill(accountDir: string, base: string): LibraryTarget |
   return install === undefined ? null : { packageId: install.packageId, engine: 'claude', accountDir: install.accountDir };
 }
 
+const PROVIDER_PLUGINS_CACHE_FILE = 'provider-plugins-cache.json';
+
+// Plugins y hooks de las cuentas de Codex y agy, en solo lectura. El CLI se lanza con el entorno saneado y sin ninguna clave
+// (`plugin list` no habla con un modelo): Codex con el `CODEX_HOME` de la cuenta y agy con su perfil como `USERPROFILE`, que es
+// como agy resuelve su casa (medido). El HOME real se deja para que git encuentre su configuración.
+function registerProviderCapabilitiesIpcFromMain(): void {
+  const readOptional = (path: string): string | null => {
+    try {
+      return readFileSync(path, 'utf8');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+      throw error;
+    }
+  };
+  const runCli = async (provider: PluginProvider, home: string, args: readonly string[]): Promise<string> => {
+    if (provider === 'codex') {
+      return runNativeCommand({ engine: 'codex', binary: codexBinaryOrThrow(), configDir: home, runner: execFileRunner, baseEnv: process.env }, { engine: 'codex', args });
+    }
+    const launch = agySpawnCommand(args, { isPackaged: app.isPackaged, execPath: process.execPath, log: mainLog });
+    const env = { ...scrubAgentEnv(process.env), ...launch.env, USERPROFILE: home, HOME: homedir() };
+    const result = await execFileRunner(launch.command, launch.args, { env, timeoutMs: NATIVE_COMMAND_TIMEOUT_MS });
+    if (result.exitCode !== 0) throw new Error(`agy ${args.join(' ')} falló (código ${result.exitCode ?? 'sin código'}): ${result.stderr.trim() || result.stdout.trim()}`);
+    return result.stdout;
+  };
+  registerProviderCapabilitiesIpc({
+    handle: (channel, listener) => ipcMain.handle(channel, listener as Parameters<typeof ipcMain.handle>[1]),
+    service: new ProviderCapabilitiesService({
+      accountHome: (provider, accountDir) => getProviderAccounts().find(provider, accountDir)?.home ?? null,
+      runCli,
+      readFile: readOptional,
+      listDirs: nodeSkillDiskFs().listDirs,
+      // `codex plugin list` tarda más de un minuto la primera vez: la última lista buena de cada cuenta se enseña al instante.
+      pluginsCache: createPluginsCacheStore({
+        path: join(app.getPath('userData'), PROVIDER_PLUGINS_CACHE_FILE),
+        readFile: readOptional,
+        writeFile: (path, text) => writeAtomic(fileSystemDeps(), path, text),
+        warn: (message) => mainLog('warn', message),
+      }),
+      now: Date.now,
+    }),
+  });
+}
+
 // Capacidades: skills, plugins y políticas de cada cuenta de Claude. Solo las skills propias y de proyecto se pueden quitar. Con
 // el HOME de prueba, los ajustes gestionados se leen de una carpeta dentro de él (managedSettingsDir).
 function registerCapabilitiesIpcFromMain(): void {
@@ -4397,9 +4770,9 @@ function registerCapabilitiesIpcFromMain(): void {
     overview: (accountDir) => readCapabilitiesOverview({ fs: nodeSkillDiskFs(), managedDir, projectDir: getCommandCatalogStore().loadCwd(accountDir) }, accountDir),
     claudeAccountDirs: () => listAllAccounts().filter((account) => account.providerId === 'claude').map((account) => account.configDir),
     pluginCatalog: (accountDir) => readPluginCatalog({ fs: nodeCapabilityFs(), managedDir }, accountDir),
-    // D-4 de la 094: el CLI de la cuenta con el entorno saneado (buildNativeEnv); ninguna clave llega al hijo.
+    // El CLI de la cuenta con el entorno saneado (`buildNativeEnv`): ninguna clave llega al hijo.
     runPluginCommand: async (accountDir, command) => {
-      await runNativeCommand({ engine: 'claude', binary: resolveClaudeBinary(), configDir: accountDir, runner: execFileRunner, baseEnv: process.env }, command);
+      await runNativeCommand({ engine: 'claude', binary: claudeBinaryPath(), configDir: accountDir, runner: execFileRunner, baseEnv: process.env }, command);
     },
     skillFile: (params) => readSkillFile({ fs: nodeCapabilityFs(), projectDir: getCommandCatalogStore().loadCwd(params.accountDir) }, params),
     // Tras quitarla se saca también del catálogo cacheado (solo se reescribe cuando una sesión lo reporta) y se avisa.
@@ -4447,7 +4820,7 @@ function refreshCachedLibrarySkill(target: LibraryTarget): void {
   announceSkillChange({ configDir: target.accountDir, skill: skill.name, change: 'added' });
 }
 
-// Navegador de Mage (F11b.3): su IPC va aparte para no engordar el registro de arriba.
+// Navegador de Mage: su IPC va aparte para no engordar el registro de arriba.
 function registerBrowserIpcFromMain(): void {
   registerBrowserIpc({
     handle: (channel, listener) => ipcMain.handle(channel, listener as Parameters<typeof ipcMain.handle>[1]),
@@ -4486,7 +4859,7 @@ function createBrowserPopoutWindow(sessionId: string, title: string): BrowserWin
     ...BROWSER_POPOUT_SIZE,
     show: false,
     backgroundColor: resolveThemeBackgroundColor(),
-    webPreferences: { additionalArguments: isDev ? ['--mage-development'] : [], preload: preloadPath, contextIsolation: true, nodeIntegration: false, sandbox: true },
+    webPreferences: { additionalArguments: developmentBrand ? ['--mage-development'] : [], preload: preloadPath, contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   const contentsId = window.webContents.id;
   browserPopoutWindows.set(contentsId, window);
@@ -4506,41 +4879,36 @@ function showBrowserPopout(window: BrowserWindow): void {
     window.show();
     return;
   }
-  const { x, y } = offScreenPosition(screen.getAllDisplays().map((display) => display.bounds), window.getBounds().width);
-  window.setPosition(x, y);
-  window.showInactive();
+  placeOffscreenInactive(window, screen.getAllDisplays().map((display) => display.bounds));
 }
 
 function registerPromptIpc2(): void {
-  // Notificacion del SO (M2.3): solo si la ventana NO tiene el foco (si el usuario ya esta mirando,
-  // seria ruido). Requiere soporte del SO (Notification.isSupported).
-  // P-028 40: el foco que cuenta es el de la ventana QUE LA PIDIO, y el clic lleva a su conversacion.
+  // Notificacion del SO: solo si la ventana no tiene el foco (si el usuario ya mira, seria ruido) y el SO la
+  // soporta. El foco que cuenta es el de la ventana que la pidio y el clic lleva a su conversacion.
   ipcMain.handle(IpcChannel.NotifyShow, (e, params: unknown) => {
     notificationCenter.show(parseNotifyParams(params), senderWindowId(e));
   });
-  // Widget flotante (M3). SetEnabled abre/cierra la ventana (la preferencia la persiste el renderer).
-  // Update recibe el snapshot del renderer principal y lo empuja a la ventana (no-op si no existe).
-  // ActivateTab (desde el widget) enfoca la principal y le reenvia el tabId para activar la pestana.
+  // Widget flotante: SetEnabled abre o cierra la ventana (la preferencia la persiste el renderer); Update empuja el
+  // snapshot del renderer principal; ActivateTab enfoca la principal y le reenvia el tabId.
   ipcMain.handle(IpcChannel.WidgetSetEnabled, (_e, enabled: boolean) => {
     if (enabled) openWidget();
     else closeWidget();
-    // Se avisa SIEMPRE del nuevo estado, no solo cuando la ventana se cierra por fuera: el ✕ del propio
-    // widget llega por aqui, y sin este eco Configuracion seguia mostrando el widget como activo (E4).
+    // Se avisa siempre del nuevo estado, no solo cuando la ventana se cierra por fuera: el ✕ del propio widget llega
+    // por aqui y, sin este eco, Ajustes seguiria mostrandolo como activo.
     notifyWidgetEnabledChanged(enabled);
   });
   ipcMain.on(IpcChannel.WidgetUpdate, (_e, snapshot: WidgetSnapshot) => {
     getWidgetWindow().pushSnapshot(snapshot);
   });
   ipcMain.on(IpcChannel.WidgetActivateTab, (_e, tabId: string) => {
-    // El widget refleja el estado del renderer PRINCIPAL, asi que la pestaña se activa alli.
+    // El widget refleja el estado del renderer principal, asi que la pestaña se activa alli.
     if (!windowManager.focus(MAIN_WINDOW_ID)) return;
     liveMainWindow()?.webContents.send(WIDGET_FOCUS_TAB_CHANNEL, tabId);
   });
   registerWidgetCompanionIpc();
 }
 
-// Widget acompañante (F9): contestar, detener, ir a la conversación y preferencias (lógica en widgetIpc.ts).
-// Función aparte para que `registerPromptIpc2` no supere las 40 líneas del estándar.
+// Widget acompañante: contestar, detener, ir a la conversación y preferencias (lógica en widgetIpc.ts).
 function registerWidgetCompanionIpc(): void {
   registerWidgetIpc({
     handle: ipcMain.handle.bind(ipcMain),
@@ -4553,7 +4921,7 @@ function registerWidgetCompanionIpc(): void {
   });
 }
 
-// Preferencias propias del widget (vista expandida, No molestar). Lazy: `userData` solo existe tras `ready`.
+// Preferencias propias del widget (vista expandida, No molestar). Perezosas: `userData` solo existe tras `ready`.
 function getWidgetPrefs(): WidgetPrefsStore {
   if (widgetPrefsSingleton === null) {
     widgetPrefsSingleton = new WidgetPrefsStore({
@@ -4587,7 +4955,7 @@ function getWidgetSessionTracker(): WidgetSessionTracker {
   return widgetSessionTracker;
 }
 
-// U-N3: al llegar un permiso o pregunta el widget se expande SIN foco; con «No molestar» no se toca.
+// Al llegar un permiso o pregunta el widget se expande sin foco; con «No molestar» no se toca.
 function revealWidgetForRequest(): void {
   const prefs = getWidgetPrefs().load();
   if (prefs.doNotDisturb) return;
@@ -4626,41 +4994,35 @@ function openSessionFromWidget(sessionId: string): void {
 }
 
 function registerThemeIpc1(): void {
-  // Mercado de temas Open VSX (M3): buscar y traer un tema de color de VS Code (colores crudos; el
-  // mapeo a los tokens de Mage lo hace el renderer).
+  // Mercado de temas Open VSX: buscar y traer un tema de color de VS Code (colores crudos; el mapeo a los tokens de Mage lo hace el renderer).
   ipcMain.handle(IpcChannel.ThemeMarketSearch, (_e, query: string, offset?: number) => themeMarketService.search(query, offset ?? 0));
-  ipcMain.handle(IpcChannel.ThemeMarketFetch, (_e, params: FetchThemeParams) => themeMarketService.fetchTheme(params));
-  // Renderer principal -> LogBus: reenvio de su consola/errores (source 'renderer').
+  ipcMain.handle(IpcChannel.ThemeMarketFetch, (_e, params: FetchThemeParams) => themeMarketService.fetchThemes(params));
+  // Consola y errores del renderer principal hacia el LogBus (source 'renderer').
   ipcMain.on(DebugChannel.RendererLog, (_e, input: RendererLogInput) => {
     logBus.publish('renderer', input.level, input.message, input.data);
   });
 }
 
 
-// CSP como cabecera de respuesta (recomendacion de seguridad de Electron). En dev se relaja para
-// permitir el WebSocket de HMR y el refresh de React; en produccion queda estricta.
-// Desde la Fase 9.2 Mage ya NO aloja ninguna pagina de login: el alta la hace el CLI y la pagina de
-// Anthropic se abre en el navegador del usuario, fuera de la app. Asi que aqui no hay excepcion que
-// hacer — la CSP de `session.defaultSession` cubre todo lo que Mage renderiza.
+// CSP como cabecera de respuesta (recomendacion de seguridad de Electron); la politica y a que respuestas no se
+// les pone estan en windows/contentSecurityPolicy.ts. Mage no aloja ninguna pagina de login (el alta la hace el CLI
+// y la pagina de Anthropic se abre en el navegador del usuario): la CSP de `session.defaultSession` cubre todo.
 function applyContentSecurityPolicy(): void {
-  const devPolicy =
-    "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; " +
-    "style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws: http: https:;";
-  const prodPolicy =
-    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
-    "img-src 'self' data:; connect-src 'self';";
-  const policy = isDev ? devPolicy : prodPolicy;
+  const policy = contentSecurityPolicy(isDev);
 
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
+    if (!appliesContentSecurityPolicy(details.url)) {
+      callback({});
+      return;
+    }
     callback({
       responseHeaders: { ...details.responseHeaders, 'Content-Security-Policy': [policy] },
     });
   });
 }
 
-// Controlador del widget flotante (M3), perezoso. onClosed: si la ventana se cierra por fuera del
-// renderer (cierre del SO), avisa al renderer principal para apagar la preferencia (unico escritor
-// de settings). El fondo se resuelve por tema (sin re-fijar la UI nativa, ya lo hace la principal).
+// Controlador del widget flotante, perezoso. `onClosed`: si la ventana se cierra por fuera del renderer, avisa al
+// renderer principal para apagar la preferencia (unico escritor de settings). El fondo se resuelve por tema.
 function getWidgetWindow(): WidgetWindowController {
   if (widgetWindow === null) {
     widgetWindow = new WidgetWindowController({
@@ -4673,21 +5035,20 @@ function getWidgetWindow(): WidgetWindowController {
         notifyWidgetEnabledChanged(false);
       },
       initiallyExpanded: () => getWidgetPrefs().load().expanded,
+      backgroundTest: backgroundTestRun,
     });
   }
   return widgetWindow;
 }
 
-// Notifica al renderer principal que la preferencia del widget cambio fuera de el (toggle del tray o
-// cierre de la ventana). El renderer actualiza su estado y persiste; asi hay un unico escritor de
-// settings (evita una carrera de escritura del fichero entre main y renderer).
+// Avisa a los renderers de que la preferencia del widget cambio fuera de ellos (tray o cierre de la ventana): el
+// renderer actualiza su estado y persiste, asi hay un unico escritor de settings. Va a todas las ventanas porque
+// `widgetEnabled` es un ajuste compartido.
 function notifyWidgetEnabledChanged(enabled: boolean): void {
-  // A TODAS las ventanas: `widgetEnabled` es un ajuste compartido y el checkbox de Configuracion
-  // existe en cada una.
   windowManager.broadcast(WIDGET_ENABLED_CHANGED_CHANNEL, enabled);
 }
 
-// Abre (o enfoca) la ventana de debug. Solo tiene efecto en dev: se crea perezosamente.
+// Abre o enfoca la ventana de debug; solo en desarrollo.
 function openDebugWindow(): void {
   if (!isDev) return;
   if (debugWindow === null) {
@@ -4696,18 +5057,17 @@ function openDebugWindow(): void {
       preloadPath,
       process.env['ELECTRON_RENDERER_URL'],
       rendererDir,
+      backgroundTestRun,
     );
   }
   debugWindow.open();
 }
 
-// --- Jump list de Windows (Ronda 3, item 10) -----------------------------------------------------
+// --- Jump list de Windows ---
 //
-// No-op fuera de Windows con el mismo patron que chmod600: es una afordancia de la barra de tareas de
-// Windows y no se ha pedido el equivalente de macOS (app.dock.setMenu). Nunca lanza hacia fuera: una
-// jump list que no se puede pintar no puede tumbar el arranque ni un guardado de estado.
-// Ultimo refresco de la jump list (ms epoch). El foco de ventana la dispara, y en un alt-tab seguido
-// eso son varias pasadas por segundo sobre un escaneo de disco que cuesta cientos de ms.
+// No hace nada fuera de Windows (no hay equivalente de macOS) y nunca lanza hacia fuera: una jump list que no se
+// puede pintar no puede tumbar el arranque ni un guardado de estado.
+// Ultimo refresco (ms epoch), para limitarlo con `JUMP_LIST_MIN_INTERVAL_MS`.
 let lastJumpListAtMs = 0;
 
 function refreshJumpList(force = false): void {
@@ -4717,10 +5077,8 @@ function refreshJumpList(force = false): void {
   lastJumpListAtMs = nowMs;
   try {
     const accounts = accountService.listAccounts().map((account) => ({ configDir: account.configDir, alias: account.name }));
-    // Las cuentas comparten `projects/` por junction: sin deduplicar, el mismo directorio se
-    // escanea una vez POR CUENTA (medido: 4 cuentas, 868 ficheros, 3/4 del trabajo repetido). Se
-    // resuelve la ruta real y se salta la que ya se vio; un fallo de realpath no puede tumbar la
-    // jump list, asi que esa cuenta se escanea sin deduplicar en vez de perderse.
+    // Las cuentas comparten `projects/` por junction: sin deduplicar se escanea una vez por cuenta (medido: 3/4 del
+    // trabajo repetido). Se resuelve la ruta real y se salta la ya vista; si realpath falla, esa cuenta se escanea sin deduplicar.
     const seenProjectDirs = new Set<string>();
     const conversations = accounts.flatMap((account) => {
       const projectsDir = join(account.configDir, 'projects');
@@ -4739,29 +5097,25 @@ function refreshJumpList(force = false): void {
         updatedAtMs: conversation.updatedAtMs,
       }));
     });
-    // Las "cuentas mas usadas" se aproximan contando `accountId` en las pestañas persistidas de TODAS
-    // las ventanas abiertas: con varias, mirar solo la principal daba una cuenta por vista.
+    // Las «cuentas mas usadas» se cuentan por `accountId` en las pestañas persistidas de todas las ventanas abiertas.
     const tabAccountIds = windowManager
       .list()
       .flatMap((windowId) => (getWorkspaceStore(windowId).load()?.tabs ?? []).map((tab) => tab.accountId));
     const categories = buildJumpListCategories({ accounts, conversations, tabAccountIds }, process.execPath, getUiLanguageService().translate);
-    // Cast: el modulo puro declara su propia forma (sin importar electron) — es estructuralmente la
-    // que espera setJumpList, pero con arrays readonly.
+    // Cast: el modulo puro declara su propia forma (sin importar electron), la de setJumpList con arrays readonly.
     app.setJumpList(categories as unknown as Electron.JumpListCategory[]);
   } catch (err) {
     mainLog('warn', 'No se pudo actualizar la jump list', { error: err instanceof Error ? err.message : String(err) });
   }
 }
 
-// Atiende el clic en una entrada de la jump list: el proceso relanzado se rinde por el lock de
-// instancia unica y su argv llega aqui. Main RESUELVE la conversacion en disco antes de mandarla, asi
-// que el renderer nunca tiene que fiarse de lo que venia en la linea de comandos.
+// Atiende el clic en una entrada de la jump list: el proceso relanzado cede por el lock de instancia unica y su
+// argv llega aqui. Main resuelve la conversacion en disco antes de mandarla: el renderer no se fia de la linea de comandos.
 function handleJumpListArgv(argv: readonly string[]): void {
   const request = parseJumpListArgs(argv);
   if (request === null) return;
-  // El argv viene de FUERA (cualquier proceso local puede lanzar `Mage.exe --mage-account=<ruta>`, y
-  // la instancia unica lo reenvia a la viva), asi que la cuenta se valida aqui — si no, main se ponia
-  // a escanear `<ruta>/projects/**` de un directorio arbitrario y luego se lo mandaba al renderer.
+  // El argv viene de fuera (cualquier proceso local puede lanzar `Mage.exe --mage-account=<ruta>`): la cuenta se valida
+  // aqui, o main escanearia `<ruta>/projects/**` de un directorio arbitrario y se lo mandaria al renderer.
   if (!isManagedAccountConfigDir(request.accountDir)) return;
   focusMainWindow();
   const conversation =
@@ -4772,7 +5126,7 @@ function handleJumpListArgv(argv: readonly string[]): void {
   liveMainWindow()?.webContents.send(JUMP_LIST_OPEN_CHANNEL, payload);
 }
 
-// Trae la ventana principal al frente (restaurandola o recreandola si hacia falta).
+// Trae la ventana principal al frente (restaurándola o recreándola si hace falta).
 function focusMainWindow(): void {
   windowManager.ensureMain();
   windowManager.focus(MAIN_WINDOW_ID);
@@ -4789,22 +5143,19 @@ function runCliRelay(args: readonly string[]): void {
   child.on('exit', (code) => app.exit(code ?? 1));
 }
 
-// `Mage.AppImage --cli …` (F7.4): solo releva al cliente de terminal; no pide el lock ni arranca nada más.
+// `Mage.AppImage --cli …`: solo releva al cliente de terminal; no pide el lock ni arranca nada más.
 const cliRelay = cliRelayArgs(process.argv);
 if (cliRelay !== null) runCliRelay(cliRelay);
 
-// INSTANCIA UNICA (grupo G). Dos instancias de Mage escriben a la vez los mismos ficheros de estado
-// bajo userData (workspace-state.json, app-settings.json): la ultima en renombrar gana y el usuario
-// pierde pestanas o configuracion sin ver un error. Ademas duplicaria tray y widget. Si ya hay una
-// instancia, esta se cierra y la existente se enfoca (comportamiento estandar de escritorio).
-// El lock se pide ANTES de whenReady: cuanto menos haya arrancado la segunda instancia, mejor.
+// Instancia unica: dos instancias escribirian a la vez los mismos ficheros de estado bajo userData y la ultima en
+// renombrar ganaria, perdiendo pestañas o configuracion sin error. Si ya hay una, esta se cierra y la existente se
+// enfoca. El lock se pide antes de whenReady: cuanto menos haya arrancado la segunda, mejor.
 const gotSingleInstanceLock = cliRelay === null && app.requestSingleInstanceLock();
-// Host sin pantalla (F2.6, §3.4): Linux sin DISPLAY ni WAYLAND_DISPLAY, o `--headless`. No crea ventanas.
+// Host sin pantalla: Linux sin DISPLAY ni WAYLAND_DISPLAY, o `--headless`. No crea ventanas.
 const runsHeadless = isHeadlessHost({ platform: process.platform, argv: process.argv, env: process.env });
-// Linux sin pantalla: sin `--password-store`, Chromium elige basic_text aunque haya un llavero desbloqueado (medido en la
-// validación de F2.7), y la bóveda no se podría usar nunca. Se pide el Secret Service salvo que el
-// usuario haya elegido otro; antes de `ready`, que es cuando Chromium lo lee (medido: vale para este switch). Con
-// pantalla, Chromium elige como siempre (kwallet en KDE): forzarlo dejaría ilegibles las bóvedas que ya existen.
+// Linux sin pantalla: sin `--password-store` Chromium elige basic_text aunque haya un llavero desbloqueado (medido) y
+// la bóveda no se podría usar nunca. Se pide el Secret Service salvo que el usuario haya elegido otro, antes de `ready`,
+// que es cuando Chromium lo lee. Con pantalla Chromium elige como siempre (kwallet en KDE): forzarlo dejaría ilegibles las bóvedas existentes.
 if (runsHeadless && process.platform === 'linux' && !app.commandLine.hasSwitch('password-store')) {
   app.commandLine.appendSwitch('password-store', 'gnome-libsecret');
 }
@@ -4815,7 +5166,7 @@ if (backgroundTestRun) {
   for (const [name, value] of BACKGROUND_TEST_SWITCHES) app.commandLine.appendSwitch(name, value);
 }
 
-// El host local (F2.6): terminal, widget y MCP hablan con el por un socket privado. Vive en los dos modos.
+// El host local: terminal, widget y MCP hablan con él por un socket privado. Vive en los dos modos.
 let localHost: HostServerHandle | null = null;
 // Las dependencias del host (terminal y MCP): la frontera de `session.create` es la misma para los dos.
 function hostControlDeps(): HostControlDeps {
@@ -4851,6 +5202,11 @@ function hostControlDeps(): HostControlDeps {
   };
 }
 
+// Las cuentas en las que el MCP de Mage puede crear sesiones (también las de API).
+function delegateAccounts(): readonly AccountInfo[] {
+  return listAllAccounts().filter((account) => (DELEGATE_PROVIDERS as readonly string[]).includes(account.providerId));
+}
+
 // El puerto del MCP de UNA conexión (la M07 lo conecta): null si la sesión que llama aún no tiene conversationId.
 export function createHostSessionsPort(callerSessionId: string): HostSessionsPort | null {
   const conversationId = sessionCoordinator.conversationIdOf(callerSessionId);
@@ -4861,15 +5217,15 @@ export function createHostSessionsPort(callerSessionId: string): HostSessionsPor
     log: delegationLog,
     index: getConversationIndexStore(),
     coordinator: sessionCoordinator,
-    accounts: () => listAllAccounts().filter((account) => (HOST_SESSION_PROVIDERS as readonly string[]).includes(account.providerId))
-      .map((account) => ({ id: account.configDir, provider: account.providerId })),
+    accounts: () => delegateAccounts().map((account) => ({ id: account.configDir, provider: account.providerId })),
     projects: () => getSettingsStore().load().chatProjects,
-    // Una subsesión nueva nace con su nombre (`-n`, solo Claude; en una línea, que el MCP no la exige); reabrirla no
-    // lo reescribe (pudo renombrarse).
+    // Una subsesión nueva nace con su nombre (`-n`, solo Claude; en una línea, que el MCP no la exige); reabrirla no lo
+    // reescribe (pudo renombrarse).
     launch: (request, createdBy, title, resumeSessionId) => launchHostSession(
       { ...resolveHostLaunchParams(deps, request, { cliDefaultModel: true }), ...(resumeSessionId === undefined ? { title: title.replace(/\s*[\r\n]+\s*/g, ' ') } : { resumeSessionId }) }, 'mcp', createdBy, title),
     creatorSettings: () => sessionSettings.get(callerSessionId),
     modelCatalog: (accountDir) => getCommandCatalogStore().loadModels(accountDir),
+    logWarn: (message, data) => mainLog('warn', message, data),
     setPermissionMode: (sessionId, mode) => { sessionManager.setPermissionMode(sessionId, mode); sessionSettings.apply(sessionId, 'permissionMode', mode); },
     setTimer: (fn, ms) => {
       const timer = setTimeout(fn, ms);
@@ -4881,6 +5237,7 @@ export function createHostSessionsPort(callerSessionId: string): HostSessionsPor
     usage: {
       accounts: () => listAllAccounts().map((account) => ({ id: account.configDir, provider: account.providerId, name: account.name, billing: account.authKind })),
       read: usageOfAccount,
+      readAgy: readAgyUsageCached,
     },
     setResumeOnReset: (sessionId, enabled) => resumeOnReset.set(sessionId, enabled),
     closer: delegatedCloser,
@@ -4896,7 +5253,7 @@ function creatorFactsOf(sessionId: string, conversationId: string): CreatorFacts
     ultracode: sessionSettings.get(sessionId)?.ultracode === true,
   };
 }
-// Motivo por el que el host no arrancó (null si escucha): el renderer lo enseña como aviso persistente (H1, devolución 16).
+// Motivo por el que el host no arrancó (null si escucha): el renderer lo enseña como aviso persistente.
 let hostFailure: Promise<LocalizedText | null> = Promise.resolve(null);
 function startHost(mode: HostMode): Promise<void> {
   return startLocalHost({
@@ -4917,7 +5274,7 @@ function startHost(mode: HostMode): Promise<void> {
         return port === null || conversationId === null ? null : { port, conversationId };
       },
       creatorChainOf: (conversationId) => getConversationIndexStore().delegationOf(conversationId).creatorChain,
-      accountIds: () => listAllAccounts().filter((account) => account.providerId === 'claude' || account.providerId === 'codex').map((account) => account.configDir),
+      accountIds: () => delegateAccounts().map((account) => account.configDir),
       maxDepth: () => getSettingsStore().load().delegation.maxDepth,
       browserFor: (sessionId) => createBrowserAgent({ registry: browserRegistry, sessionId, imageDeps: electronImageDeps }),
       store: mcpIdempotency,
@@ -4950,18 +5307,16 @@ function lockHolderMode(): HostMode | null {
 if (cliRelay !== null) {
   // El relevo sale con el código del cliente (`runCliRelay`).
 } else if (!gotSingleInstanceLock) {
-  // Se dice EN VOZ ALTA por que se cierra. Sin esta linea, la segunda instancia se rendia en silencio y
-  // lo unico que se veia era la ventana de la instancia VIEJA saltando al frente: quien lanzaba
-  // `pnpm dev` con la app instalada abierta concluia "el dev no aplica mis cambios" (paso de verdad).
-  // El perfil dev por defecto es propio; dos arranques con el MISMO perfil siguen compartiendo lock.
+  // Se dice por que se cierra: sin esta linea la segunda instancia cedia en silencio y solo se veia saltar la ventana
+  // de la instancia vieja (quien lanzaba `pnpm dev` con la instalada abierta creia que no aplicaba sus cambios).
+  // El perfil de desarrollo por defecto es propio; dos arranques con el mismo perfil comparten lock.
   console.error(lockFailureMessage(lockHolderMode()));
   app.quit();
 } else {
   app.on('second-instance', (_event, argv) => {
-    // Otro proceso intento arrancar Mage: traer al frente la ventana de esta instancia (restaurando
-    // si estaba minimizada, y recreandola si el usuario la habia cerrado al tray). Si ademas venia de
-    // la jump list, su argv dice QUE abrir.
-    // Sin pantalla NO se crea una ventana, no se reinicia y no se mata ninguna sesion por esta peticion (§3.4).
+    // Otro proceso intento arrancar Mage: se trae al frente la ventana de esta instancia (restaurandola o recreandola
+    // si estaba en el tray) y, si venia de la jump list, su argv dice que abrir. Sin pantalla no se crea una ventana,
+    // no se reinicia y no se mata ninguna sesion por esta peticion.
     if (runsHeadless) {
       mainLog('warn', HEADLESS_GUI_UNAVAILABLE);
       return;
@@ -4971,8 +5326,8 @@ if (cliRelay !== null) {
   });
 }
 
-// Las conversaciones privadas ya no existen: las que hubiera en el perfil privado de su cuenta pasan al historial
-// normal de su cuenta, antes de listar nada o lanzar una sesión. Idempotente; no borra ninguna carpeta.
+// Las conversaciones que hubiera en un perfil privado pasan al historial normal de su cuenta, antes de listar nada o
+// lanzar una sesión. Idempotente; no borra ninguna carpeta.
 function movePrivateConversationsOnce(): void {
   const claudeDirs = listAllAccounts().filter((account) => account.providerId === 'claude').map((account) => account.configDir);
   migratePrivateConversations(claudeDirs, {
@@ -5004,22 +5359,93 @@ function migrateMcpCommonSecretsOnce(): void {
   }
 }
 
-// Lo que las sesiones necesitan con ventana y sin ella: el latido de los bloqueos de conversación, las claves de
-// proveedor antiguas ya en la bóveda y los MCP compartidos importados (con sus valores en la bóveda) antes de la
-// primera sesión.
+// Las conversaciones que la migración de Mage escribió para agy sin versión de esquema (agy 1.5.24 no las abre) se marcan,
+// en segundo plano y solo en los perfiles de agy de Mage: nunca en el perfil real del usuario.
+function repairMigratedAgyDbsInBackground(): void {
+  setImmediate(() => {
+    Promise.resolve()
+      .then(() => repairUnmarkedMageAgyDbs(mageAgyConversationDirs(), (message, data) => mainLog('warn', message, data)))
+      .then((result) => { if (result.repaired > 0 || result.failed > 0) mainLog('info', 'Conversaciones de agy migradas marcadas con su versión de esquema', { ...result }); })
+      .catch((err: unknown) => mainLog('error', 'Falló la revisión de las conversaciones de agy migradas', { error: renderForLog(localizedFromError(err)) }));
+  });
+}
+
+// Las carpetas de conversaciones de los perfiles de agy de Mage (el de cada cuenta y el común antiguo).
+function mageAgyConversationDirs(): string[] {
+  return mageAgyProfiles().map((profile) => join(profile, ...AGY_CONVERSATIONS_DIR));
+}
+
+// Las carpetas de cuenta de agy de Mage (la de cada cuenta y la común); nunca la casa real del usuario.
+function mageAgyProfiles(): string[] {
+  const profiles = listAllAccounts().filter((account) => account.providerId === AGY_PROVIDER_ID).map((account) => agyProfileOfAccount(account.configDir));
+  return [...new Set([...profiles, join(app.getPath('userData'), AGY_SUBSCRIPTION_PROFILE)])]
+    .filter((profile): profile is string => profile !== null && profile !== homedir());
+}
+
+// Los enlaces a la casa del usuario que Mage ponía en las carpetas de cuenta de agy se quitan antes de lanzar ninguna
+// sesión (ver agyProfileLinksCleanup.ts). Idempotente; un fallo se avisa y se reintenta en el siguiente arranque.
+function removeAgyProfileLinksOnce(): void {
+  const deps = {
+    links: linkService,
+    readFile: (path: string) => (existsSync(path) ? readFileSync(path, 'utf8') : null),
+    removeFile: (path: string) => rmSync(path, { force: true }),
+    log: (level: 'info' | 'warn', message: string, data?: Record<string, unknown>) => mainLog(level, message, data),
+  };
+  for (const profile of mageAgyProfiles()) {
+    try {
+      removeAgyProfileLinks(deps, profile);
+    } catch (err) {
+      mainLog('warn', 'No se pudieron revisar los enlaces de una carpeta de cuenta de agy', { profile, error: renderForLog(localizedFromError(err)) });
+    }
+  }
+}
+
+// Lo que la migración hacia Codex escribió con el proveedor `openai` fijo (antes de declarar el de la cuenta destino) se
+// corrige, en segundo plano y solo en lo que escribió ella, para que Codex lo reanude con el proveedor de su cuenta.
+function repairMigratedCodexRolloutsInBackground(): void {
+  setImmediate(() => {
+    Promise.resolve()
+      .then(() => repairMigratedCodexRollouts(mageCodexRepairTargets(), (message, data) => mainLog('warn', message, data)))
+      .then((result) => { if (result.repaired > 0 || result.failed > 0) mainLog('info', 'Conversaciones de Codex migradas con el proveedor de su cuenta', { ...result }); })
+      .catch((err: unknown) => mainLog('error', 'Falló la revisión de las conversaciones de Codex migradas', { error: renderForLog(localizedFromError(err)) }));
+  });
+}
+
+// Las cuentas de Codex conocidas con el proveedor con el que Mage las lanza. Una cuenta de API sin su clave en la bóveda
+// no se repara (no se sabe a qué proveedor pertenece) y se avisa.
+function mageCodexRepairTargets(): CodexRepairTarget[] {
+  return listAllAccounts().filter((account) => account.providerId === CODEX_PROVIDER_ID).flatMap((account) => {
+    const entry = getProviderAccounts().find('codex', account.configDir);
+    if (entry === null) return [];
+    try {
+      const provider = codexModelProviderFor({ home: entry.home, apiKey: getProviderAccounts().apiKeyFor('codex', account.configDir) });
+      return [{ sessionsDir: join(entry.home, 'sessions'), provider }];
+    } catch (err) {
+      mainLog('warn', 'No se revisan las conversaciones de Codex migradas de una cuenta', { account: entry.name, error: renderForLog(localizedFromError(err)) });
+      return [];
+    }
+  });
+}
+
+// Lo que las sesiones necesitan con ventana y sin ella antes de la primera: el latido de los bloqueos, las claves de
+// proveedor antiguas en la bóveda, la caché antigua de artifacts, los enlaces antiguos de agy y las carpetas del puente sin
+// conversación fuera, y los MCP compartidos importados.
 function prepareSessionServices(): void {
   movePrivateConversationsOnce();
+  removeAgyProfileLinksOnce();
+  sweepAgyBridgesOnce();
+  syncAgySkillsInBackground();
+  repairMigratedAgyDbsInBackground();
+  repairMigratedCodexRolloutsInBackground();
   startConversationLockHeartbeat();
   migrateLegacyProviderKeysOnce();
+  removeLegacyArtifactCache();
   importSharedMcpOnce();
   migrateMcpCommonSecretsOnce();
-  // Y a agy, lo que haya cambiado mientras Mage estaba cerrado (si la sincronizacion automatica esta activa).
-  onSharedMcpChanged();
 }
 
 app.whenReady().then(async () => {
-  // Guarda: si no se obtuvo el lock ya se llamo a app.quit(); no se arranca nada mas (registrar IPC o
-  // ventanas desde una instancia que se esta cerrando solo crea efectos a medias).
+  // Sin el lock ya se llamo a app.quit(): no se arranca nada mas (registrar IPC o ventanas desde una instancia que se cierra deja efectos a medias).
   if (!gotSingleInstanceLock) return;
   if (runsHeadless) {
     // Solo el host: sin ventanas, ni tray, ni widget, ni actualizador, ni IPC del renderer (no hay renderer).
@@ -5035,11 +5461,18 @@ app.whenReady().then(async () => {
 
   if (process.platform === 'win32') app.setAppUserModelId(app.isPackaged ? WINDOWS_APP_USER_MODEL_ID : process.execPath);
   applyContentSecurityPolicy();
-  // TODAS las ventanas (workbench, widget, debug y las que vengan): un enlace `target="_blank"` va al
-  // navegador del sistema y nunca crea otra ventana. El artifact pone despues su propio `deny` y manda.
+  installMediaProtocol();
+  installMediaPermissionHandlers(
+    session.defaultSession,
+    (contents) => workbenchContents.has(contents),
+    (url) => isRendererUrl(url, { devUrl: process.env['ELECTRON_RENDERER_URL'], rendererDir }),
+    mainLog,
+  );
+  // En todas las ventanas un enlace `target="_blank"` va al navegador del sistema y nunca crea otra ventana. El
+  // artifact pone despues su propio `deny` y manda.
   app.on('web-contents-created', (_event, contents) => installExternalLinkHandler(contents, externalLinkDeps));
   Menu.setApplicationMenu(buildApplicationMenu());
-  // La bóveda, antes de admitir sesiones y de migrar nada a ella (D1).
+  // La bóveda, antes de admitir sesiones y de migrar nada a ella.
   await assessVaultOnce();
   // Antes de la primera ventana: la primera sesion ya tiene que recibir los MCP importados.
   prepareSessionServices();
@@ -5048,9 +5481,9 @@ app.whenReady().then(async () => {
   const mainWindow = windowManager.ensureMain();
   tray = createTray();
   startTaskScheduler();
-  // Catalogo de modelos real de cada cuenta con sesion (P-026 2.4, D7), con la ventana ya abierta.
-  // `pnpm verify:gui` lo apaga: su contrato es no lanzar nunca el CLI.
-  if (process.env.MAGE_SKIP_MODEL_PROBE !== '1') setTimeout(probeLoggedInAccounts, MODEL_PROBE_START_DELAY_MS).unref();
+  // Catalogo de modelos real de cada cuenta con sesion, con la ventana ya abierta. `pnpm verify:gui` lo apaga: su
+  // contrato es no lanzar nunca el CLI.
+  if (!testFakes.skipModelProbe) setTimeout(probeLoggedInAccounts, MODEL_PROBE_START_DELAY_MS).unref();
   mainLog('info', 'Mage arrancado', { isDev, platform: process.platform });
   // El host local de este perfil. Si no arranca (ruta del socket demasiado larga, dirección ocupada...) la interfaz
   // sigue funcionando: el motivo queda en el log y la ventana lo enseña como aviso persistente.
@@ -5063,40 +5496,35 @@ app.whenReady().then(async () => {
     },
   );
 
-  // Widget flotante (M3): reabrir al arrancar si la preferencia persistida estaba activa.
+  // Widget flotante: se reabre al arrancar si la preferencia persistida estaba activa.
   if (getSettingsStore().load().widgetEnabled) openWidget();
 
   if (isDev) {
-    // La ventana de debug NO se auto-abre al arrancar (molesta); se abre a demanda con el atajo.
+    // La ventana de debug no se abre sola: se abre a demanda con el atajo.
     globalShortcut.register('CommandOrControl+Shift+L', openDebugWindow);
   }
 
-  // Scratchpads (B.4.2): un pase al arrancar y otro cada 24 h, como hace Claude Code con sus propias
-  // limpiezas (reprograma cada 24 h para las sesiones que duran dias). No-op con la politica por
-  // defecto ('never'). `unref` para que el temporizador no sea motivo de que el proceso siga vivo.
+  // Scratchpads: un pase al arrancar y otro cada 24 h (las sesiones pueden durar dias). Con la politica por defecto
+  // ('never') no hace nada. `unref`: el temporizador no debe mantener vivo el proceso.
   sweepScratchDirs();
   setInterval(sweepScratchDirs, SWEEP_INTERVAL_MS).unref();
   setInterval(() => browserRegistry.sweep(), BROWSER_SWEEP_INTERVAL_MS).unref();
 
-  // Auto-update (B2): no-op si la app no esta empaquetada. Comprueba con margen tras el arranque,
-  // descarga en segundo plano y solo entonces avisa: indicador en todas las ventanas y dialogo propio
-  // en la enfocada. Sus fallos van al LogBus (nunca rompen el arranque ni pintan nada en la UI).
+  // Auto-update: no hace nada sin empaquetar. Comprueba con margen tras el arranque, descarga en segundo plano y solo
+  // entonces avisa (indicador en todas las ventanas y dialogo propio en la enfocada). Sus fallos van al LogBus.
   startAutoUpdate(mainLog, {
     broadcast: (state) => windowManager.broadcast(UPDATE_STATE_CHANNEL, state),
     promptFocused: (version) => sendToFocusedWindow(UPDATE_PROMPT_CHANNEL, version),
   });
 
-  // Jump list (Ronda 3, item 10): al arrancar, y de nuevo cada vez que la ventana recupera el foco
-  // (las conversaciones recientes cambian mientras el usuario trabaja). El clic que abrio ESTA
-  // instancia, si vino de la jump list, se atiende cuando el renderer ya esta cargado.
+  // Jump list: al arrancar y cada vez que una ventana recupera el foco (lo engancha `createWorkbenchWindow`). El clic
+  // que abrio esta instancia se atiende cuando el renderer ya esta cargado.
   refreshJumpList();
   mainWindow.webContents.once('did-finish-load', () => handleJumpListArgv(process.argv));
-  // El refresco al recuperar el foco lo engancha `createWorkbenchWindow` para CADA ventana.
 
   app.on('activate', () => {
-    // macOS: la app sigue viva sin ventanas (el dock la reabre). Solo se trae la principal si no
-    // queda ninguna A LA VISTA —el boton rojo la oculta, no la destruye—; con varias abiertas esto no
-    // toca nada.
+    // macOS: la app sigue viva sin ventanas (el dock la reabre). Solo se trae la principal si no queda ninguna a la
+    // vista (el boton rojo la oculta, no la destruye).
     if (visibleWorkbenchWindowCount() === 0) focusMainWindow();
   });
 });
@@ -5104,11 +5532,11 @@ app.whenReady().then(async () => {
 // En macOS es habitual seguir vivo sin ventanas; en Win/Linux el tray mantiene la app.
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
-    // No salimos: el tray mantiene Mage residente. (El menu del tray ofrece "Salir".)
+    // No se sale: el tray mantiene Mage residente (su menu ofrece «Salir»).
   }
 });
 
-// Al salir, matar todos los procesos hijo del motor (no dejar agentes huerfanos) y limpiar dev.
+// Al salir se matan todos los procesos hijo del motor (sin agentes huerfanos) y se limpia lo de desarrollo.
 app.on('before-quit', () => {
   prMonitor.dispose();
   // Lo primero: a partir de aqui ninguna ventana pregunta al cerrarse (ver `resolveCloseAction`).
@@ -5119,11 +5547,10 @@ app.on('before-quit', () => {
   sessionCoordinator.stopAll();
   // Los navegadores mueren con sus sesiones; sus particiones están en memoria.
   void browserRegistry.closeAll();
-  // #55: las conversaciones de esta instancia quedan libres para las demas (despues de parar las sesiones).
+  // Las conversaciones de esta instancia quedan libres para las demas (despues de parar las sesiones).
   conversationLocksSingleton?.releaseAll();
-  // Incognito ('session'): las carpetas de trabajo no sobreviven a la ejecucion. Se barre aqui ADEMAS
-  // de al arrancar, porque si no quedarian en el temp todo el tiempo que la app este cerrada — que es
-  // justo lo que esa politica promete evitar.
+  // Incognito ('session'): las carpetas de trabajo no sobreviven a la ejecucion. Se barre tambien aqui, o quedarian en
+  // el temp mientras la app este cerrada, que es lo que esa politica promete evitar.
   sweepScratchDirs();
   for (const controller of openTranscriptControllers.values()) controller.abort();
   openTranscriptControllers.clear();
@@ -5133,5 +5560,5 @@ app.on('before-quit', () => {
   if (isDev) globalShortcut.unregisterAll();
 });
 
-// Referencia para que el linter no marque `tray` como no usado; el tray debe vivir toda la sesion.
+// El tray debe vivir toda la sesion: la referencia evita que el linter lo marque como no usado.
 void tray;

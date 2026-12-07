@@ -5,7 +5,7 @@ import { LoopbackCallback } from './mcpSdk';
 
 const translate = createTranslator('es');
 
-// A13: el puerto efímero que da el SO puede ser uno que el navegador bloquea («bad port»). `listen` se
+// El puerto efímero que da el SO puede ser uno que el navegador bloquea («bad port»). `listen` se
 // inyecta: escucha de verdad en un puerto libre, pero `address()` informa del puerto que pide el caso.
 const servers: Server[] = [];
 
@@ -24,7 +24,7 @@ afterEach(() => {
   for (const server of servers.splice(0)) if (server.listening) server.close();
 });
 
-describe('LoopbackCallback.listen — A13', () => {
+describe('LoopbackCallback.listen', () => {
   it('listen_efimeroBloqueado_loCierraYVuelveAEscuchar', async () => {
     const callback = await LoopbackCallback.listen(null, 'fixture', translate, listenReporting([6000, 53551]));
 

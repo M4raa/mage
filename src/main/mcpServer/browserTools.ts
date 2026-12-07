@@ -1,5 +1,5 @@
-// Las siete herramientas `mage_browser_*` (I3) sobre el servidor MCP de Mage. Solo se registran con una sesión de
-// Mage detrás (D-S5): el puerto ya viene atado a SU navegador y el agente nunca elige la sesión.
+// Las siete herramientas `mage_browser_*` sobre el servidor MCP de Mage. Solo se registran con una sesión de
+// Mage detrás: el puerto ya viene atado a SU navegador y el agente nunca elige la sesión.
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { BrowserControlError } from '../browser/browserRegistry';
 import type { DomElement } from '../browser/elementRegistry';

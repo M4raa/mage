@@ -1,4 +1,4 @@
-// Estado de la biblioteca (D-P2): qué paquetes instaló Mage, en qué cuenta y si están activos, con una COPIA del
+// Estado de la biblioteca: qué paquetes instaló Mage, en qué cuenta y si están activos, con una COPIA del
 // paquete instalado para poder quitarlo o restaurarlo aunque el catálogo de una versión nueva ya no lo tenga.
 // El esquema es ESTRICTO, como el de ownership.json: un estado mal leído podría hacer que Mage quite algo que no
 // instaló, así que uno corrupto lanza y nunca se sustituye por uno vacío.
@@ -27,7 +27,7 @@ export interface LibraryKey {
 export interface LibraryInstallRecord extends LibraryKey {
   readonly version: string;
   readonly enabled: boolean;
-  readonly package: CapabilityPackage; // copia de lo instalado (D-P2)
+  readonly package: CapabilityPackage; // copia de lo instalado
 }
 export interface LibraryState {
   readonly version: typeof LIBRARY_STATE_VERSION;

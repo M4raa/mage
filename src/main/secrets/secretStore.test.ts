@@ -167,7 +167,7 @@ describe('SecretStore', () => {
 });
 
 
-describe('A12 — lectura con backend inseguro', () => {
+describe('lectura con backend inseguro', () => {
   it.each(['basic_text', 'unknown'])('get_backend_%s_rechazaSinDescifrar', backend => {
     let selected = 'gnome_libsecret';
     let decrypts = 0;
@@ -184,13 +184,13 @@ describe('A12 — lectura con backend inseguro', () => {
 });
 
 
-it.each(['gnome_libsecret', 'kwallet', 'kwallet5', 'kwallet6'])('A12_backendSeguro_%s_conservaRoundTrip', backend => {
+it.each(['gnome_libsecret', 'kwallet', 'kwallet5', 'kwallet6'])('backendSeguro_%s_conservaRoundTrip', backend => {
   const { store } = memoryStore(fakeCipher({ getSelectedStorageBackend: () => backend }));
   store.set('fixture', 'dato artificial');
   expect(store.get('fixture')).toBe('dato artificial');
 });
 
-it('A12_backendSeguroSinDisponibilidad_rechazaEscrituraYLectura', () => {
+it('backendSeguroSinDisponibilidad_rechazaEscrituraYLectura', () => {
   let available = true;
   const { store, files } = memoryStore(fakeCipher({ getSelectedStorageBackend: () => 'gnome_libsecret', isEncryptionAvailable: () => available }));
   store.set('fixture', 'dato artificial');
@@ -201,7 +201,7 @@ it('A12_backendSeguroSinDisponibilidad_rechazaEscrituraYLectura', () => {
   expect(files.get(FILE)).toBe(before);
 });
 
-// D1 (F2.7): sin bóveda usable, todo lo que cifra o descifra lanza el mensaje decidido al arrancar, sin tocar el cifrado.
+// Sin bóveda usable, todo lo que cifra o descifra lanza el mensaje decidido al arrancar, sin tocar el cifrado.
 describe('SecretStore con la bóveda no usable', () => {
   const D1 = 'No se puede crear ni usar esta cuenta de API: el llavero seguro de Linux está bloqueado.';
   const unusable = (): VaultStatus => ({ usable: false, reason: foreignText(D1) });

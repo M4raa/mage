@@ -1,19 +1,18 @@
-// ¿Se puede cambiar la carpeta (cwd) de una conversacion? (F2)
+// ¿Se puede cambiar la carpeta (cwd) de una conversación?
 //
-// PURO y compartido entre la UI y el store a proposito: la UI lo usa para deshabilitar el boton con un
-// motivo visible, y el store para no fiarse de que la UI lo haya hecho. Una sola regla en un sitio.
+// PURO y compartido entre la UI y el store a propósito: la UI lo usa para deshabilitar el botón con un motivo
+// visible y el store para no fiarse de que la UI lo haya hecho. Una sola regla en un sitio.
 //
-// Por que hay regla y no se puede cambiar siempre: el cwd NO es decoracion. El CLI guarda la
-// transcripcion bajo `projects/<cwd-codificado>`, asi que cambiarlo con la sesion ya viva dejaria la
-// conversacion partida entre dos carpetas — y `--resume` la buscaria donde ya no esta (el mismo fallo
-// que costo el handoff roto: "--resume sin cwd -> No conversation found").
+// El cwd NO es decoración: el CLI guarda la transcripción bajo `projects/<cwd-codificado>`, así que cambiarlo con la
+// sesión ya viva dejaría la conversación partida entre dos carpetas y `--resume` la buscaría donde ya no está
+// («No conversation found»).
 
 import { t } from '../i18n/uiLanguage';
 
 export interface CwdChangeContext {
   // Hay un proceso del CLI vivo para esta pestaña.
   readonly hasLiveSession: boolean;
-  // La pestaña reanuda una conversacion anterior: su transcripcion ya existe bajo el cwd viejo.
+  // La pestaña reanuda una conversación anterior: su transcripción ya existe bajo el cwd viejo.
   readonly hasResumeTarget: boolean;
 }
 

@@ -125,7 +125,7 @@ function nextHourly(schedule: Extract<TaskSchedule, { kind: 'hourly' }>, fromUtc
   const base = Math.floor(fromUtcMs / MINUTE_MS) * MINUTE_MS;
   const wait = (schedule.minute - zonedParts(base, schedule.timeZone).minute + MINUTES_PER_HOUR) % MINUTES_PER_HOUR;
   const candidate = base + wait * MINUTE_MS;
-  // ponytail: supone que el cambio de hora mueve horas enteras (vale en Europa y América); en zonas con cambios de 30 min puede desviarse un ciclo.
+  // Supone que el cambio de hora mueve horas enteras (vale en Europa y América); en zonas con cambios de 30 min puede desviarse un ciclo.
   return candidate <= fromUtcMs ? candidate + HOUR_MS : candidate;
 }
 

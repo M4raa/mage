@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-// Devolución 19: el renderer reescribe `resumeSessionId` con el `newSessionId` de un `conversation_reset`. En Codex y agy
+// El renderer reescribe `resumeSessionId` con el `newSessionId` de un `conversation_reset`. En Codex y agy
 // ese campo es el id del hilo, así que un reset suyo sustituiría el hilo por otro id. Hoy solo lo emiten Claude (`/clear`,
 // normalize.ts) y el runtime propio. Si un adapter de Codex o agy empieza a emitirlo, este test obliga a revisar antes
 // `conversationIdOfTab` y el `conversation_reset` del store.

@@ -1,4 +1,4 @@
-// Mage — Spike de P-027: forma REAL de los datos de PR, checks y workflows.
+// Mage — Spike de gh: forma REAL de los datos de PR, checks y workflows.
 //
 // Dos fuentes, en este orden:
 //   1. `gh` si esta instalado (MAGE_GH_BIN o el PATH): version, si hay sesion y el JSON de

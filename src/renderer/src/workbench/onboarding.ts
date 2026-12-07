@@ -27,7 +27,7 @@ export function stepBefore(step: OnboardingStep): OnboardingStep | null {
 }
 
 // Los atajos que se enseñan en el ultimo paso. Son los SEIS que hacen falta para moverse el primer
-// dia; el resto se descubre en Configuracion. Se citan por id del catalogo (nunca con las teclas
+// dia; el resto se descubre en Ajustes. Se citan por id del catalogo (nunca con las teclas
 // escritas a mano) para que enseñen lo que de verdad esta cableado, incluidos los cambios del usuario.
 const ESSENTIAL_ACTION_IDS: readonly string[] = [
   'conversation.new',
@@ -53,8 +53,8 @@ export function essentialShortcuts(overrides: readonly KeybindingOverride[], isM
   for (const actionId of ESSENTIAL_ACTION_IDS) {
     const action = KEYBINDING_ACTIONS.find((candidate) => candidate.id === actionId);
     if (action === undefined) continue;
-    const keys = overrideById.get(actionId) ?? action.defaultKeys;
-    if (keys === null) continue; // accion sin atajo por defecto y sin override: no hay nada que enseñar
+    const keys = overrideById.has(actionId) ? (overrideById.get(actionId) ?? null) : action.defaultKeys;
+    if (keys === null) continue; // accion sin atajo (de serie o quitado por el usuario): no hay nada que enseñar
     const parsed = parseKeyCombo(keys);
     if (parsed === null) continue;
     hints.push({ actionId, label: action.label, keys: displayKeyCombo(parsed, isMac) });

@@ -1,13 +1,13 @@
 import { z } from 'zod';
-import { foreignText, localizedWithParts, UserFacingError, wrapError, type LocalizedText } from '@shared/i18n/localizedText';
+import { foreignText, localized, localizedWithParts, UserFacingError, wrapError, type LocalizedText } from '@shared/i18n/localizedText';
 import type { RuntimeProbeParams, RuntimeProbeResult } from '@shared/ipc';
 import { CUSTOM_PROVIDER_ID_PREFIX } from '@shared/providers';
 import type { ModelCatalog } from './modelCatalog';
 
-// «Probar conexión» del formulario de proveedor (P-032 R7): lista los modelos del endpoint y, del
+// «Probar conexión» del formulario de proveedor: lista los modelos del endpoint y, del
 // primero, la ventana y si admite herramientas, para rellenar el formulario sin tocar JSON.
 // La clave NUNCA llega del renderer: si el proveedor ya existe, sale de la boveda por su id, y SOLO si
-// la URL que se prueba es la que tiene guardada (A2 de la revision): si no, el renderer elegiria adonde
+// la URL que se prueba es la que tiene guardada: si no, el renderer elegiria adonde
 // viaja la clave, que equivale a leerla.
 
 // `.strict()`: una peticion con cualquier otro campo (una `apiKey`, por ejemplo) se rechaza entera.
@@ -15,6 +15,8 @@ const PARAMS_SCHEMA = z
   .object({
     providerId: z.string().startsWith(CUSTOM_PROVIDER_ID_PREFIX).nullable(),
     baseUrl: z.string().trim().min(1),
+    // Solo si ofrece chat (lo pregunta el guardado): sin listar modelos ni sondear el primero.
+    chatOnly: z.boolean().optional(),
   })
   .strict();
 
@@ -32,17 +34,23 @@ export interface RuntimeProbeDeps {
   readonly savedBaseUrlFor: (providerId: string) => string | null;
 }
 
+const NOTHING_KNOWN = { models: null, contextWindow: null, supportsTools: null, warning: null } as const;
+
+// Primero si ofrece chat: un servidor sin Chat Completions no sirve como proveedor de conversaciones, liste lo que liste.
 export async function probeRuntimeEndpoint(params: RuntimeProbeParams, deps: RuntimeProbeDeps): Promise<RuntimeProbeResult> {
   const apiKey = savedKeyFor(params, deps);
   const endpoint = { id: params.providerId ?? 'custom:nuevo', baseUrl: params.baseUrl, apiKey };
+  const offersChat = await deps.catalog.offersChat(endpoint);
+  if (offersChat === false) return { ...NOTHING_KNOWN, error: localized('settings.providers.runtimeProbeNotChat'), offersChat };
+  if (params.chatOnly === true) return { ...NOTHING_KNOWN, error: null, offersChat };
   let models: string[];
   try {
     models = await deps.catalog.listModels(endpoint);
   } catch (err) {
-    return { models: null, contextWindow: null, supportsTools: null, warning: null, error: probeFailure(err, apiKey) };
+    return { ...NOTHING_KNOWN, error: probeFailure(err, apiKey), offersChat };
   }
   const first = models[0];
-  if (first === undefined) return { models, contextWindow: null, supportsTools: null, warning: null, error: null };
+  if (first === undefined) return { ...NOTHING_KNOWN, models, error: null, offersChat };
   const info = await deps.catalog.info(endpoint, first);
   return {
     models,
@@ -50,6 +58,7 @@ export async function probeRuntimeEndpoint(params: RuntimeProbeParams, deps: Run
     supportsTools: info.supportsTools,
     warning: info.warning,
     error: null,
+    offersChat,
   };
 }
 

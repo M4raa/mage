@@ -11,12 +11,9 @@ export interface TranscriptRowProps {
 // `rowComponent`; envolverlo en React.memo cambia el tipo de retorno a ReactNode y no encaja con la
 // firma que react-window espera).
 //
-// La fila SELECCIONA; no despliega. El detalle se pinta debajo de la lista, en su propia seccion —ver
-// TranscriptLogPanel—. Antes se dibujaba como un overlay `absolute` dentro de la propia fila, para no
-// romper el calculo de alturas de la lista virtualizada (que las exige fijas), y esa era la trampa: las
-// filas de react-window son hermanas ABSOLUTAS, asi que el overlay de la fila N acababa entremezclado
-// con el texto de las filas N+1 y N+2 en vez de taparlas. El usuario lo reporto con dos capturas, y no
-// tenia arreglo con un z-index: el sitio del detalle no era ese.
+// La fila selecciona; no despliega. El detalle se pinta debajo de la lista, en su propia sección (ver
+// TranscriptLogPanel): las filas de react-window son hermanas absolutas de altura fija y un overlay dentro de la
+// fila N se mezcla con el texto de las filas siguientes en vez de taparlas, y no se arregla con un `z-index`.
 export function TranscriptRow({
   index,
   style,
@@ -29,7 +26,7 @@ export function TranscriptRow({
 
   const selected = selectedIndex === index;
   return (
-    <div style={style} className="border-b border-mg-border-subtle px-[10px] font-mono text-[10.5px]">
+    <div style={style} className="border-b border-mg-border-subtle px-[10px] font-mono text-ui-sm">
       <button
         onClick={() => onSelect(index)}
         aria-pressed={selected}
@@ -38,7 +35,7 @@ export function TranscriptRow({
         }`}
       >
         <span className="shrink-0 text-mg-ter">{entry.index + 1}</span>
-        <span className={`shrink-0 rounded-[4px] px-[5px] py-[1px] text-[9px] ${categoryBadgeClass(entry.category)}`}>
+        <span className={`shrink-0 rounded-[4px] px-[5px] py-[1px] text-ui-3xs ${categoryBadgeClass(entry.category)}`}>
           {entry.kind}
         </span>
         <span className="truncate">{entry.summary}</span>

@@ -13,9 +13,9 @@ import {
   StripeZoneButtons,
 } from './dock/Stripe';
 import { PanelMoveMenu } from './dock/PanelMoveMenu';
-import { Icon } from './Icon';
+import { Icon, type IconName } from './Icon';
 import { AccountSwitcher } from './AccountSwitcher';
-import { useWorkbenchStore } from '../workbenchStore';
+import { useWorkbenchStore, type ToolDialog } from '../workbenchStore';
 import { AddPanelMenu } from './dock/AddPanelMenu';
 import type { Anchor, PanelId } from '@shared/panelLayout';
 import { useT } from '../../i18n/uiLanguage';
@@ -23,16 +23,35 @@ import { useT } from '../../i18n/uiLanguage';
 const LEFT_ANCHOR: Anchor = 'left';
 const BOTTOM_ANCHOR: Anchor = 'bottom';
 
-// Rail izquierdo, UNA sola barra (F6, feedback del usuario: "sobra el icono de la app... no
-// deberian ser 2 barras separadas"). Antes: el logo de Mage arriba + este rail y la stripe de iconos
-// del borde izquierdo eran dos columnas de 52px pegadas, con el mismo fondo pero sin fundirse en una
-// sola. Ahora: sin logo (no aportaba nada que el propio icono de "conversaciones" no diera ya) y los
-// iconos de la zona 'a' ("arriba") y 'b' ("medio") del borde izquierdo viven DENTRO de este mismo rail
-// — arriba y justo antes de ajustes respectivamente — compartiendo el mismo `flex-1` de siempre en vez
-// de tener uno propio. El boton ◔ dedicado (que abria un popover flotante) tambien desaparecio: 'usage'
-// es ahora un panel del registro mas, con `defaultZone: 'b'` (panelRegistry.ts) — ya aparece solo en el
-// grupo "medio", no hace falta un botón aparte que abra otra cosa por su cuenta. Tercer grupo, 2026-08-
-// 06: "abajo" (bottom/a) — icono aqui, panel en el borde compartido de abajo (ver mas abajo en el JSX).
+interface ToolButtonProps {
+  readonly tool: ToolDialog;
+  readonly icon: IconName;
+  readonly label: string;
+  readonly tabIndex: 0 | -1;
+  readonly onOpen: () => void;
+}
+
+// Botón de una herramienta: mismo aspecto que el icono de un panel, pero abre su ventana en vez de una zona del borde.
+function ToolButton({ tool, icon, label, tabIndex, onOpen }: ToolButtonProps): React.JSX.Element {
+  return (
+    <button
+      data-stripe-btn="true"
+      data-tool-button={tool}
+      tabIndex={tabIndex}
+      aria-haspopup="dialog"
+      aria-label={label}
+      data-tip={label}
+      onClick={onOpen}
+      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-mg-ctl text-ui-xl text-mg-icon hover:text-mg-body"
+    >
+      <Icon name={icon} size={PANEL_ICON_PX} />
+    </button>
+  );
+}
+
+// Raíl izquierdo, una sola barra: los iconos de las zonas `a` («arriba») y `b` («medio») del borde izquierdo viven
+// dentro de este raíl, junto al selector de cuentas, y comparten su `flex-1`. El tercer grupo, «abajo» (bottom/a),
+// tiene su icono aquí y su panel en el borde compartido de abajo. Ver docs/arquitectura/interfaz.md#invariantes-y-trampas
 export function AccountRail(): React.JSX.Element {
 
   const layout = usePanelLayoutStore((s) => s.layout);
@@ -48,9 +67,11 @@ export function AccountRail(): React.JSX.Element {
   const [addMenu, setAddMenu] = useState<{ readonly x: number; readonly y: number } | null>(null);
   const t = useT();
   const avatarsInRail = useWorkbenchStore((s) => s.settings.accountAvatarsPlacement === 'rail');
+  const openScheduledTasks = useWorkbenchStore((s) => s.openScheduledTasks);
+  const openArtifactsLibrary = useWorkbenchStore((s) => s.openArtifactsLibrary);
 
-  // Solo es "añadible" un panel que no esta abierto en NINGUNA zona de NINGUN borde (Ronda 3, item
-  // 19): ofrecer aqui uno que ya vive en el borde derecho lo movia sin aviso al pulsarlo.
+  // Solo es «añadible» un panel que no está abierto en ninguna zona de ningún borde: ofrecer aquí uno que ya vive
+  // en el borde derecho lo movería sin aviso al pulsarlo.
   const assignedIds = allAssignedPanelIds(layout);
   const addablePanels = PANEL_REGISTRY.filter((p) => !assignedIds.has(p.id));
   const onSelectDestination = (destination: MoveDestination): void => {
@@ -58,29 +79,17 @@ export function AccountRail(): React.JSX.Element {
     movePanel(moveMenu.panelId, destination.anchor, destination.zone);
   };
 
-  // `min-h-0` en la raiz: sin el, un flex column se niega a bajar de la altura de su CONTENIDO (el
-  // default de `min-height` en un flex item es `auto`) y empuja la pagina entera hasta sacarle scroll
-  // vertical, con la barra de estado y el prompt fuera de la vista. Y el contenido de esta columna
-  // crece con el USO —una entrada por cuenta— mientras la altura de la ventana no, asi que desbordar
-  // era cuestion de tiempo. Lo que scrollea es la LISTA DE CUENTAS, no la columna: los iconos de
-  // panel de arriba y los controles de abajo se quedan siempre a la vista, como en VS Code/JetBrains.
+  // `min-h-0` en la raíz: sin él, un flex column no baja de la altura de su contenido (el `min-height` por defecto
+  // de un flex item es `auto`) y empuja la página entera hasta sacarle scroll, con la barra de estado y el prompt
+  // fuera de la vista. Lo que scrollea es la lista de cuentas, no la columna: los iconos de panel de arriba y los
+  // controles de abajo se quedan siempre a la vista.
   return (
     <div className={`flex min-h-0 flex-col items-center gap-[2px] border-r border-mg-border bg-mg-rail ${STRIPE_WIDTH_CLASS} ${STRIPE_PAD_CLASS}`}>
-      {/* TODOS los grupos de iconos van dentro de UN contenedor que scrollea, y los controles de abajo
-          (añadir panel, ajustes) quedan fuera, siempre a la vista.
-
-          Es el arreglo del reporte "sigue saliendo scroll vertical, solo en modo ventana", y la causa
-          era esta: el hueco elastico de mas abajo llevaba el `overflow-y-auto` pero estaba VACIO, asi
-          que no contenia nada. Lo que crece son los ICONOS —el usuario mueve paneles a este borde y hoy
-          el catalogo tiene once—, y crecian fuera de cualquier caja con overflow. Medido: con los once
-          apilados y la ventana a 480 px, el rail pedia 464 px en una caja de 422 y empujaba el scroll a
-          la PAGINA entera, con la barra de estado fuera de vista.
-
-          La barra de scroll se oculta a proposito (`scrollbar-width: none`): en la columna de la stripe
-          (STRIPE_WIDTH_CLASS, 37 px) se comeria un tercio del ancho. Se sigue pudiendo desplazar con la
-          rueda. */}
+      {/* Todos los grupos de iconos van dentro de un contenedor que scrollea y los controles de abajo (añadir
+          panel, ajustes) quedan fuera, siempre a la vista; la barra de scroll se oculta a propósito (ver
+          docs/arquitectura/interfaz.md#invariantes-y-trampas). */}
       <div data-stripe-scroll="true" className={`flex w-full flex-col items-center gap-[2px] ${STRIPE_SCROLL_CLASS}`}>
-      {/* Avatares de cuenta en el lateral (U1): arriba del todo, solo si el ajuste lo pide. */}
+      {/* Avatares de cuenta en el lateral: arriba del todo, solo si el ajuste lo pide. */}
       {avatarsInRail && (
         <>
           <AccountSwitcher orientation="vertical" />
@@ -97,9 +106,13 @@ export function AccountRail(): React.JSX.Element {
         />
       </DockZoneToolbar>
 
-      {/* Separador entre "arriba" y "medio" (feedback del usuario, 2026-08-06: en JetBrains van
-          pegadas arriba con una linea entre medias, no "medio" empujada al fondo). */}
       <StripeSeparator />
+
+      {/* Herramientas: no son paneles, cada una abre su ventana emergente (como Ajustes). */}
+      <DockZoneToolbar ariaLabel={t('accounts.rail.tools')}>
+        <ToolButton tool="scheduledTasks" icon="panelTasks" label={t('scheduledTasks.title')} tabIndex={0} onOpen={openScheduledTasks} />
+        <ToolButton tool="artifacts" icon="panelArtifacts" label={t('artifactsLibrary.title')} tabIndex={-1} onOpen={openArtifactsLibrary} />
+      </DockZoneToolbar>
 
       <DockZoneToolbar ariaLabel={t('accounts.rail.zoneMiddle')}>
         <StripeZoneButtons
@@ -111,20 +124,15 @@ export function AccountRail(): React.JSX.Element {
         />
       </DockZoneToolbar>
 
-      {/* Hueco elastico DENTRO del contenedor que scrollea: empuja la zona "abajo" al fondo mientras
-          sobre sitio, y se colapsa a cero en cuanto no sobra. Ya no lleva overflow propio — el que
-          manda es el del contenedor de arriba, que si tiene contenido. */}
+      {/* Hueco elástico dentro del contenedor que scrollea: empuja la zona «abajo» al fondo mientras sobra sitio y
+          se colapsa a cero cuando no sobra. El overflow es el del contenedor de arriba. */}
       <div className="min-h-0 w-full flex-1" />
 
-      {/* Separador antes de "abajo" (reporte del usuario: "entre la zona de arriba y la de abajo no has
-          puesto la barra separadora"). Sin el, esta tercera zona no se distinguia del boton de ajustes
-          ni del hueco elastico, asi que la posicion existia pero no se veia — y una zona de suelta que
-          no se ve es una zona que nadie usa. */}
+      {/* Separador antes de «abajo»: sin él esta zona no se distingue del botón de ajustes ni del hueco elástico. */}
       <StripeSeparator />
 
-      {/* Posicion "abajo" (2026-08-06): icono aqui, en la barra izquierda, pero panel en el borde
-          COMPARTIDO de abajo (bottom/a) — no en un pane de este lado. Vacio por defecto (ningun panel
-          del catalogo lo targetea); aparece en cuanto el usuario mueve algo aqui con "Mover a...". */}
+      {/* Posición «abajo»: icono aquí, panel en el borde compartido de abajo (bottom/a). Vacía por defecto;
+          aparece al mover algo aquí con el menú de mover panel. */}
       <DockZoneToolbar ariaLabel={t('accounts.rail.zoneBottom')}>
         <StripeZoneButtons
           panels={resolvePanelDefinitions(bottomStripe.a.panelIds)}
@@ -141,7 +149,7 @@ export function AccountRail(): React.JSX.Element {
           onClick={(e) => setAddMenu({ x: e.clientX, y: e.clientY })}
           aria-label={t('accounts.rail.addPanel')}
           data-tip={t('accounts.rail.addPanel')}
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] text-[13px] text-mg-muted hover:bg-mg-hover hover:text-mg-body"
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-mg-ctl text-ui-xl text-mg-muted hover:bg-mg-hover hover:text-mg-body"
         >
           <Icon name="ellipsis" size={PANEL_ICON_PX} />
         </button>

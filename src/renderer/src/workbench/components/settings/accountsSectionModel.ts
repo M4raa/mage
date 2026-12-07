@@ -1,9 +1,11 @@
+import { WEEKLY_WARN_DEFAULT_PCT } from '@shared/settings';
 import type { AgyUsageSnapshot } from '@shared/usage';
+import { formatPlanPriceUsd, parsePlanPriceUsd } from '../../planPrice';
 import type { Account } from '../../types';
+import { weeklyThresholds } from '../../usageAccountModel';
+import { severityForPct } from '../../usageView';
 import type { SettingsIntent } from '../../workbenchStore';
-
-// Lógica pura de Ajustes › Cuentas: en qué grupo cae una cuenta, qué puede hacerse con ella y cómo se aplica el
-// borrador del detalle. `AccountsSection.tsx` solo lo pinta.
+import type { PlainKey } from './SettingsKit';
 
 // Los fabricantes, en el orden de la lista. Son nombres de producto: no se traducen.
 export const ACCOUNT_GROUP_ORDER = ['Claude', 'Codex', 'Antigravity'] as const;
@@ -34,6 +36,15 @@ export function agyMeters(snapshot: AgyUsageSnapshot | null): AgyMeters | null {
   return { fiveHour: most(true), weekly: most(false) };
 }
 
+export type MeterWindow = 'fiveHour' | 'weekly';
+
+// ¿Se pinta en ámbar el medidor pequeño de la lista? Las mismas reglas que el resto de la app: la de 5 h avisa al 80 % y la
+// semanal al tope de aviso de su cuenta (o al 80 %, lo que llegue antes).
+export function isMeterHot(pct: number, kind: MeterWindow, weeklyCap: number): boolean {
+  const thresholds = kind === 'weekly' ? weeklyThresholds(weeklyCap) : undefined;
+  return severityForPct(pct, thresholds) !== 'ok';
+}
+
 // El grupo de una cuenta. Un proveedor que la lista no conoce cae en su propio nombre, así que sigue saliendo.
 export function groupOfAccount(account: Pick<Account, 'providerId' | 'provider'>): string {
   return GROUP_BY_PROVIDER[account.providerId] ?? account.provider;
@@ -60,15 +71,33 @@ export function initialOpenFor(
   return accounts.some((account) => account.id === intent.accountId) ? { id: intent.accountId } : undefined;
 }
 
-// Lo que el detalle edita con Guardar. `accent` es el índice del color o `null` para el automático.
+// Lo que el detalle edita con Guardar. `accent` es el índice del color o `null` para el automático; `planPrice` es el
+// texto en dólares que teclea el usuario (vacío = sin precio) y `weeklyWarnPct` el tope de aviso de la ventana semanal.
 export interface AccountDraft {
   readonly name: string;
   readonly accent: number | null;
   readonly hidden: boolean;
+  readonly planPrice: string;
+  readonly weeklyWarnPct: number;
 }
 
-export function toAccountDraft(account: Pick<Account, 'alias'>, accent: number | undefined, hidden: boolean): AccountDraft {
-  return { name: account.alias, accent: accent ?? null, hidden };
+export interface AccountDraftSource {
+  readonly account: Pick<Account, 'alias'>;
+  readonly accent: number | undefined;
+  readonly hidden: boolean;
+  readonly planPriceMicroUsd: number | undefined;
+  readonly weeklyWarnPct: number;
+}
+
+export function toAccountDraft(source: AccountDraftSource): AccountDraft {
+  const { account, accent, hidden, planPriceMicroUsd, weeklyWarnPct } = source;
+  const planPrice = planPriceMicroUsd === undefined ? '' : formatPlanPriceUsd(planPriceMicroUsd);
+  return { name: account.alias, accent: accent ?? null, hidden, planPrice, weeklyWarnPct };
+}
+
+// La clave del motivo por el que el borrador no se puede guardar, o null si vale.
+export function accountDraftProblem(draft: AccountDraft): PlainKey | null {
+  return parsePlanPriceUsd(draft.planPrice).kind === 'invalid' ? 'settings.accounts.field.planPriceInvalid' : null;
 }
 
 // El nombre que se guarda: volver al de la carpeta (null) si no cambia o se deja en blanco.
@@ -78,16 +107,24 @@ export function aliasToStore(name: string, baseAlias: string | undefined): strin
   return trimmed;
 }
 
-// Las acciones del store que el borrador usa, inyectadas para poder probarlo sin él.
 export interface AccountDraftActions {
   readonly rename: (accountId: string, alias: string | null) => void;
   readonly setAccent: (accountId: string, colorIndex: number | undefined) => void;
   readonly setHidden: (accountId: string, hidden: boolean) => void;
+  readonly setPlanPrice: (accountId: string, microUsd: number | null) => void;
+  readonly setWeeklyWarnPct: (accountId: string, pct: number | null) => void;
 }
 
-// Guarda solo lo que cambió: cada acción del store persiste los ajustes, y no hay por qué hacerlo en vano.
+// Guarda solo lo que cambió: cada acción del store persiste los ajustes, y no hay por qué hacerlo en vano. Un precio que
+// no se entiende lanza antes de guardar nada (la UI ya lo frena con `accountDraftProblem`).
 export function applyAccountDraft(actions: AccountDraftActions, account: Pick<Account, 'id' | 'baseAlias'>, before: AccountDraft, after: AccountDraft): void {
+  const price = after.planPrice.trim() === before.planPrice.trim() ? null : parsePlanPriceUsd(after.planPrice);
+  if (price?.kind === 'invalid') throw new Error(`Precio del plan no valido: ${JSON.stringify(after.planPrice)}`);
   if (after.name.trim() !== before.name.trim()) actions.rename(account.id, aliasToStore(after.name, account.baseAlias));
   if (after.accent !== before.accent) actions.setAccent(account.id, after.accent ?? undefined);
   if (after.hidden !== before.hidden) actions.setHidden(account.id, after.hidden);
+  if (price !== null) actions.setPlanPrice(account.id, price.kind === 'ok' ? price.microUsd : null);
+  if (after.weeklyWarnPct !== before.weeklyWarnPct) {
+    actions.setWeeklyWarnPct(account.id, after.weeklyWarnPct === WEEKLY_WARN_DEFAULT_PCT ? null : after.weeklyWarnPct);
+  }
 }

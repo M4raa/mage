@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { useWorkbenchStore } from '../workbenchStore';
 import { MODAL_PANEL_VARIANTS, MODAL_SCRIM_VARIANTS } from '../motionPresets';
 import { useT } from '../../i18n/uiLanguage';
+import { DIALOG_PANEL_CLASS, DIALOG_SCRIM_CLASS, DIALOG_TITLE_CLASS } from './dialogSkin';
 
 // "¿Confías en los archivos de esta carpeta?" — la pregunta que el CLI hace en su TUI y que en modo
 // headless (el unico que usa Mage) no llega a hacer nunca.
@@ -35,20 +36,20 @@ export function TrustFolderDialog(): React.JSX.Element {
           initial="initial"
           animate="animate"
           exit="exit"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-mg-scrim"
+          className={`${DIALOG_SCRIM_CLASS} z-50 flex items-center justify-center`}
         >
           <motion.div
             variants={MODAL_PANEL_VARIANTS}
             role="dialog"
             aria-modal="true"
             aria-labelledby="trust-title"
-            className="flex w-[460px] flex-col gap-[14px] rounded-[11px] border border-mg-border-pop bg-mg-panel p-[18px] text-[12px] mg-shadow-modal"
+            className={`flex w-[460px] flex-col gap-[14px] p-[18px] ${DIALOG_PANEL_CLASS}`}
           >
-            <div id="trust-title" className="text-[13px] font-bold text-mg-text">
+            <div id="trust-title" className={DIALOG_TITLE_CLASS}>
               {t('dialogs.trustFolder.title')}
             </div>
 
-            <div className="rounded-[7px] border border-mg-border-ctrl bg-mg-window p-[8px_10px] font-mono text-[11.5px] break-all text-mg-body">
+            <div className="rounded-mg-ctl border border-mg-border-ctrl bg-mg-window p-[8px_10px] font-mono text-ui-lg break-all text-mg-body">
               {folder}
             </div>
 
@@ -61,7 +62,7 @@ export function TrustFolderDialog(): React.JSX.Element {
             </div>
 
             {pendientes > 1 && (
-              <div className="text-[11px] text-mg-muted">
+              <div className="text-ui-md text-mg-muted">
                 {t('dialogs.trustFolder.pending', { count: pendientes - 1 })}
               </div>
             )}
@@ -77,13 +78,13 @@ export function TrustFolderDialog(): React.JSX.Element {
                 ref={refuse}
                 autoFocus
                 onClick={() => void answerTrustRequest(folder, false)}
-                className="rounded-[7px] border border-mg-border-emph px-[12px] py-[6px] text-mg-body transition-colors duration-90 ease-out hover:bg-mg-hover"
+                className="rounded-mg-ctl border border-mg-border-emph px-[12px] py-[6px] text-mg-body transition-colors duration-90 ease-out hover:bg-mg-hover"
               >
                 {t('dialogs.trustFolder.refuse')}
               </button>
               <button
                 onClick={() => void answerTrustRequest(folder, true, trustParent)}
-                className="rounded-[7px] border border-mg-border-emph bg-mg-sel px-[12px] py-[6px] font-bold text-mg-sel-ink transition-colors duration-90 ease-out hover:bg-mg-hover"
+                className="rounded-mg-ctl border border-mg-border-emph bg-mg-sel px-[12px] py-[6px] font-bold text-mg-sel-ink transition-colors duration-90 ease-out hover:bg-mg-hover"
               >
                 {t('dialogs.trustFolder.trust')}
               </button>

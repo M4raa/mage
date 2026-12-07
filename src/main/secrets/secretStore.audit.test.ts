@@ -3,7 +3,7 @@ import { SecretStore } from './secretStore';
 
 // H2: defensa por backend. No afirma que Electron 44 devuelva true con basic_text;
 // esa combinación se inyecta para exigir un rechazo independiente de disponibilidad.
-it.each(['basic_text', 'unknown'])('A12_backend_%s_debeRechazarseAunqueDisponibilidadSeaTrue', (backend) => {
+it.each(['basic_text', 'unknown'])('backend_%s_debeRechazarseAunqueDisponibilidadSeaTrue', (backend) => {
   const files = new Map<string, string>();
   const cipher = {
     isEncryptionAvailable: () => true,

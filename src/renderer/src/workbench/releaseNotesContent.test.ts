@@ -4,7 +4,7 @@ import changelogEnText from '../../../../CHANGELOG.en.md?raw';
 import { compareVersions, parseChangelog } from './releaseNotes';
 import { changelogEntriesFor } from './releaseNotesContent';
 
-// Primera version con notas en ingles: las anteriores salen en castellano (U4 de F3).
+// Primera versión con notas en inglés: las anteriores salen en castellano.
 const FIRST_TRANSLATED = '0.1.3';
 
 describe('changelogEntriesFor', () => {

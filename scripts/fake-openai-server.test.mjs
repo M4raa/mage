@@ -8,11 +8,12 @@ import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { FAKE_OPENAI_REPLY, startFakeOpenAiServer } from './fake-openai-server.mjs';
 import { buildRuntimeSession } from '../src/main/runtime/runtimeFactory';
 import { ModelCatalog } from '../src/main/runtime/modelCatalog';
+import { probeRuntimeEndpoint } from '../src/main/runtime/runtimeProbe';
 import { createMcpConnector } from '../src/main/runtime/mcp/mcpSdk';
 import { nodeRealpath } from '../src/main/runtime/tools/pathGuard';
 
 // Integracion del runtime propio con el servidor falso REAL (red de verdad en 127.0.0.1): la misma
-// sesion que monta main, sin GUI. Es la verificacion de punta a punta de cada fase de P-032.
+// sesion que monta main, sin GUI. Es la verificacion de punta a punta del runtime.
 let fake = null;
 let workDir = null;
 const transcriptRoot = mkdtempSync(join(tmpdir(), 'mage-rt-transcripts-'));
@@ -334,6 +335,70 @@ describe('runtime propio contra el servidor falso', () => {
 
   it('turno_proveedorNoConfigurado_lanzaConElId', () => {
     expect(() => buildRuntimeSession('custom:otro', launch('m', []), envFor('http://127.0.0.1:1/v1'))).toThrow(/custom:otro/);
+  });
+
+  describe('modelos con ids que no siguen ningún patrón de fabricante (kev, jev)', () => {
+    const OWN_MODELS = ['kev', 'jev'];
+
+    it('servidor_conModelosPropios_losAnunciaEnModelsEnVezDeLosDeSerie', async () => {
+      fake = await startFakeOpenAiServer({ models: OWN_MODELS });
+
+      const body = await (await fetch(`${fake.baseUrl}/models`)).json();
+
+      expect(body.data.map((entry) => entry.id)).toEqual(OWN_MODELS);
+    });
+
+    it('sonda_proveedorQueAnunciaKevYJev_losDevuelveTalCual', async () => {
+      fake = await startFakeOpenAiServer({ models: OWN_MODELS });
+
+      const result = await probeRuntimeEndpoint(
+        { providerId: null, baseUrl: fake.baseUrl },
+        { catalog: new ModelCatalog({ fetch: globalThis.fetch, now: Date.now }), apiKeyFor: () => null, savedBaseUrlFor: () => null },
+      );
+
+      expect(result).toMatchObject({ models: OWN_MODELS, error: null });
+    });
+
+    it('turno_modeloKev_elProveedorRecibeKevTalCual', async () => {
+      fake = await startFakeOpenAiServer({ models: OWN_MODELS });
+      const events = [];
+      const session = buildRuntimeSession('custom:falso', launch('kev', events), envFor(fake.baseUrl));
+
+      session.start();
+      session.sendUserMessage('hola');
+      await waitFor(events, (e) => e.kind === 'result');
+
+      expect(fake.stats.requests.map((request) => request.model)).toEqual(['kev']);
+      expect(events.find((e) => e.kind === 'result').result).toMatchObject({ isError: false });
+    });
+
+    it('turno_cambioEnCalienteDeKevAJev_elSiguienteTurnoVaConJev', async () => {
+      fake = await startFakeOpenAiServer({ models: OWN_MODELS });
+      const events = [];
+      const session = buildRuntimeSession('custom:falso', launch('kev', events), envFor(fake.baseUrl));
+
+      session.start();
+      session.sendUserMessage('uno');
+      await waitFor(events, (e) => e.kind === 'result');
+      session.setModel('jev');
+      session.sendUserMessage('dos');
+      await waitFor(events, (e) => e.kind === 'result' && events.filter((x) => x.kind === 'result').length === 2);
+
+      expect(fake.stats.requests.map((request) => request.model)).toEqual(['kev', 'jev']);
+    });
+  });
+
+  it('sonda_servidorDeChat_ofreceChatSinContarUnTurno', async () => {
+    fake = await startFakeOpenAiServer();
+
+    const result = await probeRuntimeEndpoint(
+      { providerId: null, baseUrl: fake.baseUrl, chatOnly: true },
+      { catalog: new ModelCatalog({ fetch: globalThis.fetch, now: Date.now }), apiKeyFor: () => null, savedBaseUrlFor: () => null },
+    );
+
+    expect(result.offersChat).toBe(true);
+    expect(fake.stats.completions).toBe(0);
+    expect(fake.stats.requests).toEqual([]);
   });
 
   it('servidor_statsPorHttp_devuelveElRecuento', async () => {

@@ -1,14 +1,8 @@
-// Estado del indicador de "pensando" (M2.6): palabra cambiante + tiempo transcurrido + deteccion de
-// inactividad (posible cuelgue). Modulo PURO (sin reloj ni DOM): el componente le pasa los ms ya
-// calculados y lo re-renderiza cada segundo. Da feedback de que el turno sigue vivo (antes solo habia
-// un "pensando…" fijo que parecia colgado).
+// Estado del indicador de «pensando»: palabra cambiante, tiempo transcurrido y detección de inactividad (posible
+// cuelgue). Módulo PURO (sin reloj ni DOM): el componente le pasa los ms ya calculados y lo re-renderiza cada
+// segundo. Da feedback de que el turno sigue vivo.
 
-import { CLI_SPINNER_VERBS } from './spinnerVerbs.generated';
-
-// Verbos propios de Mage, con el mismo tono que los del CLI (ingles, gerundio); van APARTE de los
-// generados para que regenerar la lista no los pise.
-const MAGE_SPINNER_VERBS = ['Spellcasting', 'Conjuring', 'Wizarding'] as const;
-export const SPINNER_VERBS: readonly string[] = [...CLI_SPINNER_VERBS, ...MAGE_SPINNER_VERBS];
+const VERB_SEPARATOR = '|';
 const KNUTH_MULTIPLIER = 2_654_435_761; // hash multiplicativo: dispersa marcas de tiempo cercanas
 const STALL_THRESHOLD_MS = 25_000; // sin actividad del motor -> se avisa de posible cuelgue
 
@@ -19,16 +13,24 @@ export interface ThinkingStatus {
   readonly sinceActivityText: string; // tiempo desde la ultima actividad (para mostrar cuando stalled)
 }
 
-// Un verbo por turno, estable con la misma semilla (el `turnStart`): no rota, como en el CLI.
-export function pickSpinnerVerb(seed: number): string {
-  const index = (Math.imul(Math.trunc(seed), KNUTH_MULTIPLIER) >>> 0) % SPINNER_VERBS.length;
-  return SPINNER_VERBS[index] ?? 'Working';
+// La lista de verbos de cada idioma vive en el catálogo (`chat.thinking.verbs`) como un solo texto separado por «|».
+export function parseSpinnerVerbs(text: string): readonly string[] {
+  const verbs = text.split(VERB_SEPARATOR).map((verb) => verb.trim()).filter((verb) => verb.length > 0);
+  if (verbs.length === 0) throw new Error(`La lista de verbos del indicador no tiene ninguno: ${JSON.stringify(text)}`);
+  return verbs;
 }
 
-export function computeThinkingStatus(elapsedMs: number, sinceActivityMs: number, seed: number): ThinkingStatus {
+// Un verbo por turno, estable con la misma semilla (el `turnStart`): no rota, como en el CLI.
+export function pickSpinnerVerb(seed: number, verbs: readonly string[]): string {
+  if (verbs.length === 0) throw new Error('La lista de verbos del indicador está vacía');
+  const index = (Math.imul(Math.trunc(seed), KNUTH_MULTIPLIER) >>> 0) % verbs.length;
+  return verbs[index]!;
+}
+
+export function computeThinkingStatus(elapsedMs: number, sinceActivityMs: number, seed: number, verbs: readonly string[]): ThinkingStatus {
   const safeElapsed = Math.max(0, elapsedMs);
   return {
-    label: pickSpinnerVerb(seed),
+    label: pickSpinnerVerb(seed, verbs),
     elapsedText: formatElapsed(safeElapsed),
     stalled: sinceActivityMs >= STALL_THRESHOLD_MS,
     sinceActivityText: formatElapsed(sinceActivityMs),

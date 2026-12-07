@@ -15,7 +15,7 @@ import type {
 } from '@shared/mcp';
 import { t } from '../i18n/uiLanguage';
 
-// Vista PURA de «MCP y conectores» (P-028 punto 5) y del Inspector › MCP: une el inventario de main
+// Vista PURA de «MCP y conectores» y del Inspector › MCP: une el inventario de main
 // (ficheros) con lo que reportan las sesiones (`mcp_status` o el `session_init`), traduce estados y
 // decide insignias. Sin React, sin IPC. Los textos salen del catalogo del idioma activo al construir la vista; las
 // tablas de modulo guardan la CLAVE.
@@ -45,7 +45,7 @@ export function mcpStatusLabel(status: string): string {
   return key === undefined ? status : t(key);
 }
 
-// Color del punto de estado de una fila (P-038 V12): el mismo criterio en las tres pestañas.
+// Color del punto de estado de una fila: el mismo criterio en las tres pestañas.
 export type McpTone = 'ok' | 'attention' | 'error' | 'idle';
 
 // Sin dato o desactivado: idle. Alguno falla: error. Alguno pide login o está pendiente (o el estado no es conocido):
@@ -228,7 +228,7 @@ export function serverSummary(row: McpTableRow): string {
 
 function loadedInParts(row: McpTableRow): readonly string[] {
   if (row.providers.length === 0) return [t('mcp.summary.nowhere')];
-  const providers = row.providers.map((family) => (family === 'agy' && row.inventory?.exportedToAgy === true ? t('mcp.summary.agyCopy') : MCP_FAMILY_LABELS[family]));
+  const providers = row.providers.map((family) => MCP_FAMILY_LABELS[family]);
   const loaded = t('mcp.summary.loadedIn', { providers: providers.join(', ') });
   return row.accounts.length === 0 ? [loaded] : [loaded, t('mcp.summary.accounts', { count: row.accounts.length })];
 }
@@ -240,9 +240,9 @@ export interface McpSessionServerView extends McpServerStatus {
   readonly statusLabel: string;
 }
 
-// Insignia de un servidor que la sesion cargo DE VERDAD, por su nombre: comun si esta en mcp-common.json
-// (si el mismo nombre existe tambien en la cuenta con otra config, gana el comun, verificado en D1), y
-// los conectores y plugins por su prefijo medido.
+// Insignia de un servidor que la sesión cargó DE VERDAD, por su nombre: común si está en mcp-common.json (si el mismo
+// nombre existe también en la cuenta con otra config, gana el común, verificado), y los conectores y plugins por su
+// prefijo medido.
 export function tagSessionServers(servers: readonly McpServerStatus[], commonNames: readonly string[]): readonly McpSessionServerView[] {
   const common = new Set(commonNames);
   return servers.map((server) => ({ ...server, badge: sessionBadge(server.name, common), statusLabel: mcpStatusLabel(server.status) }));
@@ -256,7 +256,7 @@ function sessionBadge(name: string, common: ReadonlySet<string>): McpBadge {
   return { kind: 'account', label: t('mcp.badge.accountOrProject') };
 }
 
-// --- «Autenticar» (punto 18) ----------------------------------------------------------------
+// --- «Autenticar» ----------------------------------------------------------------
 
 export interface McpAuthMessage {
   readonly ok: boolean;

@@ -34,6 +34,7 @@ const CLAUDE_CTX: RewindContext = {
   provider: 'claude', accountDir: '/acc', cwd: '/cwd', nativeId: 'nat', busy: false, background: false, queueLength: 0, pendingCount: 0, historyMode: null,
 };
 const CODEX_CTX: RewindContext = { ...CLAUDE_CTX, provider: 'codex', nativeId: 'thread-1', historyMode: 'paginated' };
+const AGY_CTX: RewindContext = { ...CLAUDE_CTX, provider: 'agy', nativeId: 'conv-1' };
 
 type Handler = (request: EngineRequest) => EngineResponse;
 
@@ -129,6 +130,34 @@ describe('plan', () => {
     const { rc } = setup({ ctx: { ...CLAUDE_CTX, provider: 'agy' } });
 
     expect((await rc.plan(planParams('p1'))).unavailable).toBe('unsupported');
+  });
+
+  // agy solo bifurca, y la conversacion entera: no hay punto que resolver ni nada que descartar.
+  it('plan_agyDiverge_disponibleSinResolverPunto', async () => {
+    const { rc, calls } = setup({ ctx: AGY_CTX });
+
+    const plan = await rc.plan(planParams('desconocido', 'diverge'));
+
+    expect(plan).toEqual({
+      provider: 'agy', unavailable: null, discardedMessages: 0, files: null, recoverable: false, turnRunning: false, queuedCount: 0, pendingCount: 0, canSaveCopy: false,
+    });
+    expect(calls).toEqual([]);
+  });
+
+  it.each(['rewind', 'retry'] as const)('plan_agy%s_unsupported', async (action) => {
+    const { rc } = setup({ ctx: AGY_CTX });
+
+    expect((await rc.plan(planParams('p1', action))).unavailable).toBe('unsupported');
+  });
+
+  it.each([
+    ['busy', { busy: true }],
+    ['background', { background: true }],
+    ['notFound', { nativeId: null }],
+  ] as const)('plan_agyDiverge_%s', async (reason, over) => {
+    const { rc } = setup({ ctx: { ...AGY_CTX, ...over } });
+
+    expect((await rc.plan(planParams('p1', 'diverge'))).unavailable).toBe(reason);
   });
 
   it('plan_codexSteerBubble_midTurn', async () => {
@@ -343,6 +372,48 @@ describe('diverge', () => {
     const { rc } = setup({ ctx: CODEX_CTX, handler: codexHandler({ thread_fork: () => fail('no') }) });
 
     await expect(rc.diverge({ sessionId: 's1', point: claudePoint('c1') })).rejects.toMatchObject({ localized: { key: 'errors.rewind.forkFailed' } });
+  });
+
+  it('diverge_agy_bifurcaLaConversacionEnteraYAnotaElFork', async () => {
+    const { rc, requests, state } = setup({ ctx: AGY_CTX, handler: byKind({ session_fork: () => ok({ sessionId: 'child-agy' }) }) });
+
+    const result = await rc.diverge({ sessionId: 's1', point: claudePoint('cualquiera') });
+
+    expect(requests).toEqual([{ kind: 'session_fork' }]);
+    expect(state.recordFork).toHaveBeenCalledWith('child-agy', 'conv-1', 'agy', 1234);
+    expect(result).toEqual({ kind: 'agy', conversationId: 'child-agy' });
+  });
+
+  it('diverge_agyForkFalla_throwsForkFailed', async () => {
+    const { rc, state } = setup({ ctx: AGY_CTX, handler: byKind({ session_fork: () => fail('Session not found: conv-1') }) });
+
+    await expect(rc.diverge({ sessionId: 's1', point: claudePoint('p1') })).rejects.toMatchObject({
+      localized: { key: 'errors.rewind.forkFailed', values: { detail: expect.stringContaining('Session not found: conv-1') } },
+    });
+    expect(state.recordFork).not.toHaveBeenCalled();
+  });
+
+  it('diverge_agyRespuestaSinId_throwsForkFailed', async () => {
+    const { rc } = setup({ ctx: AGY_CTX, handler: byKind({ session_fork: () => ok({}) }) });
+
+    await expect(rc.diverge({ sessionId: 's1', point: claudePoint('p1') })).rejects.toMatchObject({ localized: { key: 'errors.rewind.forkFailed' } });
+  });
+
+  it.each([
+    ['busy', { busy: true }],
+    ['background', { background: true }],
+    ['notFound', { nativeId: null }],
+  ] as const)('diverge_agy_%s_throwsSinPedirNada', async (reason, over) => {
+    const { rc, requests } = setup({ ctx: { ...AGY_CTX, ...over } });
+
+    await expect(rc.diverge({ sessionId: 's1', point: claudePoint('p1') })).rejects.toMatchObject({ localized: { key: `errors.rewind.${reason}` } });
+    expect(requests).toEqual([]);
+  });
+
+  it('apply_agy_unsupported', async () => {
+    const { rc } = setup({ ctx: AGY_CTX });
+
+    await expect(rc.apply(applyParams('p1'))).rejects.toMatchObject({ localized: { key: 'errors.rewind.unsupported' } });
   });
 
   it('diverge_busy_throwsBusy', async () => {

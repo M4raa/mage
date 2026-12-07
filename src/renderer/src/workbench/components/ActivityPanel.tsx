@@ -20,20 +20,26 @@ import { SubagentTranscriptView } from './SubagentTranscriptView';
 import type { Block } from '../types';
 import { conversationIdOfTab } from '../conversationId';
 
-// Panel «Actividad» (P-026 3.4, D21–D24): lo que el agente HACE, paso a paso y por turnos, mientras el
-// chat se queda con lo que se dice. Sigue a la pestaña activa, como el resto de paneles globales. Lee
-// `blocksByChat` (en vivo, con el texto del pensamiento; las `entries` del disco lo traen vacio).
-//
-// Lista de filas FIJAS y detalle debajo, como Logs: filas desplegables en una lista ya se solaparon una
-// vez. Sin virtualizar. ponytail: DOM plano; react-window si una conversacion pasa de miles de pasos.
+// Lo que el agente hace, paso a paso y por turnos, mientras el chat se queda con lo que se dice. Sigue a la pestaña
+// activa, como el resto de paneles globales. Lee `blocksByChat` (en vivo, con el texto del pensamiento; las
+// `entries` del disco lo traen vacío). Lista de filas fijas y detalle debajo, como Logs: las filas desplegables en
+// una lista ya se solaparon. No virtualiza (DOM plano; techo: miles de pasos).
 type SubagentBlock = Extract<Block, { kind: 'subagent' }>;
 
 const EMPTY: readonly Block[] = [];
 
-// Fondo del paso en marcha: el acento de la cuenta muy diluido (la unica familia cromatica permitida) sobre
-// el panel, de modo que sirve igual en tema claro y oscuro.
-const LIVE_ROW_BG_PERCENT = 14;
 const LIVE_ICON_BOX_PX = 16;
+// El paso en marcha lleva el acento de la app muy diluido, que sirve igual en tema claro y oscuro; el elegido, la selección.
+const STEP_ROW_BASE = 'flex h-[28px] w-full items-center gap-[8px] px-[10px] text-left text-ui-lg';
+const STEP_ROW_RUNNING = 'bg-mg-primary/13';
+const STEP_ROW_SELECTED = 'relative bg-mg-sel text-mg-sel-ink before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark';
+const STEP_ROW_IDLE = 'hover:bg-mg-hover';
+
+function stepToneClass(running: boolean, selected: boolean): string {
+  if (selected) return STEP_ROW_SELECTED;
+  if (running) return STEP_ROW_RUNNING;
+  return STEP_ROW_IDLE;
+}
 // Columna del número de paso: ancho para tres cifras tabulares (pasos 1–999 de un turno).
 const STEP_NUMBER_BOX_PX = 22;
 
@@ -72,7 +78,7 @@ export function ActivityPanel(): React.JSX.Element {
   const status = useWorkbenchStore((s) => s.statusByChat[tabId] ?? 'idle');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const turnLive = status === 'streaming' || status === 'needs_permission';
-  // #26: una conversación reabierta saca sus pasos de la transcripción: mientras se lee, o si falla, el
+  // Una conversación reabierta saca sus pasos de la transcripción: mientras se lee, o si falla, el
   // panel lo dice en vez de «sin actividad».
   const useTranscript = usePaneTranscriptStore();
   const transcriptFinal = useTranscript((s) => s.isFinal);
@@ -127,7 +133,7 @@ export function ActivityPanel(): React.JSX.Element {
   );
 }
 
-// Lo que dice Actividad sin pasos que enseñar (#26): nunca «sin actividad» mientras carga o tras un error.
+// Lo que dice Actividad sin pasos que enseñar: nunca «sin actividad» mientras carga o tras un error.
 function emptyActivityText(
   t: Translate,
   state: {
@@ -160,14 +166,14 @@ function ActivityHeader({ tabId, title, subagent }: { readonly tabId: string; re
   const t = useT();
   const openActivity = useWorkbenchStore((s) => s.openActivity);
   return (
-    <div className="flex shrink-0 items-center gap-[6px] border-b border-mg-border-subtle px-[10px] py-[6px] text-[10.5px]">
+    <div className="flex shrink-0 items-center gap-[6px] border-b border-mg-border-subtle px-[10px] py-[6px] text-ui-sm">
       <span className="truncate text-mg-sec" data-activity-title>{title}</span>
       {subagent !== null && (
         <button
           onClick={() => openActivity(tabId, null)}
           data-activity-filter
           data-tip={t('chat.activity.showAllSteps')}
-          className="ml-auto flex shrink-0 items-center gap-[4px] rounded-[4px] bg-mg-sel px-[5px] py-[1px] text-[9.5px] text-mg-sel-ink hover:bg-mg-hover"
+          className="ml-auto flex shrink-0 items-center gap-[4px] rounded-[4px] bg-mg-sel px-[5px] py-[1px] text-ui-2xs text-mg-sel-ink hover:bg-mg-hover"
         >
           <Icon name="toolAgent" size={12} /> {subagent.agentType ?? t('chat.activity.subagentFallback')} <Icon name="close" size={10} />
         </button>
@@ -206,7 +212,7 @@ function TurnSection({
         type="button"
         onClick={onToggle}
         aria-expanded={open}
-        className={`sticky top-0 z-10 flex w-full items-center gap-[5px] bg-mg-panel px-[10px] py-[3px] text-left text-[9.5px] font-semibold uppercase tracking-[0.04em] hover:bg-mg-hover ${live ? '' : 'text-mg-ter'}`}
+        className={`sticky top-0 z-10 flex h-[34px] w-full items-center gap-[5px] bg-mg-panel px-[10px] text-left text-ui-lg font-medium hover:bg-mg-hover ${live ? '' : 'text-mg-ter'}`}
         style={live ? { color: accent } : undefined}
         data-activity-turn
         data-activity-live={live ? 'true' : undefined}
@@ -214,12 +220,12 @@ function TurnSection({
         <span aria-hidden="true" className="flex-none"><RotatingChevron open={open} size={10} /></span>
         <span className="min-w-0 truncate">
           {t('chat.activity.turnHeader', { turn: turn.turnIndex, count: n })}
-          {turn.userPreview.length > 0 && <span className="ml-[6px] font-normal normal-case tracking-normal text-mg-muted">{turn.userPreview}</span>}
+          {turn.userPreview.length > 0 && <span className="ml-[6px] font-normal text-mg-muted">{turn.userPreview}</span>}
         </span>
       </button>
       <TurnSteps open={open}>
         {turn.steps.map((step, index) => (
-          <StepRow key={step.id} block={step} number={numbers[index] ?? null} selected={step.id === selectedId} onSelect={onSelect} running={step.id === runningId} accent={accent} />
+          <StepRow key={step.id} block={step} number={numbers[index] ?? null} selected={step.id === selectedId} onSelect={onSelect} running={step.id === runningId} />
         ))}
       </TurnSteps>
     </div>
@@ -243,7 +249,7 @@ function TurnSteps({ open, children }: { readonly open: boolean; readonly childr
   );
 }
 
-// Punto 14 de P-043: lo que vino después del punto rebobinado. No se borra: va atenuado y bajo su etiqueta.
+// Lo que vino después del punto rebobinado. No se borra: va atenuado y bajo su etiqueta.
 function DiscardedBranch({ turns, selectedId, onSelect, accent, folding }: { readonly turns: readonly ActivityTurn[]; readonly selectedId: string | null; readonly onSelect: (id: string) => void; readonly accent: string; readonly folding: TurnFolding }): React.JSX.Element {
   const t = useT();
   const count = turns.reduce((n, turn) => n + turn.steps.length, 0);
@@ -251,7 +257,7 @@ function DiscardedBranch({ turns, selectedId, onSelect, accent, folding }: { rea
   const lastKey = lastTurn === undefined ? null : turnKeyOf(lastTurn, DISCARDED_KEY_PREFIX);
   return (
     <div data-activity-discarded="true" className="opacity-50">
-      <div data-activity-discarded-label className="truncate border-t border-mg-border-subtle px-[10px] py-[3px] text-[9.5px] font-semibold uppercase tracking-[0.04em] text-mg-ter">
+      <div data-activity-discarded-label className="truncate border-t border-mg-border-subtle px-[10px] py-[3px] text-ui-2xs font-medium text-mg-ter">
         {t('chat.activity.discardedBranch', { count })}
       </div>
       {turns.map((turn) => {
@@ -268,7 +274,6 @@ function StepRow({
   selected,
   onSelect,
   running,
-  accent,
 }: {
   readonly block: Block;
   // Posicion del paso dentro de su turno; null en lo que cuelga de un subagente (la columna se deja vacia).
@@ -276,7 +281,6 @@ function StepRow({
   readonly selected: boolean;
   readonly onSelect: (id: string) => void;
   readonly running: boolean;
-  readonly accent: string;
 }): React.JSX.Element {
   const label = activityStepLabel(block);
   return (
@@ -285,11 +289,11 @@ function StepRow({
       data-activity-row={block.kind}
       data-activity-error={label.isError ? 'true' : undefined}
       data-activity-live={running ? 'true' : undefined}
+      data-step-current={running ? 'true' : undefined}
       aria-pressed={selected}
-      style={running ? { borderLeft: `2px solid ${accent}`, backgroundColor: `color-mix(in srgb, ${accent} ${LIVE_ROW_BG_PERCENT}%, transparent)` } : undefined}
-      className={`flex h-[24px] w-full items-center gap-[7px] px-[10px] text-left font-mono text-[10.5px] ${running || selected ? (selected ? 'bg-mg-sel text-mg-sel-ink relative before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark' : '') : 'hover:bg-mg-hover'} ${label.nested ? 'pl-[24px]' : ''}`}
+      className={`${STEP_ROW_BASE} ${stepToneClass(running, selected)} ${label.nested ? 'pl-[24px]' : ''}`}
     >
-      <span data-activity-step-number className="flex-none text-right text-[9.5px] tabular-nums text-mg-muted" style={{ width: STEP_NUMBER_BOX_PX }}>
+      <span data-activity-step-number className="flex-none text-right font-mono text-ui-2xs tabular-nums text-mg-ter" style={{ width: STEP_NUMBER_BOX_PX }}>
         {number}
       </span>
       <span
@@ -299,9 +303,9 @@ function StepRow({
       >
         <Icon name={label.icon} />
       </span>
-      <span className="flex-none text-mg-body2">{label.name}</span>
-      <span className="min-w-0 flex-1 truncate text-mg-sec" title={label.detail}>{label.detail}</span>
-      <span className={`flex flex-none items-center gap-[3px] text-[9.5px] ${label.isError ? 'font-semibold text-mg-danger' : 'text-mg-muted'}`}>
+      <span className="flex-none font-medium text-mg-text">{label.name}</span>
+      <span className="min-w-0 flex-1 truncate font-mono text-ui-sm text-mg-body2" title={label.detail}>{label.detail}</span>
+      <span className={`flex flex-none items-center gap-[3px] font-mono text-ui-2xs ${label.isError ? 'font-semibold text-mg-danger' : 'text-mg-ter'}`}>
         {label.isError && <Icon name="warning" size={10} />}
         {label.meta}
       </span>
@@ -314,7 +318,7 @@ function StepDetail({ block, onClose }: { readonly block: Block; readonly onClos
   const label = activityStepLabel(block);
   return (
     <div className="flex min-h-0 shrink-0 basis-1/2 flex-col border-t border-mg-border bg-mg-code" data-activity-detail>
-      <div className="flex shrink-0 items-center justify-between gap-[8px] border-b border-mg-border-subtle px-[10px] py-[5px] text-[10px] text-mg-ter">
+      <div className="flex shrink-0 items-center justify-between gap-[8px] border-b border-mg-border-subtle px-[10px] py-[5px] text-ui-xs text-mg-ter">
         <span className="truncate font-mono">
           {label.name} · {label.detail}
         </span>
@@ -327,7 +331,7 @@ function StepDetail({ block, onClose }: { readonly block: Block; readonly onClos
           <Icon name="close" size={10} />
         </button>
       </div>
-      <div className="min-h-0 flex-1 overflow-auto p-[8px] text-[11px] text-mg-sec">
+      <div className="min-h-0 flex-1 overflow-auto p-[8px] text-ui-md text-mg-sec">
         <StepDetailBody block={block} />
       </div>
     </div>
@@ -340,7 +344,7 @@ function StepDetailBody({ block }: { readonly block: Block }): React.JSX.Element
     case 'tool':
       return (
         <div className="flex flex-col gap-[6px]">
-          <pre className="whitespace-pre-wrap break-all font-mono text-[10.5px] text-mg-body2">{block.command}</pre>
+          <pre className="whitespace-pre-wrap break-all font-mono text-ui-sm text-mg-body2">{block.command}</pre>
           <ToolBody block={block} />
         </div>
       );
@@ -371,7 +375,7 @@ function PlainFacts({ facts }: { readonly facts: readonly (readonly [string, str
         .filter(([, value]) => value.length > 0)
         .map(([key, value]) => (
           <div key={key}>
-            <dt className="text-[10px] text-mg-ter">{key}</dt>
+            <dt className="text-ui-xs text-mg-ter">{key}</dt>
             <dd className="whitespace-pre-wrap text-mg-body2">{value}</dd>
           </div>
         ))}
@@ -395,7 +399,7 @@ function SubagentFacts({ block }: { readonly block: SubagentBlock }): React.JSX.
       />
       <button
         onClick={() => openActivity(tabId, block.toolUseId)}
-        className="w-fit rounded-[6px] border border-mg-border-ctrl px-[9px] py-[3px] text-[10.5px] text-mg-body2 hover:bg-mg-hover"
+        className="w-fit rounded-mg-ctl border border-mg-border-ctrl px-[9px] py-[3px] text-ui-sm text-mg-body2 hover:bg-mg-hover"
       >
         {t('chat.activity.showOnlyItsSteps')}
       </button>
@@ -416,7 +420,7 @@ function SubagentOverlay({ tabId, subagent }: { readonly tabId: string; readonly
     return (
       <button
         onClick={() => setOpen(true)}
-        className="shrink-0 border-t border-mg-border-subtle px-[10px] py-[5px] text-left text-[10.5px] text-mg-body2 hover:bg-mg-hover"
+        className="shrink-0 border-t border-mg-border-subtle px-[10px] py-[5px] text-left text-ui-sm text-mg-body2 hover:bg-mg-hover"
       >
         {t('chat.activity.fullSubagentTranscript')}
       </button>

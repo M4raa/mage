@@ -16,13 +16,13 @@ const STROKE_COLOR = '#00c800';
 const STROKE_WIDTH = 3;
 const ARROW_HEAD_PX = 12;
 const ARROW_HEAD_ANGLE = Math.PI / 6;
-const EMPTY_DRAFT = { text: '', attachments: [], mentions: [] };
+const EMPTY_DRAFT = { text: '', attachments: [], mentions: [], documents: [] };
 const TOOLS: readonly { readonly kind: BrowserPenStrokeKind; readonly label: 'chat.browser.penToolPen' | 'chat.browser.penToolBox' | 'chat.browser.penToolArrow' }[] = [
   { kind: 'pen', label: 'chat.browser.penToolPen' },
   { kind: 'box', label: 'chat.browser.penToolBox' },
   { kind: 'arrow', label: 'chat.browser.penToolArrow' },
 ];
-const BUTTON = 'rounded-[6px] border border-mg-border-ctrl px-[8px] py-[3px] text-[10.5px] text-mg-body2 hover:bg-mg-hover hover:text-mg-body disabled:opacity-50';
+const BUTTON = 'rounded-mg-ctl border border-mg-border-ctrl px-[8px] py-[3px] text-ui-sm text-mg-body2 hover:bg-mg-hover hover:text-mg-body disabled:opacity-50';
 
 interface DisplaySize {
   readonly width: number;
@@ -209,7 +209,7 @@ export function PenOverlay({ sessionId, tabId, onDone }: { readonly sessionId: s
     <div data-browser-pen className="flex min-h-0 flex-1 flex-col">
       <PenToolbar tool={tool} canUndo={drawing.strokes.length > 0} canAttach={capture !== null && !busy} onTool={setTool} onUndo={drawing.undo} onCancel={onDone} onAttach={attach} />
       {shownError !== null && (
-        <div role="alert" className="px-[10px] py-[4px] text-[10.5px] text-mg-danger">
+        <div role="alert" className="px-[10px] py-[4px] text-ui-sm text-mg-danger">
           {shownError}
         </div>
       )}

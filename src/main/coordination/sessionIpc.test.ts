@@ -38,6 +38,7 @@ function setup(over: Partial<SessionIpcDeps> = {}) {
     rewind,
     createSession: vi.fn().mockReturnValue({ sessionId: 's1', configDir: '/cfg' }),
     validateAttachments: vi.fn().mockReturnValue([]),
+    loadDocuments: vi.fn().mockResolvedValue({ attachments: [], text: '' }),
     newScratchDir: vi.fn().mockReturnValue('/scratch/x'),
     canControl: vi.fn().mockReturnValue(true),
     listAdoptable: vi.fn().mockReturnValue([]),
@@ -83,6 +84,46 @@ describe('registerSessionIpc', () => {
 
     expect(receipt).toEqual({ status: 'queued', commandId: 'c1' });
     expect(coordinator.send).toHaveBeenCalledWith({ sessionId: 's1', text: 'hola', attachments: validated, commandId: 'c1' });
+  });
+
+  it('sessionIpc_send_conDocuments_cargaAntesDeEnviar', async () => {
+    const order: string[] = [];
+    const image = { mediaType: 'image/png' as const, data: 'AA==' };
+    const loadDocuments = vi.fn(async () => {
+      order.push('load');
+      return { attachments: [{ mediaType: 'application/pdf' as const, data: 'JVBERg==' }], text: '\n\nBLOQUE' };
+    });
+    const { coordinator, invoke } = setup({ loadDocuments, validateAttachments: vi.fn().mockReturnValue([image]) });
+    coordinator.send.mockImplementation(() => {
+      order.push('send');
+      return { status: 'queued', commandId: 'c1' };
+    });
+    const documents = [{ path: '/docs/a.pdf', name: 'a.pdf' }, { path: '/docs/b.docx', name: 'b.docx' }];
+
+    const receipt = await invoke(IpcChannel.SessionSendMessage, { sessionId: 's1', text: 'mira', attachments: [image], documents, commandId: 'c1' });
+
+    expect(receipt).toEqual({ status: 'queued', commandId: 'c1' });
+    expect(order).toEqual(['load', 'send']);
+    expect(loadDocuments).toHaveBeenCalledWith(documents, [image]);
+    // Los PDF van detras de las imagenes y `documents` no llega al coordinador.
+    expect(coordinator.send).toHaveBeenCalledWith({ sessionId: 's1', text: 'mira\n\nBLOQUE', attachments: [image, { mediaType: 'application/pdf', data: 'JVBERg==' }], commandId: 'c1' });
+  });
+
+  it('sessionIpc_send_documentoQueFalla_noEnvia', async () => {
+    const { coordinator, invoke } = setup({ loadDocuments: vi.fn().mockRejectedValue(new Error('falta a.pdf')) });
+
+    await expect(invoke(IpcChannel.SessionSendMessage, { sessionId: 's1', text: 'mira', documents: [{ path: '/docs/a.pdf', name: 'a.pdf' }] })).rejects.toThrow('falta a.pdf');
+
+    expect(coordinator.send).not.toHaveBeenCalled();
+  });
+
+  it('sessionIpc_send_sinDocuments_noCargaNada', () => {
+    const loadDocuments = vi.fn();
+    const { invoke } = setup({ loadDocuments });
+
+    invoke(IpcChannel.SessionSendMessage, { sessionId: 's1', text: 'hola', documents: [] });
+
+    expect(loadDocuments).not.toHaveBeenCalled();
   });
 
   it('cola_interrumpirQuitarYVaciar_vanALaCoordinacion', () => {
@@ -250,7 +291,7 @@ describe('registerSessionIpc', () => {
   });
 });
 
-describe('registerSessionIpc — frontera de entrada (F2.6, H3 de la devolución 14)', () => {
+describe('registerSessionIpc — frontera de entrada', () => {
   const LISTENING = [
     [IpcChannel.SessionSendMessage, { sessionId: 's1', text: 'hola' }],
     [IpcChannel.SessionAnswerPermission, { sessionId: 's1', requestId: 'r1', decision: { behavior: 'allow' } }],
@@ -320,7 +361,7 @@ describe('registerSessionIpc — frontera de entrada (F2.6, H3 de la devolución
   });
 });
 
-describe('registerSessionIpc — directo y edición de la cola (F4.1, F4.2)', () => {
+describe('registerSessionIpc — directo y edición de la cola', () => {
   it('sendMessage_conModoSteer_llegaALaCoordinacionConElModo', () => {
     const { coordinator, invoke } = setup();
 
@@ -350,7 +391,7 @@ describe('registerSessionIpc — directo y edición de la cola (F4.1, F4.2)', ()
   });
 });
 
-describe('registerSessionIpc — rewind (F4.4, F4.5)', () => {
+describe('registerSessionIpc — rewind', () => {
   const point = { userIndex: 0, text: 'hola', nativeId: 'n1' };
 
   it('rewindPlan_validInput_reachesCoordinator', async () => {
@@ -379,5 +420,44 @@ describe('registerSessionIpc — rewind (F4.4, F4.5)', () => {
     await invoke(IpcChannel.SessionRewindApply, params);
 
     expect(rewind.apply).toHaveBeenCalledWith({ ...params, attachments: validated });
+  });
+
+  it('sessionIpc_rewindRetry_conDocuments_cargaAntes', async () => {
+    const order: string[] = [];
+    const loadDocuments = vi.fn(async () => {
+      order.push('load');
+      return { attachments: [{ mediaType: 'application/pdf' as const, data: 'JVBERg==' }], text: '\n\nTEXTO DE OFFICE' };
+    });
+    const { rewind, invoke } = setup({ loadDocuments });
+    rewind.apply.mockImplementation(async () => {
+      order.push('apply');
+      return { draft: '' };
+    });
+    const documents = [{ path: '/docs/a.pdf', name: 'a.pdf' }];
+
+    await invoke(IpcChannel.SessionRewindApply, { sessionId: 's1', point, action: 'retry', restoreFiles: false, saveCopy: false, documents });
+
+    expect(order).toEqual(['load', 'apply']);
+    expect(loadDocuments).toHaveBeenCalledWith(documents, []);
+    // El texto de Office no se duplica: el de Reintentar sale de la transcripcion, que ya lo lleva.
+    expect(rewind.apply).toHaveBeenCalledWith({ sessionId: 's1', point, action: 'retry', restoreFiles: false, saveCopy: false, attachments: [{ mediaType: 'application/pdf', data: 'JVBERg==' }] });
+  });
+
+  it('sessionIpc_rewindSinRetry_conDocuments_noLosCarga', async () => {
+    const loadDocuments = vi.fn();
+    const { rewind, invoke } = setup({ loadDocuments });
+
+    await invoke(IpcChannel.SessionRewindApply, { sessionId: 's1', point, action: 'rewind', restoreFiles: false, saveCopy: false, documents: [{ path: '/docs/a.pdf', name: 'a.pdf' }] });
+
+    expect(loadDocuments).not.toHaveBeenCalled();
+    expect(rewind.apply).toHaveBeenCalledWith(expect.not.objectContaining({ documents: expect.anything() }));
+  });
+
+  it('sessionIpc_rewindRetry_documentoQueFalla_noRebobina', async () => {
+    const { rewind, invoke } = setup({ loadDocuments: vi.fn().mockRejectedValue(new Error('falta a.pdf')) });
+
+    await expect(invoke(IpcChannel.SessionRewindApply, { sessionId: 's1', point, action: 'retry', restoreFiles: false, saveCopy: false, documents: [{ path: '/docs/a.pdf', name: 'a.pdf' }] })).rejects.toThrow('falta a.pdf');
+
+    expect(rewind.apply).not.toHaveBeenCalled();
   });
 });
