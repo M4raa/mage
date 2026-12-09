@@ -151,7 +151,7 @@ import type {
   AccountAvatarsPlacement,
   SeparatorContrast,
 } from '@shared/settings';
-import { DEFAULT_APP_SETTINGS, type KeepAliveSettings, type ProviderFilter, type RuntimeShell } from '@shared/settings';
+import { DEFAULT_APP_SETTINGS, type AccountLayoutItem, type KeepAliveSettings, type ProviderFilter, type RuntimeShell } from '@shared/settings';
 import type { UiLanguagePreference } from '@shared/i18n/language';
 import type { ToolAccessRule } from '@shared/toolAccess';
 import type { AgyCommandVerdict } from '@shared/agyRules';
@@ -555,6 +555,8 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   setWeeklyWarnPct: (accountId: string, pct: number | null) => void;
   setAdminMode: (enabled: boolean) => void;
   setAccountHidden: (accountId: string, hidden: boolean) => void;
+  // Orden y carpetas de la barra de cuentas, ya calculados con las operaciones de accountLayout.ts.
+  setAccountLayout: (layout: readonly AccountLayoutItem[]) => void;
   // MCP de Mage en todas las conversaciones: aplica a las que se lancen o reabran después.
   setMageMcpEnabled: (enabled: boolean) => void;
   // «Mantener activo» de las tareas programadas: se guarda al momento (main sincroniza el bloqueo de suspensión).
