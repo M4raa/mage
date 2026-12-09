@@ -55,6 +55,7 @@ import type {
   MageApi,
   NotifyParams,
   OpenTranscriptParams,
+  TranscriptLocationParams,
   ProviderApiKeySetParams,
   ProviderProbeParams,
   RuntimeProbeParams,
@@ -237,6 +238,7 @@ const api: MageApi = {
   openTranscript: (transcriptId: string, params: OpenTranscriptParams) => ipcRenderer.invoke(IpcChannel.TranscriptOpen, transcriptId, params),
   cancelTranscript: (transcriptId: string) => ipcRenderer.invoke(IpcChannel.TranscriptCancel, transcriptId),
   continueTranscript: (transcriptId: string) => ipcRenderer.invoke(IpcChannel.TranscriptContinue, transcriptId),
+  transcriptLocation: (params: TranscriptLocationParams) => ipcRenderer.invoke(IpcChannel.ConversationTranscriptLocation, params),
   onTranscriptBatch: (listener: (payload: TranscriptBatchPayload) => void) => {
     const handler = (_: unknown, payload: TranscriptBatchPayload) => listener(payload);
     ipcRenderer.on(TRANSCRIPT_BATCH_CHANNEL, handler);

@@ -12413,6 +12413,53 @@ const CHECKS = [
     },
   },
   {
+    // Junto a «Localizar en Conversaciones», el botón del fichero de la conversación: al pasar el ratón pregunta a main
+    // dónde está; sin fichero dice que aún no se ha guardado y, con su .jsonl escrito en el HOME de prueba, da su ruta.
+    // Sin turno. NO se pulsa: abriría el explorador de ficheros del sistema.
+    name: 'Chat: debajo del input se ve dónde se guarda la conversación',
+    async run(page) {
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { tabs: s.tabs, activeTabId: s.activeTabId, splitLayout: s.splitLayout, sessionIdByChat: s.sessionIdByChat };
+      });
+      await openTemporaryConversation(page);
+      const tab = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        const active = s.tabs.find((t) => t.id === s.activeTabId);
+        return { id: active?.id ?? null, cwd: active?.cwd ?? null, accountDir: active?.resolvedConfigDir ?? active?.accountId ?? null };
+      });
+      if (tab.cwd === null || tab.accountDir === null || tab.accountDir.length === 0) throw new Error(`la conversacion temporal no tiene cwd o cuenta: ${JSON.stringify(tab)}`);
+      const transcriptDir = path.join(tab.accountDir, 'projects', encodeProjectFolderName(tab.cwd));
+      const chip = page.locator(`[data-pane-tab-id="${tab.id}"] [data-conversation-file]`);
+      const setSession = (id) => page.evaluate(({ tabId, sessionId }) => window.__mageDev.store.setState((s) => ({ sessionIdByChat: { ...s.sessionIdByChat, [tabId]: sessionId } })), { tabId: tab.id, sessionId: id });
+      const hoverAndWaitFor = async (expected) => {
+        await page.mouse.move(0, 0);
+        await chip.hover();
+        await page.waitForFunction(({ tabId, label }) => document.querySelector(`[data-pane-tab-id="${tabId}"] [data-conversation-file]`)?.getAttribute('aria-label') === label, { tabId: tab.id, label: expected }, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        return chip.getAttribute('aria-label');
+      };
+      try {
+        const sinSesion = await chip.count();
+        await setSession(randomUUID());
+        await chip.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const sinFichero = await hoverAndWaitFor(ui('chat.conversationFile.notSaved'));
+        const sessionId = randomUUID();
+        const fichero = path.join(transcriptDir, `${sessionId}.jsonl`);
+        fs.mkdirSync(transcriptDir, { recursive: true });
+        fs.writeFileSync(fichero, `${JSON.stringify({ type: 'user', uuid: randomUUID(), parentUuid: null, isSidechain: false, timestamp: new Date().toISOString(), sessionId, message: { role: 'user', content: 'hola' } })}\n`, 'utf-8');
+        await setSession(sessionId);
+        const conFichero = await hoverAndWaitFor(ui('chat.conversationFile.savedAt', { path: fichero }));
+        const ok = sinSesion === 0 && sinFichero === ui('chat.conversationFile.notSaved') && conFichero === ui('chat.conversationFile.savedAt', { path: fichero }) && (await chip.count()) === 1;
+        return { ok, detail: JSON.stringify({ sinSesion, sinFichero, conFichero, esperado: fichero }) };
+      } finally {
+        await page.mouse.move(0, 0);
+        fs.rmSync(transcriptDir, { recursive: true, force: true });
+        await page.evaluate((p) => window.__mageDev.store.setState(p), previo);
+        await page.waitForTimeout(CONFIG.settleMs);
+      }
+    },
+  },
+  {
     // Git en la fila del chat. El SCRIPT (no la app) monta un repo temporal con un commit, una segunda rama,
     // un fichero cambiado y otro sin seguir; la pestaña apunta ahi. La carpeta no es de confianza en el
     // perfil aislado, asi que primero tiene que salir el dialogo de confianza y solo al confiar aparecen los
