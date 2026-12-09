@@ -193,6 +193,27 @@ export function loadedCountFor(pages: readonly SidebarPage[], target: EntryLocat
   return clampLoaded(pages, Math.max(requested, pageOfLocation(pages, target) + 1));
 }
 
+// Un bloque sin cuerpo cuenta como una entrada (su cabecera).
+function entriesOfPage(page: SidebarPage): number {
+  return page.reduce((sum, segment) => sum + Math.max(1, segment.to - segment.from), 0);
+}
+
+// Entradas que hay en los `count` primeros tramos: la medida de lo cargado que no depende del alto de la lista (un tramo
+// encoge con el panel; las entradas cargadas, no).
+export function entriesInPages(pages: readonly SidebarPage[], count: number): number {
+  return pages.slice(0, clampLoaded(pages, count)).reduce((sum, page) => sum + entriesOfPage(page), 0);
+}
+
+// Tramos que hacen falta para tener cargadas al menos `entries` entradas, en [1, tramos].
+export function pagesForEntries(pages: readonly SidebarPage[], entries: number): number {
+  let total = 0;
+  for (let index = 0; index < pages.length; index += 1) {
+    total += entriesOfPage(pages[index] as SidebarPage);
+    if (total >= entries) return index + 1;
+  }
+  return Math.max(1, pages.length);
+}
+
 export interface BlockSource {
   readonly block: SidebarBlock;
   readonly rows: readonly SidebarRow[];

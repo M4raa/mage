@@ -4,10 +4,12 @@ import type { ChatProject } from '@shared/settings';
 import type { SidebarGroups, SidebarRow } from './sidebarModel';
 import {
   buildSidebarBlocks,
+  entriesInPages,
   loadedCountFor,
   locateEntry,
   mergeLoadedPages,
   pageOfLocation,
+  pagesForEntries,
   paginateBlocks,
   type BlockInput,
   type SidebarBlock,
@@ -183,6 +185,32 @@ describe('mergeLoadedPages y loadedCountFor', () => {
   it('loadedCountFor_objetivoNull_loPedido', () => {
     expect(loadedCountFor(tenLoose(), null, 2)).toBe(2);
     expect(loadedCountFor(tenLoose(), null, 0)).toBe(1);
+  });
+
+  it('entriesInPages_dosTramosYUnBloqueSinCuerpo_cuentaEntradasYCabecera', () => {
+    const pages = paginateBlocks([block('loose', 'loose', 5), block('p:a', 'project', 3, false)], looseHeight(5));
+
+    expect(entriesInPages(pages, 1)).toBe(5);
+    expect(entriesInPages(pages, 2)).toBe(6);
+  });
+
+  it('pagesForEntries_otroAlto_cubreLasMismasEntradas', () => {
+    // Arrange: diez entradas cargadas con un alto de cinco filas por tramo.
+    const loaded = entriesInPages(paginateBlocks([block('loose', 'loose', 20)], looseHeight(5)), 2);
+
+    // Act: el panel encoge a tramos de tres filas.
+    const narrow = paginateBlocks([block('loose', 'loose', 20)], looseHeight(3));
+    const count = pagesForEntries(narrow, loaded);
+
+    // Assert
+    expect(loaded).toBe(10);
+    expect(count).toBe(4);
+    expect(mergeLoadedPages(narrow, count)).toEqual([{ blockKey: 'loose', from: 0, to: 12, continued: false }]);
+  });
+
+  it('pagesForEntries_ceroOMasQueLasQueHay_unoOTodos', () => {
+    expect(pagesForEntries(tenLoose(), 0)).toBe(1);
+    expect(pagesForEntries(tenLoose(), 99)).toBe(4);
   });
 
   it('loadedCountFor_pedidoMayorQueElObjetivo_noReduce', () => {

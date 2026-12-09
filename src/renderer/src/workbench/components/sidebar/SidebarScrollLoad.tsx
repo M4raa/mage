@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
-import { loadedCountFor, mergeLoadedPages, paginateBlocks, type EntryLocation, type PageSegment, type SidebarBlock } from '../../sidebarPages';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { entriesInPages, loadedCountFor, mergeLoadedPages, pagesForEntries, paginateBlocks, type EntryLocation, type PageSegment, type SidebarBlock } from '../../sidebarPages';
 
 // Distancia al final de la lista a la que ya se carga el tramo siguiente, para que el usuario no llegue a verlo vacío.
 export const SIDEBAR_PRELOAD_PX = 200;
@@ -29,10 +29,10 @@ function useListHeight(): { readonly node: HTMLDivElement | null; readonly heigh
   return { node, height, ref: setNode };
 }
 
-// Llama a `onNear` cuando el centinela entra a `SIDEBAR_PRELOAD_PX` del final de la lista. El observador se rehace con
-// cada `generation` (los tramos cargados): si el centinela sigue a la vista tras sumar uno, su primera lectura vuelve a
-// disparar, y así la lista se llena hasta pasar de su alto.
-function useNearEnd(root: HTMLDivElement | null, sentinel: HTMLDivElement | null, generation: string, onNear: () => void): void {
+// Llama a `onNear` cuando el centinela entra a `SIDEBAR_PRELOAD_PX` del final de la lista. Un observador solo avisa
+// cuando cambia la intersección, así que se rehace con cada `onNear` (que cambia con los tramos y lo cargado): si el
+// centinela sigue a la vista, su primera lectura vuelve a disparar, y así la lista se llena hasta pasar de su alto.
+function useNearEnd(root: HTMLDivElement | null, sentinel: HTMLDivElement | null, onNear: () => void): void {
   useEffect(() => {
     if (root === null || sentinel === null) return;
     const observer = new IntersectionObserver((entries) => {
@@ -40,27 +40,32 @@ function useNearEnd(root: HTMLDivElement | null, sentinel: HTMLDivElement | null
     }, { root, rootMargin: `0px 0px ${SIDEBAR_PRELOAD_PX}px 0px` });
     observer.observe(sentinel);
     return () => observer.disconnect();
-    // `onNear` cambia en cada render; lo que cuenta para rehacer el observador es `generation`.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [root, sentinel, generation]);
+  }, [root, sentinel, onNear]);
 }
 
 // Lista del lateral que carga tramos (del alto de la lista) al acercarse al final. La conversación activa o la que se
-// pidió localizar siempre está cargada. Lo cargado vuelve a un tramo, y la lista arriba, solo cuando cambia `resetKey`
-// (filtro, búsqueda, proyecto enfocado): cambiar de conversación o de alto no pliega la lista bajo el usuario.
+// pidió localizar siempre está cargada. Lo cargado se guarda en entradas, no en tramos, y vuelve a un tramo, con la lista
+// arriba, solo cuando cambia `resetKey` (filtro, búsqueda, proyecto enfocado): cambiar de conversación o de alto no
+// pliega la lista bajo el usuario.
 export function useSidebarScrollLoad(blocks: readonly SidebarBlock[], target: EntryLocation | null, resetKey: string): SidebarScrollLoad {
   const list = useListHeight();
   const [sentinel, setSentinel] = useState<HTMLDivElement | null>(null);
   const pages = useMemo(() => (list.height === null ? [[]] : paginateBlocks(blocks, list.height)), [blocks, list.height]);
-  const [requested, setRequested] = useState({ key: resetKey, count: 1 });
-  const count = loadedCountFor(pages, target, requested.key === resetKey ? requested.count : 1);
+  const [loaded, setLoaded] = useState({ key: resetKey, entries: 0 });
+  const count = loadedCountFor(pages, target, pagesForEntries(pages, loaded.key === resetKey ? loaded.entries : 0));
+  const entries = entriesInPages(pages, count);
   useEffect(() => {
-    if (requested.key !== resetKey || requested.count < count) setRequested({ key: resetKey, count });
-  }, [requested, resetKey, count]);
+    if (loaded.key !== resetKey || loaded.entries < entries) setLoaded({ key: resetKey, entries });
+  }, [loaded, resetKey, entries]);
   useLayoutEffect(() => {
     if (list.node !== null) list.node.scrollTop = 0;
   }, [list.node, resetKey]);
   const hasMore = count < pages.length;
-  useNearEnd(list.node, hasMore ? sentinel : null, `${resetKey}|${count}`, () => setRequested({ key: resetKey, count: count + 1 }));
+  // Nunca resta: un aviso que llegue tarde, calculado con tramos de antes, no pliega lo ya cargado.
+  const loadNext = useCallback(() => {
+    const next = entriesInPages(pages, count + 1);
+    setLoaded((prev) => ({ key: resetKey, entries: prev.key === resetKey ? Math.max(prev.entries, next) : next }));
+  }, [resetKey, pages, count]);
+  useNearEnd(list.node, hasMore ? sentinel : null, loadNext);
   return { listRef: list.ref, sentinelRef: setSentinel, segments: useMemo(() => mergeLoadedPages(pages, count), [pages, count]), hasMore };
 }
