@@ -65,6 +65,8 @@ export interface DocumentTarget {
   readonly tabId: string;
   readonly docId: string;
   readonly key: string;
+  // Línea (1-based) a la que ir en un fichero de texto; null = sin línea.
+  readonly line: number | null;
   readonly at: number;
 }
 import { mergeIntoDraft, type QueuedMessage } from './messageQueue';
@@ -443,7 +445,7 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   focusPrompt: () => void;
   // Abre el panel Ficheros en el documento de la referencia y fija el destino.
   openDocumentAnchor: (tabId: string, anchor: DocAnchor) => void;
-  openFileInPanel: (tabId: string, docId: string) => void;
+  openFileInPanel: (tabId: string, docId: string, line?: number | null) => void;
   // Lo que se ha pedido abrir en Ficheros desde el hilo, por pestaña y sin repetir: Ficheros lo lista aunque ninguna
   // herramienta lo haya tocado (una ruta en código del modelo). Sin persistir.
   readonly openedFromChatByChat: Readonly<Record<string, readonly string[]>>;
@@ -2128,15 +2130,15 @@ export function createWorkbenchStore(mage: MageClient) {
     toggleInspector: () => void import('./panelLayoutStore').then((m) => m.usePanelLayoutStore.getState().togglePanelById('permissions')),
     focusPrompt: () => set((s) => ({ promptFocusToken: s.promptFocusToken + 1 })),
     openDocumentAnchor: (tabId, anchor) => {
-      set({ documentTarget: { tabId, docId: anchor.docId, key: anchor.key, at: Date.now() } });
+      set({ documentTarget: { tabId, docId: anchor.docId, key: anchor.key, line: null, at: Date.now() } });
       void import('./panelLayoutStore').then((m) => m.usePanelLayoutStore.getState().revealPanelById('files'));
     },
-    // Abre un fichero entero en Ficheros (ficha del chat): `key` vacía = sin punto que buscar.
-    openFileInPanel: (tabId, docId) => {
+    // Abre un fichero en Ficheros (ficha del chat): `key` vacía = sin punto que buscar; con `line`, va a esa línea.
+    openFileInPanel: (tabId, docId, line = null) => {
       set((s) => {
         const opened = s.openedFromChatByChat[tabId] ?? [];
         return {
-          documentTarget: { tabId, docId, key: '', at: Date.now() },
+          documentTarget: { tabId, docId, key: '', line, at: Date.now() },
           openedFromChatByChat: opened.includes(docId) ? s.openedFromChatByChat : { ...s.openedFromChatByChat, [tabId]: [...opened, docId] },
         };
       });

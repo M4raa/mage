@@ -10796,8 +10796,9 @@ const CHECKS = [
   {
     // Una ruta que el modelo escribe como código en línea es un botón que abre el fichero en Ficheros (aunque ninguna
     // herramienta lo haya tocado); un comando en código no lo es. Conversación temporal con un fichero escrito por el
-    // harness y un mensaje del agente sembrado: ningún turno. Deja el panel Ficheros como estaba.
-    name: 'Chat: una ruta en código del modelo abre el fichero en Ficheros',
+    // harness y un mensaje del agente sembrado: ningún turno. Una ruta con `:línea` abre el fichero con esa línea a la vista
+    // y resaltada; con una línea que no existe, el aviso de «ya no está». Deja el panel Ficheros como estaba.
+    name: 'Chat: una ruta en código del modelo abre el fichero en Ficheros, en su línea',
     async run(page) {
       const ficherosAbierto = await page.evaluate(() => window.__mageDev.panelStore.getState().isPanelOpen('files'));
       let carpeta = null;
@@ -10810,7 +10811,7 @@ const CHECKS = [
         if (cwd === null) throw new Error('la conversacion temporal no tiene cwd');
         carpeta = path.join(cwd, 'sub');
         fs.mkdirSync(carpeta, { recursive: true });
-        fs.writeFileSync(path.join(carpeta, 'fichero.ts'), 'export const uno = 1;\n', 'utf-8');
+        fs.writeFileSync(path.join(carpeta, 'fichero.ts'), `${Array.from({ length: 60 }, (_, i) => `export const l${i + 1} = ${i + 1};`).join('\n')}\n`, 'utf-8');
         await page.evaluate(() => {
           const dev = window.__mageDev;
           const tabId = dev.store.getState().activeTabId;
@@ -10829,8 +10830,40 @@ const CHECKS = [
           }, null, { timeout: CONFIG.actionTimeoutMs })
           .then((handle) => handle.jsonValue())
           .catch(() => null);
-        const ok = botones === 1 && (abierto ?? '').replaceAll('\\', '/').endsWith('sub/fichero.ts');
-        return { ok, detail: JSON.stringify({ botones, abierto }) };
+        // La línea 45 a la vista dentro de su contenedor con scroll y resaltada (el resaltado dura 2 s desde que se desplaza).
+        const medirLinea = (n) => page.evaluate((linea) => {
+          const el = document.querySelector(`[data-file-viewer] [data-file-line="${linea}"]`);
+          if (el === null) return null;
+          let scroller = el.parentElement;
+          while (scroller !== null && !['auto', 'scroll'].includes(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+          const caja = el.getBoundingClientRect();
+          const area = scroller?.getBoundingClientRect() ?? null;
+          return {
+            resaltada: el.getAttribute('data-anchor-highlight') === 'true',
+            visible: area !== null && caja.top >= area.top && caja.bottom <= area.bottom,
+            scrollTop: scroller?.scrollTop ?? null,
+          };
+        }, n);
+        let linea45 = null;
+        const limite = Date.now() + CONFIG.actionTimeoutMs;
+        while (Date.now() < limite) {
+          linea45 = await medirLinea(45);
+          if (linea45?.resaltada && linea45.visible) break;
+          await page.waitForTimeout(50);
+        }
+        // Una línea que no existe: el visor avisa y no desplaza nada.
+        await page.evaluate(() => {
+          const dev = window.__mageDev;
+          const tabId = dev.store.getState().activeTabId;
+          const agente = { kind: 'agent', id: 'u23-agent-2', runs: [{ code: false, text: 'Y mira `sub/fichero.ts:999`.' }], streaming: false };
+          dev.store.setState((state) => ({ blocksByChat: { ...state.blocksByChat, [tabId]: [...(state.blocksByChat[tabId] ?? []), agente] } }));
+        });
+        const botonFuera = page.locator('[data-code-path="sub/fichero.ts"]', { hasText: 'sub/fichero.ts:999' });
+        await botonFuera.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await botonFuera.first().click();
+        const aviso = await page.waitForSelector('[data-file-viewer] [data-anchor-gone="true"]', { timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
+        const ok = botones === 1 && (abierto ?? '').replaceAll('\\', '/').endsWith('sub/fichero.ts') && linea45?.resaltada === true && linea45.visible === true && aviso;
+        return { ok, detail: JSON.stringify({ botones, abierto, linea45, aviso }) };
       } finally {
         if (!ficherosAbierto) await page.evaluate(() => window.__mageDev.panelStore.getState().hidePanel('files'));
         if (carpeta !== null) fs.rmSync(carpeta, { recursive: true, force: true });

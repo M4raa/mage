@@ -82,10 +82,25 @@ export function PlanViewer({ docId, name, text }: { readonly docId: string; read
 
 // Contenido de un fichero con resaltado de sintaxis. Reutiliza el MISMO resaltador que el chat (`useHighlightedCode`):
 // no hay un segundo resaltador en la app y con él vienen el tema activo y la carga perezosa de gramáticas. Componente
-// propio porque el hook no puede ir detrás de los `return` tempranos del cuerpo.
+// propio porque el hook no puede ir detrás de los `return` tempranos del cuerpo. Cada línea lleva `data-file-line`, también
+// sin tokens (mientras resalta y en texto plano): es a lo que va una referencia `ruta:línea`.
 function HighlightedFile({ name, content }: { readonly name: string; readonly content: string }): React.JSX.Element {
   const lines = useHighlightedCode(content, langFromPath(name));
-  return <pre className="whitespace-pre-wrap break-words font-mono text-ui-lg leading-[1.6] text-mg-body2">{lines === null ? content : <HighlightedLines lines={lines} />}</pre>;
+  return <pre className="whitespace-pre-wrap break-words font-mono text-ui-lg leading-[1.6] text-mg-body2">{lines === null ? <PlainLines content={content} /> : <HighlightedLines lines={lines} numbered />}</pre>;
+}
+
+function PlainLines({ content }: { readonly content: string }): React.JSX.Element {
+  const lines = content.split('\n');
+  return (
+    <>
+      {lines.map((text, index) => (
+        <span key={index} data-file-line={index + 1}>
+          {text}
+          {index < lines.length - 1 && '\n'}
+        </span>
+      ))}
+    </>
+  );
 }
 
 // Aviso de un fichero de fuera de la carpeta de la conversación que el usuario aún no ha aprobado.

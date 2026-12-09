@@ -165,12 +165,12 @@ function CodeBlock({ lang, text }: { readonly lang: string | null; readonly text
 
 // Pinta los tokens de shiki como <span> con color inline. No se usa el HTML de shiki (`codeToHtml`) a propósito:
 // este componente nunca mete HTML crudo en el DOM. El fondo lo da el contenedor (bg-mg-code), no el tema de shiki.
-// Exportado para el panel de Ficheros.
-export function HighlightedLines({ lines }: { readonly lines: readonly ThemedToken[][] }): React.JSX.Element {
+// Exportado para el panel de Ficheros, que con `numbered` marca cada línea con `data-file-line` (1-based).
+export function HighlightedLines({ lines, numbered = false }: { readonly lines: readonly ThemedToken[][]; readonly numbered?: boolean }): React.JSX.Element {
   return (
     <>
       {lines.map((tokens, line) => (
-        <span key={line}>
+        <span key={line} data-file-line={numbered ? line + 1 : undefined}>
           {tokens.map((token, i) => (
             <span key={i} style={tokenStyle(token)}>
               {token.content}
@@ -383,7 +383,7 @@ function InlineCode({ text }: { readonly text: string }): React.JSX.Element {
       type="button"
       data-code-path={target.path}
       className="cursor-pointer decoration-mg-sel-ink decoration-dotted underline-offset-2 hover:underline"
-      onClick={() => openFileInPanel(tabId, fileDocId(target.path, cwd))}
+      onClick={() => openFileInPanel(tabId, fileDocId(target.path, cwd), target.line)}
     >
       <code className={INLINE_CODE_CLASS}>{text}</code>
     </button>
