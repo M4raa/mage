@@ -95,6 +95,8 @@ export class AgentSession {
   private interruptPending = false;
   // Id con el que se lanzo el proceso vigente (el de Mage, o el del ultimo `/clear` al reanudar).
   private launchedSessionId: string;
+  // Como murio el ultimo proceso que no se paro a proposito: lo cuenta el error de «no esta activa».
+  private lastDeath: { readonly code: string; readonly stderr: string } | null = null;
 
   constructor(private readonly deps: AgentSessionDeps) {
     this.launchedSessionId = deps.params.sessionId;
@@ -432,7 +434,11 @@ export class AgentSession {
   }
 
   private sessionNotActive(): UserFacingError {
-    return new UserFacingError(localized('errors.engine.sessionNotActive', { sessionId: this.deps.params.sessionId }));
+    const sessionId = this.deps.params.sessionId;
+    const death = this.lastDeath;
+    if (death === null) return new UserFacingError(localized('errors.engine.sessionNotActive', { sessionId }));
+    const stderr = death.stderr.length > 0 ? ` — stderr: ${death.stderr}` : '';
+    return new UserFacingError(localized('errors.engine.sessionNotActiveBecause', { sessionId, code: death.code, stderr }));
   }
 
   // Lo que devuelve un `encode*`: null = nada que mandar ahora (el adapter lo aplica despues o lo encola). Despues,
@@ -592,7 +598,11 @@ export class AgentSession {
       intentional: this.stopping,
       uptimeMs,
     });
+    if (!this.stopping) this.lastDeath = { code: describeExitCode(code, signal, this.launchErrorCode), stderr: this.lastStderr.trim() };
+    this.applyRestartDecision(code, signal, uptimeMs);
+  }
 
+  private applyRestartDecision(code: number | null, signal: NodeJS.Signals | null, uptimeMs: number): void {
     const decision = decideRestart(
       {
         attempt: this.restartStreak, uptimeMs, exitCode: code, signal, intentional: this.stopping, launchErrorCode: this.launchErrorCode,
@@ -671,6 +681,13 @@ function readControlRequestId(payload: unknown): string | null {
   if (typeof payload !== 'object' || payload === null) return null;
   const value = (payload as { request_id?: unknown }).request_id;
   return typeof value === 'string' && value.length > 0 ? value : null;
+}
+
+// El codigo de salida; sin el, la señal; y si no llego a arrancar, el error del spawn (ENOENT, EACCES).
+function describeExitCode(code: number | null, signal: NodeJS.Signals | null, launchErrorCode: string | undefined): string {
+  if (launchErrorCode !== undefined) return launchErrorCode;
+  if (code !== null) return String(code);
+  return signal ?? 'none';
 }
 
 function describeSpawnError(err: unknown): LocalizedText {

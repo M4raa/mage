@@ -1266,6 +1266,7 @@
   "errors.engine.probeHttpStatus": "{url} responded {status} {statusText}",
   "errors.engine.sessionMissing": "Session does not exist: {sessionId}",
   "errors.engine.sessionNotActive": "Session {sessionId} is not active",
+  "errors.engine.sessionNotActiveBecause": "Session {sessionId} is not active: the agent process ended (code {code}){stderr}",
   "errors.files.changedOnDisk": "The file changed on disk since it was opened (expected mtime {expected}, actual {actual}): reload it so you don't lose that change",
   "errors.files.writeNotApproved": "The file is not in the conversation's folder and you have not approved opening it, so Mage does not save it: {path}",
   "errors.files.xlsxMissingPart": "The file is not a valid Excel workbook: «{part}» is missing",

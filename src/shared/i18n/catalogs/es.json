@@ -1266,6 +1266,7 @@
   "errors.engine.probeHttpStatus": "{url} respondió {status} {statusText}",
   "errors.engine.sessionMissing": "Sesion inexistente: {sessionId}",
   "errors.engine.sessionNotActive": "Sesión {sessionId} no está activa",
+  "errors.engine.sessionNotActiveBecause": "Sesión {sessionId} no está activa: el proceso del agente terminó (código {code}){stderr}",
   "errors.files.changedOnDisk": "El fichero cambió en disco desde que se abrió (mtime esperado {expected}, actual {actual}): vuelve a cargarlo para no perder ese cambio",
   "errors.files.writeNotApproved": "El fichero no está en la carpeta de la conversación y no has aprobado abrirlo, así que Mage no lo guarda: {path}",
   "errors.files.xlsxMissingPart": "El fichero no es un libro de Excel válido: falta «{part}»",

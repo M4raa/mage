@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { localized, renderLocalized } from '@shared/i18n/localizedText';
+import { localized, renderLocalized, UserFacingError } from '@shared/i18n/localizedText';
 import { createTranslator } from '@shared/i18n/translator';
 import { AgentSession, type SpawnFn } from './agentSession';
 import type { LaunchParams, ProviderAdapter } from './providerAdapter';
@@ -340,6 +340,48 @@ describe('AgentSession relanzado y transcripcion', () => {
 
     expect(h.events).toEqual([{ kind: 'error', localized: localized('events.agent.conversationNotFound', { sessionId: 's1' }) }]);
     expect(h.timers).toEqual([]);
+  });
+});
+
+describe('AgentSession «no está activa»', () => {
+  const es = createTranslator('es');
+  const messageOf = (action: () => void): string => {
+    try {
+      action();
+    } catch (err) {
+      if (err instanceof UserFacingError) return renderLocalized(es, err.localized);
+      throw err;
+    }
+    throw new Error('se esperaba un UserFacingError');
+  };
+
+  it('sessionNotActive_trasMuerteConStderr_diceCodigoYStderr', () => {
+    const h = harness(undefined, undefined, { resume: true });
+    h.session.start();
+    h.children[0]!.stderr.emit('data', 'No conversation found with session ID: s1\n');
+    h.children[0]!.exit(1, null);
+
+    expect(messageOf(() => h.session.sendUserMessage('hola'))).toBe(
+      'Sesión s1 no está activa: el proceso del agente terminó (código 1) — stderr: No conversation found with session ID: s1',
+    );
+  });
+
+  it('sessionNotActive_spawnFallido_diceElErrorDeArranque', () => {
+    const h = harness();
+    h.session.start();
+    h.children[0]!.emit('error', Object.assign(new Error('spawn claude ENOENT'), { code: 'ENOENT' }));
+
+    expect(messageOf(() => h.session.sendUserMessage('hola'))).toBe('Sesión s1 no está activa: el proceso del agente terminó (código ENOENT)');
+  });
+
+  it('sessionNotActive_sinMuerte_textoDeSiempre', () => {
+    // Una parada pedida no es una muerte: el texto no inventa un motivo.
+    const h = harness();
+    h.session.start();
+    h.session.stop();
+    h.children[0]!.exit(0, 'SIGTERM');
+
+    expect(messageOf(() => h.session.sendUserMessage('hola'))).toBe('Sesión s1 no está activa');
   });
 });
 

@@ -1268,6 +1268,7 @@ export interface MessageValues {
   readonly "errors.engine.probeHttpStatus": { readonly "status": string | number; readonly "statusText": string | number; readonly "url": string | number };
   readonly "errors.engine.sessionMissing": { readonly "sessionId": string | number };
   readonly "errors.engine.sessionNotActive": { readonly "sessionId": string | number };
+  readonly "errors.engine.sessionNotActiveBecause": { readonly "code": string | number; readonly "sessionId": string | number; readonly "stderr": string | number };
   readonly "errors.files.changedOnDisk": { readonly "actual": string | number; readonly "expected": string | number };
   readonly "errors.files.writeNotApproved": { readonly "path": string | number };
   readonly "errors.files.xlsxMissingPart": { readonly "part": string | number };
