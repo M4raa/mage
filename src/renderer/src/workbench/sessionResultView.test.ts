@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { sessionResultMessage } from '@shared/systemWrappers';
 import type { BackgroundSession } from './backgroundWork';
-import { sessionResultSummary, subsessionInfo, type SubsessionLookup } from './sessionResultView';
+import { liveSubsessionStatus, sessionResultSummary, subsessionInfo, type SubsessionLookup } from './sessionResultView';
 import type { AccountConversation } from './sidebarModel';
 import type { Tab } from './types';
 
@@ -15,6 +15,34 @@ const lookup = (over: Partial<SubsessionLookup>): SubsessionLookup => ({
 });
 const background = (over: Partial<BackgroundSession>): Readonly<Record<string, BackgroundSession>> => ({
   s1: { sessionId: 's1', conversationId: 'c-1', title: 't', accountId: 'acc-codex', state: 'working', sinceMs: 1, ...over },
+});
+
+describe('liveSubsessionStatus', () => {
+  const live = (tabId: string | null) => ({ sessionId: 's1', tabId });
+
+  it('liveSubsessionStatus_pestanaTransmitiendo_working', () => {
+    expect(liveSubsessionStatus(live('t9'), lookup({ statusByChat: { t9: 'streaming' } }))).toBe('working');
+  });
+
+  it('liveSubsessionStatus_pestanaPidePermiso_needsAction', () => {
+    expect(liveSubsessionStatus(live('t9'), lookup({ statusByChat: { t9: 'needs_permission' } }))).toBe('needs_action');
+  });
+
+  it('liveSubsessionStatus_pestanaConError_error', () => {
+    expect(liveSubsessionStatus(live('t9'), lookup({ statusByChat: { t9: 'error' } }))).toBe('error');
+  });
+
+  it('liveSubsessionStatus_segundoPlanoTerminada_done', () => {
+    expect(liveSubsessionStatus(live(null), lookup({ backgroundSessions: background({ state: 'done' }) }))).toBe('done');
+  });
+
+  it('liveSubsessionStatus_esperaASuCreadora_needsAction', () => {
+    expect(liveSubsessionStatus(live(null), lookup({ backgroundSessions: background({ state: 'working', awaitingCreator: true }) }))).toBe('needs_action');
+  });
+
+  it('liveSubsessionStatus_sinPestanaNiSegundoPlano_closed', () => {
+    expect(liveSubsessionStatus(live(null), lookup({}))).toBe('closed');
+  });
 });
 
 describe('subsessionInfo', () => {

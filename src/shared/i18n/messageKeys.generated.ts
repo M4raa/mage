@@ -621,6 +621,7 @@ export interface MessageValues {
   readonly "chat.composerTabs.more": { readonly "count": string | number };
   readonly "chat.composerTabs.subagent": { readonly "name": string | number };
   readonly "chat.composerTabs.subsession": { readonly "name": string | number };
+  readonly "chat.composerTabs.subsessionWithStatus": { readonly "name": string | number; readonly "status": string | number };
   readonly "chat.composerTabs.task": { readonly "name": string | number };
   readonly "chat.context.advisorHigh": never;
   readonly "chat.context.advisorLevel": { readonly "pct": string | number };

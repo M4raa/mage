@@ -619,6 +619,7 @@
   "chat.composerTabs.more": "See {count} more",
   "chat.composerTabs.subagent": "Subagent: {name}",
   "chat.composerTabs.subsession": "Subsession: {name}",
+  "chat.composerTabs.subsessionWithStatus": "Subsession {name}: {status}",
   "chat.composerTabs.task": "Background task: {name}",
   "chat.context.advisorHigh": "The window is almost full; create a handoff to continue in a new chat without losing context.",
   "chat.context.advisorLevel": "Context at {pct}%.",

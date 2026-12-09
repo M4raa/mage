@@ -1,21 +1,13 @@
 import { useMemo } from 'react';
 import { useWorkbenchStore } from '../workbenchStore';
 import { providerLabel } from '../accountView';
-import { subsessionInfo, type SessionResultSummary, type SubsessionInfo, type SubsessionStatus } from '../sessionResultView';
+import { SUBSESSION_STATUS_LABEL, subsessionInfo, type SessionResultSummary, type SubsessionInfo } from '../sessionResultView';
 import { useOpenSubsession } from '../useOpenSubsession';
 import { useT } from '../../i18n/uiLanguage';
 import { PROVIDER_GLYPH_COLOR_CLASS, PROVIDER_GLYPH_SIZE_PX, ProviderGlyph } from './ProviderLogo';
 
 // Piezas de la ficha «Respuesta de ‹título›»: la respuesta de una subsesión, que Mage entrega a su creadora como
 // mensaje. La usan el hilo (ficha entera, en `BlockChat`) y la cola de pendientes del prompt (ficha pequeña).
-
-const STATUS_LABEL: Readonly<Record<SubsessionStatus, 'chat.sessionResult.status.working' | 'chat.sessionResult.status.needsAction' | 'chat.sessionResult.status.done' | 'chat.sessionResult.status.error' | 'chat.sessionResult.status.closed'>> = {
-  working: 'chat.sessionResult.status.working',
-  needs_action: 'chat.sessionResult.status.needsAction',
-  done: 'chat.sessionResult.status.done',
-  error: 'chat.sessionResult.status.error',
-  closed: 'chat.sessionResult.status.closed',
-};
 
 // Proveedor y estado de la subsesión según dónde esté hoy (pestaña, segundo plano o historial).
 function useSubsessionInfo(conversationId: string): SubsessionInfo {
@@ -68,7 +60,7 @@ export function SessionResultHeader({ name, conversationId }: { readonly name: s
       ) : (
         <span className="min-w-0 truncate font-semibold text-mg-text"><SessionTitle name={name} /></span>
       )}
-      <span data-session-result-status={info.status} className="flex-none text-ui-xs text-mg-muted">· {t(STATUS_LABEL[info.status])}</span>
+      <span data-session-result-status={info.status} className="flex-none text-ui-xs text-mg-muted">· {t(SUBSESSION_STATUS_LABEL[info.status])}</span>
     </div>
   );
 }

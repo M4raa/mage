@@ -15,6 +15,7 @@ import { useNotificationStore } from './notificationStore';
 import { EMPTY_NOTIFICATIONS } from './notifications';
 import type { Account, Block, Tab } from './types';
 import type { BackgroundSession } from './backgroundWork';
+import { liveSubsessionsOf } from './composerTabs';
 import type { AccountInfo } from '@shared/accounts';
 import { CODEX_PROVIDER_ID } from '@shared/providers';
 import { sessionResultMessage } from '@shared/systemWrappers';
@@ -4563,6 +4564,34 @@ describe('adoptLiveSession', () => {
 
       expect(store.getState().backgroundSessions).toEqual({});
       expect(listConversations).toHaveBeenCalled();
+    });
+
+    it('liveSubsessionsOf_trasClosedByMageSinPestana_noLaIncluye', async () => {
+      // Arrange
+      const store = mountedHost(vi.fn().mockResolvedValue(snapshotOf({ state: 'running' })), { listConversations: vi.fn().mockResolvedValue([]), notify: vi.fn().mockResolvedValue(undefined) });
+      await store.getState().adoptLiveSession(mcpSession());
+      store.setState((s) => ({ sessionIdByChat: { ...s.sessionIdByChat, tab1: 's-madre' } }));
+      const before = liveSubsessionsOf(store.getState(), 'tab1').map((ref) => ref.sessionId);
+      // Act
+      store.getState().handleEvent('s-host', { kind: 'closed_by_mage' });
+      // Assert
+      expect(before).toEqual(['s-host']);
+      expect(liveSubsessionsOf(store.getState(), 'tab1')).toEqual([]);
+    });
+
+    it('liveSubsessionsOf_trasClosedByMageConPestana_noLaIncluye', () => {
+      // Arrange
+      const store = createWorkbenchStore(fakeMage({ notify: vi.fn().mockResolvedValue(undefined), listConversations: vi.fn().mockResolvedValue([]) }));
+      store.setState({
+        tabs: [tab('madre'), tab('hija', { createdBy: { conversationId: 'c-madre', sessionId: 's-madre' } })],
+        sessionIdByChat: { madre: 's-madre', hija: 's-hija' },
+      });
+      const before = liveSubsessionsOf(store.getState(), 'madre').map((ref) => ref.sessionId);
+      // Act
+      store.getState().handleEvent('s-hija', { kind: 'closed_by_mage' });
+      // Assert
+      expect(before).toEqual(['s-hija']);
+      expect(liveSubsessionsOf(store.getState(), 'madre')).toEqual([]);
     });
 
     it('adoptLiveSession_mcpConPestanaRestaurada_laReutiliza', async () => {

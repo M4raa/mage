@@ -42,12 +42,15 @@ export async function openSubsessionByConversation(conversationId: string, deps:
   return 'missing';
 }
 
+// La subsesión ya no está en ninguna parte (ni viva, ni pestaña, ni historial).
+export function notifySubsessionMissing(t: ReturnType<typeof useT>): void {
+  notify({ level: 'info', title: t('chat.delegation.cardMissing'), source: 'delegation', dedupeKey: 'delegation-missing' });
+}
+
 export function useOpenSubsession(): (conversationId: string) => void {
   const t = useT();
   return useCallback((conversationId: string): void => {
-    const notifyMissing = (): void => {
-      notify({ level: 'info', title: t('chat.delegation.cardMissing'), source: 'delegation', dedupeKey: 'delegation-missing' });
-    };
+    const notifyMissing = (): void => notifySubsessionMissing(t);
     openSubsessionByConversation(conversationId, { getState: useWorkbenchStore.getState, notifyMissing })
       .catch((err: unknown) => reportActionError(t('errors.workbench.openDelegatedFailed'), err, 'chat'));
   }, [t]);

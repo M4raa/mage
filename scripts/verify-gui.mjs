@@ -9003,7 +9003,10 @@ const CHECKS = [
       const layout = await page.evaluate(() => window.__mageDev.panelStore.getState().layout);
       const previo = await page.evaluate(() => {
         const s = window.__mageDev.store.getState();
-        return { tabs: s.tabs, activeTabId: s.activeTabId, sessionIdByChat: s.sessionIdByChat, locatedTabId: s.locatedTabId, blocksByChat: s.blocksByChat, statusByChat: s.statusByChat };
+        return {
+          tabs: s.tabs, activeTabId: s.activeTabId, sessionIdByChat: s.sessionIdByChat, locatedTabId: s.locatedTabId, blocksByChat: s.blocksByChat, statusByChat: s.statusByChat,
+          backgroundSessions: s.backgroundSessions,
+        };
       });
       const creator = previo.activeTabId;
       const addChild = (id) => page.evaluate(({ creatorId, childId }) => {
@@ -9045,6 +9048,7 @@ const CHECKS = [
         const opciones = await page.locator('[data-composer-tab="subsession"]').count();
         await page.locator('[data-composer-tab-id="vg-chips-k2-s"]').click();
         await page.waitForFunction((id) => window.__mageDev.store.getState().activeTabId === id, 'vg-chips-k2', { timeout: CONFIG.actionTimeoutMs });
+        const testigo = await measureSubsessionChipLifecycle(page, creator);
         const ok =
           // El orden es el de llegada, que depende de cuándo pinta cada cambio: aquí solo cuenta qué pestañas hay.
           JSON.stringify([...chips.chips].sort()) === JSON.stringify(['subagent:buscar el bug', 'subsession:Hija vg-chips-k1']) &&
@@ -9052,8 +9056,10 @@ const CHECKS = [
           chips.encimaDelInput && chips.docksViejos === 0 &&
           alPanel &&
           trasUna.activa === 'vg-chips-k1' && trasUna.localizada === 'vg-chips-k1' && trasUna.filaMarcada !== false &&
-          opciones === 2;
-        return { ok, detail: `chips=${JSON.stringify(chips)} alPanel=${alPanel} trasUna=${JSON.stringify(trasUna)} opciones=${opciones}` };
+          opciones === 2 &&
+          testigo.antes === 'working' && testigo.despues === 'done' && testigo.seFueSola &&
+          (testigo.huerfana.aviso || testigo.huerfana.abierta);
+        return { ok, detail: `chips=${JSON.stringify(chips)} alPanel=${alPanel} trasUna=${JSON.stringify(trasUna)} opciones=${opciones} testigo=${JSON.stringify(testigo)}` };
       } finally {
         await page.evaluate((l) => window.__mageDev.panelStore.setState({ layout: l }), layout);
         await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
@@ -28244,6 +28250,65 @@ async function settleGuiState(page) {
 // Espera el estado terminal de la altura, no una relacion geometrica que podria ocultar un bug.
 // Las pestañas de encima del input no se despliegan (su franja mide siempre lo mismo): basta con que haya una y el
 // editor esté quieto.
+// Testigo de la pestaña de una subsesión (con la creadora activa): pasa de trabajando a terminada con su `result` y se va
+// sola con `closed_by_mage`, sin pulsarla. Y una subsesión sin pestaña cuya sesión ya no se puede abrir
+// (`openDelegatedSession` sustituida por una que devuelve false) abre su conversación o deja el aviso, y su pestaña no
+// desaparece sin más. Todo por `handleEvent`, sin Enter ni CLI.
+async function measureSubsessionChipLifecycle(page, creator) {
+  const statusOf = (id) => page.evaluate((sel) => document.querySelector(sel)?.getAttribute('data-composer-tab-status') ?? null, `[data-composer-tab-id="${id}"] [data-composer-tab-status]`);
+  const handle = (sessionId, event) => page.evaluate(({ sessionId: id, event: e }) => window.__mageDev.store.getState().handleEvent(id, e), { sessionId, event });
+  await page.evaluate((id) => window.__mageDev.store.getState().setActiveTab(id), creator);
+  await page.evaluate(() => window.__mageDev.store.setState((s) => ({ statusByChat: { ...s.statusByChat, 'vg-chips-k1': 'streaming' } })));
+  await page.locator('[data-composer-tab-id="vg-chips-k1-s"] [data-composer-tab-status="working"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const antes = await statusOf('vg-chips-k1-s');
+  await handle('vg-chips-k1-s', { kind: 'result', result: { isError: false, subtype: 'success', numTurns: 1 } });
+  await page.locator('[data-composer-tab-id="vg-chips-k1-s"] [data-composer-tab-status="done"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+  const despues = await statusOf('vg-chips-k1-s');
+  await handle('vg-chips-k1-s', { kind: 'closed_by_mage' });
+  const seFueSola = await page.locator('[data-composer-tab-id="vg-chips-k1-s"]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
+  const huerfana = await measureUnopenableSubsessionChip(page);
+  return { antes, despues, seFueSola, huerfana };
+}
+
+async function measureUnopenableSubsessionChip(page) {
+  const avisos = () => page.evaluate((title) => window.__mageDev.notifications.getState().history.filter((n) => n.title === title).length, ui('chat.delegation.cardMissing'));
+  await page.evaluate(() => {
+    const store = window.__mageDev.store;
+    const s = store.getState();
+    window.__vgChipsOpenDelegated = s.openDelegatedSession;
+    const hostSession = {
+      sessionId: 'vg-chips-bg-s', conversationId: 'vg-chips-bg-c', nativeId: null, provider: 'claude', accountId: s.activeAccountId, configDir: s.activeAccountId,
+      cwd: '/vg-chips', model: 'm', origin: 'mcp', createdBy: { conversationId: 'vg-chips-creator-c', sessionId: 'vg-chips-creator-s' },
+    };
+    store.setState({
+      openDelegatedSession: async () => false,
+      backgroundSessions: { ...s.backgroundSessions, 'vg-chips-bg-s': { sessionId: 'vg-chips-bg-s', conversationId: 'vg-chips-bg-c', title: 'Hija sin pestaña', accountId: s.activeAccountId, state: 'done', sinceMs: Date.now(), hostSession } },
+    });
+  });
+  try {
+    const chip = page.locator('[data-composer-tab-id="vg-chips-bg-s"]');
+    await chip.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+    // El aviso lleva `dedupeKey`: sin quitar antes uno igual, repetirlo no sumaría una entrada.
+    await page.evaluate(() => window.__mageDev.notifications.setState((s) => ({ toasts: s.toasts.filter((n) => n.source !== 'delegation'), history: s.history.filter((n) => n.source !== 'delegation') })));
+    const activaAntes = await page.evaluate(() => window.__mageDev.store.getState().activeTabId);
+    await chip.click();
+    await page.waitForFunction((title) => window.__mageDev.notifications.getState().history.some((n) => n.title === title), ui('chat.delegation.cardMissing'), { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+    await page.waitForTimeout(CONFIG.settleMs);
+    return {
+      aviso: (await avisos()) > 0,
+      abierta: (await page.evaluate(() => window.__mageDev.store.getState().activeTabId)) !== activaAntes,
+      chipTrasPulsar: await chip.count(),
+    };
+  } finally {
+    await page.evaluate(() => {
+      const notes = window.__mageDev.notifications;
+      notes.setState((s) => ({ toasts: s.toasts.filter((n) => n.source !== 'delegation'), history: s.history.filter((n) => n.source !== 'delegation') }));
+      window.__mageDev.store.setState({ openDelegatedSession: window.__vgChipsOpenDelegated });
+      delete window.__vgChipsOpenDelegated;
+    });
+  }
+}
+
 async function waitForComposerTabs(page) {
   await page.locator('[data-composer-tabs] [data-composer-tab]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
   await waitForStillBox(page, '[data-prompt-editor]');

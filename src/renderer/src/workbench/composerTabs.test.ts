@@ -17,6 +17,7 @@ import {
   type SubsessionRef,
 } from './composerTabs';
 import type { Block, Tab } from './types';
+import type { SubsessionStatus } from './sessionResultView';
 
 const ACCOUNT = '/home/u/.claude';
 const CREATOR_SESSION = 'creator-s';
@@ -55,7 +56,7 @@ const subagentBlock = (id: string, over: Partial<SubagentBlock> = {}): SubagentB
 const subsession = (sessionId: string, title = `sub ${sessionId}`): SubsessionRef => ({ sessionId, conversationId: sessionId, title, tabId: null });
 const task = (taskId: string, sinceMs: number, description = `tarea ${taskId}`): BackgroundTaskRow => ({ taskId, type: 'local_bash', description, sinceMs });
 const NOTHING: ComposerTabSources = { subagents: [], subsessions: [], tasks: [] };
-const context = (firstSeen: Record<string, number> = {}, nowMs = 1000): ComposerTabsContext => ({ firstSeen: new Map(Object.entries(firstSeen)), nowMs, subagentFallback: 'Subagente' });
+const context = (firstSeen: Record<string, number> = {}, nowMs = 1000): ComposerTabsContext => ({ firstSeen: new Map(Object.entries(firstSeen)), nowMs, subagentFallback: 'Subagente', statusOf: () => 'working' });
 const kinds = (tabs: readonly ComposerTab[]): readonly string[] => tabs.map(composerTabKey);
 
 describe('runningSubagents', () => {
@@ -88,9 +89,25 @@ describe('composerTabs', () => {
 
     // Assert
     expect(tabs).toEqual([
-      { kind: 'task', id: 't1', name: 'npm test', arrivedAtMs: 10 },
-      { kind: 'task', id: 't2', name: 'tail -f log', arrivedAtMs: 20 },
+      { kind: 'task', id: 't1', name: 'npm test', arrivedAtMs: 10, status: null },
+      { kind: 'task', id: 't2', name: 'tail -f log', arrivedAtMs: 20, status: null },
     ]);
+  });
+
+  it('composerTabs_subsesion_llevaSuEstado', () => {
+    // Arrange
+    const sources = { ...NOTHING, subsessions: [subsession('s1'), subsession('s2')] };
+    const statusOf = (ref: SubsessionRef): SubsessionStatus => (ref.sessionId === 's1' ? 'needs_action' : 'done');
+    // Act
+    const tabs = composerTabs(sources, { ...context(), statusOf });
+    // Assert
+    expect(tabs.map((tab) => [tab.id, tab.status])).toEqual([['s1', 'needs_action'], ['s2', 'done']]);
+  });
+
+  it('composerTabs_subagenteYTarea_estadoNull', () => {
+    const sources = { subagents: [subagentBlock('a')], subsessions: [], tasks: [task('t1', 1000)] };
+
+    expect(composerTabs(sources, context()).map((tab) => tab.status)).toEqual([null, null]);
   });
 
   it('composerTabs_mixedKinds_sortedByArrivalWithTheNewestLast', () => {
