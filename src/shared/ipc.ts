@@ -187,6 +187,7 @@ export const IpcChannel = {
   UiLanguageGet: 'i18n:language',
   // Bajo demanda: el texto de los avisos de terceros son ~124 kB que no pinta nadie hasta abrir la sección.
   AboutGet: 'app:about',
+  LogsFolderOpen: 'app:logs-folder-open',
   StartupWarningsGet: 'app:startup-warnings',
   ConversationLockAcquire: 'conversation-lock:acquire',
   ConversationLockRelease: 'conversation-lock:release',
@@ -1084,6 +1085,8 @@ export interface MageApi {
   setUiScale(percent: number): void;
   // Se pide al abrir la sección, no al arrancar.
   getAbout(): Promise<AboutInfo>;
+  // La carpeta de los registros en disco (`main.log`, `auth.log`), con la aplicación del SO. Main decide la ruta.
+  openLogsFolder(): Promise<void>;
   getStartupWarnings(): Promise<readonly StartupWarning[]>;
   // `tabId` identifica a la pestaña que sujeta la conversación.
   acquireConversationLock(params: ConversationLockParams): Promise<ConversationLockStatus>;

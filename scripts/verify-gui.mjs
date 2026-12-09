@@ -2743,6 +2743,31 @@ const CHECKS = [
     },
   },
   {
+    // El log de main va a disco (`<userData>/logs/main.log`) desde el arranque, y «Acerca de» tiene el botón que abre
+    // su carpeta. El botón abre el explorador del sistema: no se pulsa; se mide que existe y que el fichero ya tiene
+    // líneas en el perfil de prueba.
+    name: 'Registros: Ajustes › Acerca de abre la carpeta de registros y main.log existe tras arrancar',
+    async run(page, { userDataDir, runDir }) {
+      await openSettingsDialog(page);
+      await openSection(page, uiRegExp('settings.sections.about.nav'));
+      const panel = page.locator('[role="tabpanel"]');
+      const boton = panel.locator('[data-about="open-logs"]');
+      await boton.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      const fichero = path.join(userDataDir, 'logs', 'main.log');
+      const texto = readIfExists(fichero) ?? '';
+      const medido = {
+        botones: await boton.count(),
+        rotulo: (await boton.first().textContent())?.trim() ?? null,
+        lineas: texto.split('\n').filter((linea) => linea.length > 0).length,
+        bytes: Buffer.byteLength(texto, 'utf8'),
+      };
+      await page.screenshot({ path: path.join(runDir, 'acerca-de-registros.png') });
+      const closed = await closeDialog(page);
+      const ok = medido.botones === 1 && medido.rotulo === ui('settings.about.openLogs') && medido.lineas > 0 && closed === 0;
+      return { ok, detail: JSON.stringify({ ...medido, dialogosAlCerrar: closed }) };
+    },
+  },
+  {
     // Mage no asume que el usuario tenga ninguna IA local: de serie no hay endpoints propios y Ollama/LM
     // Studio son solo plantillas del registro nuevo. Se mide el numero de endpoints guardados (0) y que las dos
     // plantillas existen al abrir el alta; "hay algo en la seccion" no distinguiria una lista vacia de una precargada.

@@ -210,6 +210,7 @@ const api: MageApi = {
     return () => ipcRenderer.removeListener(UI_LANGUAGE_CHANGED_CHANNEL, handler);
   },
   getAbout: () => ipcRenderer.invoke(IpcChannel.AboutGet),
+  openLogsFolder: () => ipcRenderer.invoke(IpcChannel.LogsFolderOpen),
   getStartupWarnings: () => ipcRenderer.invoke(IpcChannel.StartupWarningsGet),
   acquireConversationLock: (params: ConversationLockParams) => ipcRenderer.invoke(IpcChannel.ConversationLockAcquire, params),
   releaseConversationLock: (params: ConversationLockParams) => ipcRenderer.invoke(IpcChannel.ConversationLockRelease, params),

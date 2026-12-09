@@ -2199,8 +2199,12 @@ export interface MessageValues {
   readonly "settings.about.license": never;
   readonly "settings.about.licensesLink": never;
   readonly "settings.about.loadError": { readonly "error": string | number };
+  readonly "settings.about.logs": never;
+  readonly "settings.about.logsHint": never;
   readonly "settings.about.onboarding": never;
   readonly "settings.about.onboardingHint": never;
+  readonly "settings.about.openLogs": never;
+  readonly "settings.about.openLogsFailed": never;
   readonly "settings.about.packages": never;
   readonly "settings.about.reopenOnboarding": never;
   readonly "settings.about.thirdPartyTitle": never;

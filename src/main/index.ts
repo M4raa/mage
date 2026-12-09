@@ -282,6 +282,7 @@ import { StatusService } from './status/statusService';
 import { buildVersionEnv, claudeUserAgent, resetClaudeVersionCache, resolveClaudeVersion } from './os/claudeVersion';
 import { LogBus } from './debug/logBus';
 import { AUTH_LOG_FILE, AuthLog } from './debug/authLog';
+import { formatMainLogLine, MAIN_LOG_FILE } from './debug/mainLog';
 import { LoginStatusTracker } from './accounts/loginStatusTracker';
 import { refreshAccountLogin } from './accounts/refreshAccountLogin';
 import { DebugWindowController } from './debug/debugWindow';
@@ -524,32 +525,54 @@ let widgetPrefsSingleton: WidgetPrefsStore | null = null;
 
 const killTreeDeps = defaultKillTreeDeps();
 
-// Bus central de logs: por el pasan main, motor y renderer, con redaccion de credenciales antes de emitir.
-const logBus = new LogBus();
+// Bus central de logs: por el pasan main, motor y renderer, con redaccion de credenciales antes de emitir. Lo que no
+// es `debug` va ademas a `<userData>/logs/main.log` (ver debug/mainLog.ts): sin el, un fallo en la maquina de otro no
+// deja nada que mandar.
+const logBus = new LogBus(undefined, (entry) => getMainLogFile().write(entry.level, formatMainLogLine(entry)));
 const mainLog = logBus.loggerFor('main');
 let debugWindow: DebugWindowController | null = null;
 
-// Eventos de sesión de las cuentas, también en disco (`<userData>/logs/auth.log`): el LogBus muere con el proceso, y
-// para medir por qué «se perdió» un login hace falta lo que pasó antes. Perezoso: `userData` se fija al arrancar.
-let authLogSingleton: AuthLog | null = null;
-let authLogWarned = false;
+// Carpeta de los logs en disco (`auth.log` y `main.log`). Depende de `userData`, que se fija antes de crear el LogBus.
+function logsDir(): string {
+  return join(app.getPath('userData'), 'logs');
+}
+
 // El fichero se crea solo para su dueño (en Windows el modo no se aplica): aunque no lleve secretos, cita carpetas y horas.
-const AUTH_LOG_FILE_MODE = 0o600;
-function getAuthLog(): AuthLog {
-  authLogSingleton ??= new AuthLog({
-    appendFile: (path, text) => appendFileSync(path, text, { encoding: 'utf-8', mode: AUTH_LOG_FILE_MODE }),
+const DISK_LOG_FILE_MODE = 0o600;
+// Un log en disco con su rotación y su limpieza de credenciales. Un fallo al escribir se avisa una vez por proceso: un
+// disco lleno no debe inundar el LogBus con un aviso por línea.
+function createDiskLog(fileName: string, onFirstWriteError: (err: unknown) => void): AuthLog {
+  let warned = false;
+  return new AuthLog({
+    appendFile: (path, text) => appendFileSync(path, text, { encoding: 'utf-8', mode: DISK_LOG_FILE_MODE }),
     fileSize: (path) => statSync(path, { throwIfNoEntry: false })?.size ?? null,
     rename: (from, to) => renameSync(from, to),
     mkdir: (dir) => mkdirSync(dir, { recursive: true }),
     now: () => new Date(),
     homeDir: homedir(),
-    filePath: join(app.getPath('userData'), 'logs', AUTH_LOG_FILE),
-    // Una vez por proceso: un disco lleno no debe inundar el LogBus con un aviso por línea.
+    filePath: join(logsDir(), fileName),
     onWriteError: (err) => {
-      if (authLogWarned) return;
-      authLogWarned = true;
-      mainLog('warn', 'No se pudo escribir en auth.log; los eventos de sesión siguen solo en memoria', { error: err instanceof Error ? err.message : String(err) });
+      if (warned) return;
+      warned = true;
+      onFirstWriteError(err);
     },
+  });
+}
+
+// Perezoso: `userData` se fija al arrancar.
+let mainLogFile: AuthLog | null = null;
+function getMainLogFile(): AuthLog {
+  // El aviso va solo a la consola: por el LogBus volveria a este mismo fichero.
+  mainLogFile ??= createDiskLog(MAIN_LOG_FILE, (err) => console.warn('[mage] No se pudo escribir en main.log:', err instanceof Error ? err.message : String(err)));
+  return mainLogFile;
+}
+
+// Eventos de sesión de las cuentas, también en disco (`<userData>/logs/auth.log`): el LogBus muere con el proceso, y
+// para medir por qué «se perdió» un login hace falta lo que pasó antes. Perezoso: `userData` se fija al arrancar.
+let authLogSingleton: AuthLog | null = null;
+function getAuthLog(): AuthLog {
+  authLogSingleton ??= createDiskLog(AUTH_LOG_FILE, (err) => {
+    mainLog('warn', 'No se pudo escribir en auth.log; los eventos de sesión siguen solo en memoria', { error: err instanceof Error ? err.message : String(err) });
   });
   return authLogSingleton;
 }
@@ -3927,6 +3950,11 @@ function registerAboutIpc1(): void {
       app.isPackaged,
     ),
   );
+  // La carpeta existe aunque aún no se haya escrito nada (abrir una ruta inexistente es un error del SO).
+  ipcMain.handle(IpcChannel.LogsFolderOpen, () => {
+    mkdirSync(logsDir(), { recursive: true });
+    return openWithService.openPath(logsDir());
+  });
 }
 
 function registerWindowIpc1(): void {
