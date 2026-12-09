@@ -69,14 +69,6 @@ export function applyAccountOverrides(
   return applyAccentOverrides(accounts, overrides.accentByAccount).map((account) => ({ ...account, alias: overrides.aliasByAccount[account.id] ?? account.baseAlias ?? account.alias }));
 }
 
-// Las que se enseñan en la barra de cuentas, el selector y el popover de uso: todas menos las ocultas, y la
-// activa siempre (ocultarla dejaría la ventana sin cuenta a la vista).
-export function visibleAccounts(accounts: readonly Account[], hidden: readonly string[], activeAccountId: string): readonly Account[] {
-  if (hidden.length === 0) return accounts;
-  const hiddenSet = new Set(hidden);
-  return accounts.filter((account) => account.id === activeAccountId || !hiddenSet.has(account.id));
-}
-
 // Reaplica los colores elegidos por el usuario sobre cuentas ya construidas; sin elección, el estable.
 export function applyAccentOverrides(accounts: readonly Account[], overrides: Readonly<Record<string, number>>): Account[] {
   return accounts.map((account) => ({ ...account, accent: accentForIndex(overrides[account.id] ?? stableAccent(account.id)) }));

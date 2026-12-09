@@ -24,7 +24,8 @@ const STEP_LABELS = {
   vertical: { before: 'accounts.menu.moveUp', after: 'accounts.menu.moveDown' },
 } as const;
 
-// Menu contextual del avatar de una cuenta en la barra de cuentas: moverla y «Gestionar cuentas», que abre Ajustes › Cuentas con esa cuenta elegida (el color, el nombre y eliminarla se hacen
+// Menu contextual del avatar de una cuenta en la barra de cuentas: moverla, ocultarla del inicio (no la activa, que
+// siempre se ve) y «Gestionar cuentas», que abre Ajustes › Cuentas con esa cuenta elegida (el color, el nombre y eliminarla se hacen
 // allí). Mismo patron que TabContextMenu (portal, clamp, Escape/clic fuera).
 export function AccountMenu({
   account,
@@ -43,6 +44,8 @@ export function AccountMenu({
   const [size, setSize] = useState({ width: MENU_WIDTH_PX, height: 0 });
   useLocalPopover(true); // el menu existe solo abierto
   const openSettings = useWorkbenchStore((s) => s.openSettings);
+  const canHide = useWorkbenchStore((s) => s.activeAccountId !== account.id);
+  const setAccountHidden = useWorkbenchStore((s) => s.setAccountHidden);
   const t = useT();
   const run = (action: () => void) => (): void => {
     action();
@@ -92,6 +95,7 @@ export function AccountMenu({
             </MenuItem>
           </>
         )}
+        {canHide && <MenuItem onClick={run(() => setAccountHidden(account.id, true))}>{t('accounts.menu.hideFromHome')}</MenuItem>}
         <MenuItem onClick={run(() => openSettings('accounts', { kind: 'account', accountId: account.id }))}>
           {t('accounts.menu.manage')}
         </MenuItem>

@@ -41,8 +41,9 @@ export function AccountDetail({ account, draft, setDraft }: AccountDetailProps):
           />
         </div>
       </FormField>
-      <SettingsField labelKey="settings.accounts.field.hidden" hint={cannotHide ? t('accountsUsage.hideActiveTip') : t('settings.accounts.field.hiddenHint')}>
-        <SwitchField checked={draft.hidden} onChange={(hidden) => setDraft({ ...draft, hidden })} ariaLabel={t('settings.accounts.field.hiddenAria')} disabled={cannotHide} />
+      {/* Marcado es visible: el interruptor es el contrario de `hiddenAccounts`. */}
+      <SettingsField labelKey="settings.accounts.field.visibleOnHome" hint={cannotHide ? t('accountsUsage.hideActiveTip') : t('settings.accounts.field.visibleOnHomeHint')}>
+        <SwitchField checked={!draft.hidden} onChange={(visible) => setDraft({ ...draft, hidden: !visible })} ariaLabel={t('settings.accounts.field.visibleOnHomeAria')} disabled={cannotHide} />
       </SettingsField>
       <PlanPriceField account={account} draft={draft} setDraft={setDraft} />
       {!account.apiBilled && <WeeklyWarnField draft={draft} setDraft={setDraft} />}

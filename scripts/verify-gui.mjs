@@ -7796,7 +7796,7 @@ const CHECKS = [
         JSON.stringify(grupos) === JSON.stringify(esperados.map((g) => ({ nombre: g.nombre, filas: g.filas }))) &&
         medido.trasCancelar.alias === cuenta.alias && medido.trasCancelar.campo === cuenta.alias &&
         medido.enDisco && medido.fila &&
-        medido.opcionesMenu === 1 && medido.gruposDeColor === 0 && medido.seccionAbierta && medido.cuentaElegida === 1;
+        medido.opcionesMenu && medido.gruposDeColor === 0 && medido.seccionAbierta && medido.cuentaElegida === 1;
       return { ok, detail: JSON.stringify({ grupos, esperados, ...medido }) };
     },
   },
@@ -17539,6 +17539,73 @@ const CHECKS = [
     },
   },
   {
+    // «Visible en el inicio» (el ajuste `hiddenAccounts`): desmarcado en la cuenta que no está en uso y guardado, la quita
+    // de la barra de cuentas y de «Cambiar a» del menú del avatar, y la cuenta sigue en Mage; el de la cuenta en uso está
+    // deshabilitado con su aviso. Abre Ajustes y lo cierra; restaura la visibilidad y el sitio de los avatares.
+    name: 'Ajustes › Cuentas: «Visible en el inicio» quita la cuenta de la barra y de "Cambiar a"; la activa no se puede ocultar',
+    async run(page) {
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        const otra = s.accounts.find((a) => a.id !== s.activeAccountId && !a.apiBilled)?.id ?? null;
+        return { activa: s.activeAccountId, otra, oculta: otra !== null && s.settings.hiddenAccounts.includes(otra), placement: s.settings.accountAvatarsPlacement };
+      });
+      if (previo.otra === null) return { ok: false, detail: 'el perfil de prueba no tiene una segunda cuenta de suscripción: falló la siembra' };
+      const lista = page.locator('[data-record-list="accounts"]');
+      const interruptor = lista.getByRole('switch', { name: ui('settings.accounts.field.visibleOnHomeAria'), exact: true });
+      const ajustes = page.locator(`${MODAL}[aria-labelledby="settings-title"]`);
+      const enBarra = () => page.evaluate((id) => [...document.querySelectorAll('[data-account-switcher] [data-account-key]')].filter((b) => b.getAttribute('data-account-key') === `a:${id}`).length, previo.otra);
+      const enCambiarA = async () => {
+        const menu = page.locator('[data-account-quick-menu="true"]');
+        await page.locator('[data-account-switcher="horizontal"] button[aria-haspopup="menu"]').click();
+        await menu.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const filas = await menu.locator(`[data-quick-account="${cssAttr(previo.otra)}"]`).count();
+        await page.keyboard.press('Escape');
+        await menu.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        return filas;
+      };
+      const abrirDetalle = async (id) => {
+        await lista.locator(`[data-settings-account="${cssAttr(id)}"] button[aria-expanded]`).click();
+        await lista.locator(`[data-settings-account="${cssAttr(id)}"] button[aria-expanded="true"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      };
+      const medido = {};
+      try {
+        await page.evaluate((id) => window.__mageDev.store.getState().setAccountHidden(id, false), previo.otra);
+        await page.evaluate(() => window.__mageDev.store.getState().setAccountAvatarsPlacement('top'));
+        await page.waitForTimeout(CONFIG.settleMs);
+        medido.antes = { barra: await enBarra(), cambiarA: await enCambiarA() };
+        await page.evaluate(() => window.__mageDev.store.getState().openSettings('accounts'));
+        await ajustes.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await abrirDetalle(previo.otra);
+        medido.marcadoAntes = await interruptor.getAttribute('aria-checked');
+        await interruptor.click();
+        await lista.getByRole('button', { name: ui('settings.records.save'), exact: true }).click();
+        await page.waitForFunction((id) => window.__mageDev.store.getState().settings.hiddenAccounts.includes(id), previo.otra, { timeout: CONFIG.actionTimeoutMs });
+        await abrirDetalle(previo.activa);
+        medido.activa = { deshabilitado: await interruptor.isDisabled(), aviso: (await lista.innerText()).includes(ui('accountsUsage.hideActiveTip')) };
+        await page.evaluate(() => window.__mageDev.store.getState().closeSettings());
+        await ajustes.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        await page.waitForTimeout(CONFIG.settleMs);
+        medido.despues = { barra: await enBarra(), cambiarA: await enCambiarA() };
+        medido.sigueEnMage = await page.evaluate((id) => window.__mageDev.store.getState().accounts.some((a) => a.id === id), previo.otra);
+      } finally {
+        if ((await ajustes.count()) > 0) {
+          await page.evaluate(() => window.__mageDev.store.getState().closeSettings());
+          await ajustes.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        }
+        await page.evaluate((estado) => {
+          const store = window.__mageDev.store.getState();
+          store.setAccountHidden(estado.otra, estado.oculta);
+          store.setAccountAvatarsPlacement(estado.placement);
+        }, previo);
+        await page.waitForTimeout(CONFIG.settleMs);
+      }
+      const ok = medido.antes.barra === 1 && medido.antes.cambiarA === 1 && medido.marcadoAntes === 'true'
+        && medido.activa.deshabilitado && medido.activa.aviso
+        && medido.despues.barra === 0 && medido.despues.cambiarA === 0 && medido.sigueEnMage;
+      return { ok, detail: JSON.stringify(medido) };
+    },
+  },
+  {
     name: 'Pestañas: la pestaña lleva el monograma del proveedor y reserva el ✕',
     state: { tabs: 2 },
     async run(page) {
@@ -22029,7 +22096,9 @@ async function manageFromAvatar(page, lista) {
   await avatares.nth(visibles.indexOf(destino)).click({ button: 'right' });
   const menu = page.locator('[data-account-menu="true"]');
   await menu.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  const opcionesMenu = await menu.getByRole('menuitem').count();
+  // Mover, ocultar del inicio (si no es la activa) y gestionar; ni color ni eliminar, que viven en Ajustes.
+  const esperadas = ['accounts.menu.moveLeft', 'accounts.menu.moveRight', ...(destino.activa ? [] : ['accounts.menu.hideFromHome']), 'accounts.menu.manage'].map((key) => ui(key));
+  const opcionesMenu = JSON.stringify(await menu.getByRole('menuitem').allTextContents()) === JSON.stringify(esperadas);
   const gruposDeColor = await menu.getByRole('group').count();
   await menu.getByRole('menuitem', { name: ui('accounts.menu.manage'), exact: true }).click();
   await page.locator(`${MODAL}[aria-labelledby="settings-title"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });

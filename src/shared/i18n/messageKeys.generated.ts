@@ -96,6 +96,7 @@ export interface MessageValues {
   readonly "accounts.menu.colorAuto": never;
   readonly "accounts.menu.colorLabel": never;
   readonly "accounts.menu.delete": never;
+  readonly "accounts.menu.hideFromHome": never;
   readonly "accounts.menu.manage": never;
   readonly "accounts.menu.moveDown": never;
   readonly "accounts.menu.moveLeft": never;
@@ -2216,9 +2217,6 @@ export interface MessageValues {
   readonly "settings.accounts.field.budgetHint": never;
   readonly "settings.accounts.field.color": never;
   readonly "settings.accounts.field.daily": never;
-  readonly "settings.accounts.field.hidden": never;
-  readonly "settings.accounts.field.hiddenAria": never;
-  readonly "settings.accounts.field.hiddenHint": never;
   readonly "settings.accounts.field.name": never;
   readonly "settings.accounts.field.nameAria": never;
   readonly "settings.accounts.field.nameHint": never;
@@ -2226,6 +2224,9 @@ export interface MessageValues {
   readonly "settings.accounts.field.planPriceAria": never;
   readonly "settings.accounts.field.planPriceHint": never;
   readonly "settings.accounts.field.planPriceInvalid": never;
+  readonly "settings.accounts.field.visibleOnHome": never;
+  readonly "settings.accounts.field.visibleOnHomeAria": never;
+  readonly "settings.accounts.field.visibleOnHomeHint": never;
   readonly "settings.accounts.field.weeklyWarn": never;
   readonly "settings.accounts.field.weeklyWarnAria": never;
   readonly "settings.accounts.field.weeklyWarnHint": never;
