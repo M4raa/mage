@@ -104,6 +104,7 @@ const DETAILS: Readonly<Partial<Record<PlainKey, EntryDetails>>> = {
   'capabilities.org.thisComputer': { detailKeys: ['capabilities.org.managed.mdmNote'] },
   'settings.about.group.thisCopy': { detailKeys: ['settings.about.license'] },
   'settings.about.onboarding': { detailKeys: ['settings.about.onboardingHint', 'settings.about.reopenOnboarding'] },
+  'settings.about.logs': { detailKeys: ['settings.about.logsHint', 'settings.about.openLogs'], detailTexts: ['main.log'] },
   'settings.about.packages': { detailKeys: ['settings.about.thirdPartyTitle', 'settings.about.licensesLink'] },
 };
 
@@ -170,6 +171,7 @@ export const SEARCH_ENTRIES: readonly SearchEntry[] = [
     'settings.about.version',
     'settings.about.engine',
     'settings.about.onboarding',
+    'settings.about.logs',
     'settings.about.thirdPartyTitle',
     'settings.about.packages',
   ]),
