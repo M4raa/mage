@@ -42,6 +42,12 @@ qué entorno se explica en [motor.md](motor.md) y [sistema.md](sistema.md); el u
 - `src/main/secrets/linuxKeyring.ts` y `dbusSend.ts` — diagnóstico acotado del Secret Service de Linux por D-Bus (`dbus-send`).
 - `src/main/secrets/providerSecrets.ts` — costura entre los proveedores del usuario y la bóveda (id de cada clave, `hasApiKey`, migración de claves en claro).
 
+**Barra de cuentas (renderer):**
+- `src/renderer/src/workbench/accountLayout.ts` — orden y carpetas de la barra (`AppSettings.accountLayout`): qué se
+  pinta y las operaciones que lo cambian. Ver [Orden de la barra de cuentas](#orden-de-la-barra-de-cuentas).
+- `src/renderer/src/workbench/components/AccountSwitcher.tsx` — la barra (cabecera o raíl), con el arrastre de avatares;
+  `AccountMenu.tsx` — su menú contextual (mover, ocultar del inicio, gestionar).
+
 ## Cómo funciona
 
 **Descubrir.** El adapter de cada CLI declara su `AccountLayout` (`configDirEnvVar`, `mainDirName`, `stateFileName`;
@@ -270,6 +276,36 @@ fichero. Por eso el aviso rojo de Chats sale solo con `logged_out` y lleva a la 
 - **Migración de la 0.1.1** (`migrateLegacyProviderKeys`): las claves que `app-settings.json` guardaba en claro
   pasan a la bóveda antes de reescribir nada; si la bóveda lanza, el fichero sigue teniendo las claves.
 
+### Orden de la barra de cuentas
+
+La barra de cuentas (`AccountSwitcher`, en la cabecera o en el raíl según Ajustes › Aspecto) es el único sitio
+donde los avatares eligen la cuenta activa. Su orden y sus carpetas son preferencias de interfaz y viven en
+`AppSettings.accountLayout`, no en `provider-accounts.json` (que es el registro de cuentas y lo escribe otro
+servicio). Una sola lista: cada elemento es una cuenta suelta (`{ kind: 'account', accountId }`) o una carpeta
+(`{ kind: 'folder', folderId, name, accountIds }`), así que una cuenta no puede estar a la vez suelta y en una
+carpeta. Lo lee y lo escribe solo el renderer, con el módulo puro `src/renderer/src/workbench/accountLayout.ts`.
+
+- **Lectura tolerante** (`settingsStore.ts`): un elemento con forma rota se descarta y se avisa; una carpeta con el
+  nombre vacío o de más de `ACCOUNT_FOLDER_NAME_MAX` caracteres se descarta entera (sus cuentas vuelven al final).
+- **Al pintar** (`resolveAccountLayout`): un id que no es de ninguna cuenta conocida se ignora pero **no se borra**
+  (una cuenta puede faltar un arranque, p. ej. una carpeta en una unidad que no está); una cuenta repetida sale en
+  su primer sitio; una cuenta nueva, que no está en la lista, va al final en el orden de descubrimiento; una oculta
+  no sale, tampoco dentro de una carpeta, salvo la activa; una carpeta sin ninguna visible no se pinta.
+- **Al cambiar el orden**, primero `materializeLayout` (las cuentas que faltan, al final) y después la operación:
+  si no, reordenar con una cuenta nueva la perdería. Las operaciones (`moveLayoutItem`, `createFolder`,
+  `mergeIntoFolder`, `removeFromFolder`, `renameFolder`, `dissolveFolder`) nombran los elementos por clave
+  (`a:<accountId>`, `f:<folderId>`), lanzan con la clave si no existe y devuelven un layout normalizado: cada
+  cuenta en un solo sitio y sin carpetas vacías (una carpeta se deshace al vaciarse; con una sola cuenta sigue).
+  Los ids de carpeta los da quien llama, para que las funciones sigan siendo puras.
+- **«Visible en el inicio»** (Ajustes › Cuentas y «Ocultar del inicio» en el menú del avatar) es `hiddenAccounts`
+  con el sentido al revés: no hay un segundo ajuste. Oculta, la cuenta no sale en la barra ni en «Cambiar a» del
+  menú del avatar (`quickMenuEntries`), pero sigue en Ajustes, en Uso y en sus conversaciones. La activa no se puede
+  ocultar: la cabecera se quedaría sin la píldora que abre el menú del avatar.
+- **«Cambiar a», Uso y Ajustes** siguen ordenando como antes: el orden propio es solo de la barra.
+
+El arrastre de los avatares es el de los iconos laterales: ver
+[interfaz.md › Invariantes y trampas](interfaz.md#invariantes-y-trampas).
+
 ## Cómo se prueba
 
 - **Descubrimiento, alta, baja, semilla y adopción:** `src/main/accounts/accountService.test.ts` (mocks de FS) y
@@ -284,6 +320,9 @@ fichero. Por eso el aviso rojo de Chats sale solo con `logged_out` y lleva a la 
 - **Bóveda:** `src/main/secrets/secretStore.test.ts`, `secretStore.audit.test.ts`, `vaultGate.test.ts`,
   `linuxKeyring.test.ts`, `dbusSend.test.ts` y `providerSecrets.test.ts`.
 - **El invariante de que la clave de API solo llega al hijo de su cuenta:** `src/main/engine/apiKeyInvariant.test.ts`.
+- **Orden de la barra de cuentas:** `src/renderer/src/workbench/accountLayout.test.ts` y, para la lectura tolerante,
+  `src/main/state/settingsStore.test.ts`. En `verify:gui`, «Cuentas: los avatares se reordenan arrastrando…» y
+  «Ajustes › Cuentas: «Visible en el inicio» quita la cuenta…».
 - **`pnpm verify:gui`** (`scripts/verify-gui.mjs`): el alta de cuenta («el alta de cuenta pide nombre y email, y
   ya no ofrece ventana embebida» y la matriz fabricante × forma de pago), la pestaña «Factura API», eliminar
   cuentas con confirmación, «Volver a comprobar» y «Refrescar sesión» (contra la red cerrada) una cuenta sin sesión
