@@ -4523,6 +4523,20 @@ describe('adoptLiveSession', () => {
       expect(store.getState().backgroundSessions['s-host']?.hostSession?.origin).toBe('mcp');
     });
 
+    it('applyBackgroundEvent_subsesionCerradaPorMage_quitaLaEntradaYRecargaHistorial', async () => {
+      const listConversations = vi.fn().mockResolvedValue([]);
+      const store = mountedHost(vi.fn().mockResolvedValue(snapshotOf({ state: 'running' })), { listConversations, notify: vi.fn().mockResolvedValue(undefined) });
+      await store.getState().adoptLiveSession(mcpSession());
+      store.getState().handleEvent('s-host', { kind: 'result', result: { isError: false, subtype: 'success', numTurns: 1 } });
+      expect(store.getState().backgroundSessions['s-host']?.state).toBe('done');
+      listConversations.mockClear();
+
+      store.getState().handleEvent('s-host', { kind: 'closed_by_mage' });
+
+      expect(store.getState().backgroundSessions).toEqual({});
+      expect(listConversations).toHaveBeenCalled();
+    });
+
     it('adoptLiveSession_mcpConPestanaRestaurada_laReutiliza', async () => {
       const store = mountedHost(vi.fn().mockResolvedValue(snapshotOf({ state: 'running' })));
       store.setState({ tabs: [tab('tab1'), tab('tab2', { resumeSessionId: 'n1' })] });

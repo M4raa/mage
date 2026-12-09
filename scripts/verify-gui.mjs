@@ -5458,6 +5458,70 @@ const CHECKS = [
     },
   },
   {
+    // Misma siembra que la anterior, con la hija ya terminada ('done') y su fila en el historial. Se le entrega el
+    // `closed_by_mage` que manda main al cerrarla (por `handleEvent`, el camino real del evento) y se mide que deja de
+    // contar como abierta y de pedir «Tu turno», que su glifo es el de cerrada y que la tarjeta de la creadora la pinta
+    // cerrada. Sin CLI, sin Enter y sin llegar nada a main.
+    name: 'Subsesiones: una subsesión sin pestaña que Mage cierra deja de contar como abierta y de pedir «Tu turno»',
+    state: { tabs: 1 },
+    async run(page) {
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return {
+          tabs: s.tabs, blocksByChat: s.blocksByChat, allConversationHistory: s.allConversationHistory, conversationHistory: s.conversationHistory,
+          loadConversationHistory: s.loadConversationHistory, backgroundSessions: s.backgroundSessions,
+        };
+      });
+      try {
+        await page.evaluate(() => {
+          const store = window.__mageDev.store;
+          const s = store.getState();
+          const herramienta = {
+            kind: 'tool', id: 'vg93-t0', toolUseId: 'u-vg93-0', tool: 'mcp__mage__mage_create_session', toolClass: 'command', command: '', meta: 'ok',
+            isError: false, output: [], filePath: null, diff: null, writtenContent: null, artifact: null, artifactDraft: null,
+            delegation: { title: 'VG hija cerrada', conversationId: 'vg93-hija' }, delegationDraft: { title: 'VG hija cerrada' }, parentToolUseId: null,
+          };
+          const hostSession = {
+            sessionId: 'vg93-hija', conversationId: 'vg93-hija', nativeId: null, provider: 'claude', accountId: s.activeAccountId, configDir: s.activeAccountId,
+            cwd: '', model: 'haiku', title: 'VG hija cerrada', origin: 'mcp', createdBy: { conversationId: 'vg93-madre', sessionId: 'vg93-madre-viva' },
+          };
+          const item = { configDir: '', title: 'VG hija cerrada', sizeBytes: 1, isScheduled: false, sessionId: 'vg93-hija', cwd: '', updatedAtMs: Date.now(), providerId: 'claude' };
+          store.setState({
+            loadConversationHistory: async () => undefined,
+            conversationHistory: [item],
+            allConversationHistory: [{ accountId: s.activeAccountId, item }],
+            tabs: s.tabs.map((t) => (t.id === s.activeTabId ? { ...t, resumeSessionId: 'vg93-madre' } : t)),
+            blocksByChat: { ...s.blocksByChat, [s.activeTabId]: [herramienta] },
+            backgroundSessions: {
+              ...s.backgroundSessions,
+              'vg93-hija': { sessionId: 'vg93-hija', conversationId: 'vg93-hija', title: 'VG hija cerrada', accountId: s.activeAccountId, state: 'done', sinceMs: Date.now(), hostSession },
+            },
+          });
+        });
+        const fila = page.locator('[data-sidebar-row]', { has: page.locator('[data-history-session="vg93-hija"]') }).first();
+        await fila.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const tarjeta = page.locator('[data-delegation-card="vg93-hija"]');
+        const medir = async () => ({
+          turno: await fila.locator('[data-row-indicator="turn"]').count(),
+          glifo: await fila.locator('[data-row-glyph]').first().getAttribute('data-row-glyph'),
+          abiertas: await page.locator('[data-sidebar-scope="open"] [data-scope-count]').getAttribute('data-scope-count'),
+          necesitan: await page.locator('[data-sidebar-scope="need"] [data-scope-count]').getAttribute('data-scope-count'),
+          tarjetaCerrada: await tarjeta.getAttribute('data-delegation-closed'),
+        });
+        const antes = await medir();
+        await page.evaluate(() => window.__mageDev.store.getState().handleEvent('vg93-hija', { kind: 'closed_by_mage' }));
+        await fila.locator('[data-row-indicator="turn"]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        const despues = await medir();
+        const entrada = await page.evaluate(() => window.__mageDev.store.getState().backgroundSessions['vg93-hija'] !== undefined);
+        const ok = antes.turno === 1 && despues.turno === 0 && despues.glifo === 'closed' && Number(despues.abiertas) === Number(antes.abiertas) - 1
+          && Number(despues.necesitan) === Number(antes.necesitan) - 1 && antes.tarjetaCerrada === null && despues.tarjetaCerrada === 'true' && !entrada;
+        return { ok, detail: JSON.stringify({ antes, despues, entrada }) };
+      } finally {
+        await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
+      }
+    },
+  },
+  {
     // Una sesión pedida con `mage_create_session` sin modelo ni esfuerzo espera a la tarjeta «Lanzar» de su creadora. Se
     // siembra el bloque de la herramienta y el evento `delegation_launch` que manda main (por el reductor real), se mide la
     // tarjeta con lo heredado en sus dos selectores y se pulsa «Cancelar» con el IPC sustituido por un espía: tiene que

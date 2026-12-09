@@ -109,6 +109,7 @@ import {
   nextBackgroundState,
   tabCloseDecision,
   tabMoveBlockedReason,
+  endsBackgroundEntry,
   type BackgroundSession,
 } from './backgroundWork';
 import type { DropZone, SplitPath, TabDropSide } from './splitLayout';
@@ -851,8 +852,8 @@ function applyBackgroundEvent(
     set((s) => ({ backgroundSessions: { ...s.backgroundSessions, [sessionId]: patched } }));
     return;
   }
-  // Caducada en main: main la para; su fila desaparece y el historial se refresca.
-  if (event.kind === 'background_expired') {
+  // Caducada o cerrada por main, que la para: su fila desaparece y el historial se refresca.
+  if (endsBackgroundEntry(event)) {
     set((s) => ({ backgroundSessions: without(s.backgroundSessions, sessionId) }));
     void get().loadConversationHistory();
     return;
