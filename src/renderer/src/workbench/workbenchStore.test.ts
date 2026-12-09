@@ -14,6 +14,7 @@ import type { ConversationRow } from './conversationList';
 import { useNotificationStore } from './notificationStore';
 import { EMPTY_NOTIFICATIONS } from './notifications';
 import type { Account, Block, Tab } from './types';
+import type { BackgroundSession } from './backgroundWork';
 import type { AccountInfo } from '@shared/accounts';
 import { CODEX_PROVIDER_ID } from '@shared/providers';
 import { sessionResultMessage } from '@shared/systemWrappers';
@@ -2082,6 +2083,33 @@ describe('permiso auto-permitido', () => {
 
     expect(notify).toHaveBeenCalledTimes(1);
     expect(store.getState().backgroundSessions['s-bg']?.state).toBe('needs_action');
+  });
+
+  const subsessionInBackground = (): BackgroundSession => ({
+    sessionId: 's-sub', conversationId: 's-sub', title: 'hija', accountId: 'acc', state: 'working', sinceMs: 1,
+    hostSession: { sessionId: 's-sub', conversationId: 's-sub', nativeId: null, provider: 'claude', accountId: 'acc', configDir: '/acc', cwd: '/p', model: 'm', origin: 'mcp', createdBy: { conversationId: 'madre', sessionId: 's-madre' } },
+  });
+
+  it('handleEvent_resultCorrectoDeSubsesionSinPestana_noLlamaANotify', () => {
+    // Arrange
+    const notify = vi.fn().mockResolvedValue(undefined);
+    const store = createWorkbenchStore(fakeMage({ notify }));
+    store.setState({ backgroundSessions: { 's-sub': subsessionInBackground() } });
+    // Act
+    store.getState().handleEvent('s-sub', { kind: 'result', result: { isError: false, subtype: 'success', numTurns: 1 } });
+    // Assert
+    expect(notify).not.toHaveBeenCalled();
+    expect(store.getState().backgroundSessions['s-sub']?.state).toBe('done');
+  });
+
+  it('handleEvent_errorDeSubsesionSinPestana_avisa', () => {
+    const notify = vi.fn().mockResolvedValue(undefined);
+    const store = createWorkbenchStore(fakeMage({ notify }));
+    store.setState({ backgroundSessions: { 's-sub': subsessionInBackground() } });
+
+    store.getState().handleEvent('s-sub', { kind: 'error', localized: foreignText('boom') } as MageEvent);
+
+    expect(notify).toHaveBeenCalledWith(expect.objectContaining({ title: 'Error en la conversación', body: 'hija: boom' }));
   });
 });
 

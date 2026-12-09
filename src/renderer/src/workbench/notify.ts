@@ -68,6 +68,8 @@ const NOTIFIABLE_HOOKS: ReadonlyMap<string, HookTitleKey> = new Map<string, Hook
 export interface NotificationContext {
   readonly tabTitle: string;
   readonly rules?: readonly NotificationRule[];
+  // Conversación creada por otra (pestaña con `createdBy` o segundo plano con `hostSession.createdBy`).
+  readonly isSubsession?: boolean;
 }
 
 export function notificationForEvent(event: MageEvent, context: NotificationContext): NotificationContent | null {
@@ -76,7 +78,10 @@ export function notificationForEvent(event: MageEvent, context: NotificationCont
     case 'result':
       // Un turno que abrió el CLI solo al terminar un subagente en segundo plano: con nueve agentes serían nueve
       // «Turno completado» que el usuario no pidió. Ya avisa `SubagentStop`.
-      return event.result.origin === TASK_NOTIFICATION_ORIGIN ? null : { title: t('notifications.event.turnComplete'), body: tabTitle };
+      if (event.result.origin === TASK_NOTIFICATION_ORIGIN) return null;
+      // Una subsesión que acaba bien se lo cuenta a su creadora, no al usuario: solo avisa si falla.
+      if (context.isSubsession === true && !event.result.isError) return null;
+      return { title: t('notifications.event.turnComplete'), body: tabTitle };
     case 'permission_request':
       // Lo que contesta main sola (una regla) no llega como petición: ésta SÍ pide al usuario.
       return { title: t('notifications.event.permissionRequired'), body: `${tabTitle}: ${event.request.toolName}` };

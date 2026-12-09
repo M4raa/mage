@@ -861,9 +861,10 @@ function applyBackgroundEvent(
   }
   // La notificación va ANTES del corte por «estado sin cambio»: las reglas del usuario se disparan con eventos que no
   // cambian el estado de segundo plano. Main solo la enseña con la ventana sin foco; el título es el que tenía la pestaña al cerrar.
-  const content = notificationForEvent(event, { tabTitle: displayTitle(entry.title), rules: get().settings.notificationRules });
+  const isSubsession = (entry.hostSession?.createdBy ?? null) !== null;
+  const content = notificationForEvent(event, { tabTitle: displayTitle(entry.title), rules: get().settings.notificationRules, isSubsession });
   if (content !== null) void mage.notify(toNotifyParams(content, { sessionId })).catch(() => undefined);
-  toastIfHidden(get, event, { tabId: null, tabTitle: displayTitle(entry.title), target: { sessionId } });
+  toastIfHidden(get, event, { tabId: null, tabTitle: displayTitle(entry.title), target: { sessionId }, isSubsession });
   const state = nextBackgroundState(entry.state, event);
   if (state === entry.state) return;
   set((s) => ({ backgroundSessions: { ...s.backgroundSessions, [sessionId]: { ...entry, state } } }));
@@ -3362,9 +3363,10 @@ export function createWorkbenchStore(mage: MageClient) {
       // cuerpo; los eventos de ruido devuelven null (no se notifica). Un permiso que main contestó solo (una regla) no
       // llega aquí como petición: no avisa.
       if (tab !== undefined) {
-        const content = notificationForEvent(event, { tabTitle: displayTitle(tab.title), rules: get().settings.notificationRules });
+        const isSubsession = tab.createdBy !== undefined;
+        const content = notificationForEvent(event, { tabTitle: displayTitle(tab.title), rules: get().settings.notificationRules, isSubsession });
         if (content !== null) void mage.notify(toNotifyParams(content, { tabId, sessionId })).catch(() => undefined);
-        toastIfHidden(get, event, { tabId, tabTitle: displayTitle(tab.title), target: { tabId, sessionId } });
+        toastIfHidden(get, event, { tabId, tabTitle: displayTitle(tab.title), target: { tabId, sessionId }, isSubsession });
       }
     },
   }));
@@ -4111,12 +4113,13 @@ interface HiddenConversationContext {
   readonly tabId: string | null;
   readonly tabTitle: string;
   readonly target: NotificationTarget;
+  readonly isSubsession: boolean;
 }
 
 function toastIfHidden(get: () => WorkbenchState, event: MageEvent, context: HiddenConversationContext): void {
   if (typeof document === 'undefined' || !document.hasFocus()) return;
   if (context.tabId !== null && visibleTabIds(get().splitLayout).includes(context.tabId)) return;
-  const notice = inAppNoticeForEvent(event, { tabTitle: context.tabTitle, rules: get().settings.notificationRules });
+  const notice = inAppNoticeForEvent(event, { tabTitle: context.tabTitle, rules: get().settings.notificationRules, isSubsession: context.isSubsession });
   if (notice === null) return;
   const target: NotificationTarget = notice.content.opensActivity === true ? { ...context.target, opensActivity: true } : context.target;
   notify({

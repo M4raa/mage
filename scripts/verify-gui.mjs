@@ -9062,6 +9062,42 @@ const CHECKS = [
     },
   },
   {
+    // Una subsesión sin pestaña que acaba bien no saca aviso dentro de Mage (ni historial ni toast); si falla, sí.
+    // Sin Enter ni CLI: la entrada de segundo plano es de mentira y los eventos entran por `handleEvent`.
+    name: 'Subsesiones: al acabar bien no avisan y al fallar sí',
+    async run(page) {
+      const previo = await page.evaluate(() => window.__mageDev.store.getState().backgroundSessions);
+      const avisos = () => page.evaluate(() => {
+        const n = window.__mageDev.notifications.getState();
+        const mine = (x) => (x.body ?? '').startsWith('VG42 hija');
+        return { historial: n.history.filter(mine).length, toasts: n.toasts.filter(mine).length };
+      });
+      try {
+        await page.evaluate(() => {
+          const host = { sessionId: 'vg42-sub', conversationId: 'vg42-sub', nativeId: null, provider: 'claude', accountId: 'vg42', configDir: '/vg42', cwd: '/vg42', model: 'm', origin: 'mcp', createdBy: { conversationId: 'vg42-madre', sessionId: 'vg42-madre-s' } };
+          window.__mageDev.store.setState((s) => ({ backgroundSessions: { ...s.backgroundSessions, 'vg42-sub': { sessionId: 'vg42-sub', conversationId: 'vg42-sub', title: 'VG42 hija', accountId: 'vg42', state: 'working', sinceMs: Date.now(), hostSession: host } } }));
+        });
+        const antes = await avisos();
+        await page.evaluate(() => window.__mageDev.store.getState().handleEvent('vg42-sub', { kind: 'result', result: { isError: false, subtype: 'success', numTurns: 1 } }));
+        await page.waitForTimeout(CONFIG.settleMs);
+        const trasBien = await avisos();
+        await page.evaluate(() => window.__mageDev.store.getState().handleEvent('vg42-sub', { kind: 'error', localized: { key: 'events.detailOnly', values: { detail: 'fallo de prueba' } } }));
+        await page.waitForFunction(() => window.__mageDev.notifications.getState().history.some((x) => (x.body ?? '').startsWith('VG42 hija')), undefined, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        const trasFallo = await avisos();
+        const ok = trasBien.historial === antes.historial && trasBien.toasts === antes.toasts && trasFallo.historial === antes.historial + 1;
+        return { ok, detail: `antes=${JSON.stringify(antes)} trasBien=${JSON.stringify(trasBien)} trasFallo=${JSON.stringify(trasFallo)}` };
+      } finally {
+        await page.evaluate((bg) => {
+          const notes = window.__mageDev.notifications;
+          const other = (x) => !(x.body ?? '').startsWith('VG42 hija');
+          notes.setState((s) => ({ toasts: s.toasts.filter(other), history: s.history.filter(other) }));
+          window.__mageDev.store.setState({ backgroundSessions: bg });
+        }, previo);
+        await page.waitForTimeout(CONFIG.settleMs);
+      }
+    },
+  },
+  {
     // La cola es de main y el renderer la PINTA. Aqui solo la interfaz: la cola llega como la manda main
     // (`queue_changed`) a una sesion de mentira, sin turno ni proceso. Quitar, editar y que salga de uno en
     // uno se miden de punta a punta en «la cola vive en main».
