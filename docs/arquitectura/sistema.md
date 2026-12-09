@@ -185,6 +185,15 @@ arranque y cada 6 h; `nextUpdateState` calcula el estado que se difunde a todas 
   señaliza a todo el grupo del llamante, Mage incluido). `planKillProcessTree` lo convierte en `none`.
 - `killProcessTree` nunca lanza (se llama desde rutas de cierre donde un throw dejaría la limpieza a medias). El fallo de
   `taskkill` llega asíncrono por `error`, por eso el `try/catch` solo no basta y hay un segundo camino a la señal directa.
+- **No quedan huérfanos en Windows** (medido con `spike/process-tree-spike.mjs`, Claude Code 2.1.337): con un MCP que
+  ignora el cierre de su stdin y lanza un nieto que no termina nunca, no sobrevive nada a los 3 s en ningún caso: cierre
+  de sesión (`taskkill` asíncrono), salida de Mage a los 0, 100 y 300 ms del `taskkill`, Mage muerto de golpe, CLI
+  muerto de golpe y solo cerrar el stdin. Los hijos directos de Mage están en el Job Object de libuv y, por lo medido,
+  el CLI y el MCP de Node atan a los suyos igual. Por eso `before-quit` puede lanzar los `taskkill` sin esperarlos.
+- **Lo que se ve en el Administrador de tareas no son huérfanos:** el CLI se describe como «Claude Code» y Windows lo
+  agrupa como aplicación propia, aparte de «Mage», aunque sea hijo directo de `Mage.exe`. Ojo también con Claude
+  Desktop, otra aplicación cuyo ejecutable se llama igual (`claude.exe`). Un barrido de huérfanos por nombre al arrancar
+  queda descartado: mataría procesos de otras aplicaciones.
 
 ### Ficheros y rutas
 - **Antes había cuatro copias de `tmp + rename`** y ninguna comprobaba si el fichero había cambiado: «el último que escribe
