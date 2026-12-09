@@ -3942,6 +3942,33 @@ const CHECKS = [
     },
   },
   {
+    // La sección «Consumo en el equipo» del panel de Contexto mide el proceso del agente y sus hijos. En la instancia de
+    // la tanda, una conversación temporal (sin proceso: el CLI arranca con el primer mensaje) dice que el agente no está en
+    // marcha. Después, otra instancia con perfil propio y SOLO el app-server falso de Codex en su escenario `child`, que
+    // lanza un hijo inactivo y apunta los dos PID: la sesión se arranca por el store (sin Enter ni turnos), se abre el
+    // panel y se esperan dos muestras: los dos PID en la lista, RAM > 0 y la CPU como número tras la segunda.
+    name: 'Consumo: el panel de Contexto mide CPU y RAM del agente y de sus hijos (app-server falso de Codex)',
+    async run(page, { runDir }) {
+      if (!fs.existsSync(path.join(repoRoot, 'out', 'main', 'index.js'))) return { ok: false, detail: 'falta out/main: la otra instancia arranca del main construido' };
+      const sinProceso = await measureProcessUsageWithoutSession(page);
+      const rendererUrl = page.url().split('#')[0];
+      const { profile, fx } = seedRestartProfile();
+      const pidDir = path.join(profile, 'fake-codex-pids');
+      let instance = null;
+      try {
+        instance = await startRestartInstance(profile, rendererUrl, {
+          MAGE_CODEX_BIN: path.join(repoRoot, 'scripts', 'fake-codex-app-server.mjs'), MAGE_FAKE_CODEX_SCENARIO: 'child', MAGE_FAKE_CODEX_PID_DIR: pidDir,
+        });
+        const medido = await measureCodexProcessUsage(instance, { codexHome: fx.codexHome, pidDir, runDir });
+        const ok = sinProceso.estado === 'no-process' && sinProceso.texto === ui('chat.context.processUsage.notRunning') && processUsagePassed(medido);
+        return { ok, detail: JSON.stringify({ sinProceso, ...medido }) };
+      } finally {
+        if (instance !== null) await stopRestartInstance(instance);
+        await removeAfterFakeCodexExits(profile, pidDir);
+      }
+    },
+  },
+  {
     // agy REAL con el MCP de Mage: solo bajo petición (`MAGE_VERIFY_AGY_REAL_PROFILE`, la carpeta de una cuenta de agy),
     // porque gasta turnos reales de esa cuenta. Otra instancia con perfil propio, el MCP de Mage encendido y una COPIA
     // del login de esa cuenta dentro del perfil (se borra con él); la cuenta original no se toca. El turno sale por la
@@ -26901,6 +26928,75 @@ async function measureCodexAlways(instance, { codexHome, runDir, profile }) {
     ...botones, avisoCodex: textoAviso === avisoEsperado, cuentasDeLaRegla: enDisco === null ? [] : cuentas(enDisco), cuentaDeLaPestana: codexHome, enLaVentana,
     primero: tras1, segundo: tras2, ...enAjustes, tercero: tras3,
   };
+}
+
+// La segunda muestra llega a los `PROCESS_USAGE_POLL_MS` (5 s) de la primera: holgura para un equipo cargado.
+const PROCESS_USAGE_SECOND_SAMPLE_WAIT_MS = 30_000;
+
+// La sección de consumo del panel de Contexto, leída del DOM.
+function readProcessUsageSection(page) {
+  return page.evaluate(() => {
+    const section = document.querySelector('[data-active-panel="context"] [data-process-usage]');
+    const text = (selector) => section?.querySelector(selector)?.textContent?.trim() ?? null;
+    return {
+      estado: section?.getAttribute('data-process-usage') ?? null,
+      texto: section?.querySelector('div:nth-of-type(2)')?.textContent?.trim() ?? null,
+      cpu: text('[data-process-usage-cpu]'),
+      memoria: text('[data-process-usage-memory]'),
+      procesos: Number(section?.querySelector('[data-process-usage-count]')?.getAttribute('data-process-usage-count') ?? 0),
+      pids: [...(section?.querySelectorAll('[data-process-usage-pid]') ?? [])].map((node) => Number(node.getAttribute('data-process-usage-pid'))),
+    };
+  });
+}
+
+// En la instancia de la tanda: una conversación temporal sin proceso. Restaura las pestañas.
+async function measureProcessUsageWithoutSession(page) {
+  const previo = await page.evaluate(() => {
+    const s = window.__mageDev.store.getState();
+    return { tabs: s.tabs, activeTabId: s.activeTabId, splitLayout: s.splitLayout };
+  });
+  try {
+    await openTemporaryConversation(page);
+    await page.evaluate(() => window.__mageDev.panelStore.getState().revealPanelById('context'));
+    await waitForPanelContent(page, 'context');
+    await page.locator('[data-active-panel="context"] [data-process-usage]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+    const sesionViva = await page.evaluate(() => window.__mageDev.store.getState().sessionIdByChat[window.__mageDev.store.getState().activeTabId] !== undefined);
+    return { ...(await readProcessUsageSection(page)), sesionViva };
+  } finally {
+    await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
+    await page.waitForTimeout(CONFIG.settleMs);
+  }
+}
+
+// En la otra instancia: una pestaña de Codex con su app-server falso (y su hijo) arrancado por el store, sin turno.
+async function measureCodexProcessUsage(instance, { codexHome, pidDir, runDir }) {
+  const { page } = instance;
+  const cwd = await page.evaluate(() => window.mage.getScratchDir());
+  await page.evaluate((folder) => window.__mageDev.store.getState().answerTrustRequest(folder, true), cwd);
+  const tabId = await page.evaluate(async ({ accountId, folder, model }) => {
+    await window.__mageDev.store.getState().newTab({ accountId, cwd: folder, model, provider: 'codex', title: 'VG Consumo', privacy: 'shared' });
+    return window.__mageDev.store.getState().activeTabId;
+  }, { accountId: codexHome, folder: cwd, model: HOST_TAB_MODEL });
+  await page.evaluate((id) => window.__mageDev.store.getState().ensureSession(id), tabId);
+  await page.evaluate(() => window.__mageDev.panelStore.getState().revealPanelById('context'));
+  await page.locator('[data-active-panel="context"] [data-process-usage="ok"]').waitFor({ state: 'visible', timeout: SLOW_PAINT_WAIT_MS });
+  const primera = await readProcessUsageSection(page);
+  await page.waitForFunction(() => {
+    const cpu = document.querySelector('[data-active-panel="context"] [data-process-usage-cpu]')?.textContent?.trim() ?? '—';
+    return cpu !== '—';
+  }, undefined, { timeout: PROCESS_USAGE_SECOND_SAMPLE_WAIT_MS });
+  const segunda = await readProcessUsageSection(page);
+  await page.locator('[data-active-panel="context"] [data-process-usage-count]').click();
+  await page.screenshot({ path: path.join(runDir, 'consumo-panel-contexto.png') });
+  await page.evaluate((id) => window.__mageDev.store.getState().closeTab(id), tabId);
+  return { primera, segunda, apuntados: readRecordedPids(pidDir) };
+}
+
+function processUsagePassed(medido) {
+  const { primera, segunda, apuntados } = medido;
+  const memoriaPositiva = /^[1-9]/.test(segunda.memoria ?? '') || /^0[,.]\d*[1-9]/.test(segunda.memoria ?? '');
+  return primera.cpu === '—' && segunda.estado === 'ok' && segunda.procesos >= 2 && apuntados.length >= 2
+    && apuntados.every((pid) => segunda.pids.includes(pid)) && memoriaPositiva && /\d/.test(segunda.cpu ?? '');
 }
 
 // «Siempre» desde la tarjeta, como el usuario: el botón (por su nombre accesible), el aviso y su confirmación. Devuelve el aviso.

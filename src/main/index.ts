@@ -122,7 +122,8 @@ import { buildAboutInfo } from './about/aboutService';
 import type { MemoryFile } from '@shared/memory';
 import type { MageEvent, SlashCommandInfo } from '@shared/events';
 import { localized, localizedFromError, localizedWithParts, renderForLog, UserFacingError, type LocalizedText } from '@shared/i18n/localizedText';
-import type { KeepAliveStats, LibraryTarget, ProviderProbeParams } from '@shared/ipc';
+import type { KeepAliveStats, LibraryTarget, ProcessUsage, ProviderProbeParams } from '@shared/ipc';
+import { createDefaultProcessUsageMonitor, type ProcessUsageMonitor } from './os/processSnapshot';
 import { loadDocuments } from './attachments/documentLoader';
 import { validateAttachments } from './attachments/ipcAttachments';
 import type { EffectiveSettings, InstructionsFile, OpenOutsideResult, ProjectFileContent, ProjectFileMedia, ProjectFileSheet, ReadProjectFileParams, ReadProjectSheetParams, WriteProjectFileParams } from '@shared/ipc';
@@ -3546,6 +3547,19 @@ function registerApplicationIpc(deps: IpcDependencies): void {
   registerPromptIpc2();
   registerThemeIpc1();
   ipcMain.handle(IpcChannel.KeepAliveStats, (): KeepAliveStats => getRewindState().keepAliveTotals());
+  ipcMain.handle(IpcChannel.ProcessUsageGet, (_e, sessionId: unknown): Promise<ProcessUsage> => processUsageOf(sessionId));
+}
+
+// Perezoso: en Windows su auxiliar solo arranca con la primera muestra (y para solo tras un rato sin ninguna).
+let processUsageMonitor: ProcessUsageMonitor | null = null;
+
+function processUsageOf(sessionId: unknown): Promise<ProcessUsage> {
+  if (typeof sessionId !== 'string' || sessionId.length === 0) throw new Error(`sessionId invalido para medir su consumo: ${JSON.stringify(sessionId)}`);
+  const pid = sessionManager.processIdOf(sessionId);
+  if (pid === 'in-app') return Promise.resolve({ status: 'no-process', reason: 'in-app' });
+  if (pid === null) return Promise.resolve({ status: 'no-process', reason: 'not-running' });
+  processUsageMonitor ??= createDefaultProcessUsageMonitor(mainLog);
+  return processUsageMonitor.usageOf(pid);
 }
 
 // Solo la ventana que creo la sesion y la principal le dan ordenes.
@@ -5543,6 +5557,7 @@ app.on('before-quit', () => {
   localHost?.closeFilesSync();
   void localHost?.close().catch((err: unknown) => mainLog('warn', 'El host local no cerro limpio', { error: err instanceof Error ? err.message : String(err) }));
   sessionCoordinator.stopAll();
+  processUsageMonitor?.dispose();
   // Los navegadores mueren con sus sesiones; sus particiones están en memoria.
   void browserRegistry.closeAll();
   // Las conversaciones de esta instancia quedan libres para las demas (despues de parar las sesiones).

@@ -44,6 +44,9 @@ las carpetas que autorices. Además toca cosas sensibles por diseño:
   «Abrir fuera» abre con la aplicación del sistema solo documentos de una lista blanca (imágenes, PDF, texto y datos,
   ofimática, audio y vídeo); cualquier otro fichero —programas, scripts, accesos directos como `.url`, páginas HTML o
   SVG, ficheros sin extensión y tipos desconocidos— se muestra en su carpeta, sin abrirlo.
+- El **uso de CPU y memoria** de los procesos de tus conversaciones (el agente y sus hijos), solo mientras ves el panel
+  de Contexto. En Windows lo lee un PowerShell auxiliar que solo consulta procesos (nombre, padre, tiempos y memoria) y
+  no lee su contenido; se para tras 30 s sin peticiones y al salir de Mage.
 - Un **servidor local en `127.0.0.1`**, solo mientras el runtime propio de Mage (los proveedores que das de alta tú)
   conecta o inicia sesión por OAuth en un servidor MCP remoto: recibe la redirección del navegador, solo acepta la que
   lleva el `state` de ese inicio de sesión y se cierra al terminar, al fallar o al caducar el plazo.

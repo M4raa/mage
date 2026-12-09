@@ -644,6 +644,16 @@ export interface MessageValues {
   readonly "chat.context.noTurnsYet": never;
   readonly "chat.context.noTurnsYetProvider": { readonly "name": string | number };
   readonly "chat.context.noUsageData": never;
+  readonly "chat.context.processUsage.cpu": never;
+  readonly "chat.context.processUsage.cpuValue": { readonly "pct": string | number };
+  readonly "chat.context.processUsage.inApp": never;
+  readonly "chat.context.processUsage.measuring": never;
+  readonly "chat.context.processUsage.memory": never;
+  readonly "chat.context.processUsage.notRunning": never;
+  readonly "chat.context.processUsage.processCount": { readonly "count": number };
+  readonly "chat.context.processUsage.title": never;
+  readonly "chat.context.processUsage.tooltip": { readonly "seconds": string | number };
+  readonly "chat.context.processUsage.unavailable": never;
   readonly "chat.context.sinceOpened": never;
   readonly "chat.context.tokensUnit": never;
   readonly "chat.context.used": never;
