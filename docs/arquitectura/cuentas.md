@@ -278,7 +278,7 @@ fichero. Por eso el aviso rojo de Chats sale solo con `logged_out` y lleva a la 
 
 ### Orden de la barra de cuentas
 
-La barra de cuentas (`AccountSwitcher`, en la cabecera o en el raíl según Ajustes › Aspecto) es el único sitio
+La barra de cuentas (`AccountSwitcher`, en la cabecera o en el raíl según Ajustes › Apariencia) es el único sitio
 donde los avatares eligen la cuenta activa. Su orden y sus carpetas son preferencias de interfaz y viven en
 `AppSettings.accountLayout`, no en `provider-accounts.json` (que es el registro de cuentas y lo escribe otro
 servicio). Una sola lista: cada elemento es una cuenta suelta (`{ kind: 'account', accountId }`) o una carpeta
