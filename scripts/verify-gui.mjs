@@ -3176,50 +3176,61 @@ const CHECKS = [
   {
     // El estado vacio ofrece los proyectos recientes como tarjetas, derivadas del historial y
     // filtrando las carpetas que ya no existen (IPC `existsDirs`). Se SIEMBRA el historial en el store
-    // (nunca el real): dos carpetas que existen, una borrada y una del scratch. Pulsar una tarjeta solo
-    // cambia la carpeta de la pestaña: no se envia nada ni se arranca ninguna sesion.
+    // (nunca el real): dos carpetas que existen, una borrada y una del scratch; y en el historial de todas
+    // las cuentas, la borrada otra vez y una tercera que existe. La borrada no sale en ninguna tarjeta ni en
+    // la columna «Carpetas»; la tercera sí, en la columna. Pulsar una tarjeta solo cambia la carpeta de la
+    // pestaña: no se envia nada ni se arranca ninguna sesion.
     name: 'Nuevo chat: el estado vacio ofrece los proyectos recientes y fija la carpeta al pulsar',
     state: { tabs: 1 },
     async run(page) {
       // La carga inicial del historial REAL (disco de la cuenta) puede aterrizar después de sembrar el del caso
       // y pisarlo: con un historial grande ocurría siempre y la tarjeta se desmontaba bajo el clic. Se espera
-      // a que esa carga acabe ANTES de sembrar.
+      // a que esa carga acabe ANTES de sembrar, y mientras se mide no se recarga.
       await page.evaluate(() => window.__mageDev.store.getState().loadConversationHistory());
       const previo = await page.evaluate(() => {
         const s = window.__mageDev.store.getState();
-        return { conversationHistory: s.conversationHistory, tabs: s.tabs };
+        return { conversationHistory: s.conversationHistory, allConversationHistory: s.allConversationHistory, loadConversationHistory: s.loadConversationHistory, tabs: s.tabs };
       });
       const existenteA = fs.mkdtempSync(path.join(os.tmpdir(), 'mage-verify-proyecto-a-'));
       const existenteB = fs.mkdtempSync(path.join(os.tmpdir(), 'mage-verify-proyecto-b-'));
+      const existenteC = fs.mkdtempSync(path.join(os.tmpdir(), 'mage-verify-proyecto-c-'));
       const borrada = path.join(os.tmpdir(), `mage-verify-no-existe-${Date.now()}`);
       let medido = null;
       try {
-        await page.evaluate(({ a, b, gone }) => {
+        await page.evaluate(({ a, b, c, gone }) => {
           const s = window.__mageDev.store.getState();
           const scratch = s.tabs.find((t) => t.id === s.activeTabId)?.cwd ?? '';
           const base = { configDir: '', title: 't', privacy: 'shared', sizeBytes: 1, isScheduled: false };
           window.__mageDev.store.setState({
+            loadConversationHistory: async () => undefined,
             conversationHistory: [
               { ...base, sessionId: 'v-a', cwd: a, updatedAtMs: 3 },
               { ...base, sessionId: 'v-b', cwd: b, updatedAtMs: 2 },
               { ...base, sessionId: 'v-gone', cwd: gone, updatedAtMs: 4 },
               { ...base, sessionId: 'v-scratch', cwd: scratch, updatedAtMs: 5 },
             ],
+            allConversationHistory: [
+              { accountId: s.activeAccountId, item: { ...base, sessionId: 'v-all-gone', cwd: gone, updatedAtMs: 6 } },
+              { accountId: s.activeAccountId, item: { ...base, sessionId: 'v-all-c', cwd: c, updatedAtMs: 1 } },
+            ],
           });
-        }, { a: existenteA, b: existenteB, gone: borrada });
+        }, { a: existenteA, b: existenteB, c: existenteC, gone: borrada });
         await page.locator('[data-recent-project]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        const tarjetas = await page.evaluate(() => [...document.querySelectorAll('[data-recent-project]')].map((n) => n.getAttribute('data-recent-project')));
+        await page.locator(`[data-recent-folder="${cssAttr(existenteC)}"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        const leidas = await page.evaluate(() => ({
+          tarjetas: [...document.querySelectorAll('[data-recent-project]')].map((n) => n.getAttribute('data-recent-project')),
+          columna: [...document.querySelectorAll('[data-recent-folder]')].map((n) => n.getAttribute('data-recent-folder')),
+        }));
         await page.locator(`[data-recent-project="${existenteB.replace(/\\/g, '\\\\')}"]`).click();
         await page.waitForTimeout(CONFIG.settleMs);
         const cwd = await page.evaluate(() => {
           const s = window.__mageDev.store.getState();
           return s.tabs.find((t) => t.id === s.activeTabId)?.cwd ?? null;
         });
-        medido = { tarjetas, cwd };
+        medido = { ...leidas, cwd };
       } finally {
         await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
-        fs.rmSync(existenteA, { recursive: true, force: true });
-        fs.rmSync(existenteB, { recursive: true, force: true });
+        for (const carpeta of [existenteA, existenteB, existenteC]) fs.rmSync(carpeta, { recursive: true, force: true });
         await page.waitForTimeout(CONFIG.settleMs);
       }
       const ok =
@@ -3227,8 +3238,71 @@ const CHECKS = [
         medido.tarjetas.length === 2 &&
         medido.tarjetas[0] === existenteA &&
         medido.tarjetas[1] === existenteB &&
+        !medido.columna.includes(borrada) &&
+        medido.columna.includes(existenteC) &&
         medido.cwd === existenteB;
-      return { ok, detail: JSON.stringify(medido) };
+      return { ok, detail: JSON.stringify({ ...medido, borrada, existenteC }) };
+    },
+  },
+  {
+    // Un proyecto cuya carpeta por defecto ya no existe sigue siendo del usuario: su tarjeta sale marcada
+    // (`data-folder-missing`, «Carpeta no encontrada» en vez de la ruta, que queda en el `title`) y pulsarlo deja la
+    // conversación en el proyecto, en una carpeta temporal que existe, con un aviso. Lo mismo al crear una conversación
+    // nueva dentro del proyecto (el «＋» de su tarjeta del lateral). Proyecto e historial SEMBRADOS; no se envía nada ni se
+    // arranca ninguna sesión. Restaura proyectos, pestañas e historial.
+    name: 'Nuevo chat: un proyecto con la carpeta borrada sale marcado y su conversación se abre en una temporal',
+    state: { tabs: 1 },
+    async run(page) {
+      await page.evaluate(() => window.__mageDev.store.getState().loadConversationHistory());
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { conversationHistory: s.conversationHistory, allConversationHistory: s.allConversationHistory, loadConversationHistory: s.loadConversationHistory, settings: s.settings, tabs: s.tabs, activeTabId: s.activeTabId };
+      });
+      const pestanasPrevias = previo.tabs.map((t) => t.id);
+      const borrada = path.join(os.tmpdir(), `mage-verify-proyecto-borrado-${Date.now()}`);
+      const proyecto = { id: 'vg-carpeta-borrada', name: 'vg carpeta borrada', instructions: '', cwd: borrada, sessionIds: [] };
+      // Del historial del centro de avisos, no de los toasts: un toast informativo caduca solo.
+      const avisos = () => page.evaluate((folder) => window.__mageDev.notifications.getState().history.filter((n) => n.source === 'conversation' && n.title.includes(folder)).length, borrada);
+      const pestana = (id) => page.evaluate(async (tabId) => {
+        const tab = window.__mageDev.store.getState().tabs.find((t) => t.id === tabId);
+        if (tab === undefined) return null;
+        const [existe] = await window.mage.existsDirs([tab.cwd]);
+        return { projectId: tab.projectId ?? null, cwd: tab.cwd, existe };
+      }, id);
+      const medido = {};
+      try {
+        await page.evaluate((p) => {
+          window.__mageDev.store.setState((s) => ({ loadConversationHistory: async () => undefined, conversationHistory: [], allConversationHistory: [], settings: { ...s.settings, chatProjects: [p] } }));
+        }, proyecto);
+        const tarjeta = page.locator(`[data-recent-column="projects"] [data-new-chat-project="${proyecto.id}"]`);
+        await page.locator(`[data-new-chat-project="${proyecto.id}"][data-folder-missing="true"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        medido.tarjeta = { marcada: await tarjeta.getAttribute('data-folder-missing'), texto: await tarjeta.innerText(), title: await tarjeta.getAttribute('title') };
+        medido.textoEsperado = ui('history.recentProjects.folderMissing');
+        // Pulsar la tarjeta en la pantalla vacía de la pestaña activa.
+        const avisosAntes = await avisos();
+        await tarjeta.click();
+        await page.waitForFunction((id) => window.__mageDev.store.getState().tabs.find((t) => t.id === window.__mageDev.store.getState().activeTabId)?.projectId === id, proyecto.id, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        await page.waitForTimeout(CONFIG.settleMs);
+        medido.alPulsar = { ...(await pestana(previo.activeTabId)), avisos: (await avisos()) - avisosAntes };
+        // Una conversación nueva dentro del proyecto.
+        await page.evaluate((p) => window.__mageDev.store.getState().createConversation({ projectId: p.id, cwd: p.cwd }), proyecto);
+        await page.waitForTimeout(CONFIG.settleMs);
+        const nueva = await page.evaluate((previas) => window.__mageDev.store.getState().tabs.find((t) => !previas.includes(t.id))?.id ?? null, pestanasPrevias);
+        medido.nueva = nueva === null ? null : { ...(await pestana(nueva)), avisos: (await avisos()) - avisosAntes };
+        const enProyectoYTemporal = (m) => m !== null && m.projectId === proyecto.id && m.cwd !== borrada && m.existe === true;
+        const ok = medido.tarjeta.marcada === 'true' && medido.tarjeta.texto.includes(medido.textoEsperado) && !medido.tarjeta.texto.includes(borrada) && medido.tarjeta.title === borrada
+          && enProyectoYTemporal(medido.alPulsar) && medido.alPulsar.avisos === 1
+          && enProyectoYTemporal(medido.nueva) && medido.nueva.avisos === 2;
+        return { ok, detail: JSON.stringify({ ...medido, borrada }) };
+      } finally {
+        await page.evaluate(async ({ estado, previas }) => {
+          const store = window.__mageDev.store;
+          for (const tab of store.getState().tabs) if (!previas.includes(tab.id)) await store.getState().closeTab(tab.id);
+          store.setState(estado);
+          if (estado.activeTabId !== null) store.getState().setActiveTab(estado.activeTabId);
+        }, { estado: previo, previas: pestanasPrevias });
+        await page.waitForTimeout(CONFIG.settleMs);
+      }
     },
   },
   {

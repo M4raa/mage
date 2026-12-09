@@ -88,3 +88,15 @@ export function splitNewChatPlaces(places: readonly RecentPlace[], projects: rea
   const folders = places.slice(cardsLimit).flatMap((place) => (place.kind === 'folder' ? [place.folder] : []));
   return { cards, projects: projects.filter((project) => !projectsInCards.has(project.id)), folders };
 }
+
+// Las carpetas que se sabe que existen (`exists` dice que sí), en su orden, hasta `limit`. Una sin respuesta se quita:
+// una sugerencia no se enseña si no se ha comprobado.
+export function keepExistingFolders<T>(items: readonly T[], cwdOf: (item: T) => string, exists: ReadonlyMap<string, boolean>, limit: number): T[] {
+  if (!Number.isInteger(limit) || limit < 0) throw new Error(`Límite de carpetas no válido: ${limit}`);
+  const kept: T[] = [];
+  for (const item of items) {
+    if (kept.length >= limit) break;
+    if (exists.get(cwdOf(item)) === true) kept.push(item);
+  }
+  return kept;
+}

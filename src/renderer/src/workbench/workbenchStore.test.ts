@@ -1456,13 +1456,44 @@ describe('pestaña nueva sin formulario', () => {
 
   // La pantalla sin pestañas crea en el proyecto elegido, y su «＋ Nuevo chat», siempre
   // en la temporal, diga lo que diga el ajuste.
-  it('createConversation_conCwd_usaEsaCarpetaSinMirarElAjuste', async () => {
-    const existsDirs = vi.fn().mockResolvedValue([true, true, true]);
+  it('createConversation_carpetaExistente_laUsaSinAviso', async () => {
+    // Arrange
+    const existsDirs = vi.fn().mockResolvedValue([true]);
 
+    // Act
     const cwd = await createWithLastProject(existsDirs, { cwd: 'C:\\src\\elegido' });
 
+    // Assert: solo se comprueba la elegida (no el ajuste «último proyecto») y no se avisa.
     expect(cwd).toBe('C:\\src\\elegido');
-    expect(existsDirs).not.toHaveBeenCalled();
+    expect(existsDirs).toHaveBeenCalledTimes(1);
+    expect(existsDirs).toHaveBeenCalledWith(['C:\\src\\elegido']);
+    expect(useNotificationStore.getState().toasts.filter((n) => n.source === 'conversation')).toHaveLength(0);
+  });
+
+  it('createConversation_carpetaInexistente_temporalConElMismoProyectoYAviso', async () => {
+    // Arrange
+    const store = createWorkbenchStore(
+      fakeMage({ getScratchDir: vi.fn().mockResolvedValue('C:\\tmp\\scratch'), saveWorkspace: vi.fn().mockResolvedValue(undefined), existsDirs: vi.fn().mockResolvedValue([false]) }),
+    );
+    store.setState({ accounts: accountsState(), activeAccountId: 'C:\\Users\\u\\.claude' });
+
+    // Act
+    await store.getState().createConversation({ cwd: 'C:\\src\\borrado', projectId: 'proyecto-1' });
+
+    // Assert
+    const tab = store.getState().tabs.at(-1);
+    expect(tab?.cwd).toBe('C:\\tmp\\scratch');
+    expect(tab?.projectId).toBe('proyecto-1');
+    const avisos = useNotificationStore.getState().toasts.filter((n) => n.source === 'conversation');
+    expect(avisos).toHaveLength(1);
+    expect(avisos[0]?.level).toBe('info');
+    expect(avisos[0]?.title).toContain('C:\\src\\borrado');
+  });
+
+  it('createConversation_falloAlComprobarLaCarpeta_laUsaTalCual', async () => {
+    const cwd = await createWithLastProject(vi.fn().mockRejectedValue(new Error('IPC caído')), { cwd: 'C:\\src\\elegido' });
+
+    expect(cwd).toBe('C:\\src\\elegido');
   });
 
   it('createConversation_conScratch_usaLaTemporalAunqueElAjusteDigaUltimoProyecto', async () => {

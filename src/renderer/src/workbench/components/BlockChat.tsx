@@ -57,6 +57,7 @@ import { RecentProjects } from './RecentProjects';
 import { newConversationInProject } from '../chatProjects';
 import type { ChatProject } from '@shared/settings';
 import { reportActionError } from '../notificationStore';
+import { usableConversationFolder } from '../folderExistence';
 import { conversationIdOfTab } from '../conversationId';
 import { useT } from '../../i18n/uiLanguage';
 import { DIALOG_BUTTON_BASE_CLASS } from './dialogSkin';
@@ -861,11 +862,15 @@ function WorkingFolder(): React.JSX.Element | null {
     if (tab.projectId !== undefined) assignChatProject(undefined, activeTabId, null);
     setActiveCwd(cwd, activeTabId);
   };
-  // Un proyecto: la conversación pasa a ser suya, en su carpeta si la tiene y, si no, en el scratchpad.
+  // Un proyecto: la conversación pasa a ser suya, en su carpeta si la tiene y existe y, si no, en el scratchpad.
   const pickProject = (project: ChatProject): void => {
     assignChatProject(undefined, activeTabId, project.id);
-    if (project.cwd !== null) setActiveCwd(project.cwd, activeTabId);
-    else backToScratch();
+    const projectCwd = project.cwd;
+    if (projectCwd === null) {
+      backToScratch();
+      return;
+    }
+    void usableConversationFolder(projectCwd, (paths) => window.mage.existsDirs(paths)).then((usable) => (usable ? setActiveCwd(projectCwd, activeTabId) : backToScratch()));
   };
   return (
     <ProjectPicker

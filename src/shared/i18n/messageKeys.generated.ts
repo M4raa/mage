@@ -1480,6 +1480,7 @@ export interface MessageValues {
   readonly "history.legacyCodex.update": never;
   readonly "history.lock.checkFailed": never;
   readonly "history.lock.releaseFailed": never;
+  readonly "history.recentProjects.folderMissing": never;
   readonly "history.recentProjects.folders": never;
   readonly "history.recentProjects.noFolders": never;
   readonly "history.recentProjects.noProjects": never;
@@ -1878,6 +1879,7 @@ export interface MessageValues {
   readonly "notifications.mcpLogin.action": never;
   readonly "notifications.mcpLogin.body": never;
   readonly "notifications.mcpLogin.title": { readonly "server": string | number };
+  readonly "notifications.newConversation.folderMissing": { readonly "folder": string | number };
   readonly "notifications.pr.ciFinished": never;
   readonly "notifications.startup.hostUnavailable.body": { readonly "reason": string | number };
   readonly "notifications.startup.hostUnavailable.title": never;

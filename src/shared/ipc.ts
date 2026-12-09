@@ -99,6 +99,10 @@ export interface ProviderProbeResult {
 
 // --- Canales renderer -> main (request/response via ipcRenderer.invoke) -----------------------
 
+// Cuantas rutas acepta `FsExistsDirs` de una vez: el tope impide que un mensaje IPC ponga a main a hacer stat de miles de
+// rutas. Quien tenga más las parte en trozos de este tamaño.
+export const EXISTS_DIRS_MAX = 64;
+
 export const IpcChannel = {
   SessionCreate: 'session:create',
   SessionSendMessage: 'session:sendMessage',

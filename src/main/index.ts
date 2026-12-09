@@ -89,6 +89,7 @@ import {
   UPDATE_PROMPT_CHANNEL,
   UPDATE_STATE_CHANNEL,
   CONVERSATION_LOCK_LOST_CHANNEL,
+  EXISTS_DIRS_MAX,
   isPermissionMode,
 } from '@shared/ipc';
 import type {
@@ -3030,9 +3031,6 @@ function isFolderTrusted(cwd: string, accountDir: string): boolean {
   const fromCli = readCliTrustedFolders(accountDir, { exists: existsSync, readFile: (path) => readFileSync(path, 'utf8') });
   return workspaceTrusted(cwd, fromCli, []);
 }
-
-// Cuantas rutas acepta `existsDirs` de una vez: el tope impide que un mensaje IPC ponga a main a hacer stat de miles de rutas.
-const EXISTS_DIRS_MAX = 64;
 
 // ¿Existe cada carpeta? Solo si o no (ni contenido ni metadatos) y solo de rutas absolutas.
 function existsDirs(paths: unknown): readonly boolean[] {

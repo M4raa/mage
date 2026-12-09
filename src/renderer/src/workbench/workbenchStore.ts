@@ -169,6 +169,7 @@ import type { ElicitationAnswer, ElicitationRequest } from '@shared/elicitation'
 import type { GitAction, GitActionKind, GitCommit, GitParams, GitRefs, GitSnapshot } from '@shared/git';
 import { gitActionRefusal } from './gitActionsModel';
 import { recentProjects, RECENT_PROJECTS_LIMIT } from './recentProjects';
+import { usableConversationFolder } from './folderExistence';
 import { isInside } from './chatInfoView';
 import { projectForRow } from './chatProjects';
 import { isWindowsPlatform } from './keybindings/platform';
@@ -978,9 +979,15 @@ function isInsideScratch(state: WorkbenchState, cwd: string): boolean {
 }
 
 function resolveNewConversationCwd(mage: MageClient, state: WorkbenchState, folder: ConversationFolderChoice): Promise<string> {
-  if (folder.cwd !== undefined) return Promise.resolve(folder.cwd);
+  if (folder.cwd !== undefined) return existingOrScratch(mage, folder.cwd);
   if (folder.scratch === true) return mage.getScratchDir();
   return newConversationCwd(mage, state);
+}
+
+// La carpeta pedida (la de un proyecto o una elegida) si existe; si ya no, la temporal con un aviso, y la conversación
+// conserva su proyecto (lo pone quien llama).
+async function existingOrScratch(mage: MageClient, cwd: string): Promise<string> {
+  return (await usableConversationFolder(cwd, (paths) => mage.existsDirs(paths))) ? cwd : mage.getScratchDir();
 }
 
 // Carpeta de «Nuevo chat». Con 'lastProject', la del proyecto más reciente del historial que siga existiendo; si no
