@@ -5502,7 +5502,6 @@ const CHECKS = [
         await fila.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         const tarjeta = page.locator('[data-delegation-card="vg93-hija"]');
         const medir = async () => ({
-          turno: await fila.locator('[data-row-indicator="turn"]').count(),
           glifo: await fila.locator('[data-row-glyph]').first().getAttribute('data-row-glyph'),
           abiertas: await page.locator('[data-sidebar-scope="open"] [data-scope-count]').getAttribute('data-scope-count'),
           necesitan: await page.locator('[data-sidebar-scope="need"] [data-scope-count]').getAttribute('data-scope-count'),
@@ -5510,10 +5509,10 @@ const CHECKS = [
         });
         const antes = await medir();
         await page.evaluate(() => window.__mageDev.store.getState().handleEvent('vg93-hija', { kind: 'closed_by_mage' }));
-        await fila.locator('[data-row-indicator="turn"]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        await fila.locator('[data-row-glyph="closed"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         const despues = await medir();
         const entrada = await page.evaluate(() => window.__mageDev.store.getState().backgroundSessions['vg93-hija'] !== undefined);
-        const ok = antes.turno === 1 && despues.turno === 0 && despues.glifo === 'closed' && Number(despues.abiertas) === Number(antes.abiertas) - 1
+        const ok = antes.glifo === 'turn' && despues.glifo === 'closed' && Number(despues.abiertas) === Number(antes.abiertas) - 1
           && Number(despues.necesitan) === Number(antes.necesitan) - 1 && antes.tarjetaCerrada === null && despues.tarjetaCerrada === 'true' && !entrada;
         return { ok, detail: JSON.stringify({ antes, despues, entrada }) };
       } finally {
@@ -20473,6 +20472,50 @@ const CHECKS = [
       } finally {
         await clearPrompt(page);
       }
+    },
+  },
+  {
+    // Una skill copiada a mano en la carpeta de la cuenta (como haría `npx skills add` o la terminal), sin pasar por Mage.
+    // Se escribe su SKILL.md en la cuenta de la pestaña activa (la del HOME de prueba), se devuelve el foco a la ventana
+    // y se teclea `/<nombre>` SIN Enter: la sugerencia sale de la caché del «/», que main pone al día con el disco al
+    // leerla. Al acabar se borra la carpeta y otro foco la quita de la caché. Sin CLI ni sesión.
+    name: 'Comandos: una skill creada en la carpeta de la cuenta aparece en el «/» sin reiniciar',
+    state: { tabs: 1 },
+    async run(page, { userDataDir }) {
+      if (HARNESS_HOME === os.homedir()) return { ok: false, notRunnable: true, detail: 'HOME real: no se escribe en él' };
+      const nombre = 'vg-skill-externa';
+      const cuenta = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        const tab = s.tabs.find((t) => t.id === s.activeTabId);
+        return tab === undefined ? s.activeAccountId : (tab.resolvedConfigDir ?? tab.accountId);
+      });
+      if (!path.resolve(cuenta).startsWith(path.resolve(HARNESS_HOME) + path.sep)) return { ok: false, detail: `la cuenta activa no es del HOME de prueba: ${cuenta}` };
+      const carpeta = path.join(cuenta, 'skills', nombre);
+      const enCache = () => (JSON.parse(fs.readFileSync(path.join(userDataDir, 'command-catalog.json'), 'utf8')).byAccount[cuenta]?.commands ?? []).some((c) => c.name === nombre);
+      const enfocar = () => page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      const listbox = page.getByRole('listbox', { name: ui('prompt.slash.listLabel') });
+      fs.mkdirSync(carpeta, { recursive: true });
+      fs.writeFileSync(path.join(carpeta, 'SKILL.md'), `---\nname: ${nombre}\ndescription: Skill copiada a mano por verify:gui\n---\n\nCuerpo.\n`, 'utf-8');
+      const medido = {};
+      try {
+        await clearPrompt(page);
+        await enfocar();
+        await typeInPrompt(page, `/${nombre.slice(0, -3)}`);
+        const opcion = listbox.getByRole('option').filter({ hasText: `/${nombre}` });
+        medido.sugerida = await opcion.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
+        medido.opciones = await slashOptionNames(page).catch(() => []);
+        medido.enCache = enCache();
+        await page.keyboard.press('Escape');
+      } finally {
+        await clearPrompt(page);
+        fs.rmSync(carpeta, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+        await enfocar();
+      }
+      const limite = Date.now() + CONFIG.actionTimeoutMs;
+      while (enCache() && Date.now() < limite) await page.waitForTimeout(CONFIG.settleMs);
+      medido.quitadaTrasBorrar = !enCache();
+      const ok = medido.sugerida && medido.enCache && medido.quitadaTrasBorrar;
+      return { ok, detail: JSON.stringify(medido) };
     },
   },
   {

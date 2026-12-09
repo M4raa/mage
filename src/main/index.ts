@@ -147,7 +147,7 @@ import { registerLibraryIpc } from './capabilities/library/libraryIpc';
 import { registerCapabilitiesIpc } from './capabilities/overview/capabilitiesIpc';
 import { managedSettingsDir, readCapabilitiesOverview, readPluginCatalog } from './capabilities/overview/capabilitiesOverview';
 import { readSkillFile, uninstallSkill } from './capabilities/overview/skillFiles';
-import { userSkillCommand, userSkillInFolder } from './capabilities/overview/skillsOnDisk';
+import { reconcileUserSkills, skillsOnDisk, userSkillCommand, userSkillInFolder } from './capabilities/overview/skillsOnDisk';
 import { NATIVE_COMMAND_TIMEOUT_MS, runNativeCommand } from './capabilities/nativeRunner';
 import { registerProviderCapabilitiesIpc } from './capabilities/provider/providerCapabilitiesIpc';
 import { ProviderCapabilitiesService } from './capabilities/provider/providerCapabilitiesService';
@@ -4453,10 +4453,12 @@ function registerThinkingIpc1(): void {
   registerGitHandlers();
   registerGhHandlers();
   registerWorktreeHandlers();
-  // Cache del catalogo «/»: solo se lee por IPC; la escribe main en el sink de la sesion, que ve el catalogo real.
-  ipcMain.handle(IpcChannel.CommandCatalogLoad, (_e, accountDir: string): readonly SlashCommandInfo[] =>
-    getCommandCatalogStore().load(accountDir),
-  );
+  // Cache del catalogo «/»: solo se lee por IPC; la escribe main en el sink de la sesion, que ve el catalogo real. Antes
+  // de devolverla se pone al día con las skills propias que hay en disco.
+  ipcMain.handle(IpcChannel.CommandCatalogLoad, (_e, accountDir: string): readonly SlashCommandInfo[] => {
+    reconcileCachedUserSkillsLogged(accountDir);
+    return getCommandCatalogStore().load(accountDir);
+  });
   registerConversationPrefsIpc({
     handle: (channel, listener) => ipcMain.handle(channel, listener), index: getConversationIndexStore, coordinator: sessionCoordinator,
     accountExists: (accountId) => listAllAccounts().some((account) => account.configDir === accountId),
@@ -4818,6 +4820,31 @@ function refreshCachedLibrarySkill(target: LibraryTarget): void {
   }
   store.addSkill(target.accountDir, userSkillCommand(skill));
   announceSkillChange({ configDir: target.accountDir, skill: skill.name, change: 'added' });
+}
+
+// Una skill copiada o borrada a mano en `<cuenta>/skills/` (terminal, otro agente) no pasa por Mage: se detecta al leer la
+// caché del «/» y se avisa como si la hubiera instalado o quitado Mage. Las de proyecto y de plugins quedan fuera.
+function reconcileCachedUserSkills(accountDir: string): void {
+  const store = getCommandCatalogStore();
+  const onDisk = skillsOnDisk({ fs: nodeSkillDiskFs(), projectDir: null }, accountDir, []);
+  const changes = reconcileUserSkills(store.load(accountDir), onDisk);
+  for (const command of changes.add) {
+    store.addSkill(accountDir, command);
+    announceSkillChange({ configDir: accountDir, skill: command.name, change: 'added' });
+  }
+  for (const name of changes.remove) {
+    store.removeCommand(accountDir, name);
+    announceSkillChange({ configDir: accountDir, skill: name, change: 'removed' });
+  }
+}
+
+// Leer la caché no puede fallar por no poder mirar el disco: se registra y se devuelve la caché como esté.
+function reconcileCachedUserSkillsLogged(accountDir: string): void {
+  try {
+    reconcileCachedUserSkills(accountDir);
+  } catch (err) {
+    mainLog('warn', `No se pudo poner al día el catálogo de comandos con las skills de ${accountDir}: ${err instanceof Error ? err.message : String(err)}`);
+  }
 }
 
 // Navegador de Mage: su IPC va aparte para no engordar el registro de arriba.

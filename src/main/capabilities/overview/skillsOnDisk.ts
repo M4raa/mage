@@ -74,3 +74,24 @@ export function userSkillCommand(skill: SkillView): SlashCommandInfo {
   const aliases = skill.folder === skill.name ? [] : [skill.folder];
   return { name: skill.name, description: `${skill.description}${USER_SUFFIX}`, argumentHint: null, aliases };
 }
+
+export interface UserSkillReconciliation {
+  readonly add: readonly SlashCommandInfo[];
+  readonly remove: readonly string[]; // nombres de comando
+}
+
+const NO_CHANGES: UserSkillReconciliation = { add: [], remove: [] };
+
+// Qué cambiar en el catálogo cacheado de una cuenta para que sus skills PROPIAS coincidan con el disco (una skill copiada o
+// borrada a mano en `<cuenta>/skills/`). Añade las propias que faltan y quita los comandos « (user)» sin ninguna skill del
+// mismo nombre en disco; el resto (comandos del CLI, de proyecto, de plugins) no se toca. Sin caché no se añade nada: un
+// catálogo con solo esa skill taparía los comandos curados.
+export function reconcileUserSkills(cached: readonly SlashCommandInfo[], onDisk: readonly SkillView[]): UserSkillReconciliation {
+  if (cached.length === 0) return NO_CHANGES;
+  const cachedNames = new Set(cached.map((command) => command.name));
+  const diskNames = new Set(onDisk.map((skill) => skill.name));
+  return {
+    add: onDisk.filter((skill) => skill.origin === 'user' && !cachedNames.has(skill.name)).map(userSkillCommand),
+    remove: cached.filter((command) => command.description.endsWith(USER_SUFFIX) && !diskNames.has(command.name)).map((command) => command.name),
+  };
+}

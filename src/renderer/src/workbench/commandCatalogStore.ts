@@ -8,9 +8,21 @@ import { useWorkbenchStore } from './workbenchStore';
 // Es RESPALDO, nunca fuente: en cuanto la sesión reporta su catálogo (`commands_available`), el PromptBar usa ese. La
 // caché la ESCRIBE main al ver ese mismo evento, con el config dir EFECTIVO.
 //
-// Un hook y no un store de zustand: es un dato de solo lectura, por cuenta, que se pide al cambiar de cuenta y cuando
-// main avisa de que se añadió o quitó una skill en ella. Un store sería estado duplicado.
+// Un hook y no un store de zustand: es un dato de solo lectura, por cuenta, que se pide al cambiar de cuenta, cuando
+// main avisa de que se añadió o quitó una skill en ella y al volver el foco a la ventana (main pone la caché al día con
+// las skills copiadas a mano en la carpeta de la cuenta al leerla). Un store sería estado duplicado.
 const EMPTY: readonly SlashCommandInfo[] = [];
+
+// Cuenta las veces que la ventana recupera el foco: cambia la dependencia del efecto que relee la caché.
+function useWindowFocusCount(): number {
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    const onFocus = (): void => setCount((previous) => previous + 1);
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, []);
+  return count;
+}
 
 // El config dir de la pestaña activa: es la clave con la que main escribio la cache.
 export function useActiveAccountDir(): string {
@@ -23,6 +35,7 @@ export function useActiveAccountDir(): string {
 export function useCachedCommandCatalog(): readonly SlashCommandInfo[] {
   const accountDir = useActiveAccountDir();
   const skillChanges = useWorkbenchStore((s) => s.skillChangesByAccount[accountDir]);
+  const focusCount = useWindowFocusCount();
   const [catalog, setCatalog] = useState<readonly SlashCommandInfo[]>(EMPTY);
 
   useEffect(() => {
@@ -42,7 +55,7 @@ export function useCachedCommandCatalog(): readonly SlashCommandInfo[] {
     return () => {
       cancelled = true;
     };
-  }, [accountDir, skillChanges]);
+  }, [accountDir, skillChanges, focusCount]);
 
   return catalog;
 }
