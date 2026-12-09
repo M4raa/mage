@@ -34,7 +34,9 @@ const INTERACTIVE_SELECTOR = [
   'summary',
   'label',
   '[contenteditable]:not([contenteditable="false"])',
-  '[tabindex]:not([tabindex="-1"])',
+  // El scroller del hilo lleva tabindex (Virtuoso, para desplazarse con el teclado) pero no es un control: si contara,
+  // ningún clic dentro del hilo devolvería el foco al input.
+  '[tabindex]:not([tabindex="-1"]):not([data-chat-scroller])',
   '[role="button"]',
   '[role="link"]',
   '[role="tab"]',

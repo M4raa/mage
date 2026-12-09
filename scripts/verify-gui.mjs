@@ -9213,6 +9213,58 @@ const CHECKS = [
     },
   },
   {
+    // Un clic simple sobre el texto del hilo (no un enlace ni un botón) lleva el foco al input del panel. El scroller del
+    // hilo tiene tabindex (Virtuoso, para desplazarse con el teclado): si contara como control, el foco se quedaría en él
+    // y la primera tecla le pintaría el contorno de :focus-visible. Pulsa Shift, que no escribe ni envía.
+    name: 'Chat: pulsar en el texto del hilo lleva el foco al input y no pinta contorno',
+    async run(page) {
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { tabs: s.tabs, activeTabId: s.activeTabId, splitLayout: s.splitLayout, blocksByChat: s.blocksByChat };
+      });
+      try {
+        await openTemporaryConversation(page);
+        const texto = 'Párrafo del asistente para pulsar encima';
+        await page.evaluate((text) => {
+          const dev = window.__mageDev;
+          const s = dev.store.getState();
+          dev.store.setState({ blocksByChat: { ...s.blocksByChat, [s.activeTabId]: [{ kind: 'agent', id: 'vg-foco-a', runs: [{ code: false, text }], streaming: false }] } });
+        }, texto);
+        await page.waitForFunction((text) => document.querySelector('[data-chat-scroller]')?.textContent?.includes(text) === true, texto, { timeout: CONFIG.actionTimeoutMs });
+        const punto = await page.evaluate((text) => {
+          const scroller = document.querySelector('[data-chat-scroller]');
+          const walker = document.createTreeWalker(scroller, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+            const at = node.textContent.indexOf(text);
+            if (at < 0) continue;
+            const range = document.createRange();
+            range.setStart(node, at);
+            range.setEnd(node, at + 8);
+            const r = range.getBoundingClientRect();
+            return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+          }
+          return null;
+        }, texto);
+        if (punto === null) return { ok: false, detail: 'no se encontró el texto del asistente en el hilo' };
+        await page.mouse.click(punto.x, punto.y);
+        const trasClic = await page.evaluate(() => {
+          const active = document.activeElement;
+          return { activo: active?.getAttribute('data-chat-scroller') === 'true' ? 'scroller' : (active?.className?.toString().slice(0, 40) ?? null), enInput: active?.closest('[data-prompt-box]') !== null && active?.closest('.cm-content') !== null };
+        });
+        await page.keyboard.press('Shift');
+        const trasTecla = await page.evaluate(() => {
+          const scroller = document.querySelector('[data-chat-scroller]');
+          const style = getComputedStyle(scroller);
+          return { scrollerFocusVisible: scroller.matches(':focus-visible'), outline: `${style.outlineStyle} ${style.outlineWidth}`, enInput: document.activeElement?.closest('[data-prompt-box] .cm-content') !== null };
+        });
+        const ok = trasClic.enInput === true && trasTecla.enInput === true && trasTecla.scrollerFocusVisible === false;
+        return { ok, detail: JSON.stringify({ trasClic, trasTecla }) };
+      } finally {
+        await page.evaluate((state) => window.__mageDev.store.setState(state), previo);
+      }
+    },
+  },
+  {
     // La tarjeta de permiso pendiente lleva UNA acción primaria, «Permitir siempre» como secundaria y «Denegar»
     // como texto sin borde ni fondo; la tecla que pinta cada botón es la REAL de su atajo (la del catálogo o
     // la reasignada, `aria-keyshortcuts`), no un «1/2/3» fijo. No contesta el permiso: lo cancela como el CLI.
