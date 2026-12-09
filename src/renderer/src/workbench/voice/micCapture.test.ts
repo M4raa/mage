@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { USER_FACING_MARK, UserFacingError } from '@shared/i18n/localizedText';
-import { createMicCapture, type MicCaptureDeps } from './micCapture';
+import { createMicCapture, micErrorKeyOf, type MicCaptureDeps } from './micCapture';
 
 interface Rig {
   readonly deps: MicCaptureDeps;
@@ -82,7 +82,7 @@ describe('createMicCapture', () => {
     expect(rig.context.resume).toHaveBeenCalledTimes(1);
   });
 
-  it('micCapture_getUserMediaRechaza_lanzaMicNoDisponibleSinAbrirNada', async () => {
+  it('micCapture_getUserMediaDenegadoPorLaApp_lanzaMicDeniedByAppSinAbrirNada', async () => {
     const rig = buildRig();
     rig.getUserMedia.mockRejectedValue(new DOMException('denied', 'NotAllowedError'));
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
@@ -90,8 +90,19 @@ describe('createMicCapture', () => {
     const failure = await createMicCapture(rig.deps).start(() => undefined).catch((err: unknown) => err);
 
     expect(failure).toBeInstanceOf(UserFacingError);
-    expect((failure as UserFacingError).localized.key).toBe('voice.errors.micUnavailable');
+    expect((failure as UserFacingError).localized.key).toBe('voice.errors.micDeniedByApp');
     expect((failure as Error).message).toContain(USER_FACING_MARK);
+    expect(rig.context.close).not.toHaveBeenCalled();
+  });
+
+  it('micCapture_getUserMediaSinDispositivo_lanzaMicNotFound', async () => {
+    const rig = buildRig();
+    rig.getUserMedia.mockRejectedValue(new DOMException('Requested device not found', 'NotFoundError'));
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    const failure = await createMicCapture(rig.deps).start(() => undefined).catch((err: unknown) => err);
+
+    expect((failure as UserFacingError).localized.key).toBe('voice.errors.micNotFound');
     expect(rig.context.close).not.toHaveBeenCalled();
   });
 
@@ -131,5 +142,43 @@ describe('createMicCapture', () => {
 
     expect(rig.track.stop).toHaveBeenCalledTimes(1);
     expect(rig.context.close).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('micErrorKeyOf', () => {
+  it('micErrorKeyOf_notFoundError_micNotFound', () => {
+    expect(micErrorKeyOf('NotFoundError', 'Requested device not found')).toBe('voice.errors.micNotFound');
+  });
+
+  it('micErrorKeyOf_overconstrainedError_micNotFound', () => {
+    expect(micErrorKeyOf('OverconstrainedError', '')).toBe('voice.errors.micNotFound');
+  });
+
+  it('micErrorKeyOf_notReadableError_micBusy', () => {
+    expect(micErrorKeyOf('NotReadableError', 'Could not start audio source')).toBe('voice.errors.micBusy');
+  });
+
+  it('micErrorKeyOf_abortError_micBusy', () => {
+    expect(micErrorKeyOf('AbortError', '')).toBe('voice.errors.micBusy');
+  });
+
+  it('micErrorKeyOf_notAllowedPorElSistema_micDenied', () => {
+    expect(micErrorKeyOf('NotAllowedError', 'Permission denied by System')).toBe('voice.errors.micDenied');
+  });
+
+  it('micErrorKeyOf_notAllowedSinSistema_micDeniedByApp', () => {
+    expect(micErrorKeyOf('NotAllowedError', 'Permission denied')).toBe('voice.errors.micDeniedByApp');
+  });
+
+  it('micErrorKeyOf_securityError_micDeniedByApp', () => {
+    expect(micErrorKeyOf('SecurityError', '')).toBe('voice.errors.micDeniedByApp');
+  });
+
+  it('micErrorKeyOf_nombreDesconocido_micUnavailable', () => {
+    expect(micErrorKeyOf('TypeError', 'Permission denied by system')).toBe('voice.errors.micUnavailable');
+  });
+
+  it('micErrorKeyOf_nombreVacio_micUnavailable', () => {
+    expect(micErrorKeyOf('', '')).toBe('voice.errors.micUnavailable');
   });
 });

@@ -7126,6 +7126,24 @@ const CHECKS = [
     },
   },
   {
+    // Cada fallo de `getUserMedia` da su aviso: sin micrófono, ocupado o bloqueado por el sistema. `getUserMedia` se
+    // sustituye por uno que rechaza como Chromium; no se abre ningún micrófono. El borrador no cambia y el botón vuelve a reposo.
+    name: 'Micrófono: el aviso dice la causa (sin micrófono, ocupado o bloqueado por el sistema)',
+    state: { tabs: 1 },
+    async run(page) {
+      if (FAKE_VOICE === null) return VOICE_NOT_RUNNABLE;
+      try {
+        FAKE_VOICE.setScenario('ok');
+        await typeInPrompt(page, 'Antes ');
+        const casos = [];
+        for (const failure of MIC_FAILURE_CASES) casos.push(await measureMicFailureNotice(page, failure));
+        return { ok: casos.every((caso) => caso.ok), detail: JSON.stringify(casos.map((caso) => caso.medido)) };
+      } finally {
+        await resetDictation(page);
+      }
+    },
+  },
+  {
     // Cortes al parar: el servidor cierra con 1011 al recibir `CloseStream`, sin mandar el texto final. Lo dictado hasta
     // entonces NO se pierde: se inserta (con lo provisional que había) y junto al prompt sale el aviso de que la
     // transcripción puede estar incompleta, que es un aviso (`status`), no un error.
@@ -21262,11 +21280,21 @@ async function installSyntheticMicrophone(page) {
   }, SYNTHETIC_TONE_HZ);
 }
 
+// `getUserMedia` falla como lo haría Chromium (`DOMException` con su nombre y su mensaje): no se abre ningún micrófono.
+async function installRejectingMicrophone(page, failure) {
+  await page.evaluate(({ name, message }) => {
+    navigator.mediaDevices.getUserMedia = async () => {
+      throw new DOMException(message, name);
+    };
+  }, failure);
+}
+
+// Quita la sustitución de `getUserMedia` (la sintética o la que rechaza) y, si había tono, lo para.
 async function removeSyntheticMicrophone(page) {
   await page.evaluate(() => {
+    delete navigator.mediaDevices.getUserMedia;
     const mic = window.__vgSyntheticMic;
     if (mic === undefined) return;
-    delete navigator.mediaDevices.getUserMedia;
     mic.oscillator.stop();
     void mic.context.close();
     delete window.__vgSyntheticMic;
@@ -21290,6 +21318,30 @@ async function startDictation(page, needle) {
 async function stopDictation(page) {
   await dictationButton(page).click();
   await waitDictationState(page, 'idle');
+}
+
+// Los tres fallos de `getUserMedia` que el usuario resuelve de forma distinta, con el aviso que debe ver.
+const MIC_FAILURE_CASES = [
+  { name: 'NotFoundError', message: 'Requested device not found', key: 'voice.errors.micNotFound' },
+  { name: 'NotReadableError', message: 'Could not start audio source', key: 'voice.errors.micBusy' },
+  { name: 'NotAllowedError', message: 'Permission denied by system', key: 'voice.errors.micDenied' },
+];
+
+// Pulsa el micrófono con `getUserMedia` fallando como en `failure` y mide el aviso cuando ya dice el texto esperado.
+async function measureMicFailureNotice(page, failure) {
+  await installRejectingMicrophone(page, failure);
+  const expected = ui(failure.key);
+  await dictationButton(page).click();
+  await page.waitForFunction(
+    (text) => document.querySelector('[data-dictation-notice="error"]')?.textContent?.trim().startsWith(text) === true,
+    expected,
+    { timeout: VOICE_WAIT_MS },
+  ).catch(() => undefined);
+  await waitDictationState(page, 'idle');
+  const aviso = page.locator('[data-dictation-notice="error"]');
+  const texto = (await aviso.textContent().catch(() => null))?.trim() ?? null;
+  const medido = { error: failure.name, texto, rol: await aviso.getAttribute('role').catch(() => null), documento: await promptDocument(page) };
+  return { medido, ok: texto?.startsWith(expected) === true && medido.rol === 'alert' && medido.documento === 'Antes ' };
 }
 
 // Deja el dictado como estaba aunque la comprobación fallara a medias: lo cancela con Escape, suelta el micrófono falso y

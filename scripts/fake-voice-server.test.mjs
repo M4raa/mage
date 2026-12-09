@@ -1,3 +1,4 @@
+import { connect as netConnect } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import { FAKE_VOICE_PHRASE, startFakeVoiceServer } from './fake-voice-server.mjs';
 import { TEST_ACCOUNT_TOKEN } from './lib/profileSeed.mjs';
@@ -76,6 +77,26 @@ describe('servidor de voz falso', () => {
       closeStream: true,
     });
     expect(fake.connections[0].headerNames).not.toContain('x-app');
+  });
+
+  it('fakeVoiceServer_clienteCortaConReset_loAnotaYSigueSirviendo', async () => {
+    fake = await startFakeVoiceServer();
+    const { port } = new URL(fake.url);
+    const raw = netConnect(Number(port), '127.0.0.1');
+    await new Promise((resolve) => raw.once('connect', resolve));
+    raw.write([
+      `GET ${STREAM_PATH}?language=es HTTP/1.1`, `Host: 127.0.0.1:${port}`, 'Upgrade: websocket', 'Connection: Upgrade',
+      'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==', 'Sec-WebSocket-Version: 13', `Authorization: ${goodHeaders.Authorization}`, '', '',
+    ].join('\r\n'));
+    await new Promise((resolve) => raw.once('data', resolve));
+
+    raw.resetAndDestroy();
+    await waitUntil(() => fake.connections[0]?.socketError !== null);
+
+    expect(fake.connections[0].socketError).toBe('ECONNRESET');
+    const { events, opened } = connect(fake.url, goodHeaders);
+    await opened;
+    expect(events.opened).toBe(true);
   });
 
   it('fakeVoiceServer_tramasLargas_seLeenCompletas', async () => {
