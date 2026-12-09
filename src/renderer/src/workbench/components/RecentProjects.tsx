@@ -170,7 +170,7 @@ function EntryCard({ attributes, name, detail, title, selected, onClick }: {
       title={title}
       {...attributes}
       className={`flex min-w-0 flex-none flex-col items-start gap-[2px] rounded-mg-card border p-[8px_10px] text-left transition-colors duration-90 ease-out hover:border-mg-focus hover:bg-mg-hover ${
-        selected ? 'border-mg-focus bg-mg-sel text-mg-sel-ink relative before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark' : 'border-mg-border-emph'
+        selected ? 'border-mg-focus bg-mg-sel text-mg-sel-ink' : 'border-mg-border-emph'
       }`}
     >
       <span className={`w-full truncate text-ui-base font-semibold ${selected ? 'text-mg-sel-ink' : 'text-mg-text'}`}>{name}</span>

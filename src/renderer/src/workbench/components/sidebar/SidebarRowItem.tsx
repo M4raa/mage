@@ -127,7 +127,7 @@ function TabRow(props: SidebarRowItemProps & { readonly row: Extract<SidebarRow,
   };
   if (editing) {
     return (
-      <div data-sidebar-row="true" style={rowStyle(false)} className={`${ROW_CLASS} bg-mg-sel text-mg-sel-ink before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark px-[8px]`}>
+      <div data-sidebar-row="true" style={rowStyle(false)} className={`${ROW_CLASS} mg-sel-row px-[8px]`}>
         <input
           autoFocus
           defaultValue={title}
@@ -149,7 +149,7 @@ function TabRow(props: SidebarRowItemProps & { readonly row: Extract<SidebarRow,
       data-sidebar-tab={tab.id}
       style={rowStyle(props.contentSnippet !== undefined)}
       {...(located.on ? { 'data-sidebar-located': 'true' } : {})}
-      className={`${ROW_CLASS} ${selected || located.on ? 'bg-mg-sel text-mg-sel-ink before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark' : 'hover:bg-mg-hover'}${located.on ? ' ring-1 ring-mg-border-emph' : ''}`}
+      className={`${ROW_CLASS} ${selected || located.on ? 'mg-sel-row' : 'hover:bg-mg-hover'}${located.on ? ' ring-1 ring-mg-border-emph' : ''}`}
     >
       {fold !== undefined && <FoldToggle fold={fold} />}
       <button
@@ -187,7 +187,7 @@ function HistoryRow(props: SidebarRowItemProps & { readonly row: Extract<Sidebar
   const draggableOut = backgroundMoveBlockedReason(background) === null;
   const title = displayTitle(item.title, t);
   return (
-    <div data-sidebar-row="true" style={rowStyle(props.contentSnippet !== undefined)} className={`${ROW_CLASS} hover:bg-mg-hover ${highlighted.on ? 'bg-mg-sel text-mg-sel-ink before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark ring-1 ring-mg-border-emph' : ''}`}>
+    <div data-sidebar-row="true" style={rowStyle(props.contentSnippet !== undefined)} className={`${ROW_CLASS} hover:bg-mg-hover ${highlighted.on ? 'mg-sel-row ring-1 ring-mg-border-emph' : ''}`}>
       {fold !== undefined && <FoldToggle fold={fold} />}
       <button
         ref={highlighted.ref}

@@ -431,7 +431,7 @@ function ThemeCard({
     <li
       ref={(el) => observe(el, item)}
       className={`flex flex-col gap-[7px] rounded-mg-card border p-[8px] ${
-        previewing ? 'border-mg-focus bg-mg-sel text-mg-sel-ink relative before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark' : 'border-mg-border-ctrl'
+        previewing ? 'border-mg-focus bg-mg-sel text-mg-sel-ink' : 'border-mg-border-ctrl'
       }`}
     >
       {reliable && thumbnail !== null ? (
@@ -535,7 +535,7 @@ function ImportedThemeCard({
   return (
     <li
       className={`flex flex-col gap-[7px] rounded-mg-card border p-[8px] ${
-        active ? 'border-mg-focus bg-mg-sel text-mg-sel-ink relative before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark' : 'border-mg-border-ctrl'
+        active ? 'border-mg-focus bg-mg-sel text-mg-sel-ink' : 'border-mg-border-ctrl'
       }`}
     >
       <button

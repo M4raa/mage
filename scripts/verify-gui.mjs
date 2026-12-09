@@ -3286,6 +3286,23 @@ const CHECKS = [
           const s = window.__mageDev.store.getState();
           return s.tabs.find((t) => t.id === s.activeTabId)?.projectId === 'vg-recientes-usado';
         }, null, { timeout: CONFIG.actionTimeoutMs }).then(() => medido.pulsadas.push('project'), () => medido.pulsadas.push(false));
+        // La tarjeta elegida se marca con el borde de foco y el fondo de selección, sin raya a la izquierda.
+        // El color del borde se anima al elegir la tarjeta: se espera a que acabe la transición antes de medirlo.
+        const tarjetaElegida = page.locator('[data-quick-card="p:vg-recientes-usado"]');
+        await tarjetaElegida.evaluate((tarjeta) => Promise.all(tarjeta.getAnimations().map((animacion) => animacion.finished.catch(() => undefined))));
+        medido.elegida = await tarjetaElegida.evaluate((tarjeta) => ({
+          pulsada: tarjeta.getAttribute('aria-pressed'),
+          marcaIzquierda: getComputedStyle(tarjeta, '::before').content,
+          borde: getComputedStyle(tarjeta).borderTopColor,
+          foco: (() => {
+            const sonda = document.createElement('span');
+            sonda.style.borderTop = '1px solid var(--color-mg-focus)';
+            document.body.appendChild(sonda);
+            const color = getComputedStyle(sonda).borderTopColor;
+            sonda.remove();
+            return color;
+          })(),
+        }));
       } finally {
         await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
         for (const dir of carpetas) fs.rmSync(dir, { recursive: true, force: true });
@@ -3295,7 +3312,9 @@ const CHECKS = [
       const ok = medido.titulo === ui('history.recentProjects.title') && JSON.stringify(medido.tarjetas) === JSON.stringify(esperadas)
         && JSON.stringify(medido.columnaProyectos) === JSON.stringify(['vg-recientes-sin-usar'])
         && JSON.stringify(medido.columnaCarpetas) === JSON.stringify([carpetas[2], carpetas[3]])
-        && medido.encima && JSON.stringify(medido.pulsadas) === JSON.stringify(['carpeta', 'project']);
+        && medido.encima && JSON.stringify(medido.pulsadas) === JSON.stringify(['carpeta', 'project'])
+        && medido.elegida?.pulsada === 'true' && ['none', 'normal'].includes(medido.elegida.marcaIzquierda)
+        && medido.elegida.borde === medido.elegida.foco;
       return { ok, detail: JSON.stringify(medido) };
     },
   },
@@ -17720,6 +17739,62 @@ const CHECKS = [
       } finally {
         await restoreSyntheticTheme(page, previo);
       }
+    },
+  },
+  {
+    // La marca izquierda de seleccionado es una pieza común (`mg-sel-row`): una pastilla corta y centrada que no llega a
+    // las esquinas del elemento. Se mide en dos pantallas (el lateral y Ajustes, que se abre y se cierra aquí) sobre TODOS
+    // los elementos cuyo ::before pinta el color de la marca, sin fiarse de qué componentes lo usan.
+    name: 'Selección: toda marca izquierda es la pieza común, centrada y sin tocar las esquinas',
+    state: { tabs: 1 },
+    async run(page) {
+      const medirMarcas = () => page.evaluate((modal) => {
+        const sonda = document.createElement('span');
+        sonda.style.backgroundColor = 'var(--color-mg-sel-mark)';
+        document.body.appendChild(sonda);
+        const colorMarca = getComputedStyle(sonda).backgroundColor;
+        sonda.remove();
+        const marcas = [];
+        for (const el of document.querySelectorAll('*')) {
+          const pseudo = getComputedStyle(el, '::before');
+          if (pseudo.content === 'none' || pseudo.content === 'normal' || pseudo.backgroundColor !== colorMarca) continue;
+          const caja = el.getBoundingClientRect();
+          if (caja.height === 0) continue;
+          const altoMarca = parseFloat(pseudo.height);
+          marcas.push({
+            etiqueta: el.tagName.toLowerCase(),
+            clases: [...el.classList].slice(0, 3).join(' '),
+            piezaComun: el.classList.contains('mg-sel-row'),
+            enModal: el.closest(modal) !== null,
+            alto: Number(caja.height.toFixed(1)),
+            altoMarca,
+            anchoMarca: parseFloat(pseudo.width),
+            radioMarca: parseFloat(pseudo.borderTopLeftRadius),
+            radioElemento: parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0,
+            huecoArriba: Number(((caja.height - altoMarca) / 2).toFixed(1)),
+          });
+        }
+        return { colorMarca, marcas };
+      }, MODAL);
+      const sana = (m) => m.piezaComun && m.altoMarca <= 16.5 && m.altoMarca <= m.alto / 2 + 0.5
+        && m.radioMarca >= m.anchoMarca / 2 && m.huecoArriba >= m.radioElemento - 0.5;
+      const lateral = await medirMarcas();
+      const filaActiva = page.locator('[data-sidebar-row="true"]:has([aria-current="true"])').first();
+      if ((await filaActiva.count()) > 0) await filaActiva.screenshot({ path: path.join(CONFIG.outDir, 'seleccion-marca-lateral.png') });
+      await openSettingsDialog(page);
+      let ajustes;
+      try {
+        await page.waitForTimeout(CONFIG.settleMs);
+        ajustes = await medirMarcas();
+        await page.locator(`${MODAL} .mg-sel-row`).first().screenshot({ path: path.join(CONFIG.outDir, 'seleccion-marca-ajustes.png') });
+      } finally {
+        await closeDialog(page);
+      }
+      const todas = [...lateral.marcas, ...ajustes.marcas];
+      const enLateral = lateral.marcas.filter((m) => !m.enModal).length;
+      const enAjustes = ajustes.marcas.filter((m) => m.enModal).length;
+      const ok = enLateral >= 1 && enAjustes >= 1 && todas.length >= 2 && todas.every(sana);
+      return { ok, detail: JSON.stringify({ colorMarca: lateral.colorMarca, enLateral, enAjustes, lateral: lateral.marcas, ajustes: ajustes.marcas }) };
     },
   },
   {
