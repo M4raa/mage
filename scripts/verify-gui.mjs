@@ -8801,6 +8801,48 @@ const CHECKS = [
     },
   },
   {
+    // La pestaña de encima del input y la caja se leen como una pieza: con el panel enfocado, mismo borde y mismo fondo,
+    // halo en las dos, y la pestaña baja 1 px y tapa el borde superior de la caja (en el punto de ese borde bajo la
+    // pestaña, lo que hay es la pestaña).
+    name: 'Prompt: las pestañas de encima del input llevan el borde y el halo de la caja y tapan su línea',
+    async run(page) {
+      const previo = await captureTurnState(page);
+      await openTemporaryConversation(page);
+      await injectTurn(page, [{ kind: 'tool_use', tool: { toolUseId: 'vg-tab-s1', toolName: 'Agent', input: { subagent_type: 'Explore', description: 'piel de la pestaña' } } }]);
+      try {
+        await waitForComposerTabs(page);
+        await page.waitForFunction(() => document.querySelector('[data-composer-tab]')?.closest('[data-pane-focused]')?.getAttribute('data-pane-focused') === 'true', undefined, { timeout: CONFIG.actionTimeoutMs });
+        await waitForFiniteAnimations(page);
+        const medido = await page.evaluate(() => {
+          const tab = document.querySelector('[data-composer-tab]');
+          const box = tab.closest('[data-pane-focused]').querySelector('[data-prompt-box="true"]');
+          const tabStyle = getComputedStyle(tab);
+          const boxStyle = getComputedStyle(box);
+          const tabRect = tab.getBoundingClientRect();
+          const boxRect = box.getBoundingClientRect();
+          const onBorder = document.elementFromPoint(tabRect.left + tabRect.width / 2, boxRect.top + 0.5);
+          return {
+            bordeTab: tabStyle.borderTopColor, bordeCaja: boxStyle.borderTopColor,
+            fondoTab: tabStyle.backgroundColor, fondoCaja: boxStyle.backgroundColor,
+            haloTab: tabStyle.boxShadow, haloCaja: boxStyle.boxShadow,
+            bottomTab: tabRect.bottom, topCaja: boxRect.top,
+            tapaLaLinea: onBorder !== null && tab.contains(onBorder),
+          };
+        });
+        const ok = medido.bordeTab === medido.bordeCaja && medido.fondoTab === medido.fondoCaja && medido.haloTab !== 'none' && medido.haloCaja !== 'none'
+          && medido.bottomTab >= medido.topCaja + 1 && medido.tapaLaLinea;
+        return { ok, detail: JSON.stringify(medido) };
+      } finally {
+        await page.evaluate(() => {
+          const dev = window.__mageDev;
+          const tabId = dev.store.getState().activeTabId;
+          dev.store.setState((s) => dev.reduceEvent(s, tabId, { kind: 'tool_result', result: { toolUseId: 'vg-tab-s1', isError: false, output: 'ok', durationMs: 1 } }));
+        });
+        await restoreTurnState(page, previo);
+      }
+    },
+  },
+  {
     // Un Agent en SEGUNDO PLANO (forma medida en 2.1.284: `async_launched` en el
     // `tool_use_result`, luego `task_notification`) sigue en marcha con la pestaña parada, hay una pestaña encima del
     // input por cada uno en marcha, el panel de agentes lleva la lista en vivo y la notificacion cierra cada uno. El

@@ -57,6 +57,7 @@ import { MentionPopover } from './MentionPopover';
 import { AnimatePresence, motion } from 'motion/react';
 import { menuVariantsFor } from '../motionPresets';
 import { MENU_ITEM_CLASS, MENU_ITEM_DISABLED_CLASS, MENU_PANEL_CLASS } from './menuSkin';
+import { PROMPT_BOX_BACKGROUND_CLASS, PROMPT_BOX_BORDER_CLASS, PROMPT_BOX_HALO_CLASS, PROMPT_BOX_TRANSITION_CLASS } from './promptBoxSkin';
 import { SNIFF_BYTES, type MentionCandidate } from '@shared/mentions';
 import { MicButton } from '../voice/MicButton';
 import { DictationPreview } from '../voice/DictationPreview';
@@ -88,10 +89,7 @@ const PERMISSION_MODE_ICON: Readonly<Record<PermissionMode, IconName>> = {
   bypassPermissions: 'warning',
 };
 
-// Caja del input: con el panel enfocado el borde se mezcla con el color de la cuenta de la pestaña (`--acct`, que pone
-// ChatPane) y suma un halo de 3 px; sin foco queda el borde de control.
-const PROMPT_BOX_CLASS =
-  'rounded-mg-card border border-mg-border-ctrl bg-mg-popover transition-[border-color,box-shadow] duration-90 ease-out group-data-[pane-focused=true]/pane:border-[color-mix(in_srgb,var(--acct)_55%,var(--color-mg-border-ctrl))] group-data-[pane-focused=true]/pane:shadow-[0_0_0_3px_color-mix(in_srgb,var(--acct)_12%,transparent)]';
+const PROMPT_BOX_CLASS = `rounded-mg-card ${PROMPT_BOX_BORDER_CLASS} ${PROMPT_BOX_BACKGROUND_CLASS} ${PROMPT_BOX_HALO_CLASS} ${PROMPT_BOX_TRANSITION_CLASS}`;
 
 // Neutro en Manual, ámbar en los que relajan permisos y rojo en «Omitir permisos» (mismo ciclo, con su aviso).
 function permissionChipSkin(mode: string): string {
@@ -928,7 +926,7 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
             role="listbox"
             aria-label={t('prompt.slash.listLabel')}
             style={slashAnchor}
-            className={`absolute bottom-full left-0 mb-[6px] w-[300px] overflow-hidden ${MENU_PANEL_CLASS}`}
+            className={`absolute bottom-full left-0 z-20 mb-[6px] w-[300px] overflow-hidden ${MENU_PANEL_CLASS}`}
           >
             {slashSuggestions.map((command, i) => (
               <button
