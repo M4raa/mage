@@ -4,6 +4,7 @@ import type { PanelDefinition } from '../../panels/panelRegistry';
 import type { PanelId, ZoneKey } from '@shared/panelLayout';
 import { usePanelDragStore } from '../../panels/dragState';
 import { resolveDropBeforeId } from '../../panels/panelLayoutOps';
+import { isBeforeHalf } from '../../dragGeometry';
 import { Icon } from '../Icon';
 import { AnimatedIcon } from '../AnimatedIcon';
 import { useT } from '../../../i18n/uiLanguage';
@@ -224,7 +225,7 @@ export function StripeZoneButtons({
   };
   const onDragOverIcon = (e: React.DragEvent<HTMLButtonElement>, id: PanelId): void => {
     if (!e.dataTransfer.types.includes(DRAG_MIME)) return;
-    const before = isUpperHalf(e.currentTarget, e.clientY);
+    const before = isBeforeHalf(e.currentTarget.getBoundingClientRect(), e.clientX, e.clientY, 'vertical');
     setTarget((t) => (t !== null && t.id === id && t.before === before ? t : { id, before }));
   };
   const endDrag = usePanelDragStore((s) => s.end);
@@ -376,12 +377,6 @@ function StripeIconButton({
   );
 }
 
-// ¿Cae el puntero en la mitad de arriba del icono? Decide si la suelta va antes o despues de el.
-function isUpperHalf(icon: Element, clientY: number): boolean {
-  const rect = icon.getBoundingClientRect();
-  return clientY < rect.top + rect.height / 2;
-}
-
 // Icono sobre el que se suelta (dentro de la zona que atiende la suelta) y en que mitad; null si se
 // suelta en un hueco, que significa «al final».
 function dropTargetOf(e: React.DragEvent<HTMLElement>): { readonly id: PanelId; readonly before: boolean } | null {
@@ -389,5 +384,5 @@ function dropTargetOf(e: React.DragEvent<HTMLElement>): { readonly id: PanelId; 
   if (icon === null || !e.currentTarget.contains(icon)) return null;
   const id = icon.dataset.panelId as PanelId | undefined;
   if (id === undefined) return null;
-  return { id, before: isUpperHalf(icon, e.clientY) };
+  return { id, before: isBeforeHalf(icon.getBoundingClientRect(), e.clientX, e.clientY, 'vertical') };
 }

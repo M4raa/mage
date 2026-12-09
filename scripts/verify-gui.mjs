@@ -17438,6 +17438,107 @@ const CHECKS = [
     },
   },
   {
+    // Los avatares de la barra de cuentas se reordenan con el gesto de los iconos laterales: el arrastrado al 40 %, una
+    // línea de inserción en el avatar destino, el contorno del grupo y el orden guardado en `accountLayout` (store y
+    // disco). Arrastra con el ratón de Playwright (`dragTo`) en la cabecera, que es región de arrastre de ventana, y en el
+    // raíl; la línea se mide con un `dragstart` sintético, como en las barras. El menú del avatar mueve con el teclado.
+    // Restaura el orden y el sitio de los avatares.
+    name: 'Cuentas: los avatares se reordenan arrastrando como los iconos laterales, con línea de inserción, y el orden se guarda',
+    async run(page, { userDataDir }) {
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState().settings;
+        return { placement: s.accountAvatarsPlacement, layout: s.accountLayout };
+      });
+      const avatares = page.locator('[data-account-switcher] [data-account-key]');
+      const orden = () => page.evaluate(() => [...document.querySelectorAll('[data-account-switcher] [data-account-key]')].map((b) => b.getAttribute('data-account-key')));
+      const guardado = () => page.evaluate(() => window.__mageDev.store.getState().settings.accountLayout.map((i) => (i.kind === 'account' ? `a:${i.accountId}` : `f:${i.folderId}`)));
+      const pulsadas = () => page.evaluate(() => document.querySelectorAll('[data-account-switcher] button[aria-pressed]').length);
+      const lineaDuranteArrastre = async (eje) => {
+        await page.evaluate(() => {
+          const [, segundo] = document.querySelectorAll('[data-account-switcher] [data-account-key]');
+          const dt = new DataTransfer();
+          dt.setData('application/x-mage-account-key', segundo.getAttribute('data-account-key'));
+          window.__vgAccountDrag = dt;
+          segundo.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: dt }));
+        });
+        // El estado se publica en el tick siguiente y la opacidad va con transición: se espera a que acabe.
+        await page.waitForTimeout(CONFIG.settleMs * 2);
+        const durante = await page.evaluate(async (axis) => {
+          const [primero, segundo] = document.querySelectorAll('[data-account-switcher] [data-account-key]');
+          const r = primero.getBoundingClientRect();
+          const punto = axis === 'horizontal' ? { clientX: r.left + 2, clientY: r.top + r.height / 2 } : { clientX: r.left + r.width / 2, clientY: r.top + 2 };
+          primero.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: window.__vgAccountDrag, ...punto }));
+          await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          return {
+            opacidad: getComputedStyle(segundo).opacity,
+            linea: primero.querySelector('[data-drop-line]')?.getAttribute('data-drop-line') ?? null,
+            contorno: primero.closest('[data-account-switcher]').className.includes('outline-mg-focus'),
+          };
+        }, eje);
+        await page.evaluate(() => {
+          const [primero, segundo] = document.querySelectorAll('[data-account-switcher] [data-account-key]');
+          primero.closest('[data-account-switcher]').dispatchEvent(new DragEvent('dragleave', { bubbles: true, dataTransfer: window.__vgAccountDrag }));
+          segundo.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: window.__vgAccountDrag }));
+          delete window.__vgAccountDrag;
+        });
+        await page.waitForTimeout(CONFIG.settleMs);
+        return durante;
+      };
+      const arrastrar = async (eje) => {
+        const antes = await orden();
+        const pulsadasAntes = await pulsadas();
+        const durante = await lineaDuranteArrastre(eje);
+        const caja = await avatares.nth(0).boundingBox();
+        const destino = eje === 'horizontal' ? { x: 3, y: Math.round(caja.height / 2) } : { x: Math.round(caja.width / 2), y: 3 };
+        await avatares.nth(1).dragTo(avatares.nth(0), { targetPosition: destino });
+        await page.waitForTimeout(CONFIG.settleMs);
+        const despues = await orden();
+        const esperado = [antes[1], antes[0], ...antes.slice(2)];
+        const enStore = (await guardado()).filter((k) => despues.includes(k));
+        return { antes, despues, durante, pulsadasAntes, pulsadasDespues: await pulsadas(), movido: JSON.stringify(despues) === JSON.stringify(esperado), guardadoIgual: JSON.stringify(enStore) === JSON.stringify(despues) };
+      };
+      const moverConMenu = async () => {
+        const antes = await orden();
+        await avatares.nth(0).click({ button: 'right' });
+        const menu = page.locator('[data-account-menu="true"]');
+        await menu.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const izquierdaApagada = await menu.getByRole('menuitem', { name: ui('accounts.menu.moveLeft'), exact: true }).isDisabled();
+        await menu.getByRole('menuitem', { name: ui('accounts.menu.moveRight'), exact: true }).click();
+        await menu.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        const despues = await orden();
+        return { izquierdaApagada, movido: JSON.stringify(despues) === JSON.stringify([antes[1], antes[0], ...antes.slice(2)]), despues };
+      };
+      const medido = {};
+      try {
+        await page.mouse.move(1, 1);
+        for (const [placement, eje] of [['top', 'horizontal'], ['rail', 'vertical']]) {
+          await page.evaluate((p) => window.__mageDev.store.getState().setAccountAvatarsPlacement(p), placement);
+          await page.waitForTimeout(CONFIG.settleMs);
+          if ((await avatares.count()) < 2) return { ok: false, detail: `${placement}: hacen falta dos cuentas en la barra y hay ${await avatares.count()}: falló la siembra` };
+          medido[placement] = await arrastrar(eje);
+        }
+        await page.evaluate(() => window.__mageDev.store.getState().setAccountAvatarsPlacement('top'));
+        await page.waitForTimeout(CONFIG.settleMs);
+        medido.menu = await moverConMenu();
+        const esperadoEnDisco = JSON.stringify(medido.menu.despues);
+        const enDisco = await waitForFile(path.join(userDataDir, 'app-settings.json'), (texto) =>
+          JSON.stringify((JSON.parse(texto).accountLayout ?? []).map((i) => `a:${i.accountId}`).filter((k) => medido.menu.despues.includes(k))) === esperadoEnDisco);
+        medido.enDisco = enDisco !== null;
+      } finally {
+        if ((await page.locator('[data-account-menu="true"]').count()) > 0) await page.keyboard.press('Escape');
+        await page.evaluate((estado) => {
+          const store = window.__mageDev.store.getState();
+          store.setAccountLayout(estado.layout);
+          store.setAccountAvatarsPlacement(estado.placement);
+        }, previo);
+        await page.waitForTimeout(CONFIG.settleMs);
+      }
+      const bien = (m, linea) => m.movido && m.guardadoIgual && m.durante.opacidad === '0.4' && m.durante.linea === linea && m.durante.contorno && m.pulsadasDespues === m.pulsadasAntes;
+      const ok = bien(medido.top, 'left') && bien(medido.rail, 'top') && medido.menu.izquierdaApagada && medido.menu.movido && medido.enDisco;
+      return { ok, detail: JSON.stringify(medido) };
+    },
+  },
+  {
     name: 'Pestañas: la pestaña lleva el monograma del proveedor y reserva el ✕',
     state: { tabs: 2 },
     async run(page) {

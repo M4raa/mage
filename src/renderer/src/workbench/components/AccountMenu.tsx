@@ -6,21 +6,37 @@ import { useWorkbenchStore } from '../workbenchStore';
 import { menuDirectionFor, menuVariantsFor } from '../motionPresets';
 import { MENU_PANEL_CLASS } from './menuSkin';
 import type { Account } from '../types';
+import type { DragAxis } from '../dragGeometry';
 import { MenuItem } from './TabContextMenu';
 import { useT } from '../../i18n/uiLanguage';
 
-// Menu contextual del avatar de una cuenta en la cabecera: «Gestionar cuentas» abre Ajustes › Cuentas con esa cuenta
-// elegida (el color, el nombre y eliminarla se hacen allí). Mismo patron que TabContextMenu (portal, clamp,
-// Escape/clic fuera).
+// Mover el avatar un paso con el teclado, alternativa al arrastre: a la izquierda/derecha en la cabecera y
+// arriba/abajo en el raíl. El extremo deshabilita su dirección.
+export interface AccountMenuMove {
+  readonly axis: DragAxis;
+  readonly canBefore: boolean;
+  readonly canAfter: boolean;
+  readonly onStep: (direction: -1 | 1) => void;
+}
+
+const STEP_LABELS = {
+  horizontal: { before: 'accounts.menu.moveLeft', after: 'accounts.menu.moveRight' },
+  vertical: { before: 'accounts.menu.moveUp', after: 'accounts.menu.moveDown' },
+} as const;
+
+// Menu contextual del avatar de una cuenta en la barra de cuentas: moverla y «Gestionar cuentas», que abre Ajustes › Cuentas con esa cuenta elegida (el color, el nombre y eliminarla se hacen
+// allí). Mismo patron que TabContextMenu (portal, clamp, Escape/clic fuera).
 export function AccountMenu({
   account,
   x,
   y,
+  move,
   onClose,
 }: {
   readonly account: Account;
   readonly x: number;
   readonly y: number;
+  readonly move: AccountMenuMove | null;
   readonly onClose: () => void;
 }): React.JSX.Element {
   const menuRef = useRef<HTMLDivElement>(null);
@@ -28,6 +44,10 @@ export function AccountMenu({
   useLocalPopover(true); // el menu existe solo abierto
   const openSettings = useWorkbenchStore((s) => s.openSettings);
   const t = useT();
+  const run = (action: () => void) => (): void => {
+    action();
+    onClose();
+  };
 
   useLayoutEffect(() => {
     const menu = menuRef.current;
@@ -62,7 +82,17 @@ export function AccountMenu({
         style={{ position: 'fixed', left, top, zIndex: 9999, width: MENU_WIDTH_PX }}
         className={`overflow-hidden ${MENU_PANEL_CLASS}`}
       >
-        <MenuItem onClick={() => { openSettings('accounts', { kind: 'account', accountId: account.id }); onClose(); }}>
+        {move !== null && (
+          <>
+            <MenuItem disabled={!move.canBefore} onClick={run(() => move.onStep(-1))}>
+              {t(STEP_LABELS[move.axis].before)}
+            </MenuItem>
+            <MenuItem disabled={!move.canAfter} onClick={run(() => move.onStep(1))}>
+              {t(STEP_LABELS[move.axis].after)}
+            </MenuItem>
+          </>
+        )}
+        <MenuItem onClick={run(() => openSettings('accounts', { kind: 'account', accountId: account.id }))}>
           {t('accounts.menu.manage')}
         </MenuItem>
       </motion.div>

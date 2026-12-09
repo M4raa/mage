@@ -97,6 +97,10 @@ export interface MessageValues {
   readonly "accounts.menu.colorLabel": never;
   readonly "accounts.menu.delete": never;
   readonly "accounts.menu.manage": never;
+  readonly "accounts.menu.moveDown": never;
+  readonly "accounts.menu.moveLeft": never;
+  readonly "accounts.menu.moveRight": never;
+  readonly "accounts.menu.moveUp": never;
   readonly "accounts.quick.aria": never;
   readonly "accounts.quick.manage": never;
   readonly "accounts.quick.manageHint": never;
