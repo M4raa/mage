@@ -9156,6 +9156,21 @@ const CHECKS = [
           const queue = document.querySelector('[data-send-queue]');
           return { parar: withLabel(window.__mageDev.t('prompt.stop.ariaLabel')), cola: queue?.textContent, colaDesactivado: queue?.disabled, retorno: withLabel(window.__mageDev.t('menu.action.promptSend')) };
         });
+        // «Parar» y «A la cola ▾» centrados en vertical con el «+» de la caja, con una línea y con cinco (siguen abajo).
+        const measureCenters = () => page.evaluate(() => {
+          const split = document.querySelector('[data-send-split]');
+          const box = split?.closest('[data-prompt-box]');
+          const stop = [...(box?.querySelectorAll('button[aria-label]') ?? [])].find((b) => b.getAttribute('aria-label') === window.__mageDev.t('prompt.stop.ariaLabel'));
+          const plus = box?.querySelector('[data-prompt-actions] button');
+          const center = (el) => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; };
+          if (!split || !stop || !plus) return null;
+          return { parar: center(stop) - center(plus), cola: center(split) - center(plus), alturaCaja: box.getBoundingClientRect().height };
+        });
+        const centrosUnaLinea = await measureCenters();
+        await page.evaluate((id) => window.__mageDev.store.getState().setDraft(id, { text: 'uno\ndos\ntres\ncuatro\ncinco', attachments: [], mentions: [], documents: [] }), tabId);
+        await page.waitForFunction((h) => (document.querySelector('[data-send-split]')?.closest('[data-prompt-box]')?.getBoundingClientRect().height ?? 0) > h + 40, centrosUnaLinea?.alturaCaja ?? 0, { timeout: CONFIG.actionTimeoutMs });
+        const centrosCincoLineas = await measureCenters();
+        const centrado = (c) => c !== null && Math.abs(c.parar) <= 1 && Math.abs(c.cola) <= 1;
         await page.evaluate((id) => window.__mageDev.store.getState().setDraft(id, { text: 'hola', attachments: [], mentions: [], documents: [] }), tabId);
         const claude = await openMeasureClose();
         await setProvider('agy');
@@ -9188,8 +9203,9 @@ const CHECKS = [
           agy.desactivado === true && (agy.tip ?? '').includes(ui('prompt.sendNow.providerUnsupported', { provider: 'agy' })) &&
           review.desactivado === true && (review.tip ?? '').includes(uiPlural('chat.steer.notSteerable', { turnKind: 'review' })) &&
           vacio.desactivado === true &&
-          reposo.retorno === 1 && reposo.split === 0;
-        return { ok, detail: JSON.stringify({ inicial, claude, agy, review, vacio, reposo }) };
+          reposo.retorno === 1 && reposo.split === 0 &&
+          centrado(centrosUnaLinea) && centrado(centrosCincoLineas);
+        return { ok, detail: JSON.stringify({ inicial, centrosUnaLinea, centrosCincoLineas, claude, agy, review, vacio, reposo }) };
       } finally {
         if (abierto !== null) await page.evaluate(({ previos }) => window.__mageDev.store.setState(previos), abierto);
         await restoreTurnState(page, previo);
