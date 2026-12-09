@@ -1,7 +1,7 @@
 import { EditorState } from '@codemirror/state';
 import { EditorView, type DecorationSet } from '@codemirror/view';
 import { describe, expect, it, vi } from 'vitest';
-import { announcesSomething, buildPromptDecorations, createAnnouncementCleaner } from './promptExtensions';
+import { announcesSomething, buildPromptDecorations, buildTokenDecorations, createAnnouncementCleaner, promptTokenContext } from './promptExtensions';
 
 // Temporizador de prueba: guarda la función programada y cuenta las cancelaciones.
 function fakeTimer() {
@@ -141,5 +141,33 @@ describe('buildPromptDecorations', () => {
 
     expect(seen(sets.all)).toEqual([]);
     expect(seen(sets.atomic)).toEqual([]);
+  });
+});
+
+describe('buildTokenDecorations', () => {
+  const classes = (set: DecorationSet): readonly string[] => {
+    const found: string[] = [];
+    set.between(0, Number.MAX_SAFE_INTEGER, (from, to, value) => {
+      found.push(`${String(value.spec.class)}:${from}-${to}`);
+    });
+    return found;
+  };
+
+  it('buildTokenDecorations_textoVacio_noLanzaYNoMarca', () => {
+    const state = EditorState.create({ doc: '', extensions: [promptTokenContext.of({ slashNames: new Set(['review']), mentionPaths: ['a.md'] })] });
+
+    expect(classes(buildTokenDecorations(state))).toEqual([]);
+  });
+
+  it('buildTokenDecorations_sinContexto_soloMarcaEnlaces', () => {
+    const state = EditorState.create({ doc: '/review @a.md https://a.com' });
+
+    expect(classes(buildTokenDecorations(state))).toEqual(['cm-mg-link:14-27']);
+  });
+
+  it('buildTokenDecorations_conContexto_marcaLosTres', () => {
+    const state = EditorState.create({ doc: '/review @a.md https://a.com', extensions: [promptTokenContext.of({ slashNames: new Set(['review']), mentionPaths: ['a.md'] })] });
+
+    expect(classes(buildTokenDecorations(state))).toEqual(['cm-mg-skill:0-7', 'cm-mg-mention:8-13', 'cm-mg-link:14-27']);
   });
 });

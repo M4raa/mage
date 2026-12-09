@@ -1,7 +1,8 @@
 import { EditorView, Decoration, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view';
-import { EditorState, type Extension, type Range, type Transaction } from '@codemirror/state';
+import { EditorState, Facet, type Extension, type Range, type Transaction } from '@codemirror/state';
 import { findImageTokens } from '@shared/imageRefs';
 import { decorationRangesFor, type DecorationKind } from './promptDecorations';
+import { EMPTY_PROMPT_TOKEN_CONTEXT, tokenRangesFor, type PromptTokenContext, type PromptTokenKind } from './promptTokens';
 import { isFileDrag } from './tabActions';
 
 // Todo lo específico de CodeMirror 6 vive AQUÍ y en `PromptEditor.tsx`, en ningún otro sitio: la lógica (qué decorar,
@@ -155,6 +156,39 @@ const imageRefPlugin = ViewPlugin.fromClass(
   },
 );
 
+// Enlaces, comandos y menciones resaltados mientras se escriben. Lo que es comando o mención depende del catálogo y de
+// las fichas del borrador: entra por esta faceta, que `PromptEditor` reconfigura sin recrear el editor.
+export const promptTokenContext = Facet.define<PromptTokenContext, PromptTokenContext>({
+  combine: (values) => values[0] ?? EMPTY_PROMPT_TOKEN_CONTEXT,
+});
+
+const TOKEN_MARKS: Readonly<Record<PromptTokenKind, Decoration>> = {
+  link: Decoration.mark({ class: 'cm-mg-link' }),
+  skill: Decoration.mark({ class: 'cm-mg-skill' }),
+  mention: Decoration.mark({ class: 'cm-mg-mention' }),
+};
+
+export function buildTokenDecorations(state: EditorState): DecorationSet {
+  const ranges = tokenRangesFor(state.doc.toString(), state.facet(promptTokenContext));
+  return Decoration.set(ranges.map((range) => TOKEN_MARKS[range.kind].range(range.from, range.to)));
+}
+
+const tokenPlugin = ViewPlugin.fromClass(
+  class {
+    decorations: DecorationSet;
+
+    constructor(view: EditorView) {
+      this.decorations = buildTokenDecorations(view.state);
+    }
+
+    update(update: ViewUpdate): void {
+      const contextChanged = update.startState.facet(promptTokenContext) !== update.state.facet(promptTokenContext);
+      if (update.docChanged || contextChanged) this.decorations = buildTokenDecorations(update.state);
+    }
+  },
+  { decorations: (value) => value.decorations },
+);
+
 // Tema del editor. El alto maximo es UNA regla CSS, no un efecto de JS: con el `<textarea>` habia un
 // efecto que medía `scrollHeight` en cada tecla Y un `max-h-[200px]` en la clase, o sea el mismo numero
 // escrito dos veces.
@@ -242,5 +276,5 @@ const announcementCleanupPlugin = ViewPlugin.fromClass(
 );
 
 export function promptExtensions(): readonly Extension[] {
-  return [decorationsPlugin, imageRefPlugin, announcementCleanupPlugin, fileDropGuard, promptTheme, EditorView.lineWrapping, EditorState.allowMultipleSelections.of(false)];
+  return [decorationsPlugin, imageRefPlugin, tokenPlugin, announcementCleanupPlugin, fileDropGuard, promptTheme, EditorView.lineWrapping, EditorState.allowMultipleSelections.of(false)];
 }

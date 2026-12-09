@@ -47,6 +47,7 @@ import { lookupCandidate } from '../useMentionSuggestions';
 import { addMention, applyResolution, failedMentions, insertMention, mentionQueryAt, mentionToken, reconcileMentions, removeMentionToken, type MentionFailure } from '../mentionDraft';
 import { useMentionPreviews } from '../useMentionPreviews';
 import { MentionChips } from './MentionChips';
+import type { PromptTokenContext } from '../promptTokens';
 import { DocumentChips } from './DocumentChips';
 import { UsePathButton } from './UsePathButton';
 import { replaceByPath, type UsePathTarget } from '../usePath';
@@ -360,6 +361,14 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
   const slashCatalog = useMemo(
     () => buildSlashCatalog(sessionSlashCommands.length > 0 ? mergeStaleSkills(sessionSlashCommands, cachedSlashCommands, skillChanges) : cachedSlashCommands),
     [sessionSlashCommands, cachedSlashCommands, skillChanges],
+  );
+  // Lo que el input resalta como comando (con sus alias) y como mención (las que tienen ficha).
+  const highlightContext = useMemo(
+    (): PromptTokenContext => ({
+      slashNames: new Set(slashCatalog.flatMap((command) => [command.name, ...(command.aliases ?? [])])),
+      mentionPaths: draft.mentions.map((mention) => mention.relPath),
+    }),
+    [slashCatalog, draft.mentions],
   );
   // Menciones `@`: el cursor lo avisa el editor; elegir una pone `@ruta ` en el texto y la ficha en el borrador.
   const [cursor, setCursor] = useState(0);
@@ -996,6 +1005,7 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
             onSelectionChange={setCursor}
             onKeyDown={onKeyDown}
             onPasteFiles={addPastedFiles}
+            highlightContext={highlightContext}
           />
         </Suspense>
         {dictation.available && <MicButton state={dictation.view.state} keys={dictateKeys} disabled={disabled} onToggle={dictation.toggle} />}

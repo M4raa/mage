@@ -39,23 +39,33 @@ export function insertMention(text: string, at: MentionQuery, relPath: string): 
   return { text: `${before}${token}${after}`, cursor: before.length + token.length };
 }
 
-// Indice del primer token `@ruta` completo: delimitado por espacio o extremo de texto por los dos lados
-// (`@src/a` no es parte de `@src/ab`). -1 si no esta.
-function findToken(text: string, relPath: string): number {
+export interface TextSpan {
+  readonly from: number;
+  readonly to: number;
+}
+
+// Cada token `@ruta` completo: delimitado por espacio o extremo de texto por los dos lados (`@src/a` no es parte de
+// `@src/ab`). Es la única regla de qué cuenta como mención en el texto: la usan la ficha y el resaltado del input.
+export function mentionTokenSpans(text: string, relPath: string): readonly TextSpan[] {
   const token = mentionToken(relPath);
+  const spans: TextSpan[] = [];
   for (let from = text.indexOf(token); from >= 0; from = text.indexOf(token, from + 1)) {
     const endIndex = from + token.length;
     const startsOk = from === 0 || isSpace(text.charAt(from - 1));
     const endsOk = endIndex === text.length || isSpace(text.charAt(endIndex));
-    if (startsOk && endsOk) return from;
+    if (startsOk && endsOk) spans.push({ from, to: endIndex });
   }
-  return -1;
+  return spans;
+}
+
+// Indice del primer token `@ruta` completo. -1 si no esta.
+function findToken(text: string, relPath: string): number {
+  return mentionTokenSpans(text, relPath)[0]?.from ?? -1;
 }
 
 // Donde está el token `@ruta` completo (desde su `@` hasta su último carácter), o null si no está.
-export function mentionTokenSpan(text: string, relPath: string): { readonly from: number; readonly to: number } | null {
-  const from = findToken(text, relPath);
-  return from < 0 ? null : { from, to: from + mentionToken(relPath).length };
+export function mentionTokenSpan(text: string, relPath: string): TextSpan | null {
+  return mentionTokenSpans(text, relPath)[0] ?? null;
 }
 
 // Misma referencia si no cambia nada (evita un set de store por cada tecla).

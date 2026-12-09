@@ -18121,6 +18121,27 @@ const CHECKS = [
     },
   },
   {
+    // Mientras se escribe, un enlace, un comando del catálogo y una mención con ficha se pintan cada uno con su clase; el
+    // borrador sigue siendo el mismo texto plano. Sin Enter: no envía nada.
+    name: 'Prompt: enlaces, comandos y menciones se resaltan mientras se escriben',
+    async run(page, { userDataDir }) {
+      return withMentionTab(page, userDataDir, async ({ tabId }) => {
+        await mentionFile(page, 'not', 'notas.md');
+        await page.keyboard.type('mira https://ejemplo.com /compact ', { delay: PROMPT_TYPE_DELAY_MS });
+        await page.waitForTimeout(CONFIG.settleMs);
+        const pane = `[data-pane-tab-id="${tabId}"] [data-prompt-editor]`;
+        const marcas = await page.evaluate((sel) => {
+          const read = (cls) => [...document.querySelectorAll(`${sel} .${cls}`)].map((el) => el.textContent);
+          return { link: read('cm-mg-link'), skill: read('cm-mg-skill'), mention: read('cm-mg-mention') };
+        }, pane);
+        const texto = await page.evaluate((id) => window.__mageDev.store.getState().draftByChat[id]?.text ?? '', tabId);
+        const ok = JSON.stringify(marcas) === JSON.stringify({ link: ['https://ejemplo.com'], skill: ['/compact'], mention: ['@notas.md'] })
+          && texto === '@notas.md mira https://ejemplo.com /compact ';
+        return { ok, detail: JSON.stringify({ marcas, texto }) };
+      });
+    },
+  },
+  {
     // Al enviar, main resuelve el fichero y el texto mencionado viaja en el mensaje (bloque `// ruta` + contenido).
     // Es la prueba de punta a punta de `resolveMentions`: lo que ve el servidor falso es lo que recibiría el modelo.
     name: 'Menciones @: el texto mencionado llega al modelo',

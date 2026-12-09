@@ -2,7 +2,8 @@ import { useEffect, useImperativeHandle, useRef, type Ref } from 'react';
 import { EditorView, keymap, placeholder as cmPlaceholder, type ViewUpdate } from '@codemirror/view';
 import { Compartment, EditorState, Prec } from '@codemirror/state';
 import { history, historyKeymap, standardKeymap } from '@codemirror/commands';
-import { promptExtensions } from '../promptExtensions';
+import { promptExtensions, promptTokenContext } from '../promptExtensions';
+import type { PromptTokenContext } from '../promptTokens';
 import type { TextState } from '../promptEditing';
 import { withoutImageTokens } from '@shared/imageRefs';
 import { droppedLink, isLinkDrag } from '../linkDrop';
@@ -38,6 +39,8 @@ export interface PromptEditorProps {
   // Devuelve `true` si la tecla se ha consumido (entonces CodeMirror no la ve).
   readonly onKeyDown: (event: KeyboardEvent) => boolean;
   readonly onPasteFiles: (files: readonly File[]) => void;
+  // Qué es comando y qué es mención en el texto (catálogo «/» y fichas del borrador), para resaltarlos.
+  readonly highlightContext: PromptTokenContext;
   readonly handleRef: Ref<PromptEditorHandle>;
 }
 
@@ -76,6 +79,7 @@ export function PromptEditor({
   onSelectionChange,
   onKeyDown,
   onPasteFiles,
+  highlightContext,
   handleRef,
 }: PromptEditorProps): React.JSX.Element {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -87,6 +91,7 @@ export function PromptEditor({
   // El placeholder SI cambia (depende de `disabled`: «Abre una pestaña…» sin pestaña): va en su propio
   // compartimento para reconfigurarlo sin recrear el editor.
   const placeholderRef = useRef(new Compartment());
+  const highlightRef = useRef(new Compartment());
 
   useEffect(() => {
     const host = hostRef.current;
@@ -98,6 +103,7 @@ export function PromptEditor({
         extensions: [
           ...promptExtensions(),
           placeholderRef.current.of(cmPlaceholder(placeholder)),
+          highlightRef.current.of(promptTokenContext.of(highlightContext)),
           history(),
           keymap.of([...standardKeymap, ...historyKeymap]),
           Prec.highest(
@@ -150,6 +156,10 @@ export function PromptEditor({
   useEffect(() => {
     viewRef.current?.dispatch({ effects: placeholderRef.current.reconfigure(cmPlaceholder(placeholder)) });
   }, [placeholder]);
+
+  useEffect(() => {
+    viewRef.current?.dispatch({ effects: highlightRef.current.reconfigure(promptTokenContext.of(highlightContext)) });
+  }, [highlightContext]);
 
   useEffect(() => {
     viewRef.current?.contentDOM.setAttribute('aria-label', ariaLabel);

@@ -1,8 +1,8 @@
 // Decoraciones WYSIWYG del prompt, como función PURA: texto → rangos. Sin CodeMirror dentro, para poder probar
 // exhaustivamente lo único que puede romper el input en ejecución.
 //
-// Alcance: listas, énfasis (`**`/`_`), código en línea, vallas y encabezados. Enlaces, tablas, citas y `---` se
-// quedan en TEXTO PLANO (se envían igual, solo no se pintan).
+// Alcance: listas, énfasis (`**`/`_`), código en línea, vallas y encabezados. Los enlaces, comandos y menciones los
+// resalta `promptTokens.ts`; tablas, citas y `---` se quedan en TEXTO PLANO (se envían igual, solo no se pintan).
 //
 // Comportamiento «Obsidian»: en la LÍNEA DEL CURSOR los marcadores NO se ocultan, para poder editarlos. En las demás,
 // las `##` se ocultan y la viñeta `-` se pinta como `•`; el número de una lista se ve siempre.
