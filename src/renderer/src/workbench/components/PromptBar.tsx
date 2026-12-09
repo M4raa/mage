@@ -44,7 +44,7 @@ import type { PermissionMode } from '@shared/ipc';
 import { describeError } from '../describeError';
 import { fileMentionOf, insertAtCursor, partitionAttachable, pathNoteText, type FileMention } from '../fileAttach';
 import { lookupCandidate } from '../useMentionSuggestions';
-import { addMention, applyResolution, failedMentions, insertMention, mentionQueryAt, mentionToken, reconcileMentions, removeMentionToken, type MentionFailure } from '../mentionDraft';
+import { addMention, applyResolution, failedMentions, insertMention, mentionQueryAt, mentionToken, mentionTokenSpan, reconcileMentions, removeMentionToken, restoreMentions, type MentionFailure } from '../mentionDraft';
 import { useMentionPreviews } from '../useMentionPreviews';
 import { MentionChips } from './MentionChips';
 import type { PromptTokenContext } from '../promptTokens';
@@ -277,10 +277,22 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
   const setDraft = useWorkbenchStore((s) => s.setDraft);
   const text = draft.text;
   const attachments = draft.attachments;
+  // Menciones elegidas en el borrador de cada pestaña, también las que ya no tienen ficha: si deshacer o rehacer devuelve
+  // su token al texto, la ficha vuelve con él (`restoreMentions`). Se olvidan al enviar el borrador.
+  const knownMentionsRef = useRef(new Map<string, readonly MentionCandidate[]>());
+  const rememberMention = (tabId: string, candidate: MentionCandidate): void => {
+    knownMentionsRef.current.set(tabId, addMention(knownMentionsRef.current.get(tabId) ?? [], candidate));
+  };
+  const mentionsFor = (tabId: string, nextText: string, current: readonly MentionCandidate[]): readonly MentionCandidate[] =>
+    restoreMentions(nextText, reconcileMentions(nextText, current), knownMentionsRef.current.get(tabId) ?? []);
+  const clearDraft = (tabId: string): void => {
+    knownMentionsRef.current.delete(tabId);
+    setDraft(tabId, null);
+  };
   // Menciones y documentos se leen del store, no del cierre: una ficha puede haber llegado mientras se escribia.
   const setText = (next: string): void => {
     const latest = draftOf(activeTabId);
-    setDraft(activeTabId, { text: next, attachments: latest.attachments, mentions: reconcileMentions(next, latest.mentions), documents: latest.documents });
+    setDraft(activeTabId, { text: next, attachments: latest.attachments, mentions: mentionsFor(activeTabId, next, latest.mentions), documents: latest.documents });
   };
   // Autocompletado de comandos «/»: índice seleccionado y marca de descartado (Escape).
   const [slashIndex, setSlashIndex] = useState(0);
@@ -390,6 +402,7 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
     if (at === null) return;
     const inserted = insertMention(state.value, at, candidate.relPath);
     const latest = draftOf(activeTabId);
+    rememberMention(activeTabId, candidate);
     setDraft(activeTabId, { ...latest, text: inserted.text, mentions: addMention(latest.mentions, candidate) });
     editor.applyTextState({ value: inserted.text, selectionStart: inserted.cursor, selectionEnd: inserted.cursor });
   };
@@ -446,7 +459,7 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
       void sendWithMentions(trimmed, sent, options);
       return;
     }
-    setDraft(activeTabId, null);
+    clearDraft(activeTabId);
     setError(null);
     setNotice(null);
     void sendActiveMessage(trimmed, sent, options);
@@ -473,7 +486,7 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
       }
       const merged = applyResolution({ text: trimmed, attachments: sent, documents: [] }, resolution);
       validateAttachmentSet([], merged.attachments.map((a) => ({ mediaType: a.mediaType, byteLength: base64ByteLength(a.data) })), activeFormatLocale());
-      setDraft(tabId, null);
+      clearDraft(tabId);
       // Los PDF y Office de las menciones viajan por su ruta (`documents`), delante de las fichas del borrador: main los lee
       // al enviar y los pone detrás de las imágenes, así que `attachmentPaths` sigue alineado por índice.
       void sendMessageToTab(tabId, merged.text, merged.attachments, { ...options, documents: [...merged.documents, ...(options.documents ?? [])] });
@@ -486,9 +499,18 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
     }
   };
 
+  // La ✕ borra el token por el editor, como un paso más del usuario: la reconciliación quita la ficha y Ctrl+Z devuelve
+  // los dos juntos. Sin editor (o sin token en el texto), directamente en el borrador.
   const removeMention = (mention: MentionCandidate): void => {
     const latest = draftOf(activeTabId);
-    setDraft(activeTabId, { ...latest, text: removeMentionToken(latest.text, mention.relPath), mentions: latest.mentions.filter((m) => m.absPath !== mention.absPath) });
+    const next = removeMentionToken(latest.text, mention.relPath);
+    const span = mentionTokenSpan(latest.text, mention.relPath);
+    const editor = editorRef.current;
+    if (editor === null || span === null) {
+      setDraft(activeTabId, { ...latest, text: next, mentions: latest.mentions.filter((m) => m.absPath !== mention.absPath) });
+      return;
+    }
+    editor.applyTextState({ value: next, selectionStart: span.from, selectionEnd: span.from }, { separateUndoStep: true });
   };
 
   const removeDocumentChip = (document: DraftDocument): void => {
@@ -560,7 +582,7 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
   const removeDeletedImageAttachments = (value: string): void => {
     const latest = draftOf(activeTabId);
     const result = reconcileImageTokens(latest.text, value, latest.attachments);
-    setDraft(activeTabId, { ...latest, text: result.text, attachments: result.attachments, mentions: reconcileMentions(result.text, latest.mentions) });
+    setDraft(activeTabId, { ...latest, text: result.text, attachments: result.attachments, mentions: mentionsFor(activeTabId, result.text, latest.mentions) });
     const editor = editorRef.current;
     if (result.text === value || editor === null) return;
     const caret = Math.min(editor.getTextState().selectionStart, result.text.length);
@@ -791,6 +813,7 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
     const editor = editorRef.current;
     const end = latest.text.length;
     const next = insertAtCursor(editor?.getTextState() ?? { value: latest.text, selectionStart: end, selectionEnd: end }, outcome.kind === 'mention' ? `${mentionToken(outcome.candidate.relPath)} ` : pathNoteText(outcome.absPath));
+    if (outcome.kind === 'mention') rememberMention(tabId, outcome.candidate);
     const mentions = outcome.kind === 'mention' ? addMention(latest.mentions, outcome.candidate) : latest.mentions;
     setDraft(tabId, { ...latest, text: next.value, mentions });
     editor?.applyTextState(next);

@@ -74,6 +74,22 @@ export function reconcileMentions(text: string, mentions: readonly MentionCandid
   return kept.length === mentions.length ? mentions : kept;
 }
 
+// Las fichas viven fuera del historial del editor: cuando deshacer o rehacer devuelve al texto el token de una mención ya
+// elegida en este borrador (`known`), su ficha vuelve con él. Sin duplicar por `absPath`, en el orden de su token en el
+// texto, y la misma referencia si no vuelve ninguna.
+export function restoreMentions(text: string, mentions: readonly MentionCandidate[], known: readonly MentionCandidate[]): readonly MentionCandidate[] {
+  const present = new Set(mentions.map((mention) => mention.absPath));
+  const returned = new Map<string, MentionCandidate>();
+  for (const mention of known) {
+    if (present.has(mention.absPath) || returned.has(mention.absPath) || findToken(text, mention.relPath) < 0) continue;
+    returned.set(mention.absPath, mention);
+  }
+  if (returned.size === 0) return mentions;
+  const all = [...mentions, ...returned.values()];
+  const position = new Map(all.map((mention) => [mention.absPath, findToken(text, mention.relPath)] as const));
+  return all.sort((a, b) => (position.get(a.absPath) ?? 0) - (position.get(b.absPath) ?? 0));
+}
+
 // Quita el token y un espacio pegado detras si lo hay.
 export function removeMentionToken(text: string, relPath: string): string {
   const from = findToken(text, relPath);

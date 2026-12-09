@@ -18121,6 +18121,40 @@ const CHECKS = [
     },
   },
   {
+    // La ficha de una mención no ofrece «Usar la ruta»; su ✕ quita token y ficha, Ctrl+Z los devuelve juntos (en el
+    // borrador del store, que es lo que se envía) y Ctrl+Y los vuelve a quitar. Sin Enter: no envía nada.
+    name: 'Menciones @: la ✕ de la ficha se deshace con Ctrl+Z y se rehace con Ctrl+Y, texto y ficha juntos',
+    async run(page, { userDataDir }) {
+      return withMentionTab(page, userDataDir, async ({ tabId }) => {
+        await mentionFile(page, 'not', 'notas.md');
+        const borrador = () => page.evaluate((id) => {
+          const draft = window.__mageDev.store.getState().draftByChat[id];
+          return { texto: draft?.text ?? '', fichas: (draft?.mentions ?? []).map((m) => m.relPath) };
+        }, tabId);
+        const esperar = (texto, fichas) => page.waitForFunction(({ id, texto: t, fichas: f }) => {
+          const draft = window.__mageDev.store.getState().draftByChat[id];
+          return (draft?.text ?? '') === t && (draft?.mentions.length ?? 0) === f;
+        }, { id: tabId, texto, fichas }, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        const usarRuta = await page.locator('[data-mention-chip] [data-use-path]').count();
+        await page.locator('[data-mention-chip="notas.md"]').getByRole('button', { name: ui('prompt.mentions.remove', { name: 'notas.md' }) }).click();
+        await esperar('', 0);
+        const trasQuitar = await borrador();
+        await page.keyboard.press('Control+z');
+        await esperar('@notas.md ', 1);
+        const trasDeshacer = await borrador();
+        const fichaVisible = await page.locator('[data-mention-chip="notas.md"]').count();
+        await page.keyboard.press('Control+y');
+        await esperar('', 0);
+        const trasRehacer = await borrador();
+        const ok = usarRuta === 0
+          && trasQuitar.texto === '' && trasQuitar.fichas.length === 0
+          && trasDeshacer.texto === '@notas.md ' && JSON.stringify(trasDeshacer.fichas) === '["notas.md"]' && fichaVisible === 1
+          && trasRehacer.texto === '' && trasRehacer.fichas.length === 0;
+        return { ok, detail: JSON.stringify({ usarRuta, trasQuitar, trasDeshacer, fichaVisible, trasRehacer }) };
+      });
+    },
+  },
+  {
     // Mientras se escribe, un enlace, un comando del catálogo y una mención con ficha se pintan cada uno con su clase; el
     // borrador sigue siendo el mismo texto plano. Sin Enter: no envía nada.
     name: 'Prompt: enlaces, comandos y menciones se resaltan mientras se escriben',

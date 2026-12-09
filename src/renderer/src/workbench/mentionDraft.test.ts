@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { MentionCandidate } from '@shared/mentions';
 import type { CreatedFile } from './createdFilesView';
 import type { MentionResolution } from '@shared/mentions';
-import { addMention, applyResolution, failedMentions, conversationMatches, insertMention, mentionQueryAt, mentionRows, mentionTokenSpan, reconcileMentions, removeMentionToken } from './mentionDraft';
+import { addMention, applyResolution, failedMentions, conversationMatches, insertMention, mentionQueryAt, mentionRows, mentionTokenSpan, reconcileMentions, removeMentionToken, restoreMentions } from './mentionDraft';
 
 describe('mentionTokenSpan', () => {
   it('mentionTokenSpan_tokenCompleto_daDesdeElArrobaHastaSuFinal', () => {
@@ -45,6 +45,36 @@ describe('reconcileMentions', () => {
 
   it('reconcileMentions_prefixOfOtherPath_notConfused', () => {
     expect(reconcileMentions('@src/ab ', [candidate('src/a')])).toEqual([]);
+  });
+});
+
+describe('restoreMentions', () => {
+  it('restoreMentions_tokenVueltoTrasDeshacer_reponeLaFicha', () => {
+    const known = [candidate('a.md'), candidate('b.md')];
+
+    const restored = restoreMentions('ve @b.md y @a.md', [candidate('a.md')], known);
+
+    expect(restored.map((m) => m.relPath)).toEqual(['b.md', 'a.md']);
+  });
+
+  it('restoreMentions_tokenAusente_noReponeNada', () => {
+    expect(restoreMentions('nada', [], [candidate('a.md')])).toEqual([]);
+  });
+
+  it('restoreMentions_menciónYaPresente_noDuplica', () => {
+    const restored = restoreMentions('ve @a.md', [candidate('a.md')], [candidate('a.md'), candidate('a.md')]);
+
+    expect(restored).toHaveLength(1);
+  });
+
+  it('restoreMentions_conocidaRepetida_soloVuelveUnaVez', () => {
+    expect(restoreMentions('ve @a.md', [], [candidate('a.md'), candidate('a.md')])).toHaveLength(1);
+  });
+
+  it('restoreMentions_conocidasVacias_devuelveLasMismas', () => {
+    const mentions = [candidate('a.md')];
+
+    expect(restoreMentions('ve @a.md', mentions, [])).toBe(mentions);
   });
 });
 

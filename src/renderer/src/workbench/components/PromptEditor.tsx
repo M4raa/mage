@@ -1,7 +1,7 @@
 import { useEffect, useImperativeHandle, useRef, type Ref } from 'react';
 import { EditorView, keymap, placeholder as cmPlaceholder, type ViewUpdate } from '@codemirror/view';
 import { Compartment, EditorState, Prec } from '@codemirror/state';
-import { history, historyKeymap, standardKeymap } from '@codemirror/commands';
+import { history, historyKeymap, isolateHistory, standardKeymap } from '@codemirror/commands';
 import { promptExtensions, promptTokenContext } from '../promptExtensions';
 import type { PromptTokenContext } from '../promptTokens';
 import type { TextState } from '../promptEditing';
@@ -20,8 +20,8 @@ export interface PromptEditorHandle {
   focus: () => void;
   getTextState: () => TextState;
   // Aplica un resultado de `promptEditing` (indentar, desindentar, continuar lista) como una transacción,
-  // reponiendo la selección.
-  applyTextState: (next: TextState) => void;
+  // reponiendo la selección. `separateUndoStep`: Ctrl+Z la deshace sola, sin juntarla con lo escrito justo antes.
+  applyTextState: (next: TextState, options?: { readonly separateUndoStep?: boolean }) => void;
   // Caja en pantalla del carácter en `pos` (null si aún no está pintado): ancla los popovers de `@` y `/`.
   coordsAt: (pos: number) => { readonly left: number; readonly right: number; readonly top: number; readonly bottom: number } | null;
 }
@@ -178,7 +178,7 @@ export function PromptEditor({
         const { from, to } = view.state.selection.main;
         return { value: view.state.doc.toString(), selectionStart: from, selectionEnd: to };
       },
-      applyTextState: (next) => {
+      applyTextState: (next, options) => {
         const view = viewRef.current;
         if (view === null) return;
         view.dispatch({
@@ -186,6 +186,7 @@ export function PromptEditor({
           selection: { anchor: next.selectionStart, head: next.selectionEnd },
           // Sin esto, el Enter que continua una lista en el tope de altura deja el cursor fuera de vista.
           scrollIntoView: true,
+          annotations: options?.separateUndoStep === true ? isolateHistory.of('full') : [],
         });
         view.focus();
       },
