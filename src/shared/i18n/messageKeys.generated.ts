@@ -1433,6 +1433,7 @@ export interface MessageValues {
   readonly "errors.workbench.saveSettingsFailed": never;
   readonly "errors.workbench.saveWorkspaceFailed": never;
   readonly "errors.workbench.unknownError": { readonly "value": string | number };
+  readonly "events.agent.conversationNotFound": { readonly "sessionId": string | number };
   readonly "events.agent.exitGaveUp": { readonly "attempts": string | number; readonly "code": string | number; readonly "lastCode": string | number; readonly "lastSignal": string | number; readonly "signal": string | number; readonly "stderr": string | number };
   readonly "events.agent.resumeFailed": { readonly "detail": string | number };
   readonly "events.agent.spawnFailed": { readonly "detail": string | number };

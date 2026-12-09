@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { localized, renderLocalized } from '@shared/i18n/localizedText';
 import { createTranslator } from '@shared/i18n/translator';
 import { AgentSession, type SpawnFn } from './agentSession';
-import type { ProviderAdapter } from './providerAdapter';
+import type { LaunchParams, ProviderAdapter } from './providerAdapter';
 import { emitLine, fakeAdapter, FakeChild, harness, written } from './agentSession.harness';
 
 describe('AgentSession ciclo de vida', () => {
@@ -294,6 +294,54 @@ describe('AgentSession protocolo de control', () => {
   });
 });
 
+
+const INIT = { kind: 'session_init', sessionId: 's1', model: 'sonnet', tools: [], mcpServers: [], slashCommands: [], skills: [], plugins: [], pluginErrors: [] } as const;
+
+// Arranca, completa el handshake y mata el proceso: el relanzado sale de `resumeParams`.
+function crashAfterHandshake(hasPersistedConversation?: (params: LaunchParams) => boolean) {
+  const h = harness(undefined, undefined, { title: 'Encargo', resume: false }, hasPersistedConversation === undefined ? {} : { hasPersistedConversation });
+  h.session.start();
+  emitLine(h.children[0]!, [{ ...INIT }]);
+  h.children[0]!.exit(1, null);
+  h.runPendingTimer();
+  return h;
+}
+
+describe('AgentSession relanzado y transcripcion', () => {
+  it('resumeParams_handshakeSinTranscripcion_relanzaConSessionId', () => {
+    const asked: LaunchParams[] = [];
+    const h = crashAfterHandshake((params) => { asked.push(params); return false; });
+
+    expect(asked.map((p) => p.sessionId)).toEqual(['s1']);
+    expect(h.plans[1]).toMatchObject({ sessionId: 's1', resume: false });
+    expect(h.plans[1]).not.toHaveProperty('title');
+    expect(h.plans[1]).not.toHaveProperty('conversationId');
+  });
+
+  it('resumeParams_handshakeConTranscripcion_relanzaConResume', () => {
+    const h = crashAfterHandshake(() => true);
+
+    expect(h.plans[1]).toMatchObject({ sessionId: 's1', resume: true, conversationId: 's1' });
+  });
+
+  it('resumeParams_sinDependencia_comoHoy', () => {
+    // Codex y agy no reciben la dependencia: tras el handshake reanudan siempre.
+    const h = crashAfterHandshake();
+
+    expect(h.plans[1]).toMatchObject({ sessionId: 's1', resume: true });
+  });
+
+  it('onExit_conversacionNoEncontrada_avisaYNoReintenta', () => {
+    const h = harness(undefined, undefined, { resume: true });
+    h.session.start();
+
+    h.children[0]!.stderr.emit('data', 'No conversation found with session ID: s1\n');
+    h.children[0]!.exit(1, null);
+
+    expect(h.events).toEqual([{ kind: 'error', localized: localized('events.agent.conversationNotFound', { sessionId: 's1' }) }]);
+    expect(h.timers).toEqual([]);
+  });
+});
 
 it('spawnENOENT_emiteUnErrorYNoReinicia', () => {
  const h = harness(); h.session.start();

@@ -9,6 +9,8 @@ export interface RestartContext {
   readonly signal: string | null;
   readonly launchErrorCode?: string;
   readonly intentional: boolean; // lo paramos nosotros (stop()) -> no es un fallo
+  // El CLI dijo que no encuentra la conversacion que se le pidio reanudar (`isConversationNotFound`).
+  readonly conversationNotFound?: boolean;
 }
 
 export interface RestartPolicy {
@@ -30,7 +32,7 @@ export const DEFAULT_RESTART_POLICY: RestartPolicy = {
 
 export type RestartDecision =
   // No hay nada que reiniciar: fallo determinista de arranque o salida intencionada (el consumidor elige la frase).
-  | { readonly action: 'none'; readonly reason: 'startup_failure' | 'intentional' }
+  | { readonly action: 'none'; readonly reason: 'startup_failure' | 'intentional' | 'conversation_not_found' }
   // Relanzar tras `delayMs`. `attempt` es el numero de intento que se va a consumir (1-based) y
   // `streakReset` avisa de que la racha anterior se descarto por haber sido un proceso sano.
   | { readonly action: 'restart'; readonly delayMs: number; readonly attempt: number; readonly streakReset: boolean }
@@ -48,6 +50,8 @@ export function decideRestart(
   if (context.intentional) {
     return { action: 'none', reason: 'intentional' };
   }
+  // Reanudar una conversacion que no esta en la cuenta falla igual en cada intento.
+  if (context.conversationNotFound === true) return { action: 'none', reason: 'conversation_not_found' };
   // Proceso que vivio lo suficiente: la muerte no es un fallo de arranque encadenado, asi que la
   // racha vuelve a empezar y se reintenta ya (con la espera base).
   if (context.uptimeMs >= policy.healthyUptimeMs) {
@@ -67,6 +71,14 @@ export function decideRestart(
     attempt: context.attempt + 1,
     streakReset: false,
   };
+}
+
+// Lo que escribe Claude Code por stderr al reanudar (`--resume`) un id sin transcripcion en esa cuenta, y sale con
+// codigo 1 (medido en 2.1.337; su `result` trae ademas `startup_failure_reason: "resume_target_not_found"`).
+const CONVERSATION_NOT_FOUND_PATTERN = /No conversation found with session ID/;
+
+export function isConversationNotFound(stderr: string): boolean {
+  return CONVERSATION_NOT_FOUND_PATTERN.test(stderr);
 }
 
 // Backoff exponencial acotado: base * 2^intentos, con tope. Sin jitter: hay un cliente contra un proceso local y el

@@ -1431,6 +1431,7 @@
   "errors.workbench.saveSettingsFailed": "Could not save the settings",
   "errors.workbench.saveWorkspaceFailed": "Could not save the workspace",
   "errors.workbench.unknownError": "Unknown error: {value}",
+  "events.agent.conversationNotFound": "Claude Code cannot find conversation {sessionId} in this account; another app may have moved or deleted it.",
   "events.agent.exitGaveUp": "The agent process ended unexpectedly (code={code}, signal={signal}) and will not be retried: the process died {attempts} times in a row without starting properly (last exit: code={lastCode}, signal={lastSignal}){stderr}",
   "events.agent.resumeFailed": "Could not resume the session after it closed: {detail}",
   "events.agent.spawnFailed": "Could not start the agent: {detail}",

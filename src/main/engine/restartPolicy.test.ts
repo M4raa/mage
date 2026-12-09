@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_RESTART_POLICY,
   decideRestart,
+  isConversationNotFound,
   type RestartContext,
   type RestartPolicy,
 } from './restartPolicy';
@@ -89,6 +90,18 @@ describe('decideRestart', () => {
   it('decideRestart_inconsistentPolicy_throws', () => {
     expect(() => decideRestart(context(), { ...POLICY, maxDelayMs: 10 })).toThrow(/politica de reinicio invalida/i);
     expect(() => decideRestart(context(), { ...POLICY, baseDelayMs: 0 })).toThrow(/politica de reinicio invalida/i);
+  });
+
+  it('decideRestart_conversacionNoEncontrada_none', () => {
+    const decision = decideRestart(context({ conversationNotFound: true }), POLICY);
+
+    expect(decision).toEqual({ action: 'none', reason: 'conversation_not_found' });
+  });
+
+  it('isConversationNotFound_stderrMedidoDelCli_reconoceSoloEseFallo', () => {
+    expect(isConversationNotFound('No conversation found with session ID: 36ce5a9a-ef81-4725-b3c4-269ab0940761\n')).toBe(true);
+    expect(isConversationNotFound('')).toBe(false);
+    expect(isConversationNotFound('Session ID 36ce5a9a is already in use')).toBe(false);
   });
 
   it('decideRestart_defaultPolicy_hasSaneShape', () => {

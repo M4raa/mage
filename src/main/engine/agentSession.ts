@@ -6,7 +6,7 @@ import type { MageEvent, PermissionDecision } from '@shared/events';
 import { localized, UserFacingError, type LocalizedText } from '@shared/i18n/localizedText';
 import { validateElicitationAnswer, type ElicitationAnswer, type ElicitationRequest } from '@shared/elicitation';
 import type { EngineRequest, LaunchParams, ProviderAdapter } from './providerAdapter';
-import { DEFAULT_RESTART_POLICY, decideRestart, type RestartDecision, type RestartPolicy } from './restartPolicy';
+import { DEFAULT_RESTART_POLICY, decideRestart, isConversationNotFound, type RestartDecision, type RestartPolicy } from './restartPolicy';
 import { defaultKillTreeDeps, killProcessTree, type KillTreeDeps } from '../os/processTree';
 
 // Única decisión que emite error: `none` sale antes y `restart` reprograma.
@@ -41,6 +41,9 @@ export interface AgentSessionDeps {
   readonly now?: () => number;
   // Terminacion del arbol de procesos, inyectable para no lanzar `taskkill` de verdad en los tests.
   readonly killTree?: KillTreeDeps;
+  // ¿Hay transcripcion en disco de `params.sessionId`? Solo la da Claude: sin transcripcion `--resume` sale con «No
+  // conversation found» y el relanzado usa `--session-id`. Ausente = se reanuda siempre tras el handshake.
+  readonly hasPersistedConversation?: (params: LaunchParams) => boolean;
 }
 
 // Orquesta el proceso de agente de una conversacion: ciclo de vida, escritura NDJSON a stdin, parseo de stdout y
@@ -90,8 +93,11 @@ export class AgentSession {
   // Se pidio parar con el mensaje ya escrito pero el motor aun sin turno al que interrumpir (Codex y agy no lo abren
   // hasta contestar a su peticion de turno): se manda en cuanto el adapter pueda. ver docs/arquitectura/motor.md#cómo-funciona
   private interruptPending = false;
+  // Id con el que se lanzo el proceso vigente (el de Mage, o el del ultimo `/clear` al reanudar).
+  private launchedSessionId: string;
 
   constructor(private readonly deps: AgentSessionDeps) {
+    this.launchedSessionId = deps.params.sessionId;
     this.spawnFn = deps.spawn ?? (nodeSpawn as unknown as SpawnFn);
     this.killTree = deps.killTree ?? defaultKillTreeDeps();
     this.policy = deps.restartPolicy ?? DEFAULT_RESTART_POLICY;
@@ -119,6 +125,7 @@ export class AgentSession {
     // Buffers del proceso anterior fuera: un fragmento NDJSON a medias se concatenaria con la primera linea del nuevo
     // (JSON invalido y un `error` espurio al reanudar) y su stderr se atribuiria al proceso nuevo.
     this.stdoutBuffer = '';
+    this.launchedSessionId = params.sessionId;
     this.launchErrorCode = undefined;
     this.lastStderr = '';
     this.promptsAwaitingHook = 0;
@@ -139,7 +146,7 @@ export class AgentSession {
     child.stdout.on('data', (chunk: string) => this.onStdout(chunk));
     child.stderr.setEncoding('utf8');
     child.stderr.on('data', (chunk: string) => {
-      this.lastStderr = chunk;
+      this.lastStderr = `${this.lastStderr}${chunk}`.slice(-STDERR_TAIL_CHARS);
       this.log('warn', 'stderr del CLI', { sessionId: this.deps.params.sessionId, chunk });
     });
     // Un spawn fallido (binario inexistente, PATH roto) emite `error` y `close` pero no `exit`: sin esta llamada
@@ -258,9 +265,12 @@ export class AgentSession {
     // Tras el `init` del fork la conversacion nueva ya existe: repetir el fork crearia otra. Y el nombre de arranque
     // ya esta escrito: `-n` con `--resume` lo reescribiria y desharia un renombrado posterior.
     const { forkFrom: _alreadyForked, title: _alreadyNamed, ...params } = this.deps.params;
+    const target = { ...params, sessionId: this.resetConversationId ?? this.deps.params.sessionId };
+    // El handshake no escribe la transcripcion: un CLI que murio antes del primer turno se relanza con `--session-id`,
+    // que con un id sin transcripcion se acepta (medido en 2.1.337).
+    if (this.deps.hasPersistedConversation?.(target) === false) return { ...target, resume: false };
     return {
-      ...params,
-      sessionId: this.resetConversationId ?? this.deps.params.sessionId,
+      ...target,
       resume: true,
       ...(this.providerConversationId === null ? {} : { conversationId: this.providerConversationId }),
     };
@@ -584,10 +594,16 @@ export class AgentSession {
     });
 
     const decision = decideRestart(
-      { attempt: this.restartStreak, uptimeMs, exitCode: code, signal, intentional: this.stopping, launchErrorCode: this.launchErrorCode },
+      {
+        attempt: this.restartStreak, uptimeMs, exitCode: code, signal, intentional: this.stopping, launchErrorCode: this.launchErrorCode,
+        conversationNotFound: isConversationNotFound(this.lastStderr),
+      },
       this.policy,
     );
-    if (decision.action === 'none') return;
+    if (decision.action === 'none') {
+      if (decision.reason === 'conversation_not_found') this.deps.emit({ kind: 'error', localized: localized('events.agent.conversationNotFound', { sessionId: this.launchedSessionId }) });
+      return;
+    }
     if (decision.action === 'give_up') {
       this.emitUnexpectedExit(code, signal, decision);
       return;
@@ -645,6 +661,8 @@ export class AgentSession {
 // Tope de control_request propios recordados para correlacionar su respuesta: solo interesa lo reciente y las de
 // exito no traen el id con el que borrar la entrada. Son dos por fin de turno (contexto y catalogo) mas el `initialize`.
 const MAX_TRACKED_CONTROL_REQUESTS = 16;
+// Cola del stderr que se recuerda del proceso vigente: lo ultimo que dijo antes de morir, sin retener una salida larga.
+const STDERR_TAIL_CHARS = 500;
 // El hook que el CLI dispara al aceptar cada prompt (`hook_event_name` del hook_callback).
 const USER_PROMPT_SUBMIT = 'UserPromptSubmit';
 
