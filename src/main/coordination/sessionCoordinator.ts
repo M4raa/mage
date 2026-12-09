@@ -98,6 +98,9 @@ export interface SessionCoordinatorDeps {
   readonly onSessionEvent?: (sessionId: string, event: MageEvent) => void;
   // Un envio aceptado (de quien sea: el usuario, la creadora de una delegada o el propio main) a la sesion, con su texto.
   readonly onSend?: (sessionId: string, text: string) => void;
+  // La sesion queda ligada a su conversacion (al crearla con su id nativo o con su `session_init`): esa conversacion
+  // vuelve a tener proceso. Se llama aplazado (`defer`), fuera de la creacion y del reparto del evento.
+  readonly onConversationBound?: (sessionId: string, conversationId: ConversationId) => void;
 }
 
 export interface ConversationHold {
@@ -466,6 +469,12 @@ export class SessionCoordinator {
   // ConversationId de una sesion viva, o null si no se sigue o aun no se conoce su id nativo.
   conversationIdOf(sessionId: string): ConversationId | null {
     return this.tracked.get(sessionId)?.conversationId ?? null;
+  }
+
+  // Sesion viva de una conversacion (la inversa de `conversationIdOf`), o undefined si ahora no tiene proceso.
+  liveSessionOfConversation(conversationId: ConversationId): string | undefined {
+    for (const tracked of this.tracked.values()) if (tracked.conversationId === conversationId) return tracked.sessionId;
+    return undefined;
   }
 
   stop(sessionId: string): void {
@@ -902,7 +911,19 @@ export class SessionCoordinator {
       tracked.lastSeq = Math.max(tracked.lastSeq, lastSeq);
     } catch (err) {
       this.deps.log('warn', 'No se pudo ligar la sesion a su conversacion', { sessionId: tracked.sessionId, nativeId, error: describe(err) });
+      return;
     }
+    this.notifyBound(tracked);
+  }
+
+  private notifyBound(tracked: Tracked): void {
+    const onBound = this.deps.onConversationBound;
+    const conversationId = tracked.conversationId;
+    if (onBound === undefined || conversationId === null) return;
+    this.deps.defer(() => {
+      if (this.tracked.get(tracked.sessionId) !== tracked) return;
+      this.observe(tracked, 'onConversationBound', () => onBound(tracked.sessionId, conversationId));
+    });
   }
 
   private expire(tracked: Tracked): void {

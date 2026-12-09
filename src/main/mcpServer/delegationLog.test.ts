@@ -3,7 +3,7 @@ import type { ConversationSnapshot, CoordinatedState, PendingRequest } from '@sh
 import type { MageEvent, PermissionRequest } from '@shared/events';
 import { sessionResultMessage } from '@shared/systemWrappers';
 import type { SequencedSessionEvent, SessionListener } from '../coordination/sessionCoordinator';
-import { DelegationLog, MAX_ANNOUNCED_TEXT_CHARS, MAX_MESSAGES_PER_SESSION, mcpStateOf } from './delegationLog';
+import { DelegationLog, MAX_ANNOUNCED_TEXT_CHARS, MAX_MESSAGES_PER_SESSION, MAX_PENDING_RESULTS_PER_CREATOR, mcpStateOf } from './delegationLog';
 import type { DelegatedSession } from './delegationLog';
 
 const QUESTION_INPUT = { questions: [{ question: '¿Rojo o azul?', header: 'Color', options: [{ label: 'Rojo', description: '' }], multiSelect: false }] };
@@ -19,7 +19,8 @@ const CHILD: DelegatedSession = {
   accountId: 'a', projectId: 'p', createdBy: { conversationId: 'conv-parent', requestId: '11111111-1111-4111-8111-111111111111', at: '2026-11-03T10:00:00.000Z' }, creatorChain: ['conv-parent'],
 };
 
-function setup(options: { creatorAlive?: boolean; onTurnDone?: (child: DelegatedSession, resultDelivered: boolean) => void } = {}) {
+function setup(options: { creatorAlive?: boolean; liveCreatorSession?: string; onTurnDone?: (child: DelegatedSession, resultDelivered: boolean) => void } = {}) {
+  const warnings: string[] = [];
   let current = snap('idle');
   let listener: SessionListener | null = null;
   let unsubscribed = 0;
@@ -32,14 +33,15 @@ function setup(options: { creatorAlive?: boolean; onTurnDone?: (child: Delegated
     snapshot: () => current,
     announce: (id: string, event: MageEvent) => { announced.push(event); announcedTo.push({ sessionId: id, event }); },
     ownerOf: () => (options.creatorAlive === false ? undefined : 1),
+    liveSessionOfConversation: () => options.liveCreatorSession,
   };
-  const log = new DelegationLog({ coordinator, now: () => Date.parse('2026-11-03T10:00:00.000Z'), ...(options.onTurnDone === undefined ? {} : { onTurnDone: options.onTurnDone }) });
+  const log = new DelegationLog({ coordinator, now: () => Date.parse('2026-11-03T10:00:00.000Z'), log: (_level, message) => { warnings.push(message); }, ...(options.onTurnDone === undefined ? {} : { onTurnDone: options.onTurnDone }) });
   const emit = (event: MageEvent, next?: ConversationSnapshot) => {
     if (next !== undefined) current = next;
     const payload: SequencedSessionEvent = { sessionId: 'child', event, conversationId: 'conv-child', seq: 1, at: Date.parse('2026-11-03T10:05:00.000Z') };
     listener?.sink(payload);
   };
-  return { log, emit, announced, announcedTo, sent, close: () => listener?.onClosed(), unsubscribed: () => unsubscribed };
+  return { log, emit, announced, announcedTo, sent, warnings, close: () => listener?.onClosed(), unsubscribed: () => unsubscribed };
 }
 const result = { kind: 'result', result: {} } as unknown as MageEvent;
 
@@ -245,6 +247,69 @@ describe('DelegationLog', () => {
     emit({ kind: 'assistant_text', text: 'x' }, snap('running'));
     emit(result, snap('idle'));
     expect(sent).toEqual([]);
+  });
+  const finishTurn = (emit: ReturnType<typeof setup>['emit'], text: string) => {
+    emit({ kind: 'assistant_text', text }, snap('running'));
+    emit(result, snap('idle'));
+  };
+  const resultFor = (text: string) => sessionResultMessage({ title: 't', conversationId: 'conv-child', text });
+  it('deliverResult_sinCreadoraViva_guardaPendiente', () => {
+    // Arrange
+    const { log, emit, sent } = setup({ creatorAlive: false });
+    log.watch(CHILD);
+    // Act
+    finishTurn(emit, 'uno');
+    log.deliverPending('conv-parent', 'parent-2');
+    // Assert
+    expect(sent).toEqual([{ sessionId: 'parent-2', text: resultFor('uno'), announce: true }]);
+  });
+  it('deliverResult_creadoraVueltaConOtroId_seLeEntregaALaViva', () => {
+    const { log, emit, sent } = setup({ creatorAlive: false, liveCreatorSession: 'parent-2' });
+    log.watch(CHILD);
+    finishTurn(emit, 'uno');
+    expect(sent).toEqual([{ sessionId: 'parent-2', text: resultFor('uno'), announce: true }]);
+  });
+  it('creadoraVuelveConProceso_recibePendientesEnOrden', () => {
+    // Arrange
+    const { log, emit, sent } = setup({ creatorAlive: false });
+    log.watch(CHILD);
+    finishTurn(emit, 'uno');
+    finishTurn(emit, 'dos');
+    // Act
+    log.deliverPending('conv-parent', 'parent-2');
+    log.deliverPending('conv-parent', 'parent-2');
+    // Assert
+    expect(sent.map((s) => s.text)).toEqual([resultFor('uno'), resultFor('dos')]);
+  });
+  it('creadoraVuelveConProceso_otraConversacion_noRecibeNada', () => {
+    const { log, emit, sent } = setup({ creatorAlive: false });
+    log.watch(CHILD);
+    finishTurn(emit, 'uno');
+    log.deliverPending('conv-otra', 'otra');
+    expect(sent).toEqual([]);
+  });
+  it('creadoraCerrada_descartaPendientes', () => {
+    // Arrange
+    const { log, emit, sent } = setup({ creatorAlive: false });
+    log.watch(CHILD);
+    finishTurn(emit, 'uno');
+    // Act
+    log.discardPending('conv-parent');
+    log.deliverPending('conv-parent', 'parent-2');
+    // Assert
+    expect(sent).toEqual([]);
+  });
+  it('pendientes_pasaDelTope_descartaElMasViejo', () => {
+    // Arrange
+    const { log, emit, sent, warnings } = setup({ creatorAlive: false });
+    log.watch(CHILD);
+    // Act
+    for (let i = 0; i <= MAX_PENDING_RESULTS_PER_CREATOR; i += 1) finishTurn(emit, `r${i}`);
+    log.deliverPending('conv-parent', 'parent-2');
+    // Assert
+    expect(sent).toHaveLength(MAX_PENDING_RESULTS_PER_CREATOR);
+    expect(sent[0]?.text).toBe(resultFor('r1'));
+    expect(warnings).toHaveLength(1);
   });
   it('watch_question_waitingAnswerAndQuestionAnnounced', () => {
     const { log, emit, announced } = setup();

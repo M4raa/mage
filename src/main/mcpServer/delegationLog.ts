@@ -16,6 +16,7 @@ import type { CreatedBy, PublicMessage, SessionState } from './types';
 export const MAX_MESSAGES_PER_SESSION = 500;
 export const MAX_DELEGATIONS = 200;
 export const MAX_ANNOUNCED_TEXT_CHARS = 4000;
+export const MAX_PENDING_RESULTS_PER_CREATOR = 50;
 
 export interface DelegatedSession {
   readonly sessionId: string;
@@ -53,8 +54,9 @@ export interface DelegationView {
   readonly retired?: boolean;
 }
 export interface DelegationLogDeps {
-  readonly coordinator: Pick<SessionCoordinator, 'subscribe' | 'snapshot' | 'announce' | 'ownerOf' | 'send'>;
+  readonly coordinator: Pick<SessionCoordinator, 'subscribe' | 'snapshot' | 'announce' | 'ownerOf' | 'send' | 'liveSessionOfConversation'>;
   readonly now: () => number;
+  readonly log?: (level: 'warn', message: string, data: Readonly<Record<string, unknown>>) => void;
   // Acabó un turno de una delegada; `resultDelivered` = dio un resultado y ya está entregado (a la creadora, o a nadie si
   // ya no existe).
   readonly onTurnDone?: (child: DelegatedSession, resultDelivered: boolean) => void;
@@ -106,6 +108,9 @@ function isQuestionRequest(pending: ConversationSnapshot['pending'][number]): bo
 export class DelegationLog {
   private readonly entries = new Map<string, Entry>();
   private readonly byConversation = new Map<string, Entry>();
+  // Resultados que no encontraron a su creadora (sin proceso): por la conversación de la creadora, en orden de llegada.
+  // Solo en memoria: un reinicio de Mage los pierde y queda `mage_read_result`.
+  private readonly pendingByCreator = new Map<string, string[]>();
 
   constructor(private readonly deps: DelegationLogDeps) {}
 
@@ -238,8 +243,8 @@ export class DelegationLog {
     this.deps.onTurnDone?.(entry.child, delivered && entry.awaiting === null);
   }
 
-  // true si el turno dio un resultado: se entrega a la creadora (o ya lo había leído). Con la creadora cerrada cuenta
-  // como entregado a nadie: si no, la delegada no se cerraba nunca sola y seguía ocupando un CLI.
+  // true si el turno dio un resultado: se entrega a la creadora (o ya lo había leído). Con la creadora sin proceso cuenta
+  // como entregado (queda pendiente hasta que vuelva): si no, la delegada no se cerraba nunca sola y seguía ocupando un CLI.
   private deliverResult(entry: Entry): boolean {
     if (entry.lastAssistant === null) return false;
     const text = entry.lastAssistant.slice(0, MAX_ANNOUNCED_TEXT_CHARS);
@@ -250,16 +255,45 @@ export class DelegationLog {
   }
 
   // La respuesta de la delegada le llega a la creadora como MENSAJE (a la cola si está trabajando; si no,
-  // abre turno), así continúa sola en vez de quedarse «esperando» hasta que el usuario escriba. Con la creadora
-  // cerrada no hay a quién.
+  // abre turno), así continúa sola en vez de quedarse «esperando» hasta que el usuario escriba. La creadora puede
+  // haber vuelto con otro id de sesión (Codex relanzado); sin proceso, el mensaje espera a que vuelva.
   private deliverToCreator(entry: Entry, text: string): void {
+    const message = sessionResultMessage({ title: entry.child.title, conversationId: entry.child.launchId ?? entry.child.conversationId, text });
+    const target = this.liveCreatorSession(entry.child);
+    if (target === undefined) {
+      this.keepPending(entry.child.creatorConversationId, message);
+      return;
+    }
+    this.deps.coordinator.send({ sessionId: target, text: message, announce: true });
+  }
+
+  private liveCreatorSession(child: DelegatedSession): string | undefined {
     const { coordinator } = this.deps;
-    if (coordinator.ownerOf(entry.child.creatorSessionId) === undefined) return;
-    coordinator.send({
-      sessionId: entry.child.creatorSessionId,
-      text: sessionResultMessage({ title: entry.child.title, conversationId: entry.child.launchId ?? entry.child.conversationId, text }),
-      announce: true,
-    });
+    if (coordinator.ownerOf(child.creatorSessionId) !== undefined) return child.creatorSessionId;
+    return coordinator.liveSessionOfConversation(child.creatorConversationId);
+  }
+
+  private keepPending(creatorConversationId: string, message: string): void {
+    const queue = this.pendingByCreator.get(creatorConversationId) ?? [];
+    queue.push(message);
+    if (queue.length > MAX_PENDING_RESULTS_PER_CREATOR) {
+      queue.shift();
+      this.deps.log?.('warn', 'Resultado pendiente descartado: la creadora acumula demasiados', { creatorConversationId, max: MAX_PENDING_RESULTS_PER_CREATOR });
+    }
+    this.pendingByCreator.set(creatorConversationId, queue);
+  }
+
+  // La conversación `conversationId` vuelve a tener proceso en `sessionId`: recibe sus resultados pendientes, en orden y una vez.
+  deliverPending(conversationId: string, sessionId: string): void {
+    const queue = this.pendingByCreator.get(conversationId);
+    if (queue === undefined) return;
+    this.pendingByCreator.delete(conversationId);
+    for (const text of queue) this.deps.coordinator.send({ sessionId, text, announce: true });
+  }
+
+  // La creadora se borró: sus pendientes ya no tienen a quién llegar.
+  discardPending(conversationId: string): void {
+    this.pendingByCreator.delete(conversationId);
   }
 
   private onClosed(entry: Entry): void {

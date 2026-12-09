@@ -849,6 +849,8 @@ const sessionCoordinator = new SessionCoordinator({
   },
   // El navegador de Mage vive lo que su sesión: se cierra con ella (y su ventana propia), sin esperar al barrido.
   onReleased: (sessionId) => { resumeOnReset.forget(sessionId); delegatedCloser.forget(sessionId); sessionTitles.forget(sessionId); void browserRegistry.close(sessionId); },
+  // Una creadora que vuelve a tener proceso recibe los resultados de sus subsesiones que llegaron sin ella.
+  onConversationBound: (sessionId, conversationId) => delegationLog.deliverPending(conversationId, sessionId),
   // «Continuar al restablecerse» reacciona a los `rate_limit` y a cualquier envío que se adelante; el título de una
   // conversación nueva de Claude se pide tras su primer turno.
   onSessionEvent: (sessionId, event) => { resumeOnReset.onEvent(sessionId, event); sessionTitles.onEvent(sessionId, event); },
@@ -3351,7 +3353,7 @@ const browserPopouts = new BrowserPopouts({ registry: browserRegistry, placement
 const penSessions = new PenSessions({ registry: browserRegistry, imageDeps: electronImageDeps, newId: randomUUID });
 const windowAttachments = new WindowAttachments({ coordinator: sessionCoordinator, eventChannel: EVENT_CHANNEL });
 // Registro de main de las delegadas del MCP (uno para todas las conexiones).
-const delegationLog = new DelegationLog({ coordinator: sessionCoordinator, now: Date.now, onTurnDone: (child, resultDelivered) => delegatedCloser.turnDone(child.sessionId, resultDelivered) });
+const delegationLog = new DelegationLog({ coordinator: sessionCoordinator, now: Date.now, log: mainLog, onTurnDone: (child, resultDelivered) => delegatedCloser.turnDone(child.sessionId, resultDelivered) });
 // Cierra las delegadas al acabar (o a petición) según su `onDone`; una cerrada deja de ser adoptable hasta que un envío la reabra.
 const delegatedCloser = new DelegatedCloser({
   now: Date.now,
@@ -4220,6 +4222,7 @@ function registerTranscriptIpc2(deps: IpcDependencies): void {
       await deleteAgyConversation(agyDeletionDeps(), agyProfileFor(params.accountDir), agyExternalProfileOf(params.accountDir), params.sessionId);
       removeAgyBridgeOfConversation(params.sessionId);
     } else conversationAdminService.deleteConversation(params);
+    delegationLog.discardPending(getConversationIndexStore().conversationIdFor(params.sessionId));
     removeLightCopyTranscript({ lightCopyOf: (id) => getConversationIndexStore().lightCopyOf(id), lightCopiesDir: lightCopiesDir(), removeFile: (path) => rmSync(path, { force: true }), log: (level, message) => mainLog(level, message) }, params.sessionId);
     forgetDeletedConversation({ index: getConversationIndexStore(), prCatalog: getPrCatalogStore(), thinking: getThinkingStore(), rewindState: getRewindState() }, params.sessionId);
   });

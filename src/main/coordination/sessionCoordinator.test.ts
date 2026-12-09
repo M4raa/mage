@@ -8,7 +8,7 @@ import { SessionCoordinator, type ConversationHold, type ConversationIdentityInd
 const ACCOUNT = '/home/u/.claude';
 
 // Gestor de sesiones falso: guarda el sumidero de cada sesion para emitir eventos a mano.
-function harness(options: { index?: Partial<ConversationIdentityIndex>; emitOnStart?: MageEvent; rules?: Record<string, readonly string[]>; hold?: ConversationHold; onReleased?: (sessionId: string) => void } = {}) {
+function harness(options: { index?: Partial<ConversationIdentityIndex>; emitOnStart?: MageEvent; rules?: Record<string, readonly string[]>; hold?: ConversationHold; onReleased?: (sessionId: string) => void; onConversationBound?: (sessionId: string, conversationId: string) => void } = {}) {
   const sinks = new Map<string, (payload: SessionEventPayload) => void>();
   let next = 0;
   const sessions: CoordinatedSessions = {
@@ -51,6 +51,7 @@ function harness(options: { index?: Partial<ConversationIdentityIndex>; emitOnSt
     sessions, index, now: () => ++clock, log, newId: () => `cmd-${++ids}`, alwaysAllowTools, defer: (fn) => deferred.push(fn), setTimer,
     ...(options.hold === undefined ? {} : { conversationHold: options.hold }),
     ...(options.onReleased === undefined ? {} : { onReleased: options.onReleased }),
+    ...(options.onConversationBound === undefined ? {} : { onConversationBound: options.onConversationBound }),
   });
   const flush = () => { while (deferred.length > 0) deferred.shift()!(); };
   const received: SequencedSessionEvent[] = [];
@@ -101,6 +102,46 @@ describe('SessionCoordinator — secuencia e identidades', () => {
     const id = h.create({ provider: 'codex', resumeSessionId: 'thread-7' });
 
     expect(h.coordinator.conversationIdOf(id)).toBe('conv-thread-7');
+  });
+
+  it('create_reanudada_avisaAplazadoDeQueSuConversacionTieneProceso', () => {
+    // Arrange
+    const onConversationBound = vi.fn();
+    const h = harness({ onConversationBound });
+    // Act
+    const id = h.create({ provider: 'codex', resumeSessionId: 'thread-7' });
+    const beforeFlush = onConversationBound.mock.calls.length;
+    h.flush();
+    // Assert
+    expect(beforeFlush).toBe(0);
+    expect(onConversationBound).toHaveBeenCalledWith(id, 'conv-thread-7');
+  });
+
+  it('sessionInit_codexNueva_avisaConSuConversacion', () => {
+    const onConversationBound = vi.fn();
+    const h = harness({ onConversationBound });
+    const id = h.create({ provider: 'codex' });
+    h.emit(id, init('thread-9'));
+    h.flush();
+    expect(onConversationBound.mock.calls).toEqual([[id, 'conv-thread-9']]);
+  });
+
+  it('bind_sesionParadaAntesDelAviso_noAvisa', () => {
+    const onConversationBound = vi.fn();
+    const h = harness({ onConversationBound });
+    const id = h.create({ provider: 'codex', resumeSessionId: 'thread-7' });
+    h.coordinator.stop(id);
+    h.flush();
+    expect(onConversationBound).not.toHaveBeenCalled();
+  });
+
+  it('liveSessionOfConversation_vivaYParada_idYLuegoUndefined', () => {
+    const h = harness();
+    const id = h.create({ provider: 'codex', resumeSessionId: 'thread-7' });
+    expect(h.coordinator.liveSessionOfConversation('conv-thread-7')).toBe(id);
+    h.coordinator.stop(id);
+    expect(h.coordinator.liveSessionOfConversation('conv-thread-7')).toBeUndefined();
+    expect(h.coordinator.liveSessionOfConversation('conv-otra')).toBeUndefined();
   });
 
   it('bind_conversacionConSecuenciaGuardada_continuaDesdeEsa', () => {
