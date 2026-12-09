@@ -600,13 +600,21 @@ export class SessionCoordinator {
     this.scheduleKeepAlive(tracked);
   }
 
+  // Cualquier fallo deja su motivo en el log: el código de rechazo del CLI, lo que contestó si no rebobinó, o la
+  // excepción; con los ms desde el `result` del keep-alive (un rechazo justo al acabar el turno apunta a `turn_running`).
   private async rewindKeepAlive(tracked: Tracked, uuid: string): Promise<boolean> {
+    const resultAtMs = this.deps.now();
+    const logFailure = (reason: Record<string, unknown>): false => {
+      this.deps.log('error', 'No se pudo retirar el mensaje del keep-alive', { sessionId: tracked.sessionId, ...reason, msSinceResult: this.deps.now() - resultAtMs });
+      return false;
+    };
     try {
       const response = await this.engineRequest(tracked.sessionId, { kind: 'rewind_conversation', targetUuid: uuid, lastSeenUuid: uuid }, ENGINE_REQUEST_TIMEOUT_MS);
-      return response.ok && REWIND_RESULT_SCHEMA.parse(response.result).rewound === true;
+      if (!response.ok) return logFailure({ error: response.error });
+      if (REWIND_RESULT_SCHEMA.parse(response.result).rewound !== true) return logFailure({ result: response.result });
+      return true;
     } catch (err) {
-      this.deps.log('error', 'No se pudo retirar el mensaje del keep-alive', { sessionId: tracked.sessionId, error: describe(err) });
-      return false;
+      return logFailure({ error: describe(err) });
     }
   }
 

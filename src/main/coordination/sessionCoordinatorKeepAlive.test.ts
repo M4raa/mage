@@ -33,10 +33,11 @@ function harness(options: HarnessOptions = {}) {
   let ids = 0;
   const onKeepAliveDone = vi.fn<(ref: NativeSessionRef, sample: unknown, rewound: boolean, kaUuid: string) => void>();
   const settings = options.settings === undefined ? () => DEFAULT_KEEP_ALIVE : options.settings;
+  const log = vi.fn();
   const coordinator = new SessionCoordinator({
     sessions,
     index: { resolveConversation: (ref) => ({ conversationId: `conv-${ref.nativeId}`, lastSeq: 0 }), recordLastSeq: vi.fn() },
-    now: () => clock.now, log: vi.fn(), newId: () => `id-${++ids}`, alwaysAllowTools: () => [], defer: (fn) => fn(),
+    now: () => clock.now, log, newId: () => `id-${++ids}`, alwaysAllowTools: () => [], defer: (fn) => fn(),
     setTimer: (fn, ms) => {
       // Un temporizador que vence ya no esta vivo.
       const timer = { fn: () => { timer.cancelled = true; fn(); }, ms, cancelled: false };
@@ -52,7 +53,7 @@ function harness(options: HarnessOptions = {}) {
   const emit = (event: MageEvent) => sinks.get(id)?.({ sessionId: id, event });
   // Temporizadores del keep-alive vivos (no el de caducidad del segundo plano ni los de las peticiones al motor).
   const kaTimers = () => timers.filter((t) => !t.cancelled && t.ms !== BACKGROUND_TTL_MS && t.ms !== ENGINE_REQUEST_TIMEOUT_MS);
-  return { coordinator, sessions, id, received, emit, clock, kaTimers, onKeepAliveDone };
+  return { coordinator, sessions, id, received, emit, clock, kaTimers, onKeepAliveDone, log };
 }
 
 type Harness = ReturnType<typeof harness>;
@@ -224,6 +225,32 @@ describe('SessionCoordinator: keep-alive de la cache', () => {
     const cost = await recordedKeepAliveCost(9000, 300);
 
     expect(cost).toBe(300);
+  });
+
+  it('rewindKeepAlive_respuestaStaleTarget_registraElMotivo', async () => {
+    const h = harness();
+    primeBigTurn(h);
+    fireKeepAlive(h);
+    h.emit(resultEvent(usage()));
+    h.clock.now += 40;
+
+    const requestId = String(vi.mocked(h.sessions.engineRequest).mock.calls.at(-1)?.[1]);
+    h.emit({ kind: 'engine_response', requestId, ok: false, result: null, error: 'stale_target' });
+    await flush();
+
+    expect(h.log).toHaveBeenCalledWith('error', 'No se pudo retirar el mensaje del keep-alive', { sessionId: h.id, error: 'stale_target', msSinceResult: 40 });
+  });
+
+  it('rewindKeepAlive_rewoundFalse_registraElResultado', async () => {
+    const h = harness();
+    primeBigTurn(h);
+    fireKeepAlive(h);
+    h.emit(resultEvent(usage()));
+
+    answerRewind(h, { rewound: false });
+    await flush();
+
+    expect(h.log).toHaveBeenCalledWith('error', 'No se pudo retirar el mensaje del keep-alive', { sessionId: h.id, result: { rewound: false }, msSinceResult: 0 });
   });
 
   it('keepAlive_rewindFails_disablesSessionAndNotices', async () => {
