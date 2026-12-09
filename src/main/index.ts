@@ -269,6 +269,7 @@ import { TokenRefreshService } from './accounts/tokenRefreshService';
 import { parseStoredOauth } from './accounts/oauthFlow';
 import { defaultLinkDeps, LinkService } from './os/linkService';
 import { claudeResolverDeps, findClaudeBinary, resolveClaudeBinary } from './os/claudeBinaryResolver';
+import { ClaudeCliMonitor } from './os/claudeCliStatus';
 import { scrubAgentEnv, TEST_ANTHROPIC_BASE_URL_ENV, TEST_VOICE_URL_ENV } from './os/agentEnv';
 import { OpenWithService } from './os/openWithService';
 import { buildJumpListCategories, parseJumpListArgs } from './os/jumpList';
@@ -278,7 +279,7 @@ import { UsageHistoryService, type TranscriptRoot } from './usage/usageHistorySe
 import { listTranscriptsOf, parseUsageHistoryCache, readRange } from './usage/usageHistoryFs';
 import type { UsageInfo } from '@shared/usage';
 import { StatusService } from './status/statusService';
-import { claudeUserAgent, resolveClaudeVersion } from './os/claudeVersion';
+import { buildVersionEnv, claudeUserAgent, resetClaudeVersionCache, resolveClaudeVersion } from './os/claudeVersion';
 import { LogBus } from './debug/logBus';
 import { AUTH_LOG_FILE, AuthLog } from './debug/authLog';
 import { LoginStatusTracker } from './accounts/loginStatusTracker';
@@ -448,6 +449,22 @@ const developmentBrand = isDev && !testFakes.productionBrand;
 // Binarios de los CLI que lanza main: las variables MAGE_<CLI>_BIN solo valen sin empaquetar (`testOnlyEnv`).
 const claudeBinaryPath = (): string => resolveClaudeBinary(claudeResolverDeps(app.isPackaged));
 const findClaudeBinaryPath = (): string | null => findClaudeBinary(claudeResolverDeps(app.isPackaged))?.path ?? null;
+// `--version` contesta al momento (27-39 ms medidos); el plazo solo separa «roto» de «lento».
+const CLAUDE_VERSION_TIMEOUT_MS = 5_000;
+// Salud de Claude Code: se mide al arrancar y con «Volver a comprobar»; crear una sesión de Claude la consulta.
+const claudeCli = new ClaudeCliMonitor({
+  find: () => findClaudeBinary(claudeResolverDeps(app.isPackaged)),
+  runVersion: (path) => execCapturingStdout(path, ['--version'], { timeoutMs: CLAUDE_VERSION_TIMEOUT_MS, env: buildVersionEnv(process.env, homedir()) }),
+  onRecheck: resetClaudeVersionCache,
+});
+
+// En segundo plano: la ventana no espera. El resultado queda en el log (rutas, nunca credenciales).
+function measureClaudeCliInBackground(): void {
+  claudeCli.status().then(
+    (status) => mainLog(status.state === 'ok' ? 'info' : 'warn', 'Claude Code comprobado', status),
+    (err: unknown) => mainLog('warn', 'No se pudo comprobar Claude Code', { error: err instanceof Error ? err.message : String(err) }),
+  );
+}
 const codexBinaryPath = (): string | null => findCodexBinary(codexResolverDeps(app.isPackaged));
 const gitBinaryPath = (): string | null => findGitBinary(gitResolverDeps(app.isPackaged));
 const ghBinaryPath = (): string | null => findGhBinary(ghResolverDeps(app.isPackaged));
@@ -3154,6 +3171,8 @@ function launchSession(params: CreateSessionParams, sender: Electron.WebContents
     // correria un CLI contra un config dir ajeno, con sus credenciales y hooks.
     const recreated = ensureWorkingDirectory(params.cwd, scratchRoots(), { exists: path => existsSync(path) && statSync(path).isDirectory(), mkdir: path => { mkdirSync(path, { recursive: true }); } });
     assertLaunchable(params);
+    // Sin Claude Code (o roto) no se lanza nada: la pestaña lo explica con el comando de instalación.
+    if (params.provider === 'claude') claudeCli.assertLaunchable();
     assertConversationNotLockedElsewhere(params);
     prepareAgyResume(params);
     // El config dir vuelve al renderer para localizar transcripciones/memoria de la conversacion.
@@ -3629,6 +3648,8 @@ function registerSessionIpc2(): void {
       defaultProbeDeps(() => getCommandCatalogStore().loadModels(join(accountsHome(), cliLogin.accounts.mainDirName)), readCustomProviderApiKey, app.isPackaged),
     ),
   );
+  ipcMain.handle(IpcChannel.ClaudeCliStatusGet, () => claudeCli.status());
+  ipcMain.handle(IpcChannel.ClaudeCliStatusRecheck, () => claudeCli.recheck());
   // «Iniciar sesión» del aviso de un MCP del runtime propio.
   ipcMain.handle(IpcChannel.McpLoginOpen, (_e, loginId: unknown): Promise<void> => {
     if (typeof loginId !== 'string' || loginId.length === 0) throw new Error(`Id de inicio de sesión MCP inválido: ${JSON.stringify(loginId)}`);
@@ -5486,6 +5507,7 @@ app.whenReady().then(async () => {
     mainLog('info', 'Mage arrancado sin pantalla', { platform: process.platform });
     await assessVaultOnce();
     prepareSessionServices();
+    measureClaudeCliInBackground();
     await startHost('headless').catch((err: unknown) => {
       mainLog('error', 'No se pudo arrancar el host local; se cierra el proceso sin pantalla', { error: renderForLog(localizedFromError(err)) });
       app.exit(1);
@@ -5513,6 +5535,7 @@ app.whenReady().then(async () => {
   registerIpcHandlers();
 
   const mainWindow = windowManager.ensureMain();
+  measureClaudeCliInBackground();
   tray = createTray();
   startTaskScheduler();
   // Catalogo de modelos real de cada cuenta con sesion, con la ventana ya abierta. `pnpm verify:gui` lo apaga: su

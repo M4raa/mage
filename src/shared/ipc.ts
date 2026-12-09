@@ -100,6 +100,13 @@ export interface ProviderProbeResult {
 // De dónde sale el Claude Code que usa Mage: el instalador oficial, npm, el PATH o la variable de desarrollo.
 export type ClaudeCliSource = 'override' | 'native' | 'npm' | 'path';
 
+// Salud de Claude Code: `missing` = no hay binario; `broken` = lo hay pero `--version` falla, se pasa de plazo o no
+// imprime una versión (`detail`, el motivo en crudo).
+export type ClaudeCliStatus =
+  | { readonly state: 'ok'; readonly path: string; readonly source: ClaudeCliSource; readonly version: string }
+  | { readonly state: 'missing' }
+  | { readonly state: 'broken'; readonly path: string; readonly source: ClaudeCliSource; readonly detail: string };
+
 // --- Canales renderer -> main (request/response via ipcRenderer.invoke) -----------------------
 
 export const IpcChannel = {
@@ -137,6 +144,8 @@ export const IpcChannel = {
   FsExistsDirs: 'fs:existsDirs',
   AgyInstalled: 'engine:agyInstalled',
   ProviderProbe: 'engine:providerProbe',
+  ClaudeCliStatusGet: 'engine:claudeCliStatus',
+  ClaudeCliStatusRecheck: 'engine:claudeCliRecheck',
   RuntimeProbe: 'runtime:probe',
   McpLoginOpen: 'runtime:mcpLoginOpen',
   // No hay canal para LEER la clave de un proveedor: el renderer solo sabe si existe (`CustomProvider.hasApiKey`).
@@ -1062,6 +1071,9 @@ export interface MageApi {
   isAgyInstalled(): Promise<boolean>;
   // Nunca rechaza por un fallo DEL PROVEEDOR: eso viaja en `error` para que la UI lo diga en vez de inventarse una lista.
   probeProvider(params: ProviderProbeParams): Promise<ProviderProbeResult>;
+  // Salud de Claude Code, cacheada en main; `recheckClaudeCli` la vuelve a medir (tras instalarlo con Mage abierto).
+  getClaudeCliStatus(): Promise<ClaudeCliStatus>;
+  recheckClaudeCli(): Promise<ClaudeCliStatus>;
   probeRuntime(params: RuntimeProbeParams): Promise<RuntimeProbeResult>;
   // Abre en el navegador el login OAuth pendiente de un servidor MCP del runtime propio.
   openMcpLogin(loginId: string): Promise<void>;

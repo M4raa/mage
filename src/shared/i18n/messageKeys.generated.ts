@@ -597,6 +597,14 @@ export interface MessageValues {
   readonly "chat.browser.zoomIn": never;
   readonly "chat.browser.zoomOut": never;
   readonly "chat.browser.zoomReset": { readonly "percent": string | number };
+  readonly "chat.claudeCli.brokenText": { readonly "detail": string | number; readonly "path": string | number };
+  readonly "chat.claudeCli.brokenTitle": never;
+  readonly "chat.claudeCli.checkFailed": never;
+  readonly "chat.claudeCli.checking": never;
+  readonly "chat.claudeCli.copyCommand": never;
+  readonly "chat.claudeCli.missingText": never;
+  readonly "chat.claudeCli.missingTitle": never;
+  readonly "chat.claudeCli.recheck": never;
   readonly "chat.code.copy": never;
   readonly "chat.collapsible.showFullMessage": never;
   readonly "chat.collapsible.showFullResult": never;
@@ -1319,6 +1327,7 @@ export interface MessageValues {
   readonly "errors.mentions.resolveFailed": { readonly "error": string | number };
   readonly "errors.mentions.searchFailed": { readonly "error": string | number };
   readonly "errors.os.agyNotFound": { readonly "command": string | number };
+  readonly "errors.os.claudeBroken": { readonly "detail": string | number; readonly "path": string | number };
   readonly "errors.os.claudeNotFound": never;
   readonly "errors.os.codexNotFound": { readonly "command": string | number };
   readonly "errors.os.httpsOnly": { readonly "url": string | number };
@@ -2195,6 +2204,14 @@ export interface MessageValues {
   readonly "settings.about.thirdPartyTitle": never;
   readonly "settings.about.version": never;
   readonly "settings.accounts.apiCannotBeSelected": never;
+  readonly "settings.accounts.claudeCli.broken": { readonly "detail": string | number };
+  readonly "settings.accounts.claudeCli.label": never;
+  readonly "settings.accounts.claudeCli.missing": never;
+  readonly "settings.accounts.claudeCli.source.native": never;
+  readonly "settings.accounts.claudeCli.source.npm": never;
+  readonly "settings.accounts.claudeCli.source.override": never;
+  readonly "settings.accounts.claudeCli.source.path": never;
+  readonly "settings.accounts.claudeCli.value": { readonly "path": string | number; readonly "source": string | number; readonly "version": string | number };
   readonly "settings.accounts.deleteConfirm": { readonly "folder": string | number };
   readonly "settings.accounts.emptyText": never;
   readonly "settings.accounts.emptyTitle": never;

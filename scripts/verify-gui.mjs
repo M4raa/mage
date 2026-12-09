@@ -3716,6 +3716,28 @@ const CHECKS = [
     },
   },
   {
+    // Claude Code ausente: otra instancia con perfil propio y MAGE_CLAUDE_BIN apuntando a una ruta que no existe (solo
+    // sin empaquetar). Main lo mide como `missing`, la pestaña de Claude enseña el aviso con el comando oficial de este
+    // SO, «Copiar» y «Volver a comprobar», y crear la sesión se rechaza sin lanzar nada. Nunca se pulsa Enter.
+    name: 'Claude Code: sin el CLI, la pestaña avisa con el comando oficial y «Volver a comprobar»',
+    async run(page, { runDir }) {
+      if (!fs.existsSync(path.join(repoRoot, 'out', 'main', 'index.js'))) return { ok: false, detail: 'falta out/main: la otra instancia arranca del main construido' };
+      const rendererUrl = page.url().split('#')[0];
+      const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'mage-verify-sin-claude-'));
+      seedOnboardingDone(profile);
+      seedMcpCommon(profile);
+      const missingBin = path.join(profile, 'no-existe', process.platform === 'win32' ? 'claude.exe' : 'claude');
+      let instance = null;
+      try {
+        instance = await startRestartInstance(profile, rendererUrl, { MAGE_CLAUDE_BIN: missingBin });
+        return await measureMissingClaudeCli(instance.page, runDir);
+      } finally {
+        if (instance !== null) await stopRestartInstance(instance);
+        fs.rmSync(profile, { recursive: true, force: true, maxRetries: PROFILE_RM_MAX_RETRIES, retryDelay: PROFILE_RM_RETRY_DELAY_MS });
+      }
+    },
+  },
+  {
     // Una sesión de Codex que crea un cliente del host (terminal) entra en la ventana como pestaña, sin
     // robar el foco, y un permiso se contesta UNA vez desde cualquiera de los dos lados: lo que se contesta en uno se
     // cierra en el otro. Otra instancia con perfil propio y SOLO el app-server falso de Codex (MAGE_CODEX_BIN con el
@@ -27536,6 +27558,46 @@ async function stopRestartInstance(instance) {
   killTree(instance.child);
   await instance.browser.close().catch(() => undefined);
   await new Promise((resolve) => setTimeout(resolve, 3000));
+}
+
+// Comando oficial de instalación de Claude Code que el aviso tiene que enseñar en ESTE SO.
+const CLAUDE_INSTALL_COMMAND = process.platform === 'win32' ? 'irm https://claude.ai/install.ps1 | iex' : 'curl -fsSL https://claude.ai/install.sh | bash';
+
+// Sobre una instancia sin Claude Code: estado de main, aviso de una pestaña de Claude nueva (sin sesión), «Volver a
+// comprobar» y crear la sesión, que se rechaza con el error propio en vez de lanzar el CLI.
+async function measureMissingClaudeCli(page, runDir) {
+  const estado = await page.evaluate(() => window.mage.getClaudeCliStatus());
+  const pestana = await page.evaluate(async () => {
+    const store = window.__mageDev.store;
+    const account = store.getState().accounts.find((a) => a.providerId === 'claude');
+    if (account === undefined) return null;
+    const cwd = await window.mage.getScratchDir();
+    await store.getState().newTab({ accountId: account.id, cwd, model: 'haiku', provider: 'claude' });
+    const state = store.getState();
+    return { tabId: state.activeTabId, accountDir: account.id, cwd, sesion: state.sessionIdByChat[state.activeTabId] ?? null };
+  });
+  if (pestana === null) return { ok: false, detail: 'sin cuenta de Claude en la otra instancia' };
+  const aviso = page.locator(`[data-pane-tab-id="${pestana.tabId}"] [data-claude-cli-notice]`);
+  await aviso.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const visto = await aviso.evaluate((node) => ({
+    estado: node.getAttribute('data-claude-cli-notice'),
+    comando: node.querySelector('[data-claude-cli-command]')?.textContent?.trim() ?? null,
+    copiar: node.querySelectorAll('[data-copy-button]').length,
+    comprobar: node.querySelectorAll('[data-claude-cli-recheck]').length,
+    texto: node.textContent ?? '',
+  }));
+  await page.screenshot({ path: path.join(runDir, 'claude-code-ausente.png') });
+  await aviso.locator('[data-claude-cli-recheck]').click();
+  await page.waitForFunction(() => document.querySelector('[data-claude-cli-recheck]:not([disabled])') !== null, undefined, { timeout: CONFIG.actionTimeoutMs });
+  const trasComprobar = await page.evaluate(() => window.mage.getClaudeCliStatus());
+  const crear = await page.evaluate(({ accountDir, cwd }) => window.mage.createSession({ accountDir, cwd, model: 'haiku', provider: 'claude' }).then(() => 'creada', (err) => String(err?.message ?? err)), pestana);
+  const medido = {
+    estado: estado.state, trasComprobar: trasComprobar.state, sesion: pestana.sesion, aviso: visto.estado, comando: visto.comando,
+    copiar: visto.copiar, comprobar: visto.comprobar, titulo: visto.texto.includes(ui('chat.claudeCli.missingTitle')), crear: crear.slice(0, 160),
+  };
+  const ok = estado.state === 'missing' && trasComprobar.state === 'missing' && pestana.sesion === null && visto.estado === 'missing'
+    && visto.comando === CLAUDE_INSTALL_COMMAND && visto.copiar === 1 && visto.comprobar === 1 && medido.titulo && crear.includes('errors.os.claudeNotFound');
+  return { ok, detail: JSON.stringify(medido) };
 }
 
 // Bajo carga, el app-server falso de Codex puede seguir vivo tras cerrar la instancia y tener abierto algo del perfil: el
