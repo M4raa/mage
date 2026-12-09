@@ -39,6 +39,12 @@ describe('formatMainLogLine', () => {
     expect(line).toBe('[engine] Spawn del agente {"sessionId":"s1","args":["-p","--resume","-n","--append-system-prompt"],"event":{"kind":"user_message","text":"[REDACTED]"},"cwd":"~\\\\proyecto"}');
   });
 
+  it('mainLogLine_mensajeMultilinea_unaSolaLinea', () => {
+    const line = formatMainLogLine({ source: 'renderer', message: 'Git no pudo hablar con el remoto:\r\nfatal: no existe\nPrueba otra vez', data: { code: 128 } });
+
+    expect(line).toBe('[renderer] Git no pudo hablar con el remoto: ⏎ fatal: no existe ⏎ Prueba otra vez {"code":128}');
+  });
+
   it('mainLogLine_sinDatos_soloOrigenYMensaje', () => {
     expect(formatMainLogLine({ source: 'main', message: 'arranque' })).toBe('[main] arranque');
   });

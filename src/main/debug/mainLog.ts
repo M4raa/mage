@@ -11,14 +11,17 @@ import { REDACTED } from './redact';
 export const MAIN_LOG_FILE = 'main.log';
 export const MAIN_LOG_DATA_MAX_CHARS = 2_000;
 const TRUNCATED_MARK = '…';
+const LINE_BREAKS = /\r?\n/g;
+const LINE_BREAK_MARK = ' ⏎ ';
 // Campos cuyo valor es texto escrito por el usuario o por el modelo.
 const CONTENT_KEYS: ReadonlySet<string> = new Set(['text', 'prompt', 'content']);
 const ARGS_KEY = 'args';
 const MAX_DEPTH = 8;
 
-// Una línea por entrada: origen, mensaje y, si hay, los datos serializados y recortados.
+// Una línea por entrada: origen, mensaje y, si hay, los datos serializados y recortados. Un mensaje con saltos de línea
+// (la salida de git, un stack) se junta en una: cada línea del fichero empieza por su fecha y su nivel.
 export function formatMainLogLine(entry: Pick<LogEntry, 'source' | 'message' | 'data'>): string {
-  const head = `[${entry.source}] ${entry.message}`;
+  const head = `[${entry.source}] ${entry.message.replace(LINE_BREAKS, LINE_BREAK_MARK)}`;
   if (entry.data === undefined) return head;
   return `${head} ${truncate(serialize(withoutContent(entry.data, 0)))}`;
 }
