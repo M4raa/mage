@@ -9289,6 +9289,8 @@ const CHECKS = [
         }, texto);
         if (punto === null) return { ok: false, detail: 'no se encontró el texto del asistente en el hilo' };
         await page.mouse.click(punto.x, punto.y);
+        // El input toma el foco en el siguiente frame (PromptBar lo pide con requestAnimationFrame): se espera a él.
+        await page.waitForFunction(() => document.activeElement?.closest('[data-prompt-box] .cm-content') !== null, undefined, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
         const trasClic = await page.evaluate(() => {
           const active = document.activeElement;
           return { activo: active?.getAttribute('data-chat-scroller') === 'true' ? 'scroller' : (active?.className?.toString().slice(0, 40) ?? null), enInput: active?.closest('[data-prompt-box]') !== null && active?.closest('.cm-content') !== null };
