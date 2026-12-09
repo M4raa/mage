@@ -908,7 +908,7 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
               </button>
             </div>
           ))}
-          <MentionChips mentions={draft.mentions} provider={providerId} failures={mentionFailures} previews={previews} onRemove={removeMention} onUsePath={(mention) => swapAttachmentForPath({ kind: 'mention', mention })} />
+          <MentionChips mentions={draft.mentions} provider={providerId} failures={mentionFailures} previews={previews} onRemove={removeMention} />
           <DocumentChips documents={draft.documents} onRemove={removeDocumentChip} onUsePath={(document) => swapAttachmentForPath({ kind: 'document', path: document.path })} />
         </div>
       )}

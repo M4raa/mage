@@ -1,10 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { MentionCandidate } from '@shared/mentions';
 import { replaceByPath } from './usePath';
 import type { DraftDocument, PendingAttachment, PromptDraft } from './types';
 
 const image = (sourcePath: string | null): PendingAttachment => ({ attachment: { mediaType: 'image/png', data: 'AAAA' }, byteLength: 3, sourcePath });
-const mention = (relPath: string): MentionCandidate => ({ relPath, absPath: `/work/${relPath}`, kind: 'text', bytes: 10 });
 const documentFile = (path: string): DraftDocument => ({ path, name: path.slice(path.lastIndexOf('/') + 1), bytes: 10, kind: 'pdf' });
 const draftOf = (parts: Partial<PromptDraft>): PromptDraft => ({ text: '', attachments: [], mentions: [], documents: [], ...parts });
 const at = (value: string, position: number): { value: string; selectionStart: number; selectionEnd: number } => ({ value, selectionStart: position, selectionEnd: position });
@@ -20,15 +18,6 @@ describe('usePath', () => {
     expect(result.draft.attachments[0]?.sourcePath).toBe('/d/b.png');
     expect(result.state.value).toBe(result.draft.text);
     expect(result.state.selectionStart).toBe('mira `/d/a.png`'.length);
-  });
-
-  it('usePath_mencion_quitaTokenYPoneRuta', () => {
-    const draft = draftOf({ text: 'lee @src/a.ts por favor', mentions: [mention('src/a.ts'), mention('b.ts')] });
-
-    const result = replaceByPath(draft, { kind: 'mention', mention: mention('src/a.ts') }, at(draft.text, 0));
-
-    expect(result.draft.text).toBe('lee `/work/src/a.ts` por favor');
-    expect(result.draft.mentions.map((m) => m.relPath)).toEqual(['b.ts']);
   });
 
   it('usePath_documento_poneRutaEnElCursor', () => {
