@@ -46,7 +46,10 @@ qué entorno se explica en [motor.md](motor.md) y [sistema.md](sistema.md); el u
 - `src/renderer/src/workbench/accountLayout.ts` — orden y carpetas de la barra (`AppSettings.accountLayout`): qué se
   pinta y las operaciones que lo cambian. Ver [Orden de la barra de cuentas](#orden-de-la-barra-de-cuentas).
 - `src/renderer/src/workbench/components/AccountSwitcher.tsx` — la barra (cabecera o raíl), con el arrastre de avatares;
-  `AccountMenu.tsx` — su menú contextual (mover, ocultar del inicio, gestionar).
+  `AccountFolder.tsx` — las carpetas (el botón y la carpeta abierta); `accountBarParts.tsx` — lo que comparten los dos
+  (mime y store del arrastre, línea de inserción, punto de login); `AccountMenu.tsx` — los menús contextuales de una
+  cuenta (mover, carpeta, ocultar del inicio, gestionar) y de una carpeta (renombrar, deshacer, mover). Ver
+  [Carpetas del inicio](#carpetas-del-inicio).
 
 ## Cómo funciona
 
@@ -306,6 +309,34 @@ carpeta. Lo lee y lo escribe solo el renderer, con el módulo puro `src/renderer
 El arrastre de los avatares es el de los iconos laterales: ver
 [interfaz.md › Invariantes y trampas](interfaz.md#invariantes-y-trampas).
 
+### Carpetas del inicio
+
+Una carpeta de la barra se pinta como las de iOS: un cuadrado del tamaño de un avatar, translúcido, con las cuatro
+primeras cuentas en miniatura (solo su color: a 9 px una letra no se lee). Su nombre va en el tooltip y como título de
+la carpeta abierta, porque la cabecera mide 32 px y no cabe debajo. No lleva `aria-pressed`: no es una cuenta que se
+elija.
+
+- **Se crea** soltando una cuenta en el **centro** de otra (`dropZoneOf`, `dragGeometry.ts`: la mitad central del
+  icono; el 25 % de cada borde sigue siendo reordenar) o con clic derecho › «Crear carpeta», que la abre con el nombre
+  en edición. Una cuenta soltada en el centro de una carpeta entra en ella; una carpeta soltada en un centro reordena
+  por la mitad, porque una carpeta nunca entra en otra. Qué hace cada suelta lo deciden `dropActionFor` y
+  `layoutAfterDrop` (`accountLayout.ts`), puros y probados. El nombre por defecto es el del proveedor si todas sus
+  cuentas son del mismo (`defaultFolderName`).
+- **Se deshace** sola al quedarse vacía (lo garantizan las operaciones de `accountLayout.ts`) o con «Deshacer carpeta»,
+  que deja sus cuentas sueltas en su sitio y en su orden. Con una sola cuenta sigue siendo carpeta, como en iOS. Una
+  cuenta sale arrastrando su mosaico a la barra o con «Sacar de la carpeta», que la deja justo detrás de la carpeta.
+- **La píldora de la activa sigue fuera.** En la cabecera la cuenta en uso es la píldora que abre el menú del avatar;
+  si la activa está en una carpeta, la píldora se pinta justo delante de ella y la carpeta lleva el aro de la activa.
+  Esconderla dentro dejaría la cabecera sin acceso al menú del avatar. En el raíl no hay píldora: basta con el aro.
+- **La carpeta abierta no se desmonta durante un arrastre.** Arrastrar un mosaico fuera de la carpeta abierta es
+  arrastrar desde una capa flotante; quitar o mover el origen del arrastre mientras dura mata el gesto en Chromium
+  (la misma trampa de los iconos laterales). Mientras se arrastra, la capa se vuelve transparente a los clics y baja su
+  opacidad para dejar ver la barra; se cierra al acabar el arrastre, se suelte donde se suelte.
+- **Renombrar**: el campo guarda con Enter o al perder el foco y deja el nombre de antes con Escape o con el texto
+  vacío o igual. Perder el foco se confirma en el tick siguiente: en desarrollo (`StrictMode`) los efectos se montan
+  dos veces y `useDialogA11y` devuelve el foco a quien abrió la carpeta y lo recupera en el mismo tick; sin esa espera,
+  ese ir y volver cerraba la edición recién abierta (medido con `verify:gui`).
+
 ## Cómo se prueba
 
 - **Descubrimiento, alta, baja, semilla y adopción:** `src/main/accounts/accountService.test.ts` (mocks de FS) y
@@ -321,8 +352,11 @@ El arrastre de los avatares es el de los iconos laterales: ver
   `linuxKeyring.test.ts`, `dbusSend.test.ts` y `providerSecrets.test.ts`.
 - **El invariante de que la clave de API solo llega al hijo de su cuenta:** `src/main/engine/apiKeyInvariant.test.ts`.
 - **Orden de la barra de cuentas:** `src/renderer/src/workbench/accountLayout.test.ts` y, para la lectura tolerante,
-  `src/main/state/settingsStore.test.ts`. En `verify:gui`, «Cuentas: los avatares se reordenan arrastrando…» y
-  «Ajustes › Cuentas: «Visible en el inicio» quita la cuenta…».
+  `src/main/state/settingsStore.test.ts`; la zona central de las sueltas, `src/renderer/src/workbench/dragGeometry.test.ts`.
+  En `verify:gui`, «Cuentas: los avatares se reordenan arrastrando…», «Ajustes › Cuentas: «Visible en el inicio»
+  quita la cuenta…», «Cuentas: soltar una cuenta sobre otra crea una carpeta de iOS…» (deja las capturas
+  `cuentas-carpeta-cerrada.png` y `cuentas-carpeta-abierta.png`) y «Cuentas: clic derecho › Crear carpeta y Deshacer
+  carpeta…».
 - **`pnpm verify:gui`** (`scripts/verify-gui.mjs`): el alta de cuenta («el alta de cuenta pide nombre y email, y
   ya no ofrece ventana embebida» y la matriz fabricante × forma de pago), la pestaña «Factura API», eliminar
   cuentas con confirmación, «Volver a comprobar» y «Refrescar sesión» (contra la red cerrada) una cuenta sin sesión

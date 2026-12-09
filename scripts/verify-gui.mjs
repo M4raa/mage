@@ -17606,6 +17606,161 @@ const CHECKS = [
     },
   },
   {
+    // Carpetas de la barra de cuentas con el aspecto de las de iOS, con cinco cuentas (tres sintéticas). Soltar una cuenta
+    // en el centro de otra (ratón del navegador) crea la carpeta: sin `aria-pressed`, translúcida, redondeada y con como
+    // mucho cuatro miniaturas. Abierta enseña todas las cuentas con su nombre; Escape la cierra y devuelve el foco; se
+    // renombra con Enter; sacar todas sus cuentas por el menú la deshace. Deja capturas de la carpeta cerrada y abierta.
+    name: 'Cuentas: soltar una cuenta sobre otra crea una carpeta de iOS con sus miniaturas, que se abre, se renombra y se deshace al vaciarse',
+    async run(page, { runDir }) {
+      const sembrado = await seedFolderAccounts(page);
+      if (sembrado === null) return { ok: false, detail: 'el perfil de prueba no tiene una segunda cuenta visible: falló la siembra' };
+      const { activa, otra, sinteticas } = sembrado;
+      const [s1, s2, s3] = sinteticas;
+      const nombreNuevo = 'vg Renombrada';
+      const carpeta = '[data-account-switcher] [data-account-folder]';
+      const panel = page.locator('[data-account-folder-panel]');
+      const pulsadas = () => page.locator('[data-account-switcher] button[aria-pressed]').count();
+      const abrir = async () => {
+        await page.locator(carpeta).click();
+        await panel.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await page.waitForTimeout(CONFIG.settleMs);
+      };
+      const cerrar = async () => {
+        await page.keyboard.press('Escape');
+        await panel.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        await page.waitForTimeout(CONFIG.settleMs);
+      };
+      const medido = {};
+      try {
+        await page.mouse.move(1, 1);
+        await page.evaluate(() => {
+          const store = window.__mageDev.store.getState();
+          store.setAccountLayout([]);
+          store.setAccountAvatarsPlacement('top');
+        });
+        await page.waitForTimeout(CONFIG.settleMs);
+        medido.pulsadasAntes = await pulsadas();
+        await dragToCenter(page, `a:${s2}`, `[data-account-switcher] [data-account-key="a:${s1}"]`);
+        medido.conDos = await measureClosedFolder(page);
+        for (const id of [s3, otra, activa]) await dragToCenter(page, `a:${id}`, carpeta);
+        medido.conCinco = await measureClosedFolder(page);
+        await page.locator('[data-titlebar]').screenshot({ path: path.join(runDir, 'cuentas-carpeta-cerrada.png') });
+        await abrir();
+        const alias = await page.evaluate((ids) => ids.map((id) => window.__mageDev.store.getState().accounts.find((a) => a.id === id)?.alias ?? id), [activa, otra, ...sinteticas]);
+        medido.abierta = await panel.evaluate((p, nombres) => {
+          const mosaicos = [...p.querySelectorAll('[data-folder-tile]')];
+          return { rol: p.getAttribute('role'), mosaicos: mosaicos.length, conNombre: nombres.every((n) => mosaicos.some((m) => (m.textContent ?? '').includes(n))) };
+        }, alias);
+        await page.screenshot({ path: path.join(runDir, 'cuentas-carpeta-abierta.png') });
+        await cerrar();
+        medido.focoDevuelto = await page.evaluate(() => document.activeElement?.hasAttribute('data-account-folder') === true);
+        await abrir();
+        await panel.locator('h2 button').click();
+        const campo = panel.locator('[data-account-folder-name]');
+        await campo.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await campo.fill(nombreNuevo);
+        await campo.press('Enter');
+        await page.waitForTimeout(CONFIG.settleMs);
+        await cerrar();
+        const renombrada = await measureClosedFolder(page);
+        medido.renombrada = {
+          tip: renombrada?.tip ?? null,
+          enLayout: await page.evaluate((id) => window.__mageDev.store.getState().settings.accountLayout.find((i) => i.kind === 'folder' && i.folderId === id)?.name ?? null, renombrada?.id ?? ''),
+        };
+        await abrir();
+        medido.sacadas = await removeAllFromOpenFolder(page);
+        medido.despues = { carpetas: await page.locator(carpeta).count(), pulsadas: await pulsadas(), layout: await savedLayoutKeys(page) };
+      } finally {
+        await restoreFolderAccounts(page, sembrado.previo);
+      }
+      const { conDos, conCinco, abierta, renombrada, despues } = medido;
+      const ok = conDos?.miniaturas === 2 && conDos.ariaPressed === false
+        && conCinco?.miniaturas === 4 && conCinco.alfa < 1 && conCinco.radio > 0
+        && abierta.rol === 'dialog' && abierta.mosaicos === 5 && abierta.conNombre && medido.focoDevuelto
+        && renombrada.tip === uiPlural('accounts.folder.aria', { name: nombreNuevo, count: 5 }) && renombrada.enLayout === nombreNuevo
+        && medido.sacadas === 5 && despues.carpetas === 0 && despues.pulsadas === medido.pulsadasAntes && despues.layout.every((k) => k.startsWith('a:'));
+      return { ok, detail: JSON.stringify(medido) };
+    },
+  },
+  {
+    // Las carpetas también se crean y se deshacen con el menú contextual. En el raíl, «Crear carpeta» sobre una cuenta
+    // abre la carpeta a su derecha con el nombre en edición. En la cabecera, con la cuenta activa dentro de una carpeta, su
+    // píldora (la que abre el menú del avatar) sigue a la vista justo delante y la carpeta lleva el aro de la activa.
+    // «Deshacer carpeta» deja las cuentas en su sitio y en su orden, y la barra cuenta las mismas cuentas que antes.
+    name: 'Cuentas: clic derecho › Crear carpeta y Deshacer carpeta, también en el raíl, con la cuenta activa siempre a la vista',
+    async run(page) {
+      const sembrado = await seedFolderAccounts(page);
+      if (sembrado === null) return { ok: false, detail: 'el perfil de prueba no tiene una segunda cuenta visible: falló la siembra' };
+      const { activa, sinteticas } = sembrado;
+      const [s1] = sinteticas;
+      const carpeta = '[data-account-switcher] [data-account-folder]';
+      const panel = page.locator('[data-account-folder-panel]');
+      const pulsadas = () => page.locator('[data-account-switcher] button[aria-pressed]').count();
+      const medido = {};
+      try {
+        await page.mouse.move(1, 1);
+        await page.evaluate(() => {
+          const store = window.__mageDev.store.getState();
+          store.setAccountLayout([]);
+          store.setAccountAvatarsPlacement('rail');
+        });
+        await page.waitForTimeout(CONFIG.settleMs);
+        medido.pulsadasAntes = await pulsadas();
+        await page.locator(`[data-account-switcher="vertical"] [data-account-key="a:${cssAttr(s1)}"]`).click({ button: 'right' });
+        const menu = page.locator('[data-account-menu="true"]');
+        await menu.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await menu.getByRole('menuitem', { name: ui('accounts.folder.create'), exact: true }).click();
+        await panel.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await page.waitForTimeout(CONFIG.settleMs);
+        medido.rail = await page.evaluate(() => {
+          const boton = document.querySelector('[data-account-switcher="vertical"] [data-account-folder]');
+          const capa = document.querySelector('[data-account-folder-panel]');
+          return {
+            carpetas: document.querySelectorAll('[data-account-switcher="vertical"] [data-account-folder]').length,
+            enEdicion: document.activeElement?.hasAttribute('data-account-folder-name') === true,
+            aLaDerecha: boton !== null && capa !== null && capa.getBoundingClientRect().left >= boton.getBoundingClientRect().right,
+          };
+        });
+        await page.keyboard.press('Escape'); // deja el nombre de antes
+        await page.keyboard.press('Escape'); // cierra la carpeta
+        await panel.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        await page.evaluate(() => window.__mageDev.store.getState().setAccountAvatarsPlacement('top'));
+        await page.waitForTimeout(CONFIG.settleMs);
+        await dragToCenter(page, `a:${activa}`, carpeta);
+        medido.cabecera = await page.evaluate(() => {
+          const pildora = document.querySelector('[data-account-switcher="horizontal"] button[aria-haspopup="menu"]');
+          const boton = document.querySelector('[data-account-switcher="horizontal"] [data-account-folder]');
+          const estilo = boton === null ? null : getComputedStyle(boton);
+          return {
+            pildoraVisible: pildora !== null && pildora.getBoundingClientRect().width > 0,
+            delante: pildora !== null && pildora.nextElementSibling === boton,
+            aro: estilo !== null && estilo.outlineStyle === 'solid' && estilo.outlineWidth === '2px',
+          };
+        });
+        medido.layoutAntes = await savedLayoutKeys(page);
+        await page.locator(carpeta).click({ button: 'right' });
+        const menuCarpeta = page.locator('[data-account-folder-menu="true"]');
+        await menuCarpeta.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await menuCarpeta.getByRole('menuitem', { name: ui('accounts.folder.dissolve'), exact: true }).click();
+        await menuCarpeta.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        await page.waitForTimeout(CONFIG.settleMs);
+        medido.layoutDespues = await savedLayoutKeys(page);
+        medido.carpetasDespues = await page.locator(carpeta).count();
+        medido.pulsadasDespues = await pulsadas();
+      } finally {
+        await restoreFolderAccounts(page, sembrado.previo);
+      }
+      const at = (medido.layoutAntes ?? []).findIndex((k) => k.startsWith('f:'));
+      const esperado = at === -1 ? null : [...medido.layoutAntes.slice(0, at), `a:${s1}`, `a:${activa}`, ...medido.layoutAntes.slice(at + 1)];
+      const ok = medido.rail?.carpetas === 1 && medido.rail.enEdicion && medido.rail.aLaDerecha
+        && medido.cabecera?.pildoraVisible && medido.cabecera.delante && medido.cabecera.aro
+        && at !== -1 && medido.layoutAntes[at].endsWith(`[${s1},${activa}]`)
+        && JSON.stringify(medido.layoutDespues) === JSON.stringify(esperado)
+        && medido.carpetasDespues === 0 && medido.pulsadasDespues === medido.pulsadasAntes;
+      return { ok, detail: JSON.stringify(medido) };
+    },
+  },
+  {
     name: 'Pestañas: la pestaña lleva el monograma del proveedor y reserva el ✕',
     state: { tabs: 2 },
     async run(page) {
@@ -22096,8 +22251,8 @@ async function manageFromAvatar(page, lista) {
   await avatares.nth(visibles.indexOf(destino)).click({ button: 'right' });
   const menu = page.locator('[data-account-menu="true"]');
   await menu.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  // Mover, ocultar del inicio (si no es la activa) y gestionar; ni color ni eliminar, que viven en Ajustes.
-  const esperadas = ['accounts.menu.moveLeft', 'accounts.menu.moveRight', ...(destino.activa ? [] : ['accounts.menu.hideFromHome']), 'accounts.menu.manage'].map((key) => ui(key));
+  // Mover, crear carpeta, ocultar del inicio (si no es la activa) y gestionar; ni color ni eliminar, que viven en Ajustes.
+  const esperadas = ['accounts.menu.moveLeft', 'accounts.menu.moveRight', 'accounts.folder.create', ...(destino.activa ? [] : ['accounts.menu.hideFromHome']), 'accounts.menu.manage'].map((key) => ui(key));
   const opcionesMenu = JSON.stringify(await menu.getByRole('menuitem').allTextContents()) === JSON.stringify(esperadas);
   const gruposDeColor = await menu.getByRole('group').count();
   await menu.getByRole('menuitem', { name: ui('accounts.menu.manage'), exact: true }).click();
@@ -22106,6 +22261,95 @@ async function manageFromAvatar(page, lista) {
   await elegida.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
   const seccionAbierta = (await page.locator('#settings-tab-accounts').getAttribute('aria-selected')) === 'true';
   return { opcionesMenu, gruposDeColor, seccionAbierta, cuentaElegida: await elegida.count() };
+}
+
+// Prefijo de las cuentas sintéticas de las comprobaciones de carpetas. Solo existen en el store del renderer: nunca se
+// pulsan (cambiar a una cuenta que main no conoce falla), solo se arrastran y se meten en carpetas.
+const VG_FOLDER_ACCOUNT_PREFIX = 'vg-carpeta-';
+
+// Guarda lo que tocan las comprobaciones de carpetas y añade tres cuentas sintéticas, copias de una de prueba que no
+// está en uso con otro id, alias y acento. Devuelve lo guardado y los ids: la activa, otra real visible y las tres.
+async function seedFolderAccounts(page) {
+  return page.evaluate((prefix) => {
+    const store = window.__mageDev.store;
+    const s = store.getState();
+    const base = s.accounts.find((a) => a.id !== s.activeAccountId && !s.settings.hiddenAccounts.includes(a.id));
+    if (base === undefined) return null;
+    const colores = ['#3f7fd8', '#3fae6a', '#b85ad6'];
+    const sinteticas = colores.map((color, i) => ({ ...base, id: `${prefix}${i + 1}`, alias: `${prefix}${i + 1}`, monogram: String(i + 1), isMain: false, accent: { ...base.accent, base: color, solid: color } }));
+    store.setState({ accounts: [...s.accounts, ...sinteticas] });
+    return {
+      previo: { layout: s.settings.accountLayout, placement: s.settings.accountAvatarsPlacement },
+      activa: s.activeAccountId,
+      otra: base.id,
+      sinteticas: sinteticas.map((a) => a.id),
+    };
+  }, VG_FOLDER_ACCOUNT_PREFIX);
+}
+
+// Cierra lo que haya abierto, quita las cuentas sintéticas y deja el orden y el sitio de la barra como estaban.
+async function restoreFolderAccounts(page, previo) {
+  for (const abierto of ['[data-account-menu="true"]', '[data-account-folder-menu="true"]', '[data-account-folder-panel]']) {
+    if ((await page.locator(abierto).count()) > 0) await page.keyboard.press('Escape');
+    if ((await page.locator(abierto).count()) > 0) await page.keyboard.press('Escape');
+  }
+  await page.evaluate(({ estado, prefix }) => {
+    const store = window.__mageDev.store;
+    store.setState({ accounts: store.getState().accounts.filter((a) => !a.id.startsWith(prefix)) });
+    store.getState().setAccountLayout(estado.layout);
+    store.getState().setAccountAvatarsPlacement(estado.placement);
+  }, { estado: previo, prefix: VG_FOLDER_ACCOUNT_PREFIX });
+  await page.waitForTimeout(CONFIG.settleMs);
+}
+
+// Las claves del `accountLayout` guardado, con las cuentas de cada carpeta: `f:<id>[a,b]`.
+function savedLayoutKeys(page) {
+  return page.evaluate(() => window.__mageDev.store.getState().settings.accountLayout.map((i) => (i.kind === 'account' ? `a:${i.accountId}` : `f:${i.folderId}[${i.accountIds.join(',')}]`)));
+}
+
+// Arrastra con el ratón del navegador el elemento `fromKey` de la barra al centro de `toSelector` (meter en carpeta).
+async function dragToCenter(page, fromKey, toSelector) {
+  const destino = page.locator(toSelector).first();
+  const caja = await destino.boundingBox();
+  await page.locator(`[data-account-switcher] [data-account-key="${cssAttr(fromKey)}"]`).dragTo(destino, { targetPosition: { x: Math.round(caja.width / 2), y: Math.round(caja.height / 2) } });
+  await page.waitForTimeout(CONFIG.settleMs);
+}
+
+// Lo que se ve de la carpeta cerrada: miniaturas, `aria-pressed`, alfa de su fondo, radio de sus esquinas, tooltip y aro.
+function measureClosedFolder(page) {
+  return page.evaluate(() => {
+    const carpeta = document.querySelector('[data-account-switcher] [data-account-folder]');
+    if (carpeta === null) return null;
+    const estilo = getComputedStyle(carpeta);
+    const fondo = estilo.backgroundColor;
+    const alfa = fondo.match(/\/\s*([\d.]+)\s*\)$/) ?? fondo.match(/rgba\([^,]+,[^,]+,[^,]+,\s*([\d.]+)\)/);
+    return {
+      id: carpeta.getAttribute('data-account-folder'),
+      miniaturas: carpeta.querySelectorAll('[data-folder-preview]').length,
+      ariaPressed: carpeta.hasAttribute('aria-pressed'),
+      fondo,
+      alfa: alfa === null ? 1 : Number(alfa[1]),
+      radio: parseFloat(estilo.borderTopLeftRadius),
+      tip: carpeta.getAttribute('data-tip'),
+      aro: estilo.outlineStyle === 'solid' && estilo.outlineWidth === '2px',
+    };
+  });
+}
+
+// Saca una a una, por el menú contextual de su mosaico, todas las cuentas de la carpeta abierta. Devuelve cuántas sacó.
+async function removeAllFromOpenFolder(page) {
+  const panel = page.locator('[data-account-folder-panel]');
+  const menu = page.locator('[data-account-menu="true"]');
+  let sacadas = 0;
+  while ((await panel.count()) > 0 && sacadas < 10) {
+    await panel.locator('[data-folder-tile]').first().click({ button: 'right' });
+    await menu.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+    await menu.getByRole('menuitem', { name: ui('accounts.folder.removeAccount'), exact: true }).click();
+    await menu.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+    await page.waitForTimeout(CONFIG.settleMs);
+    sacadas += 1;
+  }
+  return sacadas;
 }
 
 // Abre el menú del avatar desde la píldora de la cabecera y mide: la cuenta en uso con sus dos ventanas y la raya del tope, las

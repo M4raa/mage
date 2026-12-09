@@ -1,4 +1,6 @@
 import { ACCOUNT_FOLDER_NAME_MAX, type AccountLayoutItem } from '@shared/settings';
+import type { DropZone } from './dragGeometry';
+import { resolveDropBeforeId } from './panels/panelLayoutOps';
 
 // Orden y carpetas de la barra de cuentas (`AppSettings.accountLayout`). Puro: sin React ni store. Un elemento se nombra
 // por su clave: `a:<accountId>` para una cuenta suelta y `f:<folderId>` para una carpeta. Toda operación devuelve un
@@ -158,6 +160,50 @@ export function defaultFolderName(
   let suffix = 2;
   while (taken.has(`${base} ${suffix}`)) suffix += 1;
   return `${base} ${suffix}`;
+}
+
+// Lo que hace una suelta sobre un elemento de la barra: reordenar a un lado suyo o meter en carpeta.
+export type DropAction =
+  | { readonly kind: 'move'; readonly targetKey: string; readonly before: boolean }
+  | { readonly kind: 'merge'; readonly targetKey: string };
+
+// Una cuenta en el centro de otro elemento entra en carpeta; una carpeta nunca entra en otra, así que en el centro
+// reordena por la mitad (`beforeHalf`). Sobre sí mismo, nada.
+export function dropActionFor(draggedKey: string, targetKey: string, zone: DropZone, beforeHalf: boolean): DropAction | null {
+  if (draggedKey === targetKey) return null;
+  if (zone !== 'merge') return { kind: 'move', targetKey, before: zone === 'before' };
+  if (draggedKey.startsWith(ACCOUNT_KEY_PREFIX)) return { kind: 'merge', targetKey };
+  return { kind: 'move', targetKey, before: beforeHalf };
+}
+
+export interface AccountDrop {
+  readonly keys: readonly string[]; // las claves de la barra, en su orden
+  readonly draggedKey: string;
+  readonly action: DropAction | null; // null: en un hueco, que es «al final»
+}
+
+// Id y nombre de la carpeta que nacería de la suelta; el nombre depende de las cuentas que entran.
+export interface NewFolder {
+  readonly folderId: string;
+  readonly nameFor: (accountIds: readonly string[]) => string;
+}
+
+// El layout tras soltar. Una cuenta que viene de una carpeta (un mosaico de la carpeta abierta) sale de ella al sitio
+// de la suelta; soltada en el centro de su propia carpeta no cambia nada.
+export function layoutAfterDrop(layout: AccountLayout, drop: AccountDrop, newFolder: NewFolder): AccountLayout {
+  const { draggedKey, action } = drop;
+  const draggedId = draggedKey.startsWith(ACCOUNT_KEY_PREFIX) ? draggedKey.slice(ACCOUNT_KEY_PREFIX.length) : null;
+  const from = draggedId === null ? undefined : layout.find((item): item is FolderItem => item.kind === 'folder' && item.accountIds.includes(draggedId));
+  if (action?.kind === 'merge') {
+    if (draggedId === null) throw new Error(`layoutAfterDrop: solo una cuenta entra en una carpeta, no "${draggedKey}"`);
+    if (from !== undefined && folderKey(from.folderId) === action.targetKey) return layout;
+    const target = requireTopLevel(layout, action.targetKey, 'layoutAfterDrop');
+    const name = target.kind === 'folder' ? target.name : newFolder.nameFor([target.accountId, draggedId]);
+    return mergeIntoFolder(layout, draggedKey, action.targetKey, newFolder.folderId, name);
+  }
+  const beforeKey = action === null ? null : resolveDropBeforeId(drop.keys, action.targetKey, action.before);
+  if (from === undefined || draggedId === null) return moveLayoutItem(layout, draggedKey, beforeKey);
+  return removeFromFolder(layout, from.folderId, draggedId, beforeKey);
 }
 
 type FolderItem = Extract<AccountLayoutItem, { kind: 'folder' }>;

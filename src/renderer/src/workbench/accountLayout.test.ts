@@ -4,7 +4,9 @@ import {
   createFolder,
   defaultFolderName,
   dissolveFolder,
+  dropActionFor,
   homeItemKey,
+  layoutAfterDrop,
   materializeLayout,
   mergeIntoFolder,
   moveLayoutItem,
@@ -194,5 +196,60 @@ describe('defaultFolderName', () => {
   it('defaultFolderName_proveedoresMezclados_textoPorDefecto', () => {
     expect(defaultFolderName([{ providerId: 'claude' }, { providerId: 'codex' }], [], label, 'Cuentas')).toBe('Cuentas');
     expect(defaultFolderName([], [], label, 'Cuentas')).toBe('Cuentas');
+  });
+});
+
+describe('dropActionFor', () => {
+  it('dropActionFor_cuentaEnCentroDeCuenta_merge', () => {
+    expect(dropActionFor('a:A', 'a:B', 'merge', true)).toEqual({ kind: 'merge', targetKey: 'a:B' });
+    expect(dropActionFor('a:A', 'f:F', 'merge', false)).toEqual({ kind: 'merge', targetKey: 'f:F' });
+  });
+
+  it('dropActionFor_carpetaEnCentroDeCuenta_move', () => {
+    expect(dropActionFor('f:F', 'a:B', 'merge', true)).toEqual({ kind: 'move', targetKey: 'a:B', before: true });
+    expect(dropActionFor('f:F', 'a:B', 'merge', false)).toEqual({ kind: 'move', targetKey: 'a:B', before: false });
+  });
+
+  it('dropActionFor_borde_move', () => {
+    expect(dropActionFor('a:A', 'a:B', 'before', false)).toEqual({ kind: 'move', targetKey: 'a:B', before: true });
+    expect(dropActionFor('a:A', 'a:B', 'after', true)).toEqual({ kind: 'move', targetKey: 'a:B', before: false });
+  });
+
+  it('dropActionFor_cuentaSobreSiMisma_nada', () => {
+    expect(dropActionFor('a:A', 'a:A', 'merge', true)).toBeNull();
+    expect(dropActionFor('f:F', 'f:F', 'before', true)).toBeNull();
+  });
+});
+
+describe('layoutAfterDrop', () => {
+  const newFolder = { folderId: 'N', nameFor: (ids: readonly string[]) => `Nueva ${ids.join('+')}` };
+  const keys = ['a:A', 'f:F', 'a:D'];
+  const layout = [acc('A'), folder('F', ['B', 'C']), acc('D')];
+
+  it('layoutAfterDrop_cuentaEnCentroDeCuenta_carpetaNuevaConNombre', () => {
+    // Act
+    const result = layoutAfterDrop(layout, { keys, draggedKey: 'a:D', action: { kind: 'merge', targetKey: 'a:A' } }, newFolder);
+    // Assert
+    expect(keysOf(result)).toEqual(['f:N[A,D]', 'f:F[B,C]']);
+    expect(result[0]).toMatchObject({ name: 'Nueva A+D' });
+  });
+
+  it('layoutAfterDrop_mosaicoEnUnHueco_saleAlFinal', () => {
+    expect(keysOf(layoutAfterDrop(layout, { keys, draggedKey: 'a:B', action: null }, newFolder))).toEqual(['a:A', 'f:F[C]', 'a:D', 'a:B']);
+  });
+
+  it('layoutAfterDrop_mosaicoDelanteDeOtra_saleAEseSitio', () => {
+    const action = { kind: 'move', targetKey: 'a:A', before: false } as const;
+    expect(keysOf(layoutAfterDrop(layout, { keys, draggedKey: 'a:C', action }, newFolder))).toEqual(['a:A', 'a:C', 'f:F[B]', 'a:D']);
+  });
+
+  it('layoutAfterDrop_mosaicoEnCentroDeSuCarpeta_nada', () => {
+    const action = { kind: 'merge', targetKey: 'f:F' } as const;
+    expect(layoutAfterDrop(layout, { keys, draggedKey: 'a:B', action }, newFolder)).toBe(layout);
+  });
+
+  it('layoutAfterDrop_carpetaEnMerge_lanzaConLaClave', () => {
+    const action = { kind: 'merge', targetKey: 'a:A' } as const;
+    expect(() => layoutAfterDrop(layout, { keys, draggedKey: 'f:F', action }, newFolder)).toThrow('"f:F"');
   });
 });

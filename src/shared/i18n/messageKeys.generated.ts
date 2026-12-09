@@ -82,6 +82,15 @@ export interface MessageValues {
   readonly "accounts.cliLogin.verifying": never;
   readonly "accounts.delete.confirm": never;
   readonly "accounts.error.unknown": { readonly "error": string | number };
+  readonly "accounts.folder.aria": { readonly "count": number; readonly "name": string | number };
+  readonly "accounts.folder.create": never;
+  readonly "accounts.folder.defaultName": never;
+  readonly "accounts.folder.dissolve": never;
+  readonly "accounts.folder.menuAria": { readonly "name": string | number };
+  readonly "accounts.folder.nameField": never;
+  readonly "accounts.folder.removeAccount": never;
+  readonly "accounts.folder.rename": never;
+  readonly "accounts.folder.renameTip": never;
   readonly "accounts.homeHint.agyProfile": { readonly "name": string | number };
   readonly "accounts.homeHint.namePlaceholder": never;
   readonly "accounts.kind.apiKey": never;
