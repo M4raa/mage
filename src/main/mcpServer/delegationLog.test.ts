@@ -165,8 +165,9 @@ describe('DelegationLog: onTurnDone', () => {
   it('onTurnDone_turnoSinTexto_false', () => {
     expect(run({ text: null })).toEqual([false]);
   });
-  it('onTurnDone_creadoraCerradaYSinLeer_false', () => {
-    expect(run({ creatorAlive: false })).toEqual([false]);
+  it('onTurnDone_creadoraCerradaYSinLeer_entregadoANadie_true', () => {
+    // Sin creadora no hay a quién entregar: si contara como no entregado, la subsesión no se cerraría nunca sola.
+    expect(run({ creatorAlive: false })).toEqual([true]);
   });
   it('onTurnDone_creadoraYaLoLeyo_true', () => {
     expect(run({ creatorAlive: false, read: true })).toEqual([true]);
@@ -327,13 +328,15 @@ describe('DelegationLog', () => {
       expect(log.get('conv-child')!.state).toBe('waiting_answer');
       expect(announced).toContainEqual({ kind: 'delegation_state', childId: 'conv-child', state: 'waiting_answer' });
     });
-    it('recordQuestion_creatorClosed_returnsCreatorClosedAndRecordsNothing', () => {
+    it('recordQuestion_creatorClosed_laPreguntaEsParaElUsuarioYLaPestanaEspera', () => {
       const { log, announcedTo } = setup({ creatorAlive: false });
       log.watch(CHILD);
       const outcome = log.recordQuestion('child', '¿Cuál?');
-      expect(outcome).toBe('creator_closed');
-      expect(log.messagesAfter('conv-child', 0).filter((m) => m.role === 'question')).toEqual([]);
-      expect(waitingOf(announcedTo)).toEqual([]);
+      expect(outcome).toBe('to_user');
+      expect(log.messagesAfter('conv-child', 0).filter((m) => m.role === 'question').map((m) => m.text)).toEqual(['¿Cuál?']);
+      expect(waitingOf(announcedTo)).toEqual([true]);
+      expect(log.get('conv-child')!.state).toBe('waiting_answer');
+      expect(announcedTo.filter((entry) => entry.sessionId !== 'child')).toEqual([]);
     });
     it('recordQuestion_unknownSession_throwsWithValue', () => {
       expect(() => setup().log.recordQuestion('nope', 'x')).toThrow('nope');

@@ -55,7 +55,8 @@ export interface DelegationView {
 export interface DelegationLogDeps {
   readonly coordinator: Pick<SessionCoordinator, 'subscribe' | 'snapshot' | 'announce' | 'ownerOf' | 'send'>;
   readonly now: () => number;
-  // Acabó un turno de una delegada; `resultDelivered` = su resultado ya está en manos de la creadora.
+  // Acabó un turno de una delegada; `resultDelivered` = dio un resultado y ya está entregado (a la creadora, o a nadie si
+  // ya no existe).
   readonly onTurnDone?: (child: DelegatedSession, resultDelivered: boolean) => void;
 }
 interface Entry {
@@ -156,14 +157,15 @@ export class DelegationLog {
     this.push(this.require(sessionId), 'user', text);
   }
 
-  // La delegada pregunta a su creadora. Sin creadora viva no se registra nada.
-  recordQuestion(sessionId: string, text: string): 'recorded' | 'creator_closed' {
+  // La delegada pregunta a su creadora. Sin creadora viva la pregunta es para el usuario (`to_user`): la pestaña de la
+  // delegada queda esperando igual y lo que el usuario escriba allí la contesta (el turno siguiente la da por contestada).
+  recordQuestion(sessionId: string, text: string): 'recorded' | 'to_user' {
     const entry = this.require(sessionId);
-    if (this.deps.coordinator.ownerOf(entry.child.creatorSessionId) === undefined) return 'creator_closed';
     this.push(entry, 'question', text);
+    const creatorAlive = this.deps.coordinator.ownerOf(entry.child.creatorSessionId) !== undefined;
     this.announceToCreator(entry, { kind: 'delegation_message', fromId: entry.child.conversationId, toId: entry.child.creatorConversationId, messageKind: 'question', text: text.slice(0, MAX_ANNOUNCED_TEXT_CHARS) });
     this.setAwaiting(entry, { turnEnded: false });
-    return 'recorded';
+    return creatorAlive ? 'recorded' : 'to_user';
   }
 
   // La creadora contesta (mage_send). true si había una pregunta esperando: entonces es su respuesta, y ya no espera.
@@ -236,15 +238,15 @@ export class DelegationLog {
     this.deps.onTurnDone?.(entry.child, delivered && entry.awaiting === null);
   }
 
-  // true si el resultado del turno ya está en manos de la creadora (se le entrega ahora, o ya lo había leído).
+  // true si el turno dio un resultado: se entrega a la creadora (o ya lo había leído). Con la creadora cerrada cuenta
+  // como entregado a nadie: si no, la delegada no se cerraba nunca sola y seguía ocupando un CLI.
   private deliverResult(entry: Entry): boolean {
     if (entry.lastAssistant === null) return false;
     const text = entry.lastAssistant.slice(0, MAX_ANNOUNCED_TEXT_CHARS);
     entry.lastAssistant = null;
     this.announceToCreator(entry, { kind: 'delegation_message', fromId: entry.child.conversationId, toId: entry.child.creatorConversationId, messageKind: 'result', text });
-    const alreadyRead = entry.readUpTo >= entry.lastAssistantSeq;
-    if (!alreadyRead) this.deliverToCreator(entry, text);
-    return alreadyRead || this.deps.coordinator.ownerOf(entry.child.creatorSessionId) !== undefined;
+    if (entry.readUpTo < entry.lastAssistantSeq) this.deliverToCreator(entry, text);
+    return true;
   }
 
   // La respuesta de la delegada le llega a la creadora como MENSAJE (a la cola si está trabajando; si no,

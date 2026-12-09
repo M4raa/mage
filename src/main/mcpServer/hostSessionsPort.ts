@@ -173,13 +173,13 @@ export class HostSessionsPort implements MageSessionsPort {
     return { closed: true };
   }
 
-  // Solo una delegada (está en el registro) pregunta a su creadora; cualquier otra sesión, `not_delegated`.
+  // Solo una delegada (está en el registro) pregunta a su creadora; cualquier otra sesión, `not_delegated`. Sin creadora
+  // la pregunta pasa al usuario (`to_user`), que la ve en la pestaña de la delegada.
   async askCreator(input: AskCreatorInput): Promise<AskCreatorOutput> {
     const { caller, log } = this.deps;
     const view = log.get(caller.conversationId);
     if (view === null) throw new MagePolicyError(`not_delegated: ${caller.conversationId}`);
-    if (log.recordQuestion(view.child.sessionId, input.text) === 'creator_closed') throw new MagePolicyError(`creator_closed: ${view.child.creatorConversationId}`);
-    return { receipt: 'accepted' };
+    return { receipt: log.recordQuestion(view.child.sessionId, input.text) === 'to_user' ? 'to_user' : 'accepted' };
   }
 
   // Lo que se le pide a una sesión recién lanzada (o reabierta): «Continuar al restablecerse» y su política al acabar.

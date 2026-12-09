@@ -75,7 +75,8 @@ export const readOutputSchema = z.object({
 }).strict();
 export const sendOutputSchema = z.object({ receipt: z.enum(['accepted', 'queued', 'rejected']), reason: text.optional() }).strict();
 export const cancelOutputSchema = z.object({ cancelled: z.boolean() }).strict();
-export const askCreatorOutputSchema = z.object({ receipt: z.literal('accepted') }).strict();
+// `to_user`: la creadora ya no está y la pregunta la contesta el usuario desde la pestaña de quien pregunta.
+export const askCreatorOutputSchema = z.object({ receipt: z.enum(['accepted', 'to_user']) }).strict();
 // Sin id de sesión a propósito: actúa SIEMPRE sobre quien llama (el servidor MCP ya sabe quién es).
 export const setResumeOnResetInputSchema = z.object({ enabled: z.boolean(diagnostic('enabled')) }).strict();
 export const setResumeOnResetOutputSchema = z.object({ enabled: z.boolean() }).strict();
