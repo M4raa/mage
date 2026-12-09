@@ -1029,6 +1029,7 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
             onKeyDown={onKeyDown}
             onPasteFiles={addPastedFiles}
             highlightContext={highlightContext}
+            historyKey={activeTabId}
           />
         </Suspense>
         {dictation.available && <MicButton state={dictation.view.state} keys={dictateKeys} disabled={disabled} onToggle={dictation.toggle} />}

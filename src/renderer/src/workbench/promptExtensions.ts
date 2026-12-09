@@ -1,5 +1,6 @@
 import { EditorView, Decoration, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view';
-import { EditorState, Facet, type Extension, type Range, type Transaction } from '@codemirror/state';
+import { history } from '@codemirror/commands';
+import { EditorState, Facet, type Compartment, type Extension, type Range, type Transaction, type TransactionSpec } from '@codemirror/state';
 import { findImageTokens } from '@shared/imageRefs';
 import { decorationRangesFor, type DecorationKind } from './promptDecorations';
 import { EMPTY_PROMPT_TOKEN_CONTEXT, tokenRangesFor, type PromptTokenContext, type PromptTokenKind } from './promptTokens';
@@ -188,6 +189,18 @@ const tokenPlugin = ViewPlugin.fromClass(
   },
   { decorations: (value) => value.decorations },
 );
+
+// Transacciones para poner `value` en el editor desde fuera (limpiar al enviar, dictado, cambiar de pestaña), en orden.
+// Con `freshHistory` (el compartimento del historial, al cambiar de pestaña) el reemplazo no entra en el historial y
+// este vuelve a empezar: el editor es uno por panel, y Ctrl+Z en la pestaña B deshacía el cambio a B y traía el texto
+// de A. Quitar y volver a poner `history()` es lo que lo vacía: reconfigurarlo sin quitarlo conserva su estado.
+export function externalReplaceSpecs(state: EditorState, value: string, freshHistory: Compartment | null): readonly TransactionSpec[] {
+  const replace: TransactionSpec = state.doc.toString() === value
+    ? {}
+    : { changes: { from: 0, to: state.doc.length, insert: value }, selection: { anchor: value.length }, scrollIntoView: true };
+  if (freshHistory === null) return [replace];
+  return [{ ...replace, effects: freshHistory.reconfigure([]) }, { effects: freshHistory.reconfigure(history()) }];
+}
 
 // Tema del editor. El alto maximo es UNA regla CSS, no un efecto de JS: con el `<textarea>` habia un
 // efecto que medía `scrollHeight` en cada tecla Y un `max-h-[200px]` en la clase, o sea el mismo numero

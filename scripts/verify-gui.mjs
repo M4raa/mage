@@ -18155,6 +18155,47 @@ const CHECKS = [
     },
   },
   {
+    // El editor es uno por panel: escribir en A, pasar a B y pulsar Ctrl+Z no trae a B el texto de A (cada pestaña empieza
+    // su deshacer limpia) y volver a A conserva su borrador. Dos conversaciones temporales; sin Enter.
+    name: 'Prompt: Ctrl+Z en otra pestaña no trae el texto de la anterior',
+    async run(page) {
+      const previo = await page.evaluate(() => window.__mageDev.store.getState().activeTabId);
+      const abiertas = [];
+      const activa = () => page.evaluate(() => window.__mageDev.store.getState().activeTabId);
+      const borradorDe = (id) => page.evaluate((tab) => window.__mageDev.store.getState().draftByChat[tab]?.text ?? '', id);
+      try {
+        await openTemporaryConversation(page);
+        abiertas.push(await activa());
+        await openTemporaryConversation(page);
+        abiertas.push(await activa());
+        const [a, b] = abiertas;
+        // B con su propio borrador: con la fuga, Ctrl+Z en B lo cambiaba por el texto de A (o lo vaciaba, si el cambio de
+        // pestaña llegaba a tiempo de juntarse con lo último escrito en A).
+        await page.evaluate((id) => window.__mageDev.store.getState().setDraft(id, { text: 'borrador de B', attachments: [], mentions: [], documents: [] }), b);
+        await page.evaluate((id) => window.__mageDev.store.getState().setActiveTab(id), a);
+        await clearPrompt(page);
+        await typeInPrompt(page, 'texto de A');
+        await page.evaluate((id) => window.__mageDev.store.getState().setActiveTab(id), b);
+        await page.waitForTimeout(CONFIG.settleMs);
+        await promptAreas(page).first().click();
+        await page.keyboard.press('Control+z');
+        await page.waitForTimeout(CONFIG.settleMs);
+        const enB = await borradorDe(b);
+        const enA = await borradorDe(a);
+        return { ok: enB === 'borrador de B' && enA === 'texto de A', detail: JSON.stringify({ enB, enA }) };
+      } finally {
+        await page.evaluate(async (ids) => {
+          const state = window.__mageDev.store.getState();
+          for (const id of ids) {
+            state.setDraft(id, null);
+            await state.closeTab(id);
+          }
+        }, abiertas);
+        if (previo !== '') await page.evaluate((id) => window.__mageDev.store.getState().setActiveTab(id), previo);
+      }
+    },
+  },
+  {
     // Mientras se escribe, un enlace, un comando del catálogo y una mención con ficha se pintan cada uno con su clase; el
     // borrador sigue siendo el mismo texto plano. Sin Enter: no envía nada.
     name: 'Prompt: enlaces, comandos y menciones se resaltan mientras se escriben',

@@ -2,7 +2,7 @@ import { useEffect, useImperativeHandle, useRef, type Ref } from 'react';
 import { EditorView, keymap, placeholder as cmPlaceholder, type ViewUpdate } from '@codemirror/view';
 import { Compartment, EditorState, Prec } from '@codemirror/state';
 import { history, historyKeymap, isolateHistory, standardKeymap } from '@codemirror/commands';
-import { promptExtensions, promptTokenContext } from '../promptExtensions';
+import { externalReplaceSpecs, promptExtensions, promptTokenContext } from '../promptExtensions';
 import type { PromptTokenContext } from '../promptTokens';
 import type { TextState } from '../promptEditing';
 import { withoutImageTokens } from '@shared/imageRefs';
@@ -41,6 +41,8 @@ export interface PromptEditorProps {
   readonly onPasteFiles: (files: readonly File[]) => void;
   // Qué es comando y qué es mención en el texto (catálogo «/» y fichas del borrador), para resaltarlos.
   readonly highlightContext: PromptTokenContext;
+  // De quién es el deshacer (la pestaña del panel): el editor es uno por panel y no se recrea al cambiar de pestaña.
+  readonly historyKey: string;
   readonly handleRef: Ref<PromptEditorHandle>;
 }
 
@@ -80,6 +82,7 @@ export function PromptEditor({
   onKeyDown,
   onPasteFiles,
   highlightContext,
+  historyKey,
   handleRef,
 }: PromptEditorProps): React.JSX.Element {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -92,6 +95,9 @@ export function PromptEditor({
   // compartimento para reconfigurarlo sin recrear el editor.
   const placeholderRef = useRef(new Compartment());
   const highlightRef = useRef(new Compartment());
+  // El historial de deshacer es de la pestaña: se vacía al cambiar `historyKey`.
+  const historyCompartmentRef = useRef(new Compartment());
+  const historyKeyRef = useRef(historyKey);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -104,7 +110,7 @@ export function PromptEditor({
           ...promptExtensions(),
           placeholderRef.current.of(cmPlaceholder(placeholder)),
           highlightRef.current.of(promptTokenContext.of(highlightContext)),
-          history(),
+          historyCompartmentRef.current.of(history()),
           keymap.of([...standardKeymap, ...historyKeymap]),
           Prec.highest(
             EditorView.domEventHandlers({
@@ -141,17 +147,16 @@ export function PromptEditor({
 
   // Sincroniza el documento cuando el `value` controlado cambia POR FUERA (limpiar al enviar, aceptar
   // una mejora, completar un comando). Si ya coincide no se toca: reemplazar el documento en cada
-  // pulsacion tiraria el cursor al final.
+  // pulsacion tiraria el cursor al final. Al cambiar de pestaña (`historyKey`) el deshacer empieza de cero, aunque el
+  // texto coincida: el de la pestaña anterior no es de esta.
   useEffect(() => {
     const view = viewRef.current;
-    if (view === null || view.state.doc.toString() === value) return;
-    view.dispatch({
-      changes: { from: 0, to: view.state.doc.length, insert: value },
-      selection: { anchor: value.length },
-      // Al volver a una pestaña el cursor (al final del borrador) tiene que quedar a la vista.
-      scrollIntoView: true,
-    });
-  }, [value]);
+    if (view === null) return;
+    const switched = historyKeyRef.current !== historyKey;
+    historyKeyRef.current = historyKey;
+    if (!switched && view.state.doc.toString() === value) return;
+    for (const spec of externalReplaceSpecs(view.state, value, switched ? historyCompartmentRef.current : null)) view.dispatch(spec);
+  }, [value, historyKey]);
 
   useEffect(() => {
     viewRef.current?.dispatch({ effects: placeholderRef.current.reconfigure(cmPlaceholder(placeholder)) });

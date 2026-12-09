@@ -1,7 +1,8 @@
-import { EditorState } from '@codemirror/state';
+import { history, undo } from '@codemirror/commands';
+import { Compartment, EditorState, Transaction } from '@codemirror/state';
 import { EditorView, type DecorationSet } from '@codemirror/view';
 import { describe, expect, it, vi } from 'vitest';
-import { announcesSomething, buildPromptDecorations, buildTokenDecorations, createAnnouncementCleaner, promptTokenContext } from './promptExtensions';
+import { announcesSomething, buildPromptDecorations, buildTokenDecorations, createAnnouncementCleaner, externalReplaceSpecs, promptTokenContext } from './promptExtensions';
 
 // Temporizador de prueba: guarda la función programada y cuenta las cancelaciones.
 function fakeTimer() {
@@ -169,5 +170,44 @@ describe('buildTokenDecorations', () => {
     const state = EditorState.create({ doc: '/review @a.md https://a.com', extensions: [promptTokenContext.of({ slashNames: new Set(['review']), mentionPaths: ['a.md'] })] });
 
     expect(classes(buildTokenDecorations(state))).toEqual(['cm-mg-skill:0-7', 'cm-mg-mention:8-13', 'cm-mg-link:14-27']);
+  });
+});
+
+describe('externalReplaceSpecs', () => {
+  const START_MS = 1_000_000;
+  // Más que la pausa con la que el historial de CodeMirror junta cambios seguidos: el cambio de pestaña llega después.
+  const LATER_MS = 5_000;
+
+  function typedThenReplaced(freshHistory: boolean): EditorState {
+    const compartment = new Compartment();
+    let state = EditorState.create({ doc: '', extensions: [compartment.of(history())] });
+    state = state.update({ changes: { from: 0, insert: 'texto de A' }, userEvent: 'input.type', annotations: Transaction.time.of(START_MS) }).state;
+    for (const spec of externalReplaceSpecs(state, 'borrador de B', freshHistory ? compartment : null)) {
+      state = state.update(spec, { annotations: Transaction.time.of(START_MS + LATER_MS) }).state;
+    }
+    return state;
+  }
+
+  function undoOnce(state: EditorState): { readonly undone: boolean; readonly doc: string } {
+    let next = state;
+    const undone = undo({ state, dispatch: (tr) => { next = tr.state; } });
+    return { undone, doc: next.doc.toString() };
+  }
+
+  it('promptHistory_cambioDePestaña_deshacerNoTraeElTextoDeOtra', () => {
+    const state = typedThenReplaced(true);
+
+    expect(state.doc.toString()).toBe('borrador de B');
+    expect(undoOnce(state)).toEqual({ undone: false, doc: 'borrador de B' });
+  });
+
+  it('externalReplaceSpecs_mismaPestaña_conservaElDeshacer', () => {
+    expect(undoOnce(typedThenReplaced(false))).toEqual({ undone: true, doc: 'texto de A' });
+  });
+
+  it('externalReplaceSpecs_mismoTextoSinCambioDePestaña_noCambiaNada', () => {
+    const state = EditorState.create({ doc: 'igual' });
+
+    expect(externalReplaceSpecs(state, 'igual', null)).toEqual([{}]);
   });
 });
