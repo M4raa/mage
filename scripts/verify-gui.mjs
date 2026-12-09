@@ -14618,23 +14618,40 @@ const CHECKS = [
         const pop = page.locator('[data-usage-popover="true"]');
         const caja = await pop.boundingBox();
         // Del disparador al popover sin salir de la zona de hover, y una vuelta de rueda dentro.
-        await page.mouse.move(caja.x + caja.width / 2, caja.y + caja.height - 4, { steps: 6 });
+        // La rueda va sobre la zona con scroll: el pie (el borde inferior del emergente) no desplaza nada.
+        const cajaZona = await page.locator('[data-usage-popover-scroll]').boundingBox();
+        await page.mouse.move(cajaZona.x + cajaZona.width / 2, cajaZona.y + cajaZona.height - 4, { steps: 6 });
         await page.mouse.wheel(0, 400);
         await page.waitForTimeout(CONFIG.settleMs);
-        const medido = await pop.evaluate((node) => ({
-          alto: Math.round(node.getBoundingClientRect().height),
-          ventana: window.innerHeight,
-          desplazado: Math.round(node.scrollTop),
-          visible: getComputedStyle(node.parentElement).opacity === '1',
-          dentroDeLaVentana: node.getBoundingClientRect().top >= 0,
-          // La cuenta en uso va arriba y debajo las demás (las 24 sembradas), una fila cada una.
-          primeraActiva: node.querySelector('[data-usage-account]')?.hasAttribute('data-usage-active') ?? false,
-          otras: node.querySelectorAll('[data-usage-account]:not([data-usage-active])').length,
-          conPie: node.querySelectorAll('footer button').length === 1,
-        }));
+        const medido = await pop.evaluate((node) => {
+          // Solo se desplaza la lista de cuentas: la barra de scroll es la de esa zona y el pie queda fuera de ella.
+          const zona = node.querySelector('[data-usage-popover-scroll]');
+          const pie = node.querySelector('footer');
+          const cajaZona = zona?.getBoundingClientRect();
+          const cajaPie = pie?.getBoundingClientRect();
+          return {
+            zonaConScroll: zona !== null,
+            pieFueraDeLaZona: pie !== null && zona !== null && !zona.contains(pie),
+            bordeInferiorZona: cajaZona === undefined ? null : Number(cajaZona.bottom.toFixed(1)),
+            bordeSuperiorPie: cajaPie === undefined ? null : Number(cajaPie.top.toFixed(1)),
+            zonaDesbordada: zona !== null && zona.scrollHeight > zona.clientHeight,
+            alto: Math.round(node.getBoundingClientRect().height),
+            ventana: window.innerHeight,
+            desplazado: Math.round(zona?.scrollTop ?? 0),
+            visible: getComputedStyle(node.parentElement).opacity === '1',
+            dentroDeLaVentana: node.getBoundingClientRect().top >= 0,
+            // La cuenta en uso va arriba y debajo las demás (las 24 sembradas), una fila cada una.
+            primeraActiva: node.querySelector('[data-usage-account]')?.hasAttribute('data-usage-active') ?? false,
+            otras: node.querySelectorAll('[data-usage-account]:not([data-usage-active])').length,
+            conPie: node.querySelectorAll('footer button').length === 1,
+          };
+        });
+        await page.screenshot({ path: path.join(CONFIG.outDir, 'uso-popover-desplazado.png') });
         await page.mouse.move(0, 0);
         const ok = medido.alto <= medido.ventana * 0.7 + 1 && medido.dentroDeLaVentana && medido.desplazado > 0 && medido.visible
-          && medido.primeraActiva && medido.otras >= 24 && medido.conPie;
+          && medido.primeraActiva && medido.otras >= 24 && medido.conPie
+          && medido.zonaConScroll && medido.pieFueraDeLaZona && medido.zonaDesbordada
+          && medido.bordeInferiorZona <= medido.bordeSuperiorPie + 0.5;
         return { ok, detail: JSON.stringify(medido) };
       } finally {
         await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);

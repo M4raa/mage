@@ -30,11 +30,13 @@ export function UsagePopover(): React.JSX.Element {
       data-usage-popover="true"
       role="group"
       aria-label={t('usage.popover.title')}
-      className="flex max-h-[min(70vh,560px)] w-[328px] flex-col overflow-y-auto rounded-mg-card border border-mg-border-pop bg-mg-popover text-ui-sm mg-shadow-pop"
+      className="flex max-h-[min(70vh,560px)] w-[328px] flex-col overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-popover text-ui-sm mg-shadow-pop"
     >
-      {active !== undefined && <AccountUsage row={active} info={usageByAccount[active.account.id] ?? null} now={now} active />}
-      {others.map((row) => <AccountUsage key={row.account.id} row={row} info={usageByAccount[row.account.id] ?? null} now={now} active={false} />)}
-      <footer className="sticky bottom-0 mt-auto flex border-t border-mg-border-subtle bg-mg-popover p-[8px_12px_9px]">
+      <div data-usage-popover-scroll="true" className="min-h-0 flex-1 overflow-y-auto">
+        {active !== undefined && <AccountUsage row={active} info={usageByAccount[active.account.id] ?? null} now={now} active />}
+        {others.map((row) => <AccountUsage key={row.account.id} row={row} info={usageByAccount[row.account.id] ?? null} now={now} active={false} />)}
+      </div>
+      <footer className="flex shrink-0 border-t border-mg-border-subtle bg-mg-popover p-[8px_12px_9px]">
         <button onClick={() => openAccountsUsage()} className="ml-auto flex items-center gap-[4px] rounded-mg-ctl px-[8px] py-[4px] text-ui-md text-mg-body2 transition-colors duration-90 ease-out hover:bg-mg-hover hover:text-mg-text">
           {t('usage.popover.openAccountsUsage')}
           <Icon name="chevron" size={11} />
