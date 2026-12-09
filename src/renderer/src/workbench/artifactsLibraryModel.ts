@@ -1,4 +1,5 @@
 import { ARTIFACT_RELS, type AccountArtifacts, type ArtifactPage, type ArtifactPageResult, type ArtifactRel, type ArtifactSummary } from '@shared/artifactLibrary';
+import { foldForSearch } from '@shared/conversationSearch';
 import type { LocalizedText } from '@shared/i18n/localizedText';
 import type { MessageKey } from '@shared/i18n/messageKeys.generated';
 
@@ -35,23 +36,31 @@ export function flattenArtifacts(entries: readonly AccountArtifacts[]): readonly
     .sort(newestFirst);
 }
 
-// Filtros de la galería; `null` en cuenta y tipo y `'all'` en la relación significan «sin filtrar por eso».
+// Filtros de la galería; `null` en cuenta y tipo, `'all'` en la relación y una consulta vacía significan «sin filtrar por eso».
 export type RelFilter = 'all' | ArtifactRel;
 
 export interface ArtifactFilters {
   readonly rel: RelFilter;
   readonly accountId: string | null;
   readonly typeTitle: string | null;
+  readonly query: string;
 }
 
-export const NO_FILTERS: ArtifactFilters = { rel: 'all', accountId: null, typeTitle: null };
+export const NO_FILTERS: ArtifactFilters = { rel: 'all', accountId: null, typeTitle: null, query: '' };
+
+// La consulta casa con el título o el tipo sin mayúsculas ni tildes, la misma regla que el buscador de Conversaciones.
+function matchesQuery(item: ArtifactSummary, foldedQuery: string): boolean {
+  return foldedQuery.length === 0 || foldForSearch(`${item.title} ${item.typeTitle ?? ''}`).includes(foldedQuery);
+}
 
 export function filterArtifacts(items: readonly ArtifactSummary[], filters: ArtifactFilters): readonly ArtifactSummary[] {
+  const foldedQuery = foldForSearch(filters.query.trim());
   return items.filter(
     (item) =>
       (filters.rel === 'all' || item.rel === filters.rel) &&
       (filters.accountId === null || item.accountId === filters.accountId) &&
-      (filters.typeTitle === null || item.typeTitle === filters.typeTitle),
+      (filters.typeTitle === null || item.typeTitle === filters.typeTitle) &&
+      matchesQuery(item, foldedQuery),
   );
 }
 

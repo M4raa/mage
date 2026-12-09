@@ -396,6 +396,8 @@
   "artifactsLibrary.openError": "Could not open “{title}”: {error}",
   "artifactsLibrary.opening": "Opening “{title}”…",
   "artifactsLibrary.refresh": "Refresh",
+  "artifactsLibrary.search.aria": "Search artifacts by title or type",
+  "artifactsLibrary.search.placeholder": "Search by title or type",
   "artifactsLibrary.sharedWithYou": "Shared with you",
   "artifactsLibrary.title": "Artifacts",
   "artifactsLibrary.untitled": "Untitled",

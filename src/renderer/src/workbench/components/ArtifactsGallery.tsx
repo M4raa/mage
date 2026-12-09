@@ -66,6 +66,15 @@ export function ArtifactsFilters({ filters, accounts, types, onChange }: Artifac
   const set = (patch: Partial<ArtifactFilters>): void => onChange({ ...filters, ...patch });
   return (
     <div data-artifacts-filters className="flex flex-wrap gap-[10px] border-b border-mg-border-subtle p-[10px_18px]">
+      <input
+        type="search"
+        data-artifacts-search
+        value={filters.query}
+        onChange={(event) => set({ query: event.target.value })}
+        placeholder={t('artifactsLibrary.search.placeholder')}
+        aria-label={t('artifactsLibrary.search.aria')}
+        className="w-[220px] rounded-mg-ctl border border-mg-border-ctrl bg-mg-window px-[8px] py-[3px] text-ui-sm text-mg-body outline-none placeholder:text-mg-muted focus:border-mg-border-pop"
+      />
       <Segment label={t('artifactsLibrary.filter.relation')}>
         {REL_OPTIONS.map(({ value, label }) => (
           <SegmentButton key={value} filter="rel" value={value} active={filters.rel === value} onClick={() => set({ rel: value })}>{t(label)}</SegmentButton>

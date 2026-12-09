@@ -3564,7 +3564,7 @@ describe('«Tareas programadas» y Artifacts, cada una en su ventana', () => {
     const store = createWorkbenchStore(closingMage());
     store.getState().openScheduledTasks();
     store.getState().patchViewState('scheduledTasks', { tab: 'desktop', query: 'informe' });
-    store.getState().patchViewState('artifacts', { filters: { rel: 'mine', accountId: null, typeTitle: null } });
+    store.getState().patchViewState('artifacts', { filters: { rel: 'mine', accountId: null, typeTitle: null, query: 'informe' } });
 
     // Act
     store.getState().closeToolDialog();
@@ -3574,7 +3574,7 @@ describe('«Tareas programadas» y Artifacts, cada una en su ventana', () => {
 
     // Assert
     expect(store.getState().viewStates.scheduledTasks).toEqual({ tab: 'desktop', query: 'informe' });
-    expect(store.getState().viewStates.artifacts).toEqual({ filters: { rel: 'mine', accountId: null, typeTitle: null } });
+    expect(store.getState().viewStates.artifacts).toEqual({ filters: { rel: 'mine', accountId: null, typeTitle: null, query: 'informe' } });
   });
 
   it('patchViewState_twoViews_keepEachOne', () => {

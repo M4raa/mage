@@ -206,11 +206,47 @@ describe('galería', () => {
     });
 
     it('filterArtifacts_combined_intersects', () => {
-      expect(ids(filterArtifacts(items, { rel: 'shared', accountId: 'b', typeTitle: 'Design' }))).toEqual(['b-shared']);
+      expect(ids(filterArtifacts(items, { ...NO_FILTERS, rel: 'shared', accountId: 'b', typeTitle: 'Design' }))).toEqual(['b-shared']);
     });
 
     it('filterArtifacts_noMatch_empty', () => {
-      expect(filterArtifacts(items, { rel: 'mine', accountId: 'b', typeTitle: 'Docs' })).toEqual([]);
+      expect(filterArtifacts(items, { ...NO_FILTERS, rel: 'mine', accountId: 'b', typeTitle: 'Docs' })).toEqual([]);
+    });
+  });
+
+  describe('filterArtifacts con consulta', () => {
+    const items = [
+      card('informe', { accountId: 'a', title: 'Informe de Migración', typeTitle: 'Docs' }),
+      card('panel', { accountId: 'b', title: 'Panel de ventas', typeTitle: 'Design' }),
+      card('sin-tipo', { accountId: 'a', title: 'Notas sueltas', typeTitle: null }),
+      card('migra-b', { accountId: 'b', title: 'migración de datos', typeTitle: null }),
+    ];
+    const ids = (filtered: readonly ArtifactSummary[]): string[] => filtered.map((i) => i.id);
+
+    it('filterArtifacts_queryConMayusculasYTildes_encuentraPorTitulo', () => {
+      expect(ids(filterArtifacts(items, { ...NO_FILTERS, query: 'MIGRACION' }))).toEqual(['informe', 'migra-b']);
+      expect(ids(filterArtifacts(items, { ...NO_FILTERS, query: 'informe de migración' }))).toEqual(['informe']);
+    });
+
+    it('filterArtifacts_queryVacioOSoloEspacios_noFiltra', () => {
+      expect(filterArtifacts(items, { ...NO_FILTERS, query: '' })).toEqual(items);
+      expect(filterArtifacts(items, { ...NO_FILTERS, query: '   ' })).toEqual(items);
+    });
+
+    it('filterArtifacts_queryDelTipo_encuentraPorTypeTitle', () => {
+      expect(ids(filterArtifacts(items, { ...NO_FILTERS, query: 'design' }))).toEqual(['panel']);
+    });
+
+    it('filterArtifacts_queryYCuenta_combinaConY', () => {
+      expect(ids(filterArtifacts(items, { ...NO_FILTERS, query: 'migracion', accountId: 'b' }))).toEqual(['migra-b']);
+    });
+
+    it('filterArtifacts_sinCoincidencias_listaVacia', () => {
+      expect(filterArtifacts(items, { ...NO_FILTERS, query: 'presupuesto' })).toEqual([]);
+    });
+
+    it('filterArtifacts_typeTitleNull_noFalla', () => {
+      expect(ids(filterArtifacts(items, { ...NO_FILTERS, query: ' sueltas ' }))).toEqual(['sin-tipo']);
     });
   });
 
@@ -267,7 +303,7 @@ describe('galería', () => {
     const entries = [account('a', [card('1', { accountId: 'a', typeTitle: 'Design' })])];
 
     it('reconcileFilters_validFilters_sameReference', () => {
-      const filters = { rel: 'mine', accountId: 'a', typeTitle: 'Design' } as const;
+      const filters = { rel: 'mine', accountId: 'a', typeTitle: 'Design', query: '' } as const;
 
       expect(reconcileFilters(filters, entries)).toBe(filters);
     });
@@ -277,7 +313,7 @@ describe('galería', () => {
     });
 
     it('reconcileFilters_typeGone_clearsIt', () => {
-      expect(reconcileFilters({ rel: 'shared', accountId: 'a', typeTitle: 'Docs' }, entries)).toEqual({ rel: 'shared', accountId: 'a', typeTitle: null });
+      expect(reconcileFilters({ ...NO_FILTERS, rel: 'shared', accountId: 'a', typeTitle: 'Docs' }, entries)).toEqual({ ...NO_FILTERS, rel: 'shared', accountId: 'a', typeTitle: null });
     });
   });
 

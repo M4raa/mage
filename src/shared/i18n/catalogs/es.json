@@ -406,6 +406,8 @@
   "artifactsLibrary.opening": "Abriendo «{title}»…",
   "artifactsLibrary.openOutside": "Abrir fuera",
   "artifactsLibrary.refresh": "Actualizar",
+  "artifactsLibrary.search.aria": "Buscar artifacts por título o tipo",
+  "artifactsLibrary.search.placeholder": "Buscar por título o tipo",
   "artifactsLibrary.sharedWithYou": "Compartido contigo",
   "artifactsLibrary.title": "Artifacts",
   "artifactsLibrary.untitled": "Sin título",

@@ -20030,6 +20030,68 @@ const CHECKS = [
     },
   },
   {
+    // El buscador de la galería filtra por título (y tipo) sin mayúsculas ni tildes sobre lo cargado, se combina con los
+    // segmentos y se conserva al cerrar y reabrir la ventana; vaciarlo devuelve todas. Siembra los artifacts (sin red), con
+    // dos títulos con tilde, parte de los filtros de serie y deja los que había.
+    name: 'Artifacts: el buscador filtra la galería por título sin mayúsculas ni tildes y lo conserva al cerrar y reabrir',
+    state: { tabs: 1 },
+    async run(page) {
+      await sembrarArtifacts(page);
+      const filtrosPrevios = await page.evaluate(() => window.__mageDev.store.getState().viewStates.artifacts ?? null);
+      const tarjetas = () => page.evaluate(() => ({
+        ids: [...document.querySelectorAll('[data-artifacts-library] [data-artifact-card]')].map((n) => n.getAttribute('data-artifact-card')).sort(),
+        contador: document.querySelector('[data-artifacts-library] [data-artifacts-count]')?.textContent?.trim() ?? null,
+      }));
+      const esperarTarjetas = (n) => page.waitForFunction((esperadas) => document.querySelectorAll('[data-artifacts-library] [data-artifact-card]').length === esperadas, n, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+      const buscador = page.locator('[data-artifacts-library] [data-artifacts-search]');
+      const medido = {};
+      try {
+        await page.evaluate(() => {
+          const src = window.__mageDev.artifactsSource;
+          const sembrada = src.list;
+          const titulos = { vgDocA: 'vg Informe de Migración', vgSinTipoB: 'vg migración de datos' };
+          const retitular = (lista) => (lista.ok ? { ...lista, page: { ...lista.page, items: lista.page.items.map((i) => ({ ...i, title: titulos[i.id] ?? i.title })) } } : lista);
+          src.list = async (...args) => (await sembrada(...args)).map((cuenta) => ({ ...cuenta, mine: retitular(cuenta.mine), shared: retitular(cuenta.shared) }));
+          window.__mageDev.store.getState().patchViewState('artifacts', { filters: { rel: 'all', accountId: null, typeTitle: null, query: '' } });
+          window.__mageDev.store.getState().openArtifactsLibrary();
+        });
+        await esperarTarjetas(5);
+        medido.alAbrir = await tarjetas();
+        medido.placeholder = await buscador.getAttribute('placeholder');
+        medido.placeholderEsperado = ui('artifactsLibrary.search.placeholder');
+        await buscador.fill('MIGRACION');
+        await esperarTarjetas(2);
+        medido.buscado = await tarjetas();
+        await page.locator('[data-artifacts-library] [data-artifacts-filter="account"][data-artifacts-filter-value="vg-cuenta-b"]').click();
+        await esperarTarjetas(1);
+        medido.conCuenta = await tarjetas();
+        await page.locator('[data-artifacts-library] [data-artifacts-filter="account"][data-artifacts-filter-value="all"]').click();
+        await esperarTarjetas(2);
+        await cerrarVentana(page, '[data-artifacts-library]');
+        await page.evaluate(() => window.__mageDev.store.getState().openArtifactsLibrary());
+        await esperarVentana(page, '[data-artifacts-library]');
+        await esperarTarjetas(2);
+        medido.trasReabrir = { texto: await buscador.inputValue(), ...(await tarjetas()) };
+        await buscador.fill('');
+        await esperarTarjetas(5);
+        medido.vaciado = await tarjetas();
+        const ok = medido.alAbrir.ids.length === 5 && medido.placeholder === medido.placeholderEsperado
+          && JSON.stringify(medido.buscado.ids) === JSON.stringify(['vgDocA', 'vgSinTipoB']) && medido.buscado.contador === ui('artifactsLibrary.countOf', { shown: 2, total: 5 })
+          && JSON.stringify(medido.conCuenta.ids) === JSON.stringify(['vgSinTipoB'])
+          && medido.trasReabrir.texto === 'MIGRACION' && JSON.stringify(medido.trasReabrir.ids) === JSON.stringify(['vgDocA', 'vgSinTipoB'])
+          && medido.vaciado.ids.length === 5;
+        return { ok, detail: JSON.stringify(medido) };
+      } finally {
+        await restaurarArtifacts(page);
+        await page.evaluate((previos) => {
+          const store = window.__mageDev.store;
+          if (previos === null) store.setState((s) => { const { artifacts: _olvidado, ...resto } = s.viewStates; return { viewStates: resto }; });
+          else store.getState().patchViewState('artifacts', previos);
+        }, filtrosPrevios);
+      }
+    },
+  },
+  {
     // El botón de la barra izquierda abre la ventana «Tareas programadas»; «Nueva tarea» abre el diálogo de tarea encima;
     // sin carpeta no deja guardar (el selector nativo no se puede pulsar desde CDP) y Escape cierra SOLO el diálogo de tarea,
     // no la ventana. Quien abre un diálogo lo cierra y se espera a su desmontaje.

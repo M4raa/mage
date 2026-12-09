@@ -408,6 +408,8 @@ export interface MessageValues {
   readonly "artifactsLibrary.opening": { readonly "title": string | number };
   readonly "artifactsLibrary.openOutside": never;
   readonly "artifactsLibrary.refresh": never;
+  readonly "artifactsLibrary.search.aria": never;
+  readonly "artifactsLibrary.search.placeholder": never;
   readonly "artifactsLibrary.sharedWithYou": never;
   readonly "artifactsLibrary.title": never;
   readonly "artifactsLibrary.untitled": never;
