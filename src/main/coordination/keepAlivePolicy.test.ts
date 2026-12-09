@@ -10,7 +10,7 @@ const T0 = 1_000_000;
 // Una sesion que SI lanzaria ya (vencio su plazo); cada test rompe UNA condicion.
 const READY: KeepAliveInput = {
   settings: DEFAULT_KEEP_ALIVE, provider: 'claude', isApiKeyAccount: false, hasClient: true, busy: false, queueLength: 0,
-  pendingCount: 0, steeringCount: 0, running: false, disabled: false, contextTokens: 200_000,
+  pendingCount: 0, steeringCount: 0, bypassPermissions: false, backgroundTaskCount: 0, running: false, disabled: false, contextTokens: 200_000,
   lastRequestStartMs: T0, lastRealRequestStartMs: T0, cacheTtlMs: 3_600_000, nowMs: T0 + 3_540_000,
 };
 
@@ -51,6 +51,14 @@ describe('decideKeepAlive: condiciones que lo impiden', () => {
 
   it('decideKeepAlive_steeringInFlight_skipSteering', () => {
     expect(decideKeepAlive({ ...READY, steeringCount: 1 })).toEqual(skip('steering'));
+  });
+
+  it('decideKeepAlive_omitirPermisos_noEnvia', () => {
+    expect(decideKeepAlive({ ...READY, bypassPermissions: true })).toEqual(skip('bypass_permissions'));
+  });
+
+  it('decideKeepAlive_tareasEnSegundoPlano_noEnvia', () => {
+    expect(decideKeepAlive({ ...READY, backgroundTaskCount: 1 })).toEqual(skip('background_tasks'));
   });
 
   it('decideKeepAlive_noRequestYet_skipNoRequest', () => {

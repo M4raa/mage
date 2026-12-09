@@ -60,14 +60,16 @@ function failures(out) {
     // Medido 03-11: tras el rewind del keep-alive el CLI vuelve a contar el contexto (context_usage, mismo valor); nada más sale a la pestaña.
     ['c8.oyenteSinEventos', (c.c8KeepAliveFalso?.eventKindsDuringKa ?? ['?']).every((kind) => kind === 'context_usage')], ['c8.unaPeticionDeKa', c.c8KeepAliveFalso?.fakeReceivedKa === 1],
     ['c8.siguienteSinKa', c.c8KeepAliveFalso?.afterRequestHasKa === false], ['c8.contador', c.c8KeepAliveFalso?.totalsCount === 1],
-    // c9-c12 miden por qué un keep-alive no se retira: aquí solo se exige que cada uno llegue a registrarse.
-    ['c9.registrado', c.c9KeepAliveConHerramienta?.recorded === true],
-    ['c9b.registrado', c.c9bKeepAliveConHerramientaOmitiendoPermisos?.recorded === true],
-    ['c9c.registrado', c.c9cKeepAliveConPermisoDenegado?.recorded === true],
-    ['c9d.registrado', c.c9dKeepAliveConHerramientaLenta?.recorded === true],
-    ['c10.registrado', c.c10KeepAliveConHookStop?.recorded === true],
+    // c9-c12 miden por qué un keep-alive no se retira: se exige que cada uno llegue a registrarse sin apagarse, salvo
+    // con permisos omitidos, donde Mage ya no lo manda.
+    ['c9.registrado', c.c9KeepAliveConHerramienta?.recorded === true], ['c9.noApaga', c.c9KeepAliveConHerramienta?.disabled === false],
+    ['c9b.noSeManda', c.c9bKeepAliveConHerramientaOmitiendoPermisos?.timerRegistered === false],
+    ['c9c.registrado', c.c9cKeepAliveConPermisoDenegado?.recorded === true], ['c9c.noApaga', c.c9cKeepAliveConPermisoDenegado?.disabled === false],
+    ['c9d.noSeManda', c.c9dKeepAliveConHerramientaLenta?.timerRegistered === false],
+    ['c10.registrado', c.c10KeepAliveConHookStop?.recorded === true], ['c10.noApaga', c.c10KeepAliveConHookStop?.disabled === false],
     ['c11.registrados', c.c11KeepAliveSinEspera?.recorded === c.c11KeepAliveSinEspera?.repeats],
-    ['c12.registrado', c.c12ReabrirTrasKeepAlive?.recorded === true],
+    ['c11.retirados', c.c11KeepAliveSinEspera?.rewound === c.c11KeepAliveSinEspera?.repeats],
+    ['c12.registrado', c.c12ReabrirTrasKeepAlive?.recorded === true], ['c12.sinKaTrasReabrir', c.c12ReabrirTrasKeepAlive?.resumeHasKa === false],
   ];
   // Con --only solo cuentan las comprobaciones de los casos medidos.
   const idOf = (name) => /^[a-z]\d+[a-d]?/.exec(name)?.[0] ?? name;

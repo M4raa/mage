@@ -103,6 +103,28 @@ describe('SessionCoordinator: keep-alive de la cache', () => {
     expect(h.kaTimers().map((t) => t.ms)).toEqual([INTERVAL_MS]);
   });
 
+  it('keepAlive_cambioAOmitirPermisos_cancelaElProgramado', () => {
+    const h = harness();
+    primeBigTurn(h);
+    expect(h.kaTimers()).toHaveLength(1);
+
+    h.emit({ kind: 'permission_mode', mode: 'bypassPermissions' });
+
+    expect(h.kaTimers()).toEqual([]);
+  });
+
+  it('keepAlive_tareasEnSegundoPlanoQueAcaban_loVuelveAProgramar', () => {
+    const h = harness();
+    const task = { taskId: 't1', taskType: 'local_bash', description: 'servidor', status: 'running' } as unknown as Extract<MageEvent, { kind: 'background_tasks' }>['tasks'][number];
+    h.emit({ kind: 'background_tasks', tasks: [task] });
+    primeBigTurn(h);
+    expect(h.kaTimers()).toEqual([]);
+
+    h.emit({ kind: 'background_tasks', tasks: [] });
+
+    expect(h.kaTimers().map((t) => t.ms)).toEqual([INTERVAL_MS]);
+  });
+
   it('excludeFromKeepAlive_sesionExcluida_noProgramaNada', () => {
     const h = harness();
     h.coordinator.excludeFromKeepAlive(h.id);

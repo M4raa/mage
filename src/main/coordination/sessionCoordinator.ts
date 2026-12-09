@@ -129,7 +129,10 @@ const KEEP_ALIVE_TOOL_DENIED = 'El mantenimiento de la caché no usa herramienta
 const REWIND_RESULT_SCHEMA = z.object({ rewound: z.boolean().optional() }).passthrough();
 
 // Eventos tras los que puede cambiar el plazo o la elegibilidad del keep-alive.
-const KEEP_ALIVE_RESCHEDULE_EVENTS: ReadonlySet<MageEvent['kind']> = new Set(['result', 'context_usage', 'queue_changed']);
+const KEEP_ALIVE_RESCHEDULE_EVENTS: ReadonlySet<MageEvent['kind']> = new Set(['result', 'context_usage', 'queue_changed', 'permission_mode', 'background_tasks']);
+
+// Modo «Omitir permisos» de Claude: el keep-alive no se manda con él.
+const BYPASS_PERMISSIONS_MODE = 'bypassPermissions';
 
 // Tipo de turno que rechaza directos cuando el motor no lo dice.
 const UNKNOWN_TURN_KIND = 'unknown';
@@ -175,6 +178,10 @@ interface Tracked {
   lastRealRequestStartMs: number | null;
   cacheTtlMs: number | null;
   contextTokens: number | null;
+  // Modo de permiso vigente (el del arranque y luego el que diga el CLI) y tareas en segundo plano vivas: con permisos
+  // omitidos o con tareas vivas no se manda keep-alive.
+  permissionMode: string | null;
+  backgroundTaskCount: number;
   // Último coste ACUMULADO (el CLI suma desde que arrancó el proceso) que dio un `result`. Con él sale lo que costó un keep-alive.
   lastCumulativeCostMicroUsd: number | null;
   // «Continuar al restablecerse»: el único sitio donde vive el booleano de la sesión (lo programado vive en `ResumeOnReset`).
@@ -207,6 +214,7 @@ export class SessionCoordinator {
       queue: [], receipts: new Map(), pending: new Map(), steering: new Map(), notSteerable: null, cancelExpiry: null, ownerId: ownerId ?? null,
       listeners: new Set([{ sink, onClosed: () => undefined }]), historyMode: null, engineWaiters: new Map(), idleWaiters: new Set(), emit: () => undefined,
       keepAlive: null, keepAliveDisabled: false, cancelKeepAlive: null, lastRequestStartMs: null, lastRealRequestStartMs: null, cacheTtlMs: null, contextTokens: null, lastCumulativeCostMicroUsd: null, resumeOnReset: false,
+      permissionMode: params.permissionMode ?? null, backgroundTaskCount: 0,
     };
     tracked.emit = (event) => this.relay(tracked, { sessionId: tracked.sessionId, event });
     const sessionId = this.deps.sessions.create(params, (payload) => this.relay(tracked, payload), ownerId);
@@ -534,6 +542,8 @@ export class SessionCoordinator {
       tracked.cacheTtlMs = ttlSeconds === null ? null : ttlSeconds * MS_PER_SECOND;
     }
     if (event.kind === 'context_usage') tracked.contextTokens = event.usage.totalTokens;
+    if (event.kind === 'permission_mode') tracked.permissionMode = event.mode;
+    if (event.kind === 'background_tasks') tracked.backgroundTaskCount = event.tasks.length;
     if (event.kind === 'result' && event.result.costMicroUsd !== undefined) tracked.lastCumulativeCostMicroUsd = event.result.costMicroUsd;
     if (event.kind === 'session_restarting') tracked.lastCumulativeCostMicroUsd = null;
   }
@@ -648,7 +658,8 @@ export class SessionCoordinator {
     return decideKeepAlive({
       settings, provider: tracked.provider, isApiKeyAccount: this.deps.isApiKeyAccount?.(tracked.accountDir) ?? false,
       hasClient: tracked.cancelExpiry === null, busy: tracked.state !== 'idle', queueLength: tracked.queue.length, pendingCount: tracked.pending.size,
-      steeringCount: tracked.steering.size, running: tracked.keepAlive !== null, disabled: tracked.keepAliveDisabled, contextTokens: tracked.contextTokens,
+      steeringCount: tracked.steering.size, bypassPermissions: tracked.permissionMode === BYPASS_PERMISSIONS_MODE, backgroundTaskCount: tracked.backgroundTaskCount,
+      running: tracked.keepAlive !== null, disabled: tracked.keepAliveDisabled, contextTokens: tracked.contextTokens,
       lastRequestStartMs: tracked.lastRequestStartMs, lastRealRequestStartMs: tracked.lastRealRequestStartMs, cacheTtlMs: tracked.cacheTtlMs, nowMs: this.deps.now(),
     });
   }
