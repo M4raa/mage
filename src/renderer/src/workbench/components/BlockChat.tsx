@@ -5,6 +5,7 @@ import { CopyButton } from './CopyButton';
 import { firstImageOf } from '../clipboardContent';
 import { withImagePaths } from '@shared/imageRefs';
 import { Icon, type IconName } from './Icon';
+import { ToolRunDetail } from './ToolDetail';
 import { RotatingChevron } from './AnimatedIcon';
 import { JumpToEndButton } from './JumpToEndButton';
 import { RewindDialog } from './RewindDialog';
@@ -1154,18 +1155,55 @@ function ChatRowView({ row }: { readonly row: ChatRow }): React.JSX.Element {
   return <SubagentsLine blocks={row.blocks} />;
 }
 
+// Alto del fallo desplegado en el hilo: una salida larga hace scroll dentro y no empuja media conversación.
+const TOOL_FAILURE_DETAIL_MAX_PX = 320;
+
+// «Bash falló ›»: conmuta debajo el comando y su salida, como los pensamientos; el icono de al lado abre Actividad. El
+// detalle va fuera del botón: un bloque dentro de un `<button>` no es HTML válido y no deja seleccionar la salida.
 function ToolFailedLine({ block }: { readonly block: Extract<Block, { kind: 'tool' }> }): React.JSX.Element {
   const paneTabId = usePaneTabId();
   const openActivity = useWorkbenchStore((s) => s.openActivity);
+  const { isExpanded, setExpanded } = useExpandedRows();
+  const open = isExpanded(block.id);
   const t = useT();
   return (
     <div className="shrink-0" data-block="tool-failed">
-      <button
-        onClick={() => openActivity(paneTabId, null)}
-        className="flex items-center gap-[6px] rounded-mg-ctl px-[4px] py-[2px] text-ui-lg text-mg-danger hover:bg-mg-hover"
-      >
-        <Icon name="warning" size={12} /> {t('chat.toolFailed.line', { tool: block.tool })}
-      </button>
+      <div className="flex w-fit items-center gap-[2px]">
+        <button
+          type="button"
+          onClick={() => setExpanded(block.id, !open)}
+          data-tool-failed-toggle="true"
+          aria-expanded={open}
+          className="flex items-center gap-[6px] rounded-mg-ctl px-[4px] py-[2px] text-ui-lg text-mg-danger hover:bg-mg-hover"
+        >
+          <Icon name="warning" size={12} />
+          <span>{t('chat.toolFailed.line', { tool: block.tool })}</span>
+          <span aria-hidden="true" className="text-mg-icon"><RotatingChevron open={open} size={10} /></span>
+        </button>
+        <button
+          type="button"
+          onClick={() => openActivity(paneTabId, null)}
+          data-tool-failed-activity="true"
+          aria-label={t('chat.thinking.openActivity')}
+          data-tip={t('chat.thinking.openActivity')}
+          className="flex items-center rounded-[5px] p-[4px] text-mg-muted hover:bg-mg-hover hover:text-mg-body2"
+        >
+          <Icon name="external" size={12} />
+        </button>
+      </div>
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div key={block.id} variants={DISCLOSURE_VARIANTS} initial="initial" animate="animate" exit="exit" className="overflow-hidden">
+            <div
+              data-tool-failed-body={block.id}
+              className="ml-[4px] overflow-auto border-l-[1.5px] border-mg-border-ctrl pb-[6px] pl-[10px] pr-[4px] pt-[2px]"
+              style={{ maxHeight: TOOL_FAILURE_DETAIL_MAX_PX }}
+            >
+              <ToolRunDetail block={block} />
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

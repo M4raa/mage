@@ -8613,6 +8613,54 @@ const CHECKS = [
     },
   },
   {
+    // El fallo de una herramienta se despliega en el propio hilo (comando y salida) y se pliega otra vez; el icono de al
+    // lado sigue abriendo Actividad, que tiene el paso. Entra por el reducer real; sin Enter ni turno.
+    name: 'Chat: el fallo de una herramienta se despliega en el hilo y Actividad lo sigue teniendo',
+    async run(page) {
+      const previo = await captureTurnState(page);
+      const actividadAbierta = await page.evaluate(() => window.__mageDev.panelStore.getState().isPanelOpen('activity'));
+      try {
+        await openTemporaryConversation(page);
+        await injectTurn(page, [
+          { kind: 'tool_use', tool: { toolUseId: 'u24-t1', toolName: 'Bash', input: { command: 'pnpm vg-fallo' } } },
+          { kind: 'tool_result', result: { toolUseId: 'u24-t1', isError: true, output: 'salida del fallo u24', durationMs: 5 } },
+        ]);
+        const toggle = page.locator('[data-block="tool-failed"] [data-tool-failed-toggle]');
+        await toggle.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const lineas = await page.locator('[data-block="tool-failed"]').count();
+        const texto = (await toggle.first().textContent())?.trim() ?? '';
+        const plegada = await toggle.first().getAttribute('aria-expanded');
+        await toggle.first().click();
+        const cuerpo = page.locator('[data-block="tool-failed"] [data-tool-failed-body]');
+        await cuerpo.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await page.waitForFunction(() => {
+          const motionBox = document.querySelector('[data-block="tool-failed"] [data-tool-failed-body]')?.parentElement;
+          return motionBox !== null && motionBox !== undefined && motionBox.style.height === 'auto' && getComputedStyle(motionBox).opacity === '1';
+        }, undefined, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        const desplegada = await toggle.first().getAttribute('aria-expanded');
+        const enElCuerpo = await page.evaluate(() => {
+          const body = document.querySelector('[data-block="tool-failed"] [data-tool-failed-body]');
+          const rect = body?.getBoundingClientRect();
+          return { texto: body?.textContent ?? '', alto: Math.round(rect?.height ?? 0) };
+        });
+        await toggle.first().click();
+        await cuerpo.first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        const plegadaOtraVez = await toggle.first().getAttribute('aria-expanded');
+        await page.locator('[data-block="tool-failed"] [data-tool-failed-activity]').first().click();
+        await page.locator('[data-panel="activity"]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const enActividad = await page.locator('[data-panel="activity"] [data-activity-error="true"]').count();
+        const ok = lineas === 1 && texto === ui('chat.toolFailed.line', { tool: 'Bash' })
+          && plegada === 'false' && desplegada === 'true' && plegadaOtraVez === 'false'
+          && enElCuerpo.texto.includes('pnpm vg-fallo') && enElCuerpo.texto.includes('salida del fallo u24') && enElCuerpo.alto > 0
+          && enActividad === 1;
+        return { ok, detail: JSON.stringify({ lineas, texto, plegada, desplegada, enElCuerpo, plegadaOtraVez, enActividad }) };
+      } finally {
+        if (!actividadAbierta) await page.evaluate(() => window.__mageDev.panelStore.getState().hidePanel('activity'));
+        await restoreTurnState(page, previo);
+      }
+    },
+  },
+  {
     // El diff de un Edit, en el DETALLE del panel: numerado con el hunk real (la primera fila del
     // borrado empieza por su linea antigua, 14), fondo distinto por insercion/borrado y codigo resaltado.
     name: 'Actividad: el detalle de un Edit en Actividad pinta el diff numerado, con fondos y resaltado',

@@ -1016,7 +1016,7 @@
   "chat.toolDetail.clipped": "… ({count} more chars)",
   "chat.toolDetail.result": "result",
   "chat.toolDetail.resultError": "result (error)",
-  "chat.toolFailed.line": "{tool} failed · see in Activity",
+  "chat.toolFailed.line": "{tool} failed",
   "chat.tools.builtinGroup": "Built-in",
   "chat.tools.noMatch": "No tool matches “{query}”.",
   "chat.tools.notKnownYet": "Tools are known when the session starts: they are read from the agent itself, not from the configuration.",

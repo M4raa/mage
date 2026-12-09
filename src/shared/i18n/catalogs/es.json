@@ -1016,7 +1016,7 @@
   "chat.toolDetail.clipped": "… ({count} car. más)",
   "chat.toolDetail.result": "resultado",
   "chat.toolDetail.resultError": "resultado (error)",
-  "chat.toolFailed.line": "{tool} falló · ver en Actividad",
+  "chat.toolFailed.line": "{tool} falló",
   "chat.tools.builtinGroup": "Nativas",
   "chat.tools.noMatch": "Ninguna herramienta casa con «{query}».",
   "chat.tools.notKnownYet": "Las herramientas se conocen al arrancar la sesión: se leen del propio agente, no de la configuración.",
