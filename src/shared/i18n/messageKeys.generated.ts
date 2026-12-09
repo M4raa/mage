@@ -2845,10 +2845,6 @@ export interface MessageValues {
   readonly "sidebar.contextMenu.removeFromProject": never;
   readonly "sidebar.contextMenu.unarchive": never;
   readonly "sidebar.contextMenu.unpin": never;
-  readonly "sidebar.deleteAccount.cancel": never;
-  readonly "sidebar.deleteAccount.confirm": never;
-  readonly "sidebar.deleteAccount.confirmEnd": never;
-  readonly "sidebar.deleteAccount.confirmStart": never;
   readonly "sidebar.discoveringAccounts": never;
   readonly "sidebar.filters.clear": never;
   readonly "sidebar.filters.hidden": { readonly "count": string | number };
@@ -2861,9 +2857,8 @@ export interface MessageValues {
   readonly "sidebar.history.sizeOnDisk": { readonly "bytes": string | number };
   readonly "sidebar.newConversation": never;
   readonly "sidebar.newWindowFailed": never;
-  readonly "sidebar.orphan.delete": never;
-  readonly "sidebar.orphan.login": never;
   readonly "sidebar.orphan.message": never;
+  readonly "sidebar.orphan.openAccounts": never;
   readonly "sidebar.orphan.refreshFailed": never;
   readonly "sidebar.pager.aria": never;
   readonly "sidebar.pager.next": never;

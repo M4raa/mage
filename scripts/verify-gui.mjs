@@ -13637,36 +13637,46 @@ const CHECKS = [
     },
   },
   {
-    // Una cuenta de Claude sin login válido, la principal incluida, ofrece iniciar sesión
-    // otra vez desde el sidebar. NO se pulsa: lanzaria el login real del CLI y abriria el navegador.
-    name: 'Cuentas: una cuenta de Claude caducada ofrece iniciar sesión sin recrearla',
+    // En Chats, una cuenta caducada (solo el token de acceso) no da aviso: main la renueva al leerla. Una sin sesión, la
+    // principal y una secundaria, da un aviso con un único botón, «Ir a Cuentas», que abre Ajustes › Cuentas con esa
+    // cuenta desplegada. Todo sobre el store: no lanza ningún login ni CLI. Restaura las cuentas y cierra Ajustes.
+    name: 'Cuentas: en Chats, una cuenta sin sesión lleva a Cuentas y una caducada no da aviso',
     async run(page) {
       const previo = await page.evaluate(() => window.__mageDev.store.getState().accounts);
+      const id = await page.evaluate(() => window.__mageDev.store.getState().activeAccountId);
+      const marcar = (cambios) => page.evaluate((c) => {
+        const store = window.__mageDev.store;
+        const activa = store.getState().activeAccountId;
+        store.setState((s) => ({ accounts: s.accounts.map((a) => (a.id === activa ? { ...a, ...c } : a)) }));
+      }, cambios);
       const medir = () => page.evaluate(() => {
         const banner = document.querySelector('[data-account-recovery="true"]');
         const botones = banner === null ? [] : [...banner.querySelectorAll('button')].map((b) => b.textContent?.trim());
         return { visible: banner !== null, botones };
       });
+      const medido = {};
       try {
-        await page.evaluate(() => {
-          const store = window.__mageDev.store;
-          const id = store.getState().activeAccountId;
-          store.setState((s) => ({ accounts: s.accounts.map((a) => (a.id === id ? { ...a, isMain: true, loginStatus: 'expired', providerId: 'claude', apiBilled: false } : a)) }));
-        });
+        await marcar({ isMain: true, loginStatus: 'expired', providerId: 'claude', apiBilled: false });
         await page.waitForTimeout(CONFIG.settleMs);
-        const principal = await medir();
-        await page.evaluate(() => {
-          const store = window.__mageDev.store;
-          const id = store.getState().activeAccountId;
-          store.setState((s) => ({ accounts: s.accounts.map((a) => (a.id === id ? { ...a, isMain: false } : a)) }));
-        });
+        medido.caducada = await medir();
+        await marcar({ loginStatus: 'logged_out' });
         await page.waitForTimeout(CONFIG.settleMs);
-        const secundaria = await medir();
-        const ok = principal.visible && principal.botones.join('|') === ui('dialogs.newTab.relogin') && secundaria.botones.join('|') === `${ui('sidebar.orphan.login')}|${ui('sidebar.orphan.delete')}`;
-        return { ok, detail: JSON.stringify({ principal, secundaria }) };
+        medido.principal = await medir();
+        await marcar({ isMain: false });
+        await page.waitForTimeout(CONFIG.settleMs);
+        medido.secundaria = await medir();
+        await page.locator(`[data-account-recovery-open="${cssAttr(id)}"]`).click();
+        const fila = page.locator(`[data-record-list="accounts"] [data-settings-account="${cssAttr(id)}"]`);
+        await fila.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        medido.desplegada = await fila.locator('button[aria-expanded="true"]').count();
+        medido.ajustesCerrados = await closeDialog(page);
       } finally {
         await page.evaluate((accounts) => window.__mageDev.store.setState({ accounts }), previo);
       }
+      const boton = ui('sidebar.orphan.openAccounts');
+      const ok = medido.caducada.visible === false && medido.principal.botones.join('|') === boton && medido.secundaria.botones.join('|') === boton
+        && medido.desplegada === 1 && medido.ajustesCerrados === 0;
+      return { ok, detail: JSON.stringify(medido) };
     },
   },
   {

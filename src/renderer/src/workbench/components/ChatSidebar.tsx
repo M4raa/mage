@@ -9,8 +9,7 @@ import { reportActionError } from '../notificationStore';
 import type { ChatProject } from '@shared/settings';
 import { conversationIdOfTab } from '../conversationId';
 import { newConversationInProject } from '../chatProjects';
-import { accountRecovery } from '../accountRecovery';
-import { CliLoginPanel, useCliLogin } from './CliLoginPanel';
+import { accountNeedsLogin } from '../accountRecovery';
 import { t as translate, useT } from '../../i18n/uiLanguage';
 import { displayTitle } from '../conversationTitle';
 import { EMPTY_SIDEBAR_FILTER, foldedGlyph, planLocate, rowHoldsTab, sidebarRowId, type SidebarRow } from '../sidebarModel';
@@ -26,7 +25,6 @@ import { useSidebarModel, type SidebarView } from './sidebar/useSidebarModel';
 import { QuickProjects } from './sidebar/QuickProjects';
 import { SidebarPager, useSidebarPages } from './sidebar/SidebarPaging';
 import { buildSidebarBlocks, locateEntry, type BlockSource, type EntryLocation } from '../sidebarPages';
-import { DIALOG_DANGER_TONE_CLASS } from './dialogSkin';
 
 // Estado del menu contextual abierto (posicion + conversacion objetivo).
 interface MenuState {
@@ -249,8 +247,8 @@ export function ChatSidebar(): React.JSX.Element {
         contentUnreadable={view.contentUnreadable}
       />
 
-      {/* Cuenta sin login válido: iniciar sesión otra vez (Claude) y, si no es la principal, eliminarla. */}
-      <OrphanBanner key={account.id} account={account} onDelete={actions.deleteAccount} />
+      {/* Cuenta sin sesión: lleva a su ficha de Ajustes › Cuentas. */}
+      <OrphanBanner key={account.id} account={account} />
 
       <QuickProjects
         quick={view.quickProjects}
@@ -390,7 +388,6 @@ function useSidebarActions(): {
   readonly openNewTabDialog: () => void;
   readonly openConversation: ReturnType<typeof useWorkbenchStore.getState>['openConversation'];
   readonly renameConversation: (tabId: string, title: string) => void;
-  readonly deleteAccount: (configDir: string) => Promise<void>;
   readonly saveChatProject: (project: ChatProject) => Promise<void>;
   readonly deleteChatProject: (projectId: string) => void;
   readonly assignChatProject: ReturnType<typeof useWorkbenchStore.getState>['assignChatProject'];
@@ -412,7 +409,6 @@ function useSidebarActions(): {
     openNewTabDialog: useWorkbenchStore((s) => s.openNewTabDialog),
     openConversation: useWorkbenchStore((s) => s.openConversation),
     renameConversation: useWorkbenchStore((s) => s.renameConversation),
-    deleteAccount: useWorkbenchStore((s) => s.deleteAccount),
     saveChatProject: useWorkbenchStore((s) => s.saveChatProject),
     deleteChatProject: useWorkbenchStore((s) => s.deleteChatProject),
     assignChatProject: useWorkbenchStore((s) => s.assignChatProject),
@@ -475,82 +471,24 @@ function ProjectEditor({ project, onSave, onCancel }: {
   );
 }
 
-// Aviso de cuenta sin login válido, con confirmación en la app (no un diálogo nativo del SO): ofrece iniciar sesión
-// de nuevo con el CLI oficial sobre la misma cuenta (conserva sus conversaciones); el siguiente arranque de sus
-// sesiones ya lee las credenciales nuevas de su config dir.
-function OrphanBanner({
-  account,
-  onDelete,
-}: {
-  readonly account: Account;
-  readonly onDelete: (configDir: string) => Promise<void>;
-}): React.JSX.Element | null {
+// Aviso de cuenta sin sesión, de cualquier proveedor: lleva a su ficha de Ajustes › Cuentas, donde se inicia sesión. Con
+// el token de acceso caducado no sale: main la renueva sola al leerla.
+function OrphanBanner({ account }: { readonly account: Account }): React.JSX.Element | null {
   const t = useT();
-  const [confirming, setConfirming] = useState(false);
-  const refreshAccounts = useWorkbenchStore((s) => s.refreshAccounts);
-  const login = useCliLogin(() => {
-    void refreshAccounts().catch((err: unknown) => reportActionError(t('sidebar.orphan.refreshFailed'), err, 'accounts'));
-  });
-  const recovery = accountRecovery(account);
-  if (recovery === null) return null;
-  if (confirming) return <DeleteAccountConfirm account={account} onCancel={() => setConfirming(false)} onDelete={onDelete} />;
+  const openSettings = useWorkbenchStore((s) => s.openSettings);
+  if (!accountNeedsLogin(account)) return null;
 
   return (
-    <div data-account-recovery="true" className="flex flex-col gap-[6px] border-b border-mg-border-subtle bg-mg-danger-bg p-[7px_12px] text-ui-sm text-mg-danger">
-      <div className="flex items-center justify-between gap-[8px]">
-        <span>{t('sidebar.orphan.message')}</span>
-        <div className="flex gap-[6px]">
-          {recovery.relogin && (
-            <button
-              onClick={() => login.begin(account.id, account.email)}
-              disabled={login.phase === 'starting' || login.phase === 'submitting'}
-              className="rounded-mg-ctl border border-mg-danger-border px-[8px] py-[3px] text-mg-danger hover:bg-mg-danger-bg disabled:opacity-50"
-            >
-              {t('sidebar.orphan.login')}
-            </button>
-          )}
-          {recovery.remove && (
-            <button onClick={() => setConfirming(true)} className="rounded-mg-ctl border border-mg-danger-border px-[8px] py-[3px] text-mg-danger hover:bg-mg-danger-bg">
-              {t('sidebar.orphan.delete')}
-            </button>
-          )}
-        </div>
-      </div>
-      <CliLoginPanel login={login} />
-    </div>
-  );
-}
-
-function DeleteAccountConfirm({
-  account,
-  onCancel,
-  onDelete,
-}: {
-  readonly account: Account;
-  readonly onCancel: () => void;
-  readonly onDelete: (configDir: string) => Promise<void>;
-}): React.JSX.Element {
-  const t = useT();
-  return (
-    <div className="flex flex-col gap-[7px] border-b border-mg-border-subtle bg-mg-danger-bg p-[8px_12px] text-ui-sm text-mg-danger">
-      <span>
-        {t('sidebar.deleteAccount.confirmStart')} <b>{account.alias}</b>
-        {t('sidebar.deleteAccount.confirmEnd')}
-      </span>
-      <div className="flex justify-end gap-[6px]">
-        <button
-          onClick={onCancel}
-          className="rounded-mg-ctl border border-mg-border-emph px-[8px] py-[3px] text-mg-body2 hover:bg-mg-hover"
-        >
-          {t('sidebar.deleteAccount.cancel')}
-        </button>
-        <button
-          onClick={() => void onDelete(account.id)}
-          className={`rounded-mg-ctl px-[8px] py-[3px] font-semibold ${DIALOG_DANGER_TONE_CLASS}`}
-        >
-          {t('sidebar.deleteAccount.confirm')}
-        </button>
-      </div>
+    <div data-account-recovery="true" className="flex items-center justify-between gap-[8px] border-b border-mg-border-subtle bg-mg-danger-bg p-[7px_12px] text-ui-sm text-mg-danger">
+      <span>{t('sidebar.orphan.message')}</span>
+      <button
+        type="button"
+        data-account-recovery-open={account.id}
+        onClick={() => openSettings('accounts', { kind: 'account', accountId: account.id })}
+        className="shrink-0 rounded-mg-ctl border border-mg-danger-border px-[8px] py-[3px] text-mg-danger hover:bg-mg-danger-bg"
+      >
+        {t('sidebar.orphan.openAccounts')}
+      </button>
     </div>
   );
 }
