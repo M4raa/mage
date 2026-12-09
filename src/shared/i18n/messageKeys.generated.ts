@@ -1319,6 +1319,7 @@ export interface MessageValues {
   readonly "errors.mentions.resolveFailed": { readonly "error": string | number };
   readonly "errors.mentions.searchFailed": { readonly "error": string | number };
   readonly "errors.os.agyNotFound": { readonly "command": string | number };
+  readonly "errors.os.claudeNotFound": never;
   readonly "errors.os.codexNotFound": { readonly "command": string | number };
   readonly "errors.os.httpsOnly": { readonly "url": string | number };
   readonly "errors.os.linkNotDirectory": { readonly "link": string | number; readonly "target": string | number };

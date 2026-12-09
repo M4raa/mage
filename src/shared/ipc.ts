@@ -97,6 +97,9 @@ export interface ProviderProbeResult {
   readonly version?: string;
 }
 
+// De dónde sale el Claude Code que usa Mage: el instalador oficial, npm, el PATH o la variable de desarrollo.
+export type ClaudeCliSource = 'override' | 'native' | 'npm' | 'path';
+
 // --- Canales renderer -> main (request/response via ipcRenderer.invoke) -----------------------
 
 export const IpcChannel = {

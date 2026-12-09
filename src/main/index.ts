@@ -268,7 +268,7 @@ import { writeCredentials } from './accounts/credentialsStore';
 import { TokenRefreshService } from './accounts/tokenRefreshService';
 import { parseStoredOauth } from './accounts/oauthFlow';
 import { defaultLinkDeps, LinkService } from './os/linkService';
-import { claudeResolverDeps, resolveClaudeBinary } from './os/claudeBinaryResolver';
+import { claudeResolverDeps, findClaudeBinary, resolveClaudeBinary } from './os/claudeBinaryResolver';
 import { scrubAgentEnv, TEST_ANTHROPIC_BASE_URL_ENV, TEST_VOICE_URL_ENV } from './os/agentEnv';
 import { OpenWithService } from './os/openWithService';
 import { buildJumpListCategories, parseJumpListArgs } from './os/jumpList';
@@ -447,6 +447,7 @@ const testFakes = testFakesFrom(app.isPackaged, process.env);
 const developmentBrand = isDev && !testFakes.productionBrand;
 // Binarios de los CLI que lanza main: las variables MAGE_<CLI>_BIN solo valen sin empaquetar (`testOnlyEnv`).
 const claudeBinaryPath = (): string => resolveClaudeBinary(claudeResolverDeps(app.isPackaged));
+const findClaudeBinaryPath = (): string | null => findClaudeBinary(claudeResolverDeps(app.isPackaged))?.path ?? null;
 const codexBinaryPath = (): string | null => findCodexBinary(codexResolverDeps(app.isPackaged));
 const gitBinaryPath = (): string | null => findGitBinary(gitResolverDeps(app.isPackaged));
 const ghBinaryPath = (): string | null => findGhBinary(ghResolverDeps(app.isPackaged));
@@ -1297,7 +1298,10 @@ function loadPermissionModes(): Promise<PermissionModesByProvider> {
   if (testFakes.skipModelProbe) return Promise.resolve({ claude: null, codex: null });
   permissionModesPromise ??= probePermissionModes({
     runClaudeOracle: async () => {
-      const result = await runCliCapture(claudeBinaryPath(), ['-p', '--permission-mode', PERMISSION_MODE_ORACLE_VALUE], scrubAgentEnv(process.env));
+      // Sin Claude Code no hay oráculo: manda la lista fija, como cuando el CLI no contesta.
+      const binary = findClaudeBinaryPath();
+      if (binary === null) return null;
+      const result = await runCliCapture(binary, ['-p', '--permission-mode', PERMISSION_MODE_ORACLE_VALUE], scrubAgentEnv(process.env));
       return result?.output ?? null;
     },
     readCodexProfiles: () => readCodexPermissionProfiles(),
@@ -1628,8 +1632,11 @@ function spawnCliLogin(configDir: string, email: string | null): CliLoginProcess
 // `auth status --json` contra un config dir concreto: responde sin TTY y trae {loggedIn, email, orgName} (medido).
 // Nunca lanza hacia fuera: una salida vacia significa «no se sabe» y el servicio la trata como fallo explicito.
 function readCliAuthStatus(configDir: string): Promise<string> {
+  // Sin Claude Code el estado de login no se sabe: salida vacía, como si el CLI no contestara.
+  const binary = findClaudeBinaryPath();
+  if (binary === null) return Promise.resolve('');
   return new Promise((resolve) => {
-    const child = spawn(claudeBinaryPath(), ['auth', 'status', '--json'], {
+    const child = spawn(binary, ['auth', 'status', '--json'], {
       env: cliLoginEnv(configDir),
       stdio: ['ignore', 'pipe', 'ignore'],
       windowsHide: true,
@@ -2543,13 +2550,13 @@ function spawnModelProbe(configDir: string, extraArgs: readonly string[] = [], e
 const MODEL_PROBE_DEPS = { spawnProbe: spawnModelProbe, timeoutMs: MODEL_PROBE_TIMEOUT_MS, exitGraceMs: MODEL_PROBE_EXIT_GRACE_MS };
 
 function probeModelsInBackground(configDirs: readonly string[]): void {
-  void probeModelCatalogs(MODEL_PROBE_DEPS, configDirs, (configDir, models) => {
+  probeModelCatalogs(MODEL_PROBE_DEPS, configDirs, (configDir, models) => {
     if (models === null || models.length === 0) {
       mainLog('debug', 'Sondeo de modelos sin resultado: se queda la cache anterior', { configDir });
       return;
     }
     cacheModelCatalog(configDir, models);
-  });
+  }).catch((err: unknown) => mainLog('warn', 'Sondeo de modelos interrumpido: se queda la cache anterior', { error: err instanceof Error ? err.message : String(err) }));
 }
 
 // Las expiradas también: tienen token de renovación y el `initialize` del sondeo hace que su CLI lo renueve

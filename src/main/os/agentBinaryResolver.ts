@@ -1,5 +1,4 @@
-// Nucleo comun de los resolutores de binario. Que hacer si ninguna candidata existe (Claude confia en el
-// PATH; `agy` y `codex` lo verifican) lo decide cada resolutor.
+// Nucleo comun de los resolutores de binario. Que hacer si ninguna candidata existe lo decide cada resolutor.
 
 import type { LogFn } from '../debug/logBus';
 

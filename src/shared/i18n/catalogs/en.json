@@ -1317,6 +1317,7 @@
   "errors.mentions.resolveFailed": "Could not prepare the mentioned files: {error}",
   "errors.mentions.searchFailed": "Could not search files: {error}",
   "errors.os.agyNotFound": "The Antigravity CLI ({command}) was not found in the install paths or in PATH. Install it and run `agy install`.",
+  "errors.os.claudeNotFound": "Claude Code is not installed: it is not in the install locations or on the PATH. Install it and click “Check again”.",
   "errors.os.codexNotFound": "Could not find the Codex CLI ({command}) in the install locations or on the PATH. Install it.",
   "errors.os.httpsOnly": "Only https URLs can be opened: {url}",
   "errors.os.linkNotDirectory": "The link path exists and is not a directory: “{link}” (target “{target}”)",
