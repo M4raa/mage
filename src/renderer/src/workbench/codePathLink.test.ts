@@ -50,6 +50,30 @@ describe('codeSpanPath', () => {
     expect(codeSpanPath(':42')).toBeNull();
   });
 
+  it.each(['console.log', 'window.mage', 'process.env', 'JSON.parse'])('codeSpanPath_miembroConPunto_devuelveNull (%s)', (text) => {
+    expect(codeSpanPath(text)).toBeNull();
+  });
+
+  it.each(['README.md', 'package.json', 'main.tsx'])('codeSpanPath_ficheroSueltoConExtensionConocida_devuelveLaRuta (%s)', (text) => {
+    expect(codeSpanPath(text)).toEqual({ path: text, line: null });
+  });
+
+  it('codeSpanPath_extensionConocidaEnMayusculas_devuelveLaRuta', () => {
+    expect(codeSpanPath('NOTAS.MD')).toEqual({ path: 'NOTAS.MD', line: null });
+  });
+
+  it('codeSpanPath_ficheroOcultoSinCarpeta_devuelveNull', () => {
+    expect(codeSpanPath('.gitignore')).toBeNull();
+  });
+
+  it('codeSpanPath_ficheroOcultoConCarpeta_devuelveLaRuta', () => {
+    expect(codeSpanPath('./.env')).toEqual({ path: './.env', line: null });
+  });
+
+  it('codeSpanPath_extensionDesconocidaConCarpeta_devuelveLaRuta', () => {
+    expect(codeSpanPath('logs/app.log')).toEqual({ path: 'logs/app.log', line: null });
+  });
+
   it('codeSpanPath_textoVacio_devuelveNull', () => {
     expect(codeSpanPath('')).toBeNull();
   });

@@ -10814,7 +10814,7 @@ const CHECKS = [
         await page.evaluate(() => {
           const dev = window.__mageDev;
           const tabId = dev.store.getState().activeTabId;
-          const agente = { kind: 'agent', id: 'u23-agent', runs: [{ code: false, text: 'Cambié `sub/fichero.ts:1`; luego corre `pnpm test`.' }], streaming: false };
+          const agente = { kind: 'agent', id: 'u23-agent', runs: [{ code: false, text: 'Cambié `sub/fichero.ts:45`; luego corre `pnpm test` y mira `console.log`.' }], streaming: false };
           dev.store.setState((state) => ({ blocksByChat: { ...state.blocksByChat, [tabId]: [...(state.blocksByChat[tabId] ?? []), agente] } }));
         });
         const boton = page.locator('[data-code-path="sub/fichero.ts"]');
