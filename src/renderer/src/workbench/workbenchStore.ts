@@ -10,6 +10,7 @@ import { divergeTitle, rewindPointOf } from './rewindActions';
 import { discardedBranchOf } from './discardedBranch';
 import { TRANSCRIPT_BLOCK_ID_PREFIX, transcriptToBlocks } from './transcriptToBlocks';
 import { stoppedTurnExpired, stoppedTurnVerdict } from './stoppedTurn';
+import { EarlyEventBuffer } from './earlySessionEvents';
 import { defaultModeOf, hasPermissionModes, permissionCycleForProvider } from './stepSliderModel';
 import { IDLE_UPDATE_STATE, type UpdateState } from '@shared/update';
 import { isPermissionMode, MAIN_WINDOW_ID, PERMISSION_MODES } from '@shared/ipc';
@@ -1114,6 +1115,15 @@ const sessionCreationInFlight = new Map<string, Promise<string>>();
 // uno posterior no puede venir ninguno más (los eventos van en orden) y la entrada se retira.
 const startSeqBySession = new Map<string, number>();
 
+// Eventos de sesiones sin pestaña ni entrada de segundo plano mientras hay alguna creación en vuelo: pueden ser de la
+// que se está creando, que se liga al volver `createSession` (ver `earlySessionEvents.ts`).
+const earlyEvents = new EarlyEventBuffer();
+
+// Reproduce, ya ligada la pestaña, lo que llegó de su sesión antes; `handleEvent` sigue descartando lo de arranque.
+function replayEarlyEvents(get: () => WorkbenchState, sessionId: string): void {
+  for (const { event, seq } of earlyEvents.take(sessionId, Date.now())) get().handleEvent(sessionId, event, seq);
+}
+
 function isStartupEvent(sessionId: string, seq: number | undefined): boolean {
   const startSeq = startSeqBySession.get(sessionId);
   if (startSeq === undefined || seq === undefined) return false;
@@ -1402,6 +1412,7 @@ async function createSessionFor(
   // La pestaña puede haberse CERRADO mientras iba la creación de la sesión: sin esta guarda se resucitaba
   // `sessionIdByChat` de una pestaña que ya no existe y el CLI se quedaba sin nadie que lo parase.
   if (get().tabs.find((t) => t.id === tabId) === undefined) {
+    earlyEvents.take(sessionId, Date.now());
     await mage.stop(sessionId).catch(() => undefined);
     throw new Error(`La pestana se cerro mientras arrancaba su sesion: ${tabId}`);
   }
@@ -1411,6 +1422,7 @@ async function createSessionFor(
       sessionIdByChat: { ...s.sessionIdByChat, [tabId]: sessionId },
       tabs: s.tabs.map((t) => (t.id === tabId ? launchedTab(t, configDir, launchTitle) : t)),
     }));
+    replayEarlyEvents(get, sessionId);
     if (workspaceWarning !== undefined) patchBlocks(set, tabId, blocks => [...blocks, { kind: 'system', id: nextBlockId(), text: renderLocalized(t, workspaceWarning) }]);
     // Runtime propio: el nombre puesto antes de que hubiera sesion se manda ahora por el control (Claude lo llevó en `-n`).
     const pendingTitle = get().tabs.find((t) => t.id === tabId)?.pendingCliTitle;
@@ -3262,10 +3274,11 @@ export function createWorkbenchStore(mage: MageClient) {
         return;
       }
       const tabId = tabIdForSession(get(), sessionId);
-      // Sin pestaña: o es una sesión en SEGUNDO PLANO (se cerró con trabajo en vuelo y sigue viva) o es un evento
-      // rezagado de una sesión ya parada, que se ignora.
+      // Sin pestaña: una sesión en SEGUNDO PLANO (se cerró con trabajo en vuelo y sigue viva), la que se está creando
+      // y aún no volvió de `createSession`, o un evento rezagado de una sesión ya parada, que se ignora.
       if (tabId === null) {
-        applyBackgroundEvent(mage, get, set, sessionId, event);
+        if (get().backgroundSessions[sessionId] === undefined && sessionCreationInFlight.size > 0) earlyEvents.hold(sessionId, { event, seq, atMs: Date.now() });
+        else applyBackgroundEvent(mage, get, set, sessionId, event);
         return;
       }
       if (consumedByStoppedTurn(get, set, tabId, event)) return;

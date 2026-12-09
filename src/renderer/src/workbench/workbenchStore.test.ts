@@ -5318,6 +5318,53 @@ describe('eventos del arranque de la sesión que llegan tras la respuesta de cre
 
 // La pertenencia a un proyecto se guarda con el id que el historial usa para la conversación: en Codex y agy es el del
 // hilo que da `session_init`, no el UUID de la sesión de Mage. Con la pestaña cerrada solo queda ese id.
+describe('eventos de una sesión que llegan antes de ligarla a su pestaña', () => {
+  const SPAWN_FAILED = { kind: 'error', localized: foreignText('No se pudo arrancar el agente: spawn claude ENOENT') } as const;
+
+  function creatingTab() {
+    let finish: (created: { sessionId: string; configDir: string; startSeq: number }) => void = () => undefined;
+    const createSession = vi.fn().mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    const store = createWorkbenchStore(fakeMage({
+      createSession, isFolderTrusted: vi.fn().mockResolvedValue(true), notify: vi.fn().mockResolvedValue(undefined),
+      saveWorkspace: vi.fn().mockResolvedValue(undefined), saveConversationPrefs: vi.fn().mockResolvedValue(undefined),
+    }));
+    store.setState({ tabs: [tab('a', { worktreeOff: true })], activeTabId: 'a', splitLayout: singleLeaf('a') });
+    const created = store.getState().ensureSession('a');
+    return { store, createSession, created, finish: (sessionId: string) => finish({ sessionId, configDir: '/cfg', startSeq: 0 }) };
+  }
+
+  const errorTexts = (blocks: readonly Block[] | undefined): string[] =>
+    (blocks ?? []).flatMap((block) => (block.kind === 'error' ? [block.message] : []));
+
+  it('handleEvent_errorAntesDeLigarLaPestana_seMuestraAlLigar', async () => {
+    const h = creatingTab();
+    await vi.waitFor(() => expect(h.createSession).toHaveBeenCalled());
+
+    h.store.getState().handleEvent('s-temprana', SPAWN_FAILED, 1);
+    h.finish('s-temprana');
+    await h.created;
+
+    expect(errorTexts(h.store.getState().blocksByChat.a)).toEqual(['No se pudo arrancar el agente: spawn claude ENOENT']);
+  });
+
+  it('handleEvent_eventoRezagadoDeSesionParada_noSeAcumulaTrasCaducar', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const h = creatingTab();
+      await vi.waitFor(() => expect(h.createSession).toHaveBeenCalled());
+      h.store.getState().handleEvent('s-caducada', SPAWN_FAILED, 1);
+
+      vi.setSystemTime(Date.now() + 60_000);
+      h.finish('s-caducada');
+      await h.created;
+
+      expect(errorTexts(h.store.getState().blocksByChat.a)).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe('pertenencia al proyecto de una conversación creada dentro de él', () => {
   const PROJECT = { id: 'p1', name: 'P', instructions: '', cwd: null, sessionIds: [] as string[] };
   const INIT = { model: 'm', tools: [], mcpServers: [], slashCommands: [], skills: [], plugins: [], pluginErrors: [] };
