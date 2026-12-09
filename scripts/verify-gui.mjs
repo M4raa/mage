@@ -6496,7 +6496,7 @@ const CHECKS = [
   },
   {
     // El botón de la conversación localiza su fila en Conversaciones: abre la herramienta, despliega el proyecto que la
-    // contiene (plegado), pasa a la página que tiene la fila, la trae a la vista (hay 30 fijadas encima) y la deja
+    // contiene (plegado), carga la lista hasta la fila, la trae a la vista (hay 30 fijadas encima) y la deja
     // marcada como seleccionada. Se siembra el historial; no se pulsa ningún Enter.
     name: 'Conversaciones: un botón localiza y marca la conversación abierta',
     state: { tabs: 1 },
@@ -6526,17 +6526,21 @@ const CHECKS = [
           return { tabId: tab.id };
         });
         await page.waitForTimeout(CONFIG.settleMs * 2);
-        // Las 30 fijadas ocupan más de una página: la tarjeta del proyecto queda en otra. Se pliega por el store (su
-        // cabecera puede no estar en la página que se ve) y se vuelve a la primera página.
+        // Las 30 fijadas ocupan más que el alto de la lista: la tarjeta del proyecto queda debajo. Se pliega por el store
+        // (su cabecera puede no estar cargada) y la lista se lleva arriba.
         const claveProyecto = 'p:vg-loc';
         await page.evaluate((clave) => window.__mageDev.store.getState().toggleProjectCollapsed(clave), claveProyecto);
         await page.waitForTimeout(CONFIG.settleMs);
-        while ((await page.locator('[data-chat-sidebar] [data-pager="previous"]:not([disabled])').count()) > 0) await pasarPaginaDelLateral(page, 'previous');
+        const scrollDeLaLista = () => page.evaluate(() => {
+          const lista = document.querySelector('[data-chat-sidebar] [data-sidebar-list]');
+          return lista === null ? null : { arriba: lista.scrollTop, desborda: lista.scrollHeight > lista.clientHeight };
+        });
+        await page.evaluate(() => { const lista = document.querySelector('[data-chat-sidebar] [data-sidebar-list]'); if (lista !== null) lista.scrollTop = 0; });
         const fila = page.locator(`[data-sidebar-tab="${sembrado.tabId}"]`);
         const antes = {
           plegado: await page.evaluate((clave) => window.__mageDev.store.getState().settings.collapsedProjects.includes(clave), claveProyecto),
           filas: await fila.count(),
-          pagina: await posicionDelLateral(page),
+          lista: await scrollDeLaLista(),
         };
         const boton = page.locator('[data-locate-conversation]');
         await boton.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
@@ -6555,13 +6559,14 @@ const CHECKS = [
             enVista: rect !== null && box !== null && rect.top >= box.top - 1 && rect.bottom <= box.bottom + 1,
             marcada: row?.querySelector('button[aria-current="true"]') !== null && row !== null,
             resaltada: row?.hasAttribute('data-sidebar-located') ?? false,
-            pagina: document.querySelector('[data-chat-sidebar] [data-pager-position]')?.getAttribute('data-pager-position') ?? null,
+            bajada: list?.scrollTop ?? 0,
           };
         }, sembrado.tabId);
+        // Antes, la lista arriba y desbordando; después, bajada hasta la fila (que no estaba a la vista).
         const ok =
-          antes.plegado && antes.filas === 0 && antes.pagina?.startsWith('1/') === true &&
+          antes.plegado && antes.filas === 0 && antes.lista?.arriba === 0 && antes.lista.desborda &&
           etiqueta !== null && etiqueta.length > 0 &&
-          despues.desplegado === 'true' && despues.enVista && despues.marcada && despues.resaltada && despues.pagina !== null && despues.pagina !== antes.pagina;
+          despues.desplegado === 'true' && despues.enVista && despues.marcada && despues.resaltada && despues.bajada > 0;
         return { ok, detail: `antes=${JSON.stringify(antes)} etiqueta=${JSON.stringify(etiqueta)} despues=${JSON.stringify(despues)}` };
       } finally {
         await ponerProyecto(tabPrevia.projectId);
@@ -15401,8 +15406,8 @@ const CHECKS = [
   },
   {
     // Solo son proyectos los que crea el usuario: doce proyectos (cinco accesos rápidos y «Ver todos») y dos conversaciones
-    // sin proyecto, una en una carpeta normal y otra en el scratch de otro perfil, que van a «Sin proyecto». La lista está
-    // paginada: se recorren sus páginas para encontrar las tarjetas.
+    // sin proyecto, una en una carpeta normal y otra en el scratch de otro perfil, que van a «Sin proyecto». La lista carga
+    // al bajar: se carga entera para encontrar las tarjetas.
     name: 'Lateral: los accesos rápidos enseñan 5 proyectos y «Ver todos» los 12; una conversación sin proyecto va suelta aunque tenga carpeta',
     async run(page) {
       const previo = await page.evaluate(() => {
@@ -15454,35 +15459,41 @@ const CHECKS = [
     },
   },
   {
-    // 200 conversaciones sintéticas sin proyecto y siete proyectos plegados (uno fijado). Mide: ningún «Mostrar más», la
-    // lista llena su alto sin desbordar (lo que sobra abajo no da para otra fila), «Siguiente» y «Anterior» cambian de
-    // página, encoger el panel da más páginas y sigue llenando, localizar la conversación abierta vuelve a su página, la
-    // búsqueda pagina sus resultados, los accesos rápidos enseñan cinco (el fijado primero) y «Ver todos» los siete, y
-    // pulsar un acceso deja solo ese proyecto. Se siembra el historial; no se pulsa ningún Enter.
-    name: 'Conversaciones: 200 conversaciones se paginan a todo el alto, sin «Mostrar más», con accesos rápidos a proyectos',
+    // 200 conversaciones sintéticas sin proyecto y siete proyectos plegados (uno fijado). Mide: ningún «Mostrar más» ni
+    // botones de página; al abrir hay menos de 200 filas (y más que las que caben: la lista desborda) con la activa
+    // montada; bajando con el scroll se cargan las 200 exactas sin cabeceras repetidas; cambiar de conversación activa
+    // no recoloca la lista; encoger el panel no la pliega; localizar la conversación abierta la trae a la vista; la
+    // búsqueda vuelve arriba y también carga al bajar; los accesos rápidos enseñan cinco (el fijado primero) y «Ver todos»
+    // los siete, y pulsar un acceso deja solo ese proyecto. Se siembra el historial; no se pulsa ningún Enter.
+    name: 'Conversaciones: 200 conversaciones cargan al bajar con el scroll, sin botones de página, con accesos rápidos a proyectos',
     state: { tabs: 1 },
     async run(page, { runDir }) {
       const previo = await page.evaluate(() => {
         const s = window.__mageDev.store.getState();
-        return { allConversationHistory: s.allConversationHistory, settings: s.settings, loadConversationHistory: s.loadConversationHistory };
+        return { allConversationHistory: s.allConversationHistory, settings: s.settings, loadConversationHistory: s.loadConversationHistory, activeTabId: s.activeTabId };
       });
       const lista = () =>
         page.evaluate(() => {
           const nodo = document.querySelector('[data-chat-sidebar] [data-sidebar-list]');
           if (nodo === null) return null;
-          const caja = nodo.getBoundingClientRect();
-          const ultimo = nodo.lastElementChild?.getBoundingClientRect();
-          const fondo = caja.bottom - parseFloat(getComputedStyle(nodo).paddingBottom);
+          const sesiones = [...nodo.querySelectorAll('[data-history-session]')].map((n) => n.getAttribute('data-history-session'));
+          const grupos = [...nodo.querySelectorAll('[data-sidebar-group]')].map((g) => `${g.getAttribute('data-sidebar-group')}:${g.getAttribute('data-chat-project') ?? ''}`);
+          const activa = window.__mageDev.store.getState().activeTabId;
           return {
-            alto: Math.round(caja.height),
-            libre: ultimo === undefined ? null : Math.round((fondo - ultimo.bottom) * 10) / 10,
+            alto: Math.round(nodo.getBoundingClientRect().height),
+            arriba: Math.round(nodo.scrollTop),
             desborda: nodo.scrollHeight - nodo.clientHeight,
-            filas: nodo.querySelectorAll('[data-sidebar-row]').length,
-            sesiones: [...nodo.querySelectorAll('[data-history-session]')].map((n) => n.getAttribute('data-history-session')),
+            sueltas: sesiones.filter((id) => /^vgpag-\d+$/.test(id)).length,
+            distintas: new Set(sesiones.filter((id) => /^vgpag-\d+$/.test(id))).size,
+            sesiones,
+            gruposRepetidos: grupos.length - new Set(grupos).size,
+            centinela: nodo.querySelector('[data-sidebar-more]') !== null,
+            activaMontada: activa !== null && nodo.querySelector(`[data-sidebar-tab="${activa}"]`) !== null,
           };
         });
-      // Llena el alto: lo que sobra bajo la última fila no da para otra (30 px de fila y 1 de separación) y no hay scroll.
-      const llena = (m) => m !== null && m.libre !== null && m.libre > -1 && m.libre < 31 && m.desborda <= 1;
+      // Ningún nodo del lateral lleva un atributo de paginador (los «Anterior · n/N · Siguiente» que había antes).
+      const sinPaginador = () => page.evaluate(() => ![...document.querySelectorAll('[data-chat-sidebar] *')].some((el) => [...el.attributes].some((a) => a.name.includes('pager'))));
+      const bajarA = (y) => page.evaluate((top) => { const nodo = document.querySelector('[data-chat-sidebar] [data-sidebar-list]'); if (nodo !== null) nodo.scrollTop = top; }, y);
       const medido = {};
       try {
         await page.evaluate(() => {
@@ -15502,35 +15513,62 @@ const CHECKS = [
         });
         await page.waitForTimeout(CONFIG.settleMs * 2);
         medido.mostrarMas = await page.evaluate(() => [...document.querySelectorAll('[data-chat-sidebar] button')].filter((b) => /^(Mostrar|Show)\b/.test(b.textContent?.trim() ?? '')).length);
-        medido.pagina1 = { posicion: await posicionDelLateral(page), ...(await lista()) };
-        await page.screenshot({ path: path.join(runDir, 'conversaciones-pagina-1.png') });
-        await pasarPaginaDelLateral(page, 'next');
-        medido.pagina2 = { posicion: await posicionDelLateral(page), ...(await lista()) };
-        await page.screenshot({ path: path.join(runDir, 'conversaciones-pagina-2.png') });
-        await pasarPaginaDelLateral(page, 'next');
+        medido.sinPaginador = await sinPaginador();
+        // Lo cargado vuelve a un tramo, y la lista arriba, al cambiar la búsqueda: así se parte de la lista recién abierta.
+        const buscador = page.getByRole('textbox', { name: ui('menu.action.sidebarFocusSearch'), exact: true });
+        await buscador.fill('x');
         await page.waitForTimeout(CONFIG.settleMs);
-        medido.sigueEnLa3 = await posicionDelLateral(page);
-        await pasarPaginaDelLateral(page, 'previous');
-        medido.trasAnterior = await posicionDelLateral(page);
-        // Encoger el panel: la lista mide menos, hay más páginas y sigue llenando su alto.
+        await buscador.fill('');
+        await page.waitForTimeout(CONFIG.settleMs * 2);
+        const resumen = (m) => ({ ...m, sesiones: m.sesiones.length });
+        const inicio = resumen(await lista());
+        medido.inicio = inicio;
+        await page.screenshot({ path: path.join(runDir, 'conversaciones-al-abrir.png') });
+        medido.todoCargado = await cargarTodoElLateral(page);
+        const todo = resumen(await lista());
+        medido.todo = todo;
+        await page.screenshot({ path: path.join(runDir, 'conversaciones-al-final.png') });
+        // Cambiar de conversación activa no recoloca la lista ni pliega lo cargado.
+        const mitad = Math.round(todo.desborda / 2);
+        await bajarA(mitad);
+        await page.evaluate(() => window.__mageDev.store.setState({ activeTabId: null }));
+        await page.waitForTimeout(CONFIG.settleMs);
+        const sinActiva = await lista();
+        await page.evaluate((id) => window.__mageDev.store.setState({ activeTabId: id }), previo.activeTabId);
+        await page.waitForTimeout(CONFIG.settleMs);
+        const conActiva = await lista();
+        medido.cambioDeActiva = { mitad, sinActiva: sinActiva.arriba, conActiva: conActiva.arriba, sueltas: conActiva.sueltas };
+        // Encoger el panel: la lista mide menos y no pierde lo cargado.
         await page.evaluate(() => { document.querySelector('[data-chat-sidebar]').style.height = '70%'; });
         await page.waitForTimeout(CONFIG.settleMs);
-        medido.encogido = { posicion: await posicionDelLateral(page), ...(await lista()) };
+        medido.encogido = resumen(await lista());
         await page.evaluate(() => { document.querySelector('[data-chat-sidebar]').style.height = ''; });
         await page.waitForTimeout(CONFIG.settleMs);
-        // Localizar la conversación abierta desde otra página vuelve a la suya.
-        await pasarPaginaDelLateral(page, 'next');
-        medido.antesDeLocalizar = await posicionDelLateral(page);
+        // Localizar la conversación abierta desde el final de la lista la trae a la vista.
+        await bajarA(1e6);
         await page.evaluate(() => { const s = window.__mageDev.store; s.setState({ locatedTabId: s.getState().activeTabId }); });
         await page.locator('[data-chat-sidebar] [data-sidebar-located]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        medido.trasLocalizar = await posicionDelLateral(page);
+        await page.waitForTimeout(CONFIG.settleMs);
+        medido.trasLocalizar = await page.evaluate(() => {
+          const fila = document.querySelector('[data-chat-sidebar] [data-sidebar-located]')?.getBoundingClientRect();
+          const caja = document.querySelector('[data-chat-sidebar] [data-sidebar-list]')?.getBoundingClientRect();
+          return fila !== undefined && caja !== undefined && fila.top >= caja.top - 1 && fila.bottom <= caja.bottom + 1;
+        });
         await page.evaluate(() => window.__mageDev.store.setState({ locatedTabId: null }));
-        // La búsqueda pagina sus resultados: «vgpag 1» casa con 111 de las 200.
-        const buscador = page.getByRole('textbox', { name: ui('menu.action.sidebarFocusSearch'), exact: true });
+        // La búsqueda vuelve arriba y carga sus resultados al bajar: «vgpag 1» casa con 111 de las 200.
+        await bajarA(1e6);
         await buscador.fill('vgpag 1');
         await page.waitForTimeout(CONFIG.settleMs * 2);
         const busqueda = await lista();
-        medido.busqueda = { posicion: await posicionDelLateral(page), filas: busqueda?.filas, todasCasan: (busqueda?.sesiones ?? []).every((id) => id.startsWith('vgpag-1')), llena: llena(busqueda) };
+        await cargarTodoElLateral(page);
+        const busquedaEntera = await lista();
+        medido.busqueda = {
+          arriba: busqueda.arriba,
+          alAbrir: busqueda.sueltas,
+          entera: busquedaEntera.distintas,
+          todasCasan: busquedaEntera.sesiones.every((id) => id.startsWith('vgpag-1')),
+          gruposRepetidos: busquedaEntera.gruposRepetidos,
+        };
         await buscador.fill('');
         await page.waitForTimeout(CONFIG.settleMs);
         // Accesos rápidos: cinco, el fijado primero y después los más recientes; «Ver todos» enseña los siete.
@@ -15547,24 +15585,24 @@ const CHECKS = [
           sueltas: document.querySelectorAll('[data-sidebar-list] [data-sidebar-group="unassigned"]').length,
           suFila: document.querySelectorAll('[data-sidebar-list] [data-history-session="vgpag-ps2"]').length,
           pulsado: document.querySelector('[data-quick-project="p:vgpag-p2"]')?.getAttribute('aria-pressed'),
-          paginador: document.querySelector('[data-chat-sidebar] [data-sidebar-pager]') !== null,
+          centinela: document.querySelector('[data-chat-sidebar] [data-sidebar-more]') !== null,
         }));
         await page.screenshot({ path: path.join(runDir, 'conversaciones-proyecto-enfocado.png') });
         await page.locator('[data-quick-project="p:vgpag-p2"]').click();
         await page.waitForTimeout(CONFIG.settleMs);
         medido.trasSoltar = await page.evaluate(() => document.querySelectorAll('[data-sidebar-list] [data-sidebar-group="unassigned"]').length);
-        const total = (posicion) => Number(posicion?.split('/')[1] ?? 0);
+        medido.sinPaginadorAlFinal = await sinPaginador();
+        const { inicio: i, todo: t, cambioDeActiva: c, encogido: e } = medido;
         const ok =
-          medido.mostrarMas === 0
-          && medido.pagina1.posicion !== null && medido.pagina1.posicion.startsWith('1/') && total(medido.pagina1.posicion) >= 3
-          && llena(medido.pagina1) && llena(medido.pagina2) && medido.pagina1.filas < 200
-          && medido.pagina2.posicion?.startsWith('2/') && medido.pagina2.sesiones[0] !== medido.pagina1.sesiones[0]
-          && medido.sigueEnLa3?.startsWith('3/') && medido.trasAnterior?.startsWith('2/')
-          && medido.encogido.alto < medido.pagina1.alto && total(medido.encogido.posicion) > total(medido.pagina1.posicion) && llena(medido.encogido)
-          && medido.antesDeLocalizar !== medido.trasLocalizar
-          && total(medido.busqueda.posicion) >= 2 && medido.busqueda.todasCasan && medido.busqueda.llena
+          medido.mostrarMas === 0 && medido.sinPaginador && medido.sinPaginadorAlFinal
+          && i.sueltas > 0 && i.sueltas < 200 && i.desborda > 0 && i.centinela && i.activaMontada && i.arriba === 0
+          && medido.todoCargado && !t.centinela && t.sueltas === 200 && t.distintas === 200 && t.gruposRepetidos === 0
+          && c.mitad > 0 && Math.abs(c.sinActiva - c.mitad) <= 1 && Math.abs(c.conActiva - c.mitad) <= 1 && c.sueltas === 200
+          && e.alto < i.alto && e.sueltas === 200
+          && medido.trasLocalizar
+          && medido.busqueda.arriba === 0 && medido.busqueda.alAbrir < 111 && medido.busqueda.entera === 111 && medido.busqueda.todasCasan && medido.busqueda.gruposRepetidos === 0
           && JSON.stringify(medido.accesos) === JSON.stringify(['p:vgpag-p6', 'p:vgpag-p0', 'p:vgpag-p1', 'p:vgpag-p2', 'p:vgpag-p3']) && medido.accesosTodos === 7
-          && JSON.stringify(medido.enfocado.proyectos) === JSON.stringify(['vgpag-p2']) && medido.enfocado.sueltas === 0 && medido.enfocado.suFila === 1 && medido.enfocado.pulsado === 'true' && !medido.enfocado.paginador
+          && JSON.stringify(medido.enfocado.proyectos) === JSON.stringify(['vgpag-p2']) && medido.enfocado.sueltas === 0 && medido.enfocado.suFila === 1 && medido.enfocado.pulsado === 'true' && !medido.enfocado.centinela
           && medido.trasSoltar === 1;
         return { ok, detail: JSON.stringify(medido) };
       } finally {
@@ -16863,7 +16901,7 @@ const CHECKS = [
         const trasProyecto = await leer();
         trasProyecto.lateral = { proyecto: await enGrupo(proyecto, vacia.tabId), sueltas: await enGrupo('[data-sidebar-group="unassigned"]', vacia.tabId) };
         await page.locator('[data-chat-sidebar]').screenshot({ path: path.join(runDir, 'lateral-proyecto-y-nuevo-chat.png') });
-        // 40 fijadas no caben en una página: los dos botones de arriba se miden antes y después de pasar de página.
+        // 40 fijadas no caben en el alto de la lista: los dos botones de arriba se miden antes y después de bajarla hasta el final.
         await page.evaluate(() => {
           const store = window.__mageDev.store;
           const s = store.getState();
@@ -16874,10 +16912,11 @@ const CHECKS = [
         await page.waitForTimeout(CONFIG.settleMs * 2);
         const botones = () => page.evaluate(() => {
           const top = (selector) => { const rect = document.querySelector(selector)?.getBoundingClientRect(); return rect === undefined ? null : Math.round(rect.top); };
-          return { chat: top('[data-sidebar-new-chat]'), proyecto: top('[data-sidebar-new-project]'), pagina: document.querySelector('[data-chat-sidebar] [data-pager-position]')?.getAttribute('data-pager-position') ?? null };
+          return { chat: top('[data-sidebar-new-chat]'), proyecto: top('[data-sidebar-new-project]'), bajada: Math.round(document.querySelector('[data-chat-sidebar] [data-sidebar-list]')?.scrollTop ?? 0) };
         });
+        await page.evaluate(() => { const lista = document.querySelector('[data-chat-sidebar] [data-sidebar-list]'); if (lista !== null) lista.scrollTop = 0; });
         const antes = await botones();
-        if (antes.pagina !== null) await pasarPaginaDelLateral(page, (await page.locator('[data-chat-sidebar] [data-pager="next"]:not([disabled])').count()) > 0 ? 'next' : 'previous');
+        await cargarTodoElLateral(page);
         const despues = await botones();
         Object.assign(medido, { vacia, trasCarpeta, trasProyecto, antes, despues });
         const pertenencia = medido.dentroOtra.proyecto === 1 && medido.dentroOtra.sueltas === 0 &&
@@ -16886,7 +16925,7 @@ const CHECKS = [
           trasCarpeta.lateral.proyecto === 0 && trasCarpeta.lateral.sueltas === 1;
         const proyectoAsigna = trasProyecto.tabId === vacia.tabId && trasProyecto.pestanas === vacia.pestanas && trasProyecto.projectId === pestanas.projectId &&
           trasProyecto.lateral.proyecto === 1 && trasProyecto.lateral.sueltas === 0;
-        const fijos = antes.chat !== null && antes.proyecto !== null && antes.pagina !== null && despues.pagina !== antes.pagina &&
+        const fijos = antes.chat !== null && antes.proyecto !== null && antes.bajada === 0 && despues.bajada > 0 &&
           antes.chat === despues.chat && antes.proyecto === despues.proyecto;
         return { ok: pertenencia && carpetaSinProyecto && proyectoAsigna && fijos, detail: JSON.stringify(medido) };
       } finally {
@@ -16963,9 +17002,9 @@ const CHECKS = [
         }
         return (await enDisco(clave)).includes(id);
       };
-      // El lateral pagina: el orden se lee en todas sus páginas y antes de pulsar se pasa a la página que pinta lo pulsado.
+      // El lateral carga al bajar: el orden se lee con la lista entera y antes de pulsar se trae a la vista lo pulsado.
       const ordenProyectos = () => sidebarProjectOrder(page);
-      const mostrar = (selector) => showSidebarPageWith(page, selector);
+      const mostrar = (selector) => mostrarEnElLateral(page, selector);
       const esperarPintado = (selector) => waitSidebarMeasure(page, () => mostrar(selector), Boolean);
       const filaSelector = '[data-history-session="vg-q02-p1"]';
       const cabeceraBSelector = `[data-project-key="${otroProyecto.key}"]`;
@@ -17262,10 +17301,10 @@ const CHECKS = [
   },
   {
     // «Nuevo chat» y «Nuevo proyecto» van fijos arriba, con el buscador y los filtros; los proyectos y las conversaciones
-    // de debajo son la lista paginada. Con 40 fijadas hay más de una página: al pasar de página los dos botones siguen en
-    // el mismo sitio, y el editor de «Nuevo proyecto» se abre a la vista, encima de la lista. Se mide la caja, no se mira.
+    // de debajo son la lista con scroll. Con 40 fijadas la lista desborda: al bajarla hasta el final los dos botones siguen
+    // en el mismo sitio, y el editor de «Nuevo proyecto» se abre a la vista, encima de la lista. Se mide la caja, no se mira.
     // Sin Enter ni CLI; el estado se siembra y se restaura.
-    name: 'Conversaciones: nuevo chat y nuevo proyecto fijos arriba, la lista paginada debajo',
+    name: 'Conversaciones: nuevo chat y nuevo proyecto fijos arriba, la lista con scroll debajo',
     state: { tabs: 1 },
     async run(page) {
       const previo = await seedSidebar(page);
@@ -17296,18 +17335,21 @@ const CHECKS = [
             chatFueraDeLaLista: fuera('[data-sidebar-new-chat]'),
             proyectoFueraDeLaLista: fuera('[data-sidebar-new-project]'),
             buscadorFueraDeLaLista: fuera('[data-sidebar-search]'),
-            pagina: document.querySelector('[data-chat-sidebar] [data-pager-position]')?.getAttribute('data-pager-position') ?? null,
+            bajada: Math.round(lista?.scrollTop ?? 0),
+            quedaPorCargar: lista?.querySelector('[data-sidebar-more]') !== null && lista !== null,
           };
         });
+        await page.evaluate(() => { const lista = document.querySelector('[data-chat-sidebar] [data-sidebar-list]'); if (lista !== null) lista.scrollTop = 0; });
         const antes = await medir();
-        if (antes.pagina !== null) await pasarPaginaDelLateral(page, (await page.locator('[data-chat-sidebar] [data-pager="next"]:not([disabled])').count()) > 0 ? 'next' : 'previous');
+        await cargarTodoElLateral(page);
         const despues = await medir();
         const fijos = antes.chat !== null && antes.proyecto !== null && antes.lista !== null && despues.chat !== null && despues.proyecto !== null &&
+          antes.bajada === 0 && despues.bajada > 0 && !despues.quedaPorCargar &&
           antes.chatFueraDeLaLista && antes.proyectoFueraDeLaLista && antes.buscadorFueraDeLaLista &&
           antes.chat.bottom <= antes.lista.top && antes.proyecto.bottom <= antes.lista.top &&
           antes.chat.top === despues.chat.top && antes.proyecto.top === despues.proyecto.top &&
           antes.chat.height > 0 && antes.proyecto.height > 0;
-        // Desde otra página, «Nuevo proyecto» abre su editor encima de la lista, a la vista.
+        // Con la lista bajada hasta el final, «Nuevo proyecto» abre su editor encima de la lista, a la vista.
         await page.locator('[data-sidebar-new-project]').click({ timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
         await page.waitForTimeout(CONFIG.settleMs);
         const editor = await page.evaluate(() => {
@@ -17320,7 +17362,7 @@ const CHECKS = [
           return { abierto: true, enVista: rect.top >= box.top - 1 && rect.bottom <= lista.getBoundingClientRect().top + 1 };
         });
         await page.locator('[data-chat-project-editor] button[type="button"]').last().click({ timeout: 1000 }).catch(() => undefined);
-        const ok = fijos && antes.pagina !== null && despues.pagina !== antes.pagina && editor.abierto && editor.enVista;
+        const ok = fijos && editor.abierto && editor.enVista;
         return { ok, detail: JSON.stringify({ antes, despues, editor }) };
       } finally {
         await restoreSidebar(page, previo);
@@ -23445,8 +23487,8 @@ async function openContentResultAtMatch(page, { sessionId, termino, total, holdM
 const CONTENT_PASS_TERM = 'respuesta vg-continuar';
 
 // Fija el proyecto `projectId` con el clic derecho en su cabecera y mide sobre el orden de TODO el lateral: antes no era el
-// primero; después es el primero, lleva la chincheta y está en los ajustes del disco. El lateral pagina y enseña la página
-// de la pestaña activa: el primer proyecto pintado no es el primero de la lista si los anteriores caen en otra página.
+// primero; después es el primero, lleva la chincheta y está en los ajustes del disco. El lateral carga al bajar: el orden
+// se mide con la lista cargada entera.
 async function pinProjectFromSidebar(page, projectId) {
   const enDisco = async () => (await page.evaluate(async () => (await window.mage.loadSettings()).pinnedProjects)).includes(projectId);
   const cabecera = page.locator(`[data-project-key="p:${projectId}"]`);
@@ -23474,25 +23516,16 @@ async function pinProjectFromSidebar(page, projectId) {
   return medido;
 }
 
-// Proyectos de todo el lateral en orden, recorriendo sus páginas (la cabecera de un bloque partido entre dos cuenta una vez).
+// Proyectos de todo el lateral en orden, con la lista cargada entera.
 async function sidebarProjectOrder(page) {
-  const porPagina = await recorrerPaginasDelLateral(page, () => [...document.querySelectorAll('[data-chat-sidebar] [data-sidebar-group="project"]')].map((g) => g.getAttribute('data-chat-project')));
-  return [...new Set(porPagina.flat())];
+  const [orden] = await recorrerPaginasDelLateral(page, () => [...document.querySelectorAll('[data-chat-sidebar] [data-sidebar-group="project"]')].map((g) => g.getAttribute('data-chat-project')));
+  return orden;
 }
 
-// Vuelve a la página del lateral que pinta la fila de la pestaña activa (la que enseña el lateral por sí solo).
+// Trae a la vista la fila de la pestaña activa en el lateral.
 async function showActiveTabSidebarPage(page) {
   const activa = await page.evaluate(() => window.__mageDev.store.getState().activeTabId);
-  return showSidebarPageWith(page, `[data-sidebar-tab="${activa}"]`);
-}
-
-// Pasa a la página del lateral que pinta `selector` (primero hacia atrás, luego hacia delante); dice si lo encontró.
-async function showSidebarPageWith(page, selector) {
-  const pintado = () => page.evaluate((s) => document.querySelector(`[data-chat-sidebar] ${s}`) !== null, selector);
-  for (const cual of ['previous', 'next']) {
-    while (!(await pintado()) && (await page.locator(`[data-chat-sidebar] [data-pager="${cual}"]:not([disabled])`).count()) > 0) await pasarPaginaDelLateral(page, cual);
-  }
-  return pintado();
+  return mostrarEnElLateral(page, `[data-sidebar-tab="${activa}"]`);
 }
 
 // Repite `medir` (que puede recorrer el lateral) hasta que `cumple` acepte la medida o se agote el tope de las acciones;
@@ -23507,11 +23540,10 @@ async function waitSidebarMeasure(page, medir, cumple) {
   return medida;
 }
 
-// Página del lateral, búsqueda escrita y proyectos pintados en la página, en orden. Se evalúa en la página.
+// Búsqueda escrita del lateral y proyectos pintados (los cargados), en orden. Se evalúa en la página.
 function sidebarPagingState() {
   const lateral = document.querySelector('[data-chat-sidebar]');
   return {
-    pagina: lateral?.querySelector('[data-pager-position]')?.getAttribute('data-pager-position') ?? '1/1',
     busqueda: lateral?.querySelector('[data-sidebar-search]')?.value ?? null,
     proyectos: [...(lateral?.querySelectorAll('[data-sidebar-group="project"]') ?? [])].map((g) => g.getAttribute('data-chat-project')),
     enfocado: lateral?.querySelector('[data-quick-project][aria-pressed="true"]')?.getAttribute('data-quick-project') ?? null,
@@ -23992,27 +24024,42 @@ async function appendQ10LiveBlock(page) {
 const SIDEBAR_PROJECT = { id: 'vg-q02-proyecto-a', key: 'p:vg-q02-proyecto-a' };
 const SIDEBAR_PROJECT_HEADER = `[data-project-key="${SIDEBAR_PROJECT.key}"]`;
 
-// Posición del paginador del lateral («n/N»), o null si no hay paginador (una sola página).
-function posicionDelLateral(page) {
-  return page.evaluate(() => document.querySelector('[data-chat-sidebar] [data-pager-position]')?.getAttribute('data-pager-position') ?? null);
-}
-
-// Pulsa «Anterior» o «Siguiente» del lateral y espera a que cambie la posición.
-async function pasarPaginaDelLateral(page, cual) {
-  const antes = await posicionDelLateral(page);
-  await page.locator(`[data-chat-sidebar] [data-pager="${cual}"]`).click();
-  await page.waitForFunction((previa) => document.querySelector('[data-chat-sidebar] [data-pager-position]')?.getAttribute('data-pager-position') !== previa, antes, { timeout: CONFIG.actionTimeoutMs });
-}
-
-// Recorre todas las páginas del lateral desde la primera y devuelve lo que mide `medir` (en la página) en cada una.
-async function recorrerPaginasDelLateral(page, medir) {
-  while ((await page.locator('[data-chat-sidebar] [data-pager="previous"]:not([disabled])').count()) > 0) await pasarPaginaDelLateral(page, 'previous');
-  const medidas = [await page.evaluate(medir)];
-  while ((await page.locator('[data-chat-sidebar] [data-pager="next"]:not([disabled])').count()) > 0) {
-    await pasarPaginaDelLateral(page, 'next');
-    medidas.push(await page.evaluate(medir));
+// Lleva la lista del lateral al final una y otra vez, esperando a que crezca, hasta que no queda el centinela
+// (`data-sidebar-more`): entonces está cargada entera. Tope: `CONFIG.actionTimeoutMs`. Dice si lo consiguió.
+async function cargarTodoElLateral(page) {
+  const plazo = Date.now() + CONFIG.actionTimeoutMs;
+  const alFinal = () => page.evaluate(() => {
+    const lista = document.querySelector('[data-chat-sidebar] [data-sidebar-list]');
+    if (lista === null) return { queda: false, alto: 0 };
+    lista.scrollTop = lista.scrollHeight;
+    return { queda: lista.querySelector('[data-sidebar-more]') !== null, alto: lista.scrollHeight };
+  });
+  let estado = await alFinal();
+  while (estado.queda && Date.now() < plazo) {
+    await page.waitForFunction((previo) => {
+      const lista = document.querySelector('[data-chat-sidebar] [data-sidebar-list]');
+      return lista === null || lista.querySelector('[data-sidebar-more]') === null || lista.scrollHeight > previo;
+    }, estado.alto, { timeout: Math.max(1, plazo - Date.now()) }).catch(() => undefined);
+    estado = await alFinal();
   }
-  return medidas;
+  return !estado.queda;
+}
+
+// Carga todo el lateral y trae a la vista lo que pinta `selector`; dice si lo encontró.
+async function mostrarEnElLateral(page, selector) {
+  await cargarTodoElLateral(page);
+  return page.evaluate((s) => {
+    const nodo = document.querySelector(`[data-chat-sidebar] ${s}`);
+    nodo?.scrollIntoView({ block: 'nearest' });
+    return nodo !== null;
+  }, selector);
+}
+
+// Carga todo el lateral y devuelve, en una lista de un elemento, lo que mide `medir` (en la página): la forma que
+// esperan sus llamadores, que antes recorrían una medida por página.
+async function recorrerPaginasDelLateral(page, medir) {
+  await cargarTodoElLateral(page);
+  return [await page.evaluate(medir)];
 }
 
 async function seedSidebar(page) {

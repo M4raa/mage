@@ -2859,10 +2859,6 @@ export interface MessageValues {
   readonly "sidebar.orphan.login": never;
   readonly "sidebar.orphan.message": never;
   readonly "sidebar.orphan.refreshFailed": never;
-  readonly "sidebar.pager.aria": never;
-  readonly "sidebar.pager.next": never;
-  readonly "sidebar.pager.position": { readonly "page": string | number; readonly "total": string | number };
-  readonly "sidebar.pager.previous": never;
   readonly "sidebar.pinned.title": never;
   readonly "sidebar.project.pinned": never;
   readonly "sidebar.project.reorderHint": never;
