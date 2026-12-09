@@ -11459,6 +11459,53 @@ const CHECKS = [
     },
   },
   {
+    // «Creado …» y «Editado …» se leen con la letra del resto del hilo (la de un párrafo del asistente); los contadores
+    // +A −R siguen en mono. Sin Enter ni CLI.
+    name: 'Chat: la ficha de un fichero creado o editado usa la fuente del hilo',
+    async run(page) {
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { tabs: s.tabs, activeTabId: s.activeTabId, splitLayout: s.splitLayout };
+      });
+      await openTemporaryConversation(page);
+      const tool = (id, name, kind, over) => ({
+        kind: 'tool', id: `vg-ff-${id}`, toolUseId: `u-vg-ff-${id}`, tool: kind, toolClass: 'edit', command: name, meta: 'ok', isError: false,
+        output: [], filePath: name, diff: null, writtenContent: null, artifact: null, artifactDraft: null, parentToolUseId: null, ...over,
+      });
+      try {
+        await hydrateBlocks(page, [
+          { kind: 'agent', id: 'vg-ff-a', runs: [{ code: false, text: 'Párrafo del asistente' }], streaming: false },
+          tool('e', 'notas.md', 'Edit', { diff: [{ sign: '-', text: 'a', oldLine: 1, newLine: null }, { sign: '+', text: 'b', oldLine: null, newLine: 1 }] }),
+          tool('w', 'nuevo.md', 'Write', { writtenContent: ['# Nuevo'] }),
+        ]);
+        await page.locator('[data-file-card$="nuevo.md"]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const medido = await page.evaluate(() => {
+          const scroller = document.querySelector('[data-chat-scroller]');
+          const walker = document.createTreeWalker(scroller, NodeFilter.SHOW_TEXT);
+          let parrafo = null;
+          for (let node = walker.nextNode(); node !== null && parrafo === null; node = walker.nextNode()) {
+            if (node.textContent.includes('Párrafo del asistente')) parrafo = node.parentElement;
+          }
+          const fuente = (el) => (el === null ? null : getComputedStyle(el).fontFamily);
+          const etiqueta = (name) => document.querySelector(`[data-file-card$="${name}"] [data-file-card-label]`);
+          return {
+            parrafo: fuente(parrafo),
+            editado: fuente(etiqueta('notas.md')), textoEditado: etiqueta('notas.md')?.textContent ?? null,
+            creado: fuente(etiqueta('nuevo.md')),
+            contadores: fuente(document.querySelector('[data-file-card$="notas.md"] [data-file-card-counts]')),
+          };
+        });
+        const ok = medido.parrafo !== null && medido.editado === medido.parrafo && medido.creado === medido.parrafo
+          && medido.contadores !== null && /mono/i.test(medido.contadores) && medido.contadores !== medido.parrafo
+          && medido.textoEditado === ui('chat.fileCard.edited', { name: 'notas.md' });
+        return { ok, detail: JSON.stringify(medido) };
+      } finally {
+        await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
+        await page.waitForTimeout(CONFIG.settleMs);
+      }
+    },
+  },
+  {
     // Bajo un mensaje del agente que cita una imagen y un PDF de la carpeta salen sus miniaturas: la imagen en un <img>
     // perezoso ya cargado, el PDF como ficha con su numero de paginas (3 objetos `/Type /Page`). Un tercer nombre citado que
     // no existe no se pinta. Pulsar cada una abre Ficheros en esa fila. Sin Enter ni CLI.
