@@ -72,6 +72,14 @@ las carpetas que autorices. Además toca cosas sensibles por diseño:
 
 - Las dependencias de producción pasan `pnpm audit` en cada integración.
 - Dependabot propone actualizaciones de las dependencias y de las acciones de GitHub.
+- Quedan con aviso abierto dos paquetes de **desarrollo**, `tar` (7.x) y `glob` (7.x), que solo existen en las
+  herramientas que construyen el instalador (`electron-builder` y sus dependencias) y no viajan en él. Se aceptan
+  porque la versión que los arregla cambia la API que esas herramientas usan (`tar` 8 ya no devuelve un stream en
+  `extract`, que usa `node-gyp`; `glob` 14 dejó la API de callback que usan `@electron/asar` 3 y `rimraf` 2), y
+  forzarla rompería el empaquetado. Además, las rutas afectadas no se ejecutan al construir el instalador de
+  Windows: `tar` solo se usa en los destinos `tar.*` de Linux y macOS, al extraer descargas `.tar.gz` y al
+  reconstruir módulos nativos (Mage no tiene ninguno), y `glob` 7 solo en rutas de `@electron/asar` que
+  `electron-builder` no llama. Se revisan al actualizar `electron-builder`.
 - Cada release lleva su SBOM CycloneDX (`mage-<versión>-sbom.cdx.json`) (incluye también las dependencias de desarrollo).
 
 Mage **no envía telemetría** ni tiene servidor propio: no hay ningún sitio al que tu contenido viaje
