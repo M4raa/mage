@@ -225,6 +225,12 @@ export interface MessageValues {
   readonly "accountsUsage.refreshLogin": never;
   readonly "accountsUsage.refreshLoginBusy": never;
   readonly "accountsUsage.refreshLoginFailed": never;
+  readonly "accountsUsage.refreshLoginResult.fresh": never;
+  readonly "accountsUsage.refreshLoginResult.noSession": never;
+  readonly "accountsUsage.refreshLoginResult.off": never;
+  readonly "accountsUsage.refreshLoginResult.rejected": never;
+  readonly "accountsUsage.refreshLoginResult.renewed": never;
+  readonly "accountsUsage.refreshLoginResult.unavailable": never;
   readonly "accountsUsage.refreshLoginTip": never;
   readonly "accountsUsage.remaining.critical": never;
   readonly "accountsUsage.remaining.used": { readonly "pct": string | number };

@@ -4031,12 +4031,13 @@ const CHECKS = [
     },
   },
   {
-    // «Volver a comprobar» relee del disco el login de una cuenta de Claude sin sesión o caducada (no renueva nada). Se
-    // escribe en el HOME de prueba el fichero que deja el CLI al fallar un refresh (bloque vacío) y luego uno válido con
-    // tokens falsos, como si otra instalación lo hubiera renovado; después, uno caducado y de nuevo uno vigente. No pulsa
-    // «Iniciar sesión» ni «Refrescar sesión» ni spawnea ningún CLI. Con la cuenta caducada, «Volver a comprobar» sin nada
-    // nuevo en el disco dice que sigue caducada. Restaura el fichero. Al final mira el auth.log del perfil aislado: recoge
-    // los cambios de estado y no lleva el token sembrado. La sesión se gestiona en el detalle de Ajustes › Cuentas.
+    // «Volver a comprobar» relee del disco el login de una cuenta de Claude sin sesión o caducada. Se escribe en el HOME
+    // de prueba el fichero que deja el CLI al fallar un refresh (bloque vacío) y luego uno válido con tokens falsos, como
+    // si otra instalación lo hubiera renovado; después, uno caducado y de nuevo uno vigente. Con la cuenta caducada,
+    // «Volver a comprobar» sin nada nuevo en el disco dice que sigue caducada, y «Refrescar sesión» (pulsado: el HOME de
+    // prueba cierra la red, ningún token sale) dice que no pudo renovar. No pulsa «Iniciar sesión» ni spawnea ningún
+    // CLI. Restaura el fichero. Al final mira el auth.log del perfil aislado: recoge los cambios de estado y los intentos
+    // de renovar (botón y detección) y no lleva el token sembrado. La sesión se gestiona en el detalle de Ajustes › Cuentas.
     name: 'Cuentas: una cuenta sin sesión o caducada ofrece Volver a comprobar y recoge una sesión escrita después',
     state: { settingsSection: ui('settings.sections.accounts.nav') },
     async run(page, { userDataDir }) {
@@ -4079,9 +4080,10 @@ const CHECKS = [
         && medido.despues === 'logged_in' && medido.botonesDespues === 0
         && medido.caducada === 'expired' && medido.comprobarCaducada === 1 && medido.refrescarCaducada === 1
         && medido.lineaAntesDePulsar === 0 && medido.lineaSigueCaducada === true && medido.loginTrasPulsarCaducada === 'expired'
+        && medido.refrescarSinRed === true && medido.loginTrasRefrescar === 'expired'
         && medido.trasComprobar === 'logged_in' && medido.refrescarDespues === 0
         && medido.authLog.existe && medido.authLog.lineasLogin > 0 && !medido.authLog.conToken && !medido.authLog.conAccessToken
-        && !medido.authLog.conRefrescar;
+        && medido.authLog.renovarBoton >= 1 && medido.authLog.renovarDetectada >= 1;
       return { ok, detail: JSON.stringify(medido) };
     },
   },
@@ -22223,8 +22225,8 @@ async function medirCabeceraDeCuenta(page, vista, cuenta) {
   return medido;
 }
 
-// Sesión caducada en el disco → la ficha ofrece «Volver a comprobar» junto a «Refrescar sesión»; otra instalación deja
-// una vigente → pulsar la recoge sin lanzar el CLI (el auth.log no debe tener ninguna línea de «Refrescar sesión»).
+// Sesión caducada en el disco → la ficha ofrece «Volver a comprobar» junto a «Refrescar sesión», que con la red cerrada
+// dice que no pudo renovar; otra instalación deja una vigente → «Volver a comprobar» la recoge sin lanzar el CLI.
 async function recheckExpiredLogin({ page, ficha, cuenta, escribir, loginDe, tokenSembrado }) {
   const hora = 60 * 60 * 1000;
   const comprobar = ficha.locator(`[data-retry-login="${cssAttr(cuenta)}"]`);
@@ -22241,23 +22243,33 @@ async function recheckExpiredLogin({ page, ficha, cuenta, escribir, loginDe, tok
   await linea.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
   medido.lineaSigueCaducada = (await linea.textContent())?.trim() === ui('accountsUsage.retryLoginStillExpired');
   medido.loginTrasPulsarCaducada = await loginDe();
+  // «Refrescar sesión» contra la red cerrada del HOME de prueba: dice que no pudo y la cuenta sigue caducada.
+  await refrescar.click();
+  const resultado = ficha.locator(`[data-refresh-login-result="${cssAttr(cuenta)}"]`);
+  await resultado.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  medido.refrescarSinRed = (await resultado.textContent())?.trim() === ui('accountsUsage.refreshLoginResult.unavailable');
+  medido.loginTrasRefrescar = await loginDe();
   escribir({ accessToken: tokenSembrado, refreshToken: tokenSembrado, expiresAt: Date.now() + hora });
   await comprobar.click();
   await comprobar.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
   return { ...medido, trasComprobar: await loginDe(), refrescarDespues: await refrescar.count() };
 }
 
-// Lo que el auth.log del perfil aislado deja ver: que existe, que anota los cambios de login y que no lleva secretos.
+// Lo que el auth.log del perfil aislado deja ver: que existe, que anota los cambios de login y los intentos de renovar
+// (del botón y de la detección), y que no lleva secretos.
 function readAuthLogEvidence(userDataDir, tokenSembrado) {
   const fichero = path.join(userDataDir, 'logs', 'auth.log');
   if (!fs.existsSync(fichero)) return { existe: false };
   const texto = fs.readFileSync(fichero, 'utf-8');
+  const lineas = texto.split('\n');
+  const renovar = lineas.filter((linea) => linea.includes('Renovar sesión de '));
   return {
     existe: true,
-    lineasLogin: texto.split('\n').filter((linea) => linea.includes(' Login de ')).length,
+    lineasLogin: lineas.filter((linea) => linea.includes(' Login de ')).length,
+    renovarBoton: renovar.filter((linea) => linea.includes('botón Refrescar sesión')).length,
+    renovarDetectada: renovar.filter((linea) => linea.includes('caducada al leerla')).length,
     conToken: texto.includes(tokenSembrado),
     conAccessToken: texto.includes('accessToken'),
-    conRefrescar: texto.includes('Refrescar sesión de'),
   };
 }
 

@@ -164,7 +164,7 @@ import { resolveDefaultModel } from './modelDefaults';
 import { reopenedProviderModel, resolveReopenedTabPrefs, toConversationPrefs } from './conversationPrefs';
 import type { ConversationPrefs } from '@shared/conversationIndex';
 import type { MageApi } from '@shared/ipc';
-import type { AccountProviderId } from '@shared/accounts';
+import type { AccountLoginChange, AccountProviderId, RefreshLoginOutcome } from '@shared/accounts';
 import type { ElicitationAnswer, ElicitationRequest } from '@shared/elicitation';
 import type { GitAction, GitActionKind, GitCommit, GitParams, GitRefs, GitSnapshot } from '@shared/git';
 import { gitActionRefusal } from './gitActionsModel';
@@ -457,10 +457,12 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   // --- Shell (cuentas y pestañas reales) ---
   init: () => void;
   refreshAccounts: () => Promise<void>;
-  // Renueva el token caducado de una cuenta de Claude con su CLI, sin turno, y relee su estado.
-  refreshLogin: (accountId: string) => Promise<void>;
-  // Relee del disco el login de una cuenta de Claude por suscripción, sin renovar nada («Reintentar», fin de turno).
+  // Renueva el token caducado de una cuenta de Claude (main, sin turno), relee su estado y dice cómo fue.
+  refreshLogin: (accountId: string) => Promise<RefreshLoginOutcome>;
+  // Relee del disco el login de una cuenta de Claude por suscripción («Reintentar», fin de turno).
   reloadLogin: (accountId: string) => Promise<void>;
+  // Estado de login que main publica tras renovar o intentar renovar una sesión. Cuenta desconocida: nada.
+  applyAccountLoginChange: (change: AccountLoginChange) => void;
   // Guarda un acento (el menos usado) para cada cuenta que aún no tiene uno. Solo con los ajustes ya cargados: antes,
   // persistir pisaría los colores elegidos a mano.
   assignAccountAccents: () => void;
@@ -2276,11 +2278,9 @@ export function createWorkbenchStore(mage: MageClient) {
       // El sondeo de modelos de arranque termina cuando el selector ya está pintado.
       mage.onModelCatalogChanged(({ configDir, models }) => {
         set((s) => ({ modelCatalogByAccount: { ...s.modelCatalogByAccount, [configDir]: models } }));
-        // El sondeo de arranque también renueva el token de una cuenta expirada: se relee su estado.
-        if (get().accounts.some((account) => account.id === configDir && account.loginStatus === 'expired')) {
-          void get().refreshAccounts().catch((err: unknown) => console.warn('No se pudo releer las cuentas:', err));
-        }
       });
+      // Main renovó una sesión (detección, «Refrescar sesión», uso, voz o artifacts), en esta ventana o en otra.
+      mage.onAccountLoginChanged((change) => get().applyAccountLoginChange(change));
       // Una skill añadida o quitada desde Mage, en esta ventana o en otra.
       mage.onCommandCatalogChanged((change) => {
         set((s) => ({ skillChangesByAccount: { ...s.skillChangesByAccount, [change.configDir]: applySkillChange(s.skillChangesByAccount[change.configDir], change) } }));

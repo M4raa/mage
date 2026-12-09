@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import type { LoginStatus } from '@shared/accounts';
+import type { LoginStatus, RefreshLoginOutcome } from '@shared/accounts';
 import { useWorkbenchStore } from '../workbenchStore';
 import { reportActionError } from '../notificationStore';
 import type { Account } from '../types';
 import { CliLoginPanel, useCliLogin } from './CliLoginPanel';
-import { retryLoginResultKey } from '../retryLoginResult';
+import { refreshLoginResultKey, retryLoginResultKey } from '../retryLoginResult';
 import { useT } from '../../i18n/uiLanguage';
 
 const BUTTON = 'rounded-mg-ctl border border-mg-border-ctrl px-[9px] py-[3px] text-ui-md text-mg-body2 hover:bg-mg-hover disabled:opacity-40';
@@ -14,19 +14,12 @@ const BUTTON = 'rounded-mg-ctl border border-mg-border-ctrl px-[9px] py-[3px] te
 export function SessionButtons({ account }: { readonly account: Account }): React.JSX.Element {
   const t = useT();
   const refreshAccounts = useWorkbenchStore((s) => s.refreshAccounts);
-  const refreshLogin = useWorkbenchStore((s) => s.refreshLogin);
   const login = useCliLogin(() => {
     void refreshAccounts().catch((err: unknown) => reportActionError(t('sidebar.orphan.refreshFailed'), err, 'accounts'));
   });
-  const [refreshing, setRefreshing] = useState(false);
-  // «Iniciar sesión» solo sin sesión; con el token caducado basta con que su CLI lo renueve.
+  // «Iniciar sesión» solo sin sesión; con el token caducado basta con renovarlo.
   const claudeSubscription = account.providerId === 'claude' && !account.apiBilled;
-  const runRefresh = (): void => {
-    setRefreshing(true);
-    refreshLogin(account.id)
-      .catch((err: unknown) => reportActionError(t('accountsUsage.refreshLoginFailed'), err, 'accounts'))
-      .finally(() => setRefreshing(false));
-  };
+  const refresh = useRefreshLogin(account);
   const retry = useRetryLogin(account.id);
   const loggedOut = claudeSubscription && account.loginStatus === 'logged_out';
   // «Volver a comprobar» también con la sesión caducada: otra instalación puede haberla renovado ya en el disco.
@@ -37,12 +30,32 @@ export function SessionButtons({ account }: { readonly account: Account }): Reac
       <div className="flex gap-[6px]">
         {loggedOut && <button type="button" className={BUTTON} onClick={() => login.begin(account.id, account.email)} disabled={login.phase === 'starting' || login.phase === 'submitting'}>{t('accountsUsage.login')}</button>}
         {canRecheck && <button type="button" className={BUTTON} onClick={retry.run} disabled={retry.busy} data-retry-login={account.id}>{t('accountsUsage.retryLogin')}</button>}
-        {claudeSubscription && account.loginStatus === 'expired' && <button type="button" className={BUTTON} onClick={runRefresh} disabled={refreshing} data-refresh-login={account.id} data-tip={t('accountsUsage.refreshLoginTip')}>{refreshing ? t('accountsUsage.refreshLoginBusy') : t('accountsUsage.refreshLogin')}</button>}
+        {claudeSubscription && account.loginStatus === 'expired' && <button type="button" className={BUTTON} onClick={refresh.run} disabled={refresh.busy} data-refresh-login={account.id} data-tip={t('accountsUsage.refreshLoginTip')}>{refresh.busy ? t('accountsUsage.refreshLoginBusy') : t('accountsUsage.refreshLogin')}</button>}
       </div>
       {resultKey !== null && <span data-retry-login-result={account.id} className="max-w-[260px] text-right text-ui-sm text-mg-muted">{t(resultKey)}</span>}
+      {refresh.resultKey !== null && <span data-refresh-login-result={account.id} className="max-w-[260px] text-right text-ui-sm text-mg-muted">{t(refresh.resultKey)}</span>}
       <CliLoginPanel login={login} />
     </div>
   );
+}
+
+// «Refrescar sesión»: el resultado se dice bajo los botones mientras la cuenta siga en el estado que dejó (una
+// renovación de hace horas no dice nada de la caducidad de ahora).
+function useRefreshLogin(account: Account): { readonly run: () => void; readonly busy: boolean; readonly resultKey: ReturnType<typeof refreshLoginResultKey> | null } {
+  const t = useT();
+  const refreshLogin = useWorkbenchStore((s) => s.refreshLogin);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<{ readonly outcome: RefreshLoginOutcome; readonly status: LoginStatus | null } | null>(null);
+  const run = (): void => {
+    setBusy(true);
+    setResult(null);
+    refreshLogin(account.id)
+      .then((outcome) => setResult({ outcome, status: useWorkbenchStore.getState().accounts.find((a) => a.id === account.id)?.loginStatus ?? null }))
+      .catch((err: unknown) => reportActionError(t('accountsUsage.refreshLoginFailed'), err, 'accounts'))
+      .finally(() => setBusy(false));
+  };
+  const resultKey = result !== null && result.status === account.loginStatus ? refreshLoginResultKey(result.outcome) : null;
+  return { run, busy, resultKey };
 }
 
 // «Volver a comprobar»: relee del disco el login de la cuenta (no renueva nada). `checkedStatus` es el estado que dejó la

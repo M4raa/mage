@@ -75,6 +75,7 @@ import {
   JUMP_LIST_OPEN_CHANNEL,
   TASKS_DUE_CHANNEL,
   MODEL_CATALOG_CHANGED_CHANNEL,
+  ACCOUNT_LOGIN_CHANGED_CHANNEL,
   COMMAND_CATALOG_CHANGED_CHANNEL,
   GH_PR_UPDATE_CHANNEL,
   NOTIFICATION_CLICKED_CHANNEL,
@@ -134,9 +135,9 @@ import { BACKGROUND_TEST_SWITCHES, isBackgroundTestRun, placeOffscreenInactive }
 import { DebugChannel } from '@shared/debug';
 import type { LogLevel, RendererLogInput } from '@shared/debug';
 import { supportsResumeOnReset } from '@shared/resumeOnReset';
-import type { AccountAuthKind, AccountCreateParams, AccountInfo, AccountLoginState, AccountProviderId, AgyLoginStart, CliLoginStart, EmbeddedLoginResult } from '@shared/accounts';
+import type { AccountAuthKind, AccountCreateParams, AccountInfo, AccountLoginChange, AccountLoginState, AccountProviderId, AgyLoginStart, CliLoginStart, EmbeddedLoginResult, RefreshLoginOutcome } from '@shared/accounts';
 import { BASE_ARGS as CLAUDE_BASE_ARGS, ClaudeAdapter } from './engine/claudeAdapter';
-import { probeModelCatalog, probeModelCatalogs, type ProbeProcess } from './engine/modelProbe';
+import { probeModelCatalogs, type ProbeProcess } from './engine/modelProbe';
 import { registerMcpIpc } from './config/mcpIpc';
 import { migrateMcpCommonFile } from './config/mcpCommonSecrets';
 import { execFileRunner } from './capabilities/commandRunner';
@@ -280,9 +281,9 @@ import type { UsageInfo } from '@shared/usage';
 import { StatusService } from './status/statusService';
 import { claudeUserAgent, resolveClaudeVersion } from './os/claudeVersion';
 import { LogBus } from './debug/logBus';
-import { AUTH_LOG_FILE, AuthLog } from './debug/authLog';
+import { AUTH_LOG_FILE, AuthLog, describeErrorForAuthLog } from './debug/authLog';
 import { LoginStatusTracker } from './accounts/loginStatusTracker';
-import { refreshAccountLogin } from './accounts/refreshAccountLogin';
+import { LoginRenewal } from './accounts/loginRenewal';
 import { DebugWindowController } from './debug/debugWindow';
 import { TranscriptService, type BranchReadOptions } from './transcripts/transcriptService';
 import { deliveryBatches, readTranscriptTail, type TailReadDeps } from './transcripts/transcriptDelivery';
@@ -1407,11 +1408,17 @@ function getProviderAccounts(): ProviderAccountService {
 
 // Todas las cuentas: las de Claude descubiertas en disco (marcadas si son de API) y las del registro.
 function listAllAccounts(): readonly AccountInfo[] {
-  const accounts = getProviderAccounts().list(accountService.listAccounts());
-  for (const account of accounts) {
-    if (account.providerId === 'claude' && account.authKind === 'subscription') trackLoginStatus(account.configDir, account);
-  }
+  const accounts = getProviderAccounts().list(accountService.listAccounts()).map(observeClaudeLogin);
   return getCodexAccountCatalog().list(accounts);
+}
+
+// Una cuenta de Claude por suscripción sale con su estado efectivo (una cuya renovación rechazó el servidor, sin
+// sesión) y, si está caducada, se renueva en segundo plano.
+function observeClaudeLogin(account: AccountInfo): AccountInfo {
+  if (account.providerId !== 'claude' || account.authKind !== 'subscription') return account;
+  const effective = loginRenewal.observe(account.configDir, { loginStatus: account.loginStatus, expiresAt: account.expiresAt });
+  trackLoginStatus(account.configDir, effective);
+  return { ...account, ...effective };
 }
 
 function isAgyInstalledCached(): boolean {
@@ -1642,17 +1649,54 @@ function readCliAuthStatus(configDir: string): Promise<string> {
   });
 }
 
-// Renovacion de sesion para el panel de Uso: normalmente renueva el CLI al correr un turno; esto cubre la cuenta
-// inactiva, que es la unica que da 401.
+// Renovacion de sesion: la usan el uso, la voz y los artifacts al recibir un 401 y `LoginRenewal` (detección y
+// «Refrescar sesión»). El arranque de una sesión lo renueva su CLI. ver docs/arquitectura/cuentas.md#renovar-sesión
 // HOME de prueba (verify:gui): las cuentas son de prueba y su token no sale a la red (ver `os/testHome.ts`).
-const accountsFetch = accountsFetchFor(decideTestHome({ env: process.env, isPackaged: app.isPackaged }), fetch);
+const accountsTestHome = decideTestHome({ env: process.env, isPackaged: app.isPackaged });
+const accountsFetch = accountsFetchFor(accountsTestHome, fetch);
+// Dev sin HOME de prueba no añade un renovador sobre los tokens del HOME compartido con la instalada; con el de
+// prueba corre contra la red cerrada.
+const LOGIN_RENEWAL_ENABLED = !isDev || accountsTestHome !== null;
 const tokenRefreshService = new TokenRefreshService({
   fetch: accountsFetch,
   readOauthBlock: (configDir) => readOauthBlock(configDir),
   writeOauthBlock: (configDir, oauth) => writeCredentials(configDir, oauth, credentialsDeps),
   now: () => Date.now(),
   log: authLogFn,
+  onRenewed: (configDir) => publishRenewedLogin(configDir),
 });
+const loginRenewal = new LoginRenewal({
+  readLoginState: (configDir) => readClaudeLoginState(configDir),
+  renew: (configDir) => tokenRefreshService.renew(configDir),
+  now: () => Date.now(),
+  log: authLogFn,
+  publish: (configDir, state) => publishLoginState(configDir, state),
+  enabled: LOGIN_RENEWAL_ENABLED,
+});
+
+function readClaudeLoginState(configDir: string): AccountLoginState {
+  const { status, expiresAt } = accountService.readLoginStatus(configDir);
+  return { loginStatus: status, expiresAt };
+}
+
+// Estado de login nuevo de una cuenta: a `auth.log` si cambió y a todas las ventanas, sin esperar a la siguiente lectura.
+function publishLoginState(configDir: string, state: AccountLoginState): void {
+  trackLoginStatus(configDir, state);
+  const change: AccountLoginChange = { configDir, ...state };
+  windowManager.broadcast(ACCOUNT_LOGIN_CHANGED_CHANNEL, change);
+}
+
+// Tras escribir una sesión renovada, la pidiera quien la pidiera (detección, botón, uso, voz o artifacts). Aquí y no en
+// cada llamante se sondean sus modelos: al arrancar Mage solo se sondean las cuentas con sesión, y solo una renovación
+// real lanza el CLI del sondeo. Un fallo al publicar no tumba la renovación, que ya se escribió.
+function publishRenewedLogin(configDir: string): void {
+  try {
+    publishLoginState(configDir, readClaudeLoginState(configDir));
+  } catch (err) {
+    authLogFn('warn', `No se pudo avisar de la sesión renovada de ${configDir}: ${describeErrorForAuthLog(err)}`);
+  }
+  probeModelsInBackground([configDir]);
+}
 
 // Servicios de uso y estado. UsageService lee el token OAuth solo para el header Authorization del endpoint de
 // uso; nunca lo loguea ni lo emite. `readAccessToken` se llama en cada fallo de cache (el CLI puede refrescar el
@@ -2552,12 +2596,12 @@ function probeModelsInBackground(configDirs: readonly string[]): void {
   });
 }
 
-// Las expiradas también: tienen token de renovación y el `initialize` del sondeo hace que su CLI lo renueve
-// (medido en 2.1.319, spike/token-refresh-spike.mjs).
+// Solo las que tienen sesión: el CLI del sondeo renovaría una caducada a la vez que la detección de Mage, y son dos
+// renovaciones sobre un refresh token de un solo uso. Una caducada sondea sus modelos al quedar renovada.
 function probeLoggedInAccounts(): void {
   const dirs = accountService
     .listAccounts()
-    .filter((account) => account.loginStatus !== 'logged_out')
+    .filter((account) => account.loginStatus === 'logged_in')
     .map((account) => account.configDir);
   probeModelsInBackground(dirs);
 }
@@ -3661,31 +3705,27 @@ function registerRuntimeIpc1(): void {
   });
 }
 
-// «Volver a comprobar» y fin de turno: relee del disco el login de una cuenta de Claude por suscripción (ni CLI ni
-// endpoint: recoge lo que escribiera otra instalación). Una cuenta por clave de API no tiene login que releer.
+// «Volver a comprobar» y fin de turno: relee del disco el login de una cuenta de Claude por suscripción (recoge lo que
+// escribiera otra instalación) y devuelve su estado efectivo; si sigue caducada, la detección la renueva.
 function reloadAccountLogin(configDir: unknown): AccountLoginState {
   if (typeof configDir !== 'string') throw new Error(`Cuenta inválida al releer la sesión: ${JSON.stringify(configDir)}`);
   if (getProviderAccounts().find('claude', configDir)?.authKind === 'api-key') {
     throw new Error(`Una cuenta de Claude por clave de API no tiene sesión que releer: ${configDir}`);
   }
-  const { status, expiresAt } = accountService.readLoginStatus(configDir);
-  const state: AccountLoginState = { loginStatus: status, expiresAt };
+  const state = loginRenewal.observe(configDir, readClaudeLoginState(configDir));
   trackLoginStatus(configDir, state);
   return state;
 }
 
-// «Refrescar sesión»: solo cuentas de Claude por suscripción que Mage conoce. La renueva su CLI y solo si el disco no
-// trae ya una sesión vigente.
-async function refreshClaudeLogin(configDir: unknown): Promise<void> {
+// «Refrescar sesión»: solo cuentas de Claude por suscripción que Mage conoce. Sus modelos se sondean al escribir la
+// sesión renovada (`publishRenewedLogin`).
+async function refreshClaudeLogin(configDir: unknown): Promise<RefreshLoginOutcome> {
   const account = accountService.listAccounts().find((candidate) => candidate.configDir === configDir);
   if (account === undefined) throw new Error(`Cuenta desconocida para refrescar la sesión: ${JSON.stringify(configDir)}`);
-  const models = await refreshAccountLogin({
-    readLoginState: (dir) => accountService.readLoginStatus(dir),
-    now: () => Date.now(),
-    probeModels: (dir) => probeModelCatalog(MODEL_PROBE_DEPS, dir),
-    log: authLogFn,
-  }, account.configDir);
-  if (models !== null && models.length > 0) cacheModelCatalog(account.configDir, models);
+  if (getProviderAccounts().find('claude', account.configDir)?.authKind === 'api-key') {
+    throw new Error(`Una cuenta de Claude por clave de API no tiene sesión que renovar: ${account.configDir}`);
+  }
+  return loginRenewal.refresh(account.configDir, 'button');
 }
 
 function registerAccountsIpc1(): void {

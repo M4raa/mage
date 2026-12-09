@@ -11,7 +11,7 @@ import type { WorktreeCreateParams, WorktreeMergeBaseParams, WorktreeRemoveResul
 import type { PrCatalogEntry, PrCatalogLinkParams, PrCatalogUnlinkParams, PrDetail, PrListParams, PrListResult, PrMigrateParams, PrReadParams, PrWriteParams, PrWriteResult } from './pr';
 import type { GhAutoMergeParams, GhPrUpdate, GhRunActionParams, GhRunsParams, GhRunsSnapshot, GhSnapshot, GhWatchParams } from './gh';
 import type { DesktopScheduledTaskFile, TaskDraft, TaskRecord } from './tasks';
-import type { AccountCreateParams, AccountInfo, AccountLoginState, AccountProviderId, AgyLoginStart, CliLoginStart, CodexLoginOutcome, EmbeddedLoginResult } from './accounts';
+import type { AccountCreateParams, AccountInfo, AccountLoginChange, AccountLoginState, AccountProviderId, AgyLoginStart, CliLoginStart, CodexLoginOutcome, EmbeddedLoginResult, RefreshLoginOutcome } from './accounts';
 import type { ProviderModel } from './providers';
 import type { AgyUsageSnapshot } from './usage';
 import type { MageEvent, PermissionDecision, SlashCommandInfo } from './events';
@@ -935,6 +935,8 @@ export const WINDOW_TAB_RECEIVED_CHANNEL = 'windows:tabReceived';
 // main -> TODAS las ventanas: el catálogo de modelos de un config dir cambió. Llega del sondeo de arranque,
 // que termina cuando la ventana ya está pintada.
 export const MODEL_CATALOG_CHANGED_CHANNEL = 'modelCatalog:changed';
+// main -> TODAS las ventanas: main renovó (o intentó renovar) la sesión de una cuenta (`AccountLoginChange`).
+export const ACCOUNT_LOGIN_CHANGED_CHANNEL = 'accounts:login-changed';
 // main -> TODAS las ventanas: se añadió o se quitó una skill desde Mage en un config dir (`CommandCatalogChange`).
 // Releen la caché del catálogo «/» de esa cuenta y Ajustes › Skills su lista.
 export const COMMAND_CATALOG_CHANGED_CHANNEL = 'commandCatalog:changed';
@@ -1096,8 +1098,8 @@ export interface MageApi {
   cancelDelegatedLaunch(conversationId: string): Promise<void>;
   onSessionAdoptable(listener: (session: AdoptableSession) => void): () => void;
   listAccounts(): Promise<readonly AccountInfo[]>;
-  // El CLI de la cuenta renueva su token de acceso con el de renovación, sin gastar un turno.
-  refreshLogin(configDir: string): Promise<void>;
+  // Main renueva el token de acceso con el de renovación, sin gastar un turno, y dice cómo fue.
+  refreshLogin(configDir: string): Promise<RefreshLoginOutcome>;
   // Relee del disco el estado de login de una cuenta de Claude por suscripción (no renueva nada).
   reloadLogin(configDir: string): Promise<AccountLoginState>;
   confirmCodexAccounts(): Promise<readonly AccountInfo[]>;
@@ -1390,6 +1392,8 @@ export interface MageApi {
   onSettingsChanged(listener: (settings: AppSettings) => void): () => void;
   // Sondeo de arranque o sesión.
   onModelCatalogChanged(listener: (change: ModelCatalogChange) => void): () => void;
+  // Main renovó o intentó renovar la sesión de una cuenta (`ACCOUNT_LOGIN_CHANGED_CHANNEL`).
+  onAccountLoginChanged(listener: (change: AccountLoginChange) => void): () => void;
   // Una skill añadida o quitada desde Mage (`COMMAND_CATALOG_CHANGED_CHANNEL`).
   onCommandCatalogChanged(listener: (change: CommandCatalogChange) => void): () => void;
   onTabReceived(listener: (tab: PersistedTab) => void): () => void;

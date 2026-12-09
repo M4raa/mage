@@ -24,7 +24,8 @@ qué entorno se explica en [motor.md](motor.md) y [sistema.md](sistema.md); el u
 
 **Login y estado de sesión:**
 - `src/main/accounts/cliLoginService.ts` — `CliLoginService`: orquesta `claude auth login` (URL, *code*, verificación con `auth status --json`).
-- `src/main/accounts/refreshAccountLogin.ts` — «Refrescar sesión»: relee el disco y, si hace falta, deja que el CLI renueve al sondear modelos.
+- `src/main/accounts/loginRenewal.ts` — `LoginRenewal`: único camino con el que Mage renueva una sesión caducada, al
+  detectarla y con «Refrescar sesión»; recuerda las rechazadas por el servidor.
 - `src/main/accounts/loginStatusTracker.ts` — `LoginStatusTracker`: describe solo los cambios de estado de login para `auth.log`.
 
 **Otros proveedores (Codex y agy) y el registro de cuentas no-Claude:**
@@ -75,10 +76,9 @@ destino con `copyCredentialsFile` (`index.ts`: fichero temporal de nombre único
 **Renovar sesión.** El panel de uso y los artifacts consultan endpoints con el token de la cuenta, y la cuenta
 que interesa consultar suele ser la inactiva, con el token caducado. `TokenRefreshService.refresh` hace el
 refresh grant, valida la respuesta con Zod, fusiona el bloque nuevo con `toRefreshedOauth` y lo escribe con
-`writeCredentials` (temporal con permisos 0600 y `rename`). En desarrollo (`isDev`) esta renovación se desactiva
-para no añadir un segundo renovador sobre los tokens del `HOME` compartido con el Claude Code instalado.
-«Refrescar sesión» (`refreshAccountLogin`) es el otro camino: si el disco ya tiene una sesión vigente con más
-de 5 minutos de margen no lanza nada; si no, el sondeo de modelos del CLI la renueva.
+`writeCredentials` (temporal con permisos 0600 y `rename`). La misma renovación la usa `LoginRenewal` cuando Mage lee
+una cuenta caducada y cuando se pulsa «Refrescar sesión»; cada renovación avisa a todas las ventanas. Los detalles,
+en [Renovar sesión](#renovar-sesión).
 
 **Codex y agy.** Codex: `codex app-server` con `CODEX_HOME` propio, `account/login/start` de tipo `chatgpt`,
 abrir la `authUrl` y esperar `account/login/completed`. El estado de login se confirma con `account/read`
@@ -177,9 +177,37 @@ pero `.credentials.json` nunca: una cuenta puede *adoptar* la sesión de otra co
   en qué cuenta se pega el código.
 - **`readLoginStatus` solo lee disco**: no renueva ni habla con endpoints, y así recoge una sesión que otra
   instalación escribió después de la última lectura.
-- **«Refrescar sesión»**: el margen de 5 minutos existe porque con el token a punto de caducar el CLI lo
-  renovaría igual y saltarlo dejaría la cuenta caducada al soltar el botón. `LoginStatusTracker` registra solo
-  cambios de estado, la primera observación incluida.
+- `LoginStatusTracker` registra en `auth.log` solo cambios de estado, la primera observación incluida.
+
+### Renovar sesión
+
+`expired` no es «sin sesión»: solo ha caducado el token de acceso (dura unas 8 horas) y el de renovación sigue en el
+fichero. Por eso el aviso rojo de Chats sale solo con `logged_out` y lleva a la ficha de la cuenta en Ajustes › Cuentas.
+
+- **Un único camino.** `LoginRenewal` renueva sobre `TokenRefreshService`, el mismo refresh grant del uso, la voz y
+  los artifacts, con una sola renovación en vuelo por cuenta la pida quien la pida. Lo usan dos disparadores: la
+  **detección** (`listAllAccounts` y la relectura de una cuenta pasan cada cuenta de Claude por suscripción por
+  `observe`; si está caducada, se renueva en segundo plano, como mucho una vez cada 5 minutos) y el **botón**
+  «Refrescar sesión», que dice siempre cómo acabó: renovada, ya vigente, rechazada, sin conexión o desactivada. Cada
+  intento deja una línea «Renovar sesión de …» en `auth.log` con el disparador y el resultado, nunca un token.
+- **Aviso a la interfaz.** Tras renovar, main publica el estado releído por `accounts:login-changed` a todas las
+  ventanas (también cuando renueva el uso, la voz o los artifacts, por `onRenewed`): la ficha deja de estar en rojo
+  sin esperar al foco ni al fin de turno. Una cuenta que vuelve con sesión sondea entonces sus modelos.
+- **El arranque de una sesión no renueva desde Mage.** El CLI renueva al arrancar (medido con el CLI 2.1.319,
+  `spike/token-refresh-spike.mjs`) y el servidor rota el refresh token en cada renovación: dos renovadores a la vez
+  sobre el mismo token pueden dejar a uno con un token gastado y el fichero vaciado. El arranque comparte la regla y la
+  relectura de fin de turno, no un segundo renovador.
+- **Al arrancar Mage**, el sondeo de modelos solo incluye las cuentas con sesión: una caducada la renueva la
+  detección, y sondearla a la vez pondría su CLI a renovar en paralelo.
+- **Rechazada es «sin sesión».** Si el servidor rechaza el refresh token (400 o 401), `LoginRenewal` recuerda en
+  memoria el `expiresAt` de ese fichero y, mientras no cambie, informa la cuenta como `logged_out` y no reintenta sola.
+  Cualquier otro fallo (red, 5xx, 429, 403, esquema, escritura) es «no disponible»: la cuenta sigue `expired` y se
+  reintenta en la siguiente detección pasado el plazo.
+- **Margen de 5 minutos.** Con el token a punto de caducar se renueva igual: saltarlo dejaría la cuenta caducada al
+  soltar el botón.
+- **En desarrollo sin HOME de prueba la renovación está desactivada** (el botón lo dice) para no añadir un renovador
+  sobre los tokens del `HOME` compartido con la instalada; el uso, la voz y los artifacts tampoco renuevan en
+  desarrollo. Con el HOME de prueba de verify:gui corre contra la red cerrada y acaba en «no disponible».
 
 ### Cuentas de API, Codex y agy
 
@@ -249,7 +277,7 @@ pero `.credentials.json` nunca: una cuenta puede *adoptar* la sesión de otra co
   que cubre es justo del FS real: `rename` destruyendo enlaces y *junctions* convertidos en directorios).
 - **Credenciales:** `credentialsConvergence.test.ts`, `credentialsStore.test.ts`, `oauthFlow.test.ts`,
   `tokenRefreshService.test.ts`, `claudeOauthAccounts.test.ts`.
-- **Login y estado:** `cliLoginService.test.ts`, `refreshAccountLogin.test.ts`, `loginStatusTracker.test.ts`,
+- **Login y estado:** `cliLoginService.test.ts`, `loginRenewal.test.ts`, `loginStatusTracker.test.ts`,
   `agyLoginService.test.ts`, `agyConsoleInput.test.ts`, `codexAccountProbe.test.ts`, `codexAccountCatalog.test.ts`,
   `codexAccountBoundary.test.ts` y `src/main/accounts/codexLoginService.test.ts`.
 - **Registro de cuentas no-Claude:** `src/main/accounts/providerAccounts.test.ts`.
@@ -258,5 +286,6 @@ pero `.credentials.json` nunca: una cuenta puede *adoptar* la sesión de otra co
 - **El invariante de que la clave de API solo llega al hijo de su cuenta:** `src/main/engine/apiKeyInvariant.test.ts`.
 - **`pnpm verify:gui`** (`scripts/verify-gui.mjs`): el alta de cuenta («el alta de cuenta pide nombre y email, y
   ya no ofrece ventana embebida» y la matriz fabricante × forma de pago), la pestaña «Factura API», eliminar
-  cuentas con confirmación, «Volver a comprobar» una cuenta sin sesión o caducada, y que los secretos de MCP
+  cuentas con confirmación, «Volver a comprobar» y «Refrescar sesión» (contra la red cerrada) una cuenta sin sesión
+  o caducada, el aviso de Chats que lleva a Cuentas, y que los secretos de MCP
   van a `secrets.json` y no vuelven al DOM.

@@ -30,6 +30,16 @@ export interface AccountInfo {
 // Estado de login releido del disco para UNA cuenta («Reintentar» y fin de turno).
 export type AccountLoginState = Pick<AccountInfo, 'loginStatus' | 'expiresAt'>;
 
+// Estado de login de una cuenta que main acaba de renovar (o de intentar renovar): llega a todas las ventanas.
+export interface AccountLoginChange extends AccountLoginState {
+  readonly configDir: string;
+}
+
+// Resultado de «Refrescar sesión»: `fresh` ya vigente, `rejected` el servidor no acepta el refresh token (hay que
+// iniciar sesión), `unavailable` sin conexión o error del servidor (se reintenta solo), `no-session` sin tokens en el
+// disco, `off` renovación desactivada (desarrollo sin HOME de prueba).
+export type RefreshLoginOutcome = 'fresh' | 'renewed' | 'rejected' | 'unavailable' | 'no-session' | 'off';
+
 // Alta de una cuenta que no es la suscripción de Claude. La clave (solo en las de API) sube UNA vez, en este
 // mensaje, y nunca vuelve al renderer.
 export interface AccountCreateParams {
