@@ -9,17 +9,34 @@ function settings(overrides: Partial<AppSettings> = {}): AppSettings {
 
 describe('onboarding', () => {
   it('shouldShowOnboarding_instalacionLimpia_seEnseña', () => {
-    expect(shouldShowOnboarding(settings())).toBe(true);
+    expect(shouldShowOnboarding(settings(), true)).toBe(true);
   });
 
   it('shouldShowOnboarding_yaCompletado_noVuelveASalir', () => {
-    expect(shouldShowOnboarding(settings({ onboardingCompletedVersion: ONBOARDING_VERSION }))).toBe(false);
+    expect(shouldShowOnboarding(settings({ onboardingCompletedVersion: ONBOARDING_VERSION }), true)).toBe(false);
   });
 
   // La razon de que el campo sea un numero y no un booleano: subir la version lo vuelve a enseñar una
   // vez a quien ya lo hizo, que es lo que hara falta cuando el asistente gane un paso.
   it('shouldShowOnboarding_completadoConVersionAnterior_vuelveASalir', () => {
-    expect(shouldShowOnboarding(settings({ onboardingCompletedVersion: ONBOARDING_VERSION - 1 }))).toBe(true);
+    expect(shouldShowOnboarding(settings({ onboardingCompletedVersion: ONBOARDING_VERSION - 1 }), true)).toBe(true);
+  });
+
+  // Antes de llegar los ajustes reales el store tiene los de serie (version 0): con ellos el asistente asomaba al abrir.
+  it('shouldShowOnboarding_ajustesSinCargar_false', () => {
+    expect(shouldShowOnboarding(settings(), false)).toBe(false);
+  });
+
+  it('shouldShowOnboarding_cargadosYVersionPorDetras_true', () => {
+    expect(shouldShowOnboarding(settings({ onboardingCompletedVersion: ONBOARDING_VERSION - 1 }), true)).toBe(true);
+  });
+
+  it('shouldShowOnboarding_cargadosYCompletado_false', () => {
+    expect(shouldShowOnboarding(settings({ onboardingCompletedVersion: ONBOARDING_VERSION }), true)).toBe(false);
+  });
+
+  it('shouldShowOnboarding_versionCero_cargados_true', () => {
+    expect(shouldShowOnboarding(settings({ onboardingCompletedVersion: 0 }), true)).toBe(true);
   });
 
   it('stepAfter_ultimoPaso_devuelveNullParaQueElLlamanteCierre', () => {

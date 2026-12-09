@@ -2649,6 +2649,41 @@ const CHECKS = [
     },
   },
   {
+    // Con el asistente ya hecho, volver a abrir la ventana no lo enseña NI UN INSTANTE: los ajustes reales llegan por IPC
+    // después del primer pintado, y con los de serie el asistente se pintaba hasta que llegaban. Un observador instalado
+    // antes de que cargue la página anota si en algún momento se montó (y cualquier diálogo en los primeros 3 s, por si
+    // asomara otra cosa). Quita su script al acabar, para no afectar a otras recargas.
+    name: 'Asistente: con el asistente ya hecho, recargar la ventana no lo enseña ni un instante',
+    async run(page) {
+      // Precondición medida: el ajuste dice hecho y, con los ajustes ya cargados, el asistente no está montado.
+      const previo = await page.evaluate(() => ({
+        completado: window.__mageDev.store.getState().settings.onboardingCompletedVersion,
+        cargados: window.__mageDev.store.getState().settingsLoaded,
+        montado: document.querySelectorAll('[data-onboarding="overlay"]').length,
+      }));
+      if (previo.completado < 1 || !previo.cargados || previo.montado !== 0) return { ok: false, detail: `precondición: ${JSON.stringify(previo)}` };
+      const { completado } = previo;
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send('Page.enable');
+      const { identifier } = await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: ONBOARDING_FLASH_OBSERVER });
+      try {
+        await page.reload();
+        await page.waitForFunction(() => window.__mageDev?.store.getState().settingsLoaded === true, undefined, { timeout: CONFIG.bootTimeoutMs });
+        await page.waitForTimeout(ONBOARDING_FLASH_DIALOG_WINDOW_MS);
+        const medido = await page.evaluate(() => ({
+          asistente: window.__mageOnboardingFlash?.overlay ?? null,
+          dialogos: window.__mageOnboardingFlash?.dialogs ?? null,
+          ahora: document.querySelectorAll('[data-onboarding="overlay"]').length,
+        }));
+        const ok = medido.asistente === false && Array.isArray(medido.dialogos) && medido.dialogos.length === 0 && medido.ahora === 0;
+        return { ok, detail: JSON.stringify({ ...medido, completado }) };
+      } finally {
+        await cdp.send('Page.removeScriptToEvaluateOnNewDocument', { identifier }).catch(() => undefined);
+        await cdp.detach().catch(() => undefined);
+      }
+    },
+  },
+  {
     // El aviso de «no hay ninguna cuenta» solo sale sin cuentas, y entonces el selector de cuentas no pinta nada (tampoco su
     // «＋»): el aviso tiene que decir dónde se añade una hoy, Ajustes › Cuentas, y ese sitio ofrece el alta. Se vacían las
     // cuentas EN EL STORE (el perfil aislado ve las del usuario) y se devuelven al terminar. No crea ninguna cuenta.
@@ -21186,6 +21221,25 @@ const EXTERNAL_LINK_PROBE_URL = 'http://127.0.0.1:9/vg-enlace';
 // Lo que se deja a Electron para crear la ventana del `window.open` antes de contar.
 const EXTERNAL_LINK_WAIT_MS = 1500;
 const ONBOARDING_STEP_COUNT = 3; // motor, aspecto y atajos
+
+// Cuánto tiempo tras cargar los ajustes se sigue anotando cualquier diálogo montado al recargar.
+const ONBOARDING_FLASH_DIALOG_WINDOW_MS = 3000;
+// Se evalúa en cada documento nuevo ANTES de los scripts de la página: anota si se montó el asistente en algún momento y
+// los diálogos montados en los primeros 3 s.
+const ONBOARDING_FLASH_OBSERVER = `(() => {
+  const marca = { overlay: false, dialogs: [] };
+  window.__mageOnboardingFlash = marca;
+  const inicio = performance.now();
+  const anotar = () => {
+    if (document.querySelector('[data-onboarding="overlay"]') !== null) marca.overlay = true;
+    if (performance.now() - inicio > ${ONBOARDING_FLASH_DIALOG_WINDOW_MS}) return;
+    for (const dialogo of document.querySelectorAll('[role="dialog"]')) {
+      const id = dialogo.getAttribute('aria-labelledby') || dialogo.getAttribute('aria-label') || dialogo.className.toString().slice(0, 60);
+      if (!marca.dialogs.includes(id)) marca.dialogs.push(id);
+    }
+  };
+  new MutationObserver(anotar).observe(document, { childList: true, subtree: true });
+})();`;
 
 // Todas las paginas que ve CDP ahora mismo.
 function allPages(page) {

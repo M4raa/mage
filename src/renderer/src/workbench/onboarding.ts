@@ -9,10 +9,12 @@ import type { AppSettings, KeybindingOverride } from '@shared/settings';
 export const ONBOARDING_STEPS = ['engine', 'appearance', 'shortcuts'] as const;
 export type OnboardingStep = (typeof ONBOARDING_STEPS)[number];
 
-// ¿Hay que enseñar el asistente? Solo si el usuario NO ha completado esta version. Se compara por
-// version y no por booleano para poder volver a enseñarlo una sola vez cuando gane un paso nuevo.
-export function shouldShowOnboarding(settings: AppSettings): boolean {
-  return settings.onboardingCompletedVersion < ONBOARDING_VERSION;
+// ¿Hay que enseñar el asistente? Solo con los ajustes reales ya cargados y si el usuario NO ha completado esta version.
+// Antes de cargarlos el store tiene los de serie (version 0): decidir con ellos lo pintaria hasta que llegan. Si la
+// carga falla tampoco sale: con los de serie la app pareceria una instalacion nueva. Se compara por version y no por
+// booleano para poder volver a enseñarlo una sola vez cuando gane un paso nuevo.
+export function shouldShowOnboarding(settings: AppSettings, settingsLoaded: boolean): boolean {
+  return settingsLoaded && settings.onboardingCompletedVersion < ONBOARDING_VERSION;
 }
 
 // Siguiente/anterior paso, o null en los extremos. El llamante decide que hacer con el null (cerrar el
