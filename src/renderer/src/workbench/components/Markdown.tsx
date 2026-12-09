@@ -7,7 +7,8 @@ import { Icon } from './Icon';
 import { useCopyToClipboard } from '../useCopyToClipboard';
 import { inlinesToText, tableToMarkdown, tableToTsv } from '../tableCopy';
 import { useT } from '../../i18n/uiLanguage';
-import { extractReferenceTokens, type DocAnchor } from '../planReferences';
+import { extractReferenceTokens, fileDocId, type DocAnchor } from '../planReferences';
+import { codeSpanPath } from '../codePathLink';
 import { usePaneTabId } from '../paneContext';
 import { useWorkbenchStore } from '../workbenchStore';
 import { linkDestination } from '../linkTarget';
@@ -356,7 +357,7 @@ function InlineNode({ node }: { readonly node: MdInline }): React.JSX.Element {
         </del>
       );
     case 'code':
-      return <code className="rounded-[4px] bg-mg-sel px-[5px] py-px font-mono text-mg-sel-ink text-ui-lg break-words">{node.text}</code>;
+      return <InlineCode text={node.text} />;
     case 'link':
       return (
         <ChatLink href={node.href}>
@@ -364,6 +365,29 @@ function InlineNode({ node }: { readonly node: MdInline }): React.JSX.Element {
         </ChatLink>
       );
   }
+}
+
+const INLINE_CODE_CLASS = 'rounded-[4px] bg-mg-sel px-[5px] py-px font-mono text-mg-sel-ink text-ui-lg break-words';
+
+// Código en línea. En el hilo (con `ReferenceContext`), si tiene forma de ruta y la conversación tiene carpeta, es un
+// botón que abre el fichero en Ficheros; dentro de un enlace (contexto a null) y fuera del chat, texto.
+function InlineCode({ text }: { readonly text: string }): React.JSX.Element {
+  const links = useContext(ReferenceContext);
+  const tabId = usePaneTabId();
+  const cwd = useWorkbenchStore((s) => s.tabs.find((tab) => tab.id === tabId)?.cwd ?? '');
+  const openFileInPanel = useWorkbenchStore((s) => s.openFileInPanel);
+  const target = links === null || cwd.length === 0 ? null : codeSpanPath(text);
+  if (target === null) return <code className={INLINE_CODE_CLASS}>{text}</code>;
+  return (
+    <button
+      type="button"
+      data-code-path={target.path}
+      className="cursor-pointer decoration-mg-sel-ink decoration-dotted underline-offset-2 hover:underline"
+      onClick={() => openFileInPanel(tabId, fileDocId(target.path, cwd))}
+    >
+      <code className={INLINE_CODE_CLASS}>{text}</code>
+    </button>
+  );
 }
 
 // Un enlace del chat. El clic normal va al navegador de Mage; Ctrl/Cmd o el clic central, al del sistema; el botón derecho

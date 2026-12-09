@@ -444,6 +444,9 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   // Abre el panel Ficheros en el documento de la referencia y fija el destino.
   openDocumentAnchor: (tabId: string, anchor: DocAnchor) => void;
   openFileInPanel: (tabId: string, docId: string) => void;
+  // Lo que se ha pedido abrir en Ficheros desde el hilo, por pestaña y sin repetir: Ficheros lo lista aunque ninguna
+  // herramienta lo haya tocado (una ruta en código del modelo). Sin persistir.
+  readonly openedFromChatByChat: Readonly<Record<string, readonly string[]>>;
   clearDocumentTarget: () => void;
   // Clic en una notificación del SO: lleva a su pestaña y al prompt o, si la pestaña ya no está, RESALTA su fila del
   // historial (reabrirla cortaría la sesión viva en segundo plano).
@@ -1693,6 +1696,7 @@ export function createWorkbenchStore(mage: MageClient) {
     extensionsByChat: {},
     activitySubagentByChat: {},
     discardedBranchByChat: {},
+    openedFromChatByChat: {},
     highlightedSessionId: null,
     locatedTabId: null,
     gitByCwd: {},
@@ -1948,6 +1952,7 @@ export function createWorkbenchStore(mage: MageClient) {
           extensionsByChat: without(s.extensionsByChat, tabId),
           activitySubagentByChat: without(s.activitySubagentByChat, tabId),
           discardedBranchByChat: without(s.discardedBranchByChat, tabId),
+          openedFromChatByChat: without(s.openedFromChatByChat, tabId),
           draftByChat: without(s.draftByChat, tabId),
           queuedByChat: without(s.queuedByChat, tabId),
           steeringByChat: without(s.steeringByChat, tabId),
@@ -2128,7 +2133,13 @@ export function createWorkbenchStore(mage: MageClient) {
     },
     // Abre un fichero entero en Ficheros (ficha del chat): `key` vacía = sin punto que buscar.
     openFileInPanel: (tabId, docId) => {
-      set({ documentTarget: { tabId, docId, key: '', at: Date.now() } });
+      set((s) => {
+        const opened = s.openedFromChatByChat[tabId] ?? [];
+        return {
+          documentTarget: { tabId, docId, key: '', at: Date.now() },
+          openedFromChatByChat: opened.includes(docId) ? s.openedFromChatByChat : { ...s.openedFromChatByChat, [tabId]: [...opened, docId] },
+        };
+      });
       void import('./panelLayoutStore').then((m) => m.usePanelLayoutStore.getState().revealPanelById('files'));
     },
     clearDocumentTarget: () => set({ documentTarget: null }),

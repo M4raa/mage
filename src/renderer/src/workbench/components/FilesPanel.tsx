@@ -16,6 +16,7 @@ import { Icon } from './Icon';
 // bloques se hidratan desde la transcripción al reabrir la conversación y la lista sale completa también en una de
 // hace un mes. Sin grupos: el estado de cada fichero va en el icono y el color.
 const EMPTY_BLOCKS: readonly Block[] = [];
+const NO_DOC_IDS: readonly string[] = [];
 
 // Alto de la lista: arranca en 220 px y se arrastra con la divisoria. No se persiste: vive mientras el panel esta montado.
 const LIST_SIZE_VAR = '--files-list-size';
@@ -57,7 +58,8 @@ export function FilesPanel(): React.JSX.Element {
   const blocks = useWorkbenchStore((s) => s.blocksByChat[tabId] ?? EMPTY_BLOCKS);
   const cwd = useWorkbenchStore((s) => s.tabs.find((t) => t.id === tabId)?.cwd ?? null);
   const git = useWorkbenchStore((s) => (cwd === null ? undefined : s.gitByCwd[cwd]?.snapshot));
-  const entries = useMemo(() => (cwd === null ? [] : panelEntries(blocks, cwd)), [blocks, cwd]);
+  const openedFromChat = useWorkbenchStore((s) => s.openedFromChatByChat[tabId] ?? NO_DOC_IDS);
+  const entries = useMemo(() => (cwd === null ? [] : panelEntries(blocks, cwd, openedFromChat)), [blocks, cwd, openedFromChat]);
   const planNumbers = useMemo(() => planNumberByDoc(entries), [entries]);
   const listRef = useRef<HTMLUListElement | null>(null);
   const [listSize, setListSize] = useState(LIST_SIZE_DEFAULT_PX);

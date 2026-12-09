@@ -10793,6 +10793,50 @@ const CHECKS = [
       }
     },
   },
+  {
+    // Una ruta que el modelo escribe como código en línea es un botón que abre el fichero en Ficheros (aunque ninguna
+    // herramienta lo haya tocado); un comando en código no lo es. Conversación temporal con un fichero escrito por el
+    // harness y un mensaje del agente sembrado: ningún turno. Deja el panel Ficheros como estaba.
+    name: 'Chat: una ruta en código del modelo abre el fichero en Ficheros',
+    async run(page) {
+      const ficherosAbierto = await page.evaluate(() => window.__mageDev.panelStore.getState().isPanelOpen('files'));
+      let carpeta = null;
+      try {
+        await openTemporaryConversation(page);
+        const cwd = await page.evaluate(() => {
+          const s = window.__mageDev.store.getState();
+          return s.tabs.find((t) => t.id === s.activeTabId)?.cwd ?? null;
+        });
+        if (cwd === null) throw new Error('la conversacion temporal no tiene cwd');
+        carpeta = path.join(cwd, 'sub');
+        fs.mkdirSync(carpeta, { recursive: true });
+        fs.writeFileSync(path.join(carpeta, 'fichero.ts'), 'export const uno = 1;\n', 'utf-8');
+        await page.evaluate(() => {
+          const dev = window.__mageDev;
+          const tabId = dev.store.getState().activeTabId;
+          const agente = { kind: 'agent', id: 'u23-agent', runs: [{ code: false, text: 'Cambié `sub/fichero.ts:1`; luego corre `pnpm test`.' }], streaming: false };
+          dev.store.setState((state) => ({ blocksByChat: { ...state.blocksByChat, [tabId]: [...(state.blocksByChat[tabId] ?? []), agente] } }));
+        });
+        const boton = page.locator('[data-code-path="sub/fichero.ts"]');
+        await boton.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const botones = await page.locator('[data-code-path]').count();
+        await boton.first().click();
+        const abierto = await page
+          .waitForFunction(() => {
+            const panel = document.querySelector('[data-files-panel="true"]');
+            const elegido = [...(panel?.querySelectorAll('[data-created-file]') ?? [])].find((n) => n.getAttribute('aria-pressed') === 'true');
+            return elegido?.getAttribute('data-created-file') ?? null;
+          }, null, { timeout: CONFIG.actionTimeoutMs })
+          .then((handle) => handle.jsonValue())
+          .catch(() => null);
+        const ok = botones === 1 && (abierto ?? '').replaceAll('\\', '/').endsWith('sub/fichero.ts');
+        return { ok, detail: JSON.stringify({ botones, abierto }) };
+      } finally {
+        if (!ficherosAbierto) await page.evaluate(() => window.__mageDev.panelStore.getState().hidePanel('files'));
+        if (carpeta !== null) fs.rmSync(carpeta, { recursive: true, force: true });
+      }
+    },
+  },
   // Las referencias del chat (F0.4, §3.4…) se enlazan a encabezados UNICOS de los documentos asociados. Cada comprobación monta SU conversación temporal con dos .md escritos por el harness y un mensaje del agente con las referencias: runGuiCheck restaura los stores al acabar cada caso, así que nada se comparte entre ellas. Se inyecta por `handleEvent` y `setState`: ningún turno, ningún CLI.
   ...(() => {
     const REFERENCIA = '[data-plan-ref="F0.4"]';
