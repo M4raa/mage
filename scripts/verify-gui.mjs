@@ -7667,18 +7667,32 @@ const CHECKS = [
           cuenta: f.getAttribute('data-usage-account-id'),
           activa: f.hasAttribute('data-usage-active'),
           linea: f.querySelector('[data-usage-line]') !== null,
+          alto: f.getBoundingClientRect().height,
           ventanas: [...f.querySelectorAll('[data-usage-window]')].map((w) => (w.textContent ?? '').trim()),
+          // Etiqueta, medidor y valor de cada ventana: «misma fila» si el centro de cada uno cae dentro del alto de los otros.
+          cajas: [...f.querySelectorAll('[data-usage-window]')].map((w) => {
+            const caja = (el) => { const r = el?.getBoundingClientRect(); return r === undefined ? null : { top: r.top, bottom: r.bottom }; };
+            return { etiqueta: caja(w.querySelector('[data-usage-label]')), medidor: caja(w.querySelector('[role="meter"]')), valor: caja(w.querySelector('[data-usage-value]')) };
+          }),
         }));
         return { titulo: pop?.getAttribute('aria-label') === window.__mageDev.t('usage.popover.title'), filas, pie: pop?.querySelectorAll('footer button').length ?? 0 };
       });
       await page.locator('[data-usage-popover="true"]').screenshot({ path: path.join(runDir, 'uso-emergente-todas.png') });
       await page.mouse.move(0, 0);
-      const conReset = (fila) => fila !== undefined && fila.ventanas.length === 2 && fila.ventanas.every((t) => t.includes(uiSegment('usage.popover.windowLine', 1)));
+      // Cada ventana: sin la palabra «reset», con etiqueta, medidor y valor en la MISMA fila (el centro de cada caja cae dentro
+      // del alto de las otras dos) y el valor de la cuenta sembrada con hora lleva la hora.
+      const centroDentro = (caja, otra) => caja !== null && otra !== null && (caja.top + caja.bottom) / 2 >= otra.top && (caja.top + caja.bottom) / 2 <= otra.bottom;
+      const enUnaFila = ({ etiqueta, medidor, valor }) => [[etiqueta, medidor], [etiqueta, valor], [medidor, etiqueta], [medidor, valor], [valor, etiqueta], [valor, medidor]].every(([a, b]) => centroDentro(a, b));
+      const enLinea = (fila) => fila !== undefined && fila.ventanas.length === 2 && fila.cajas.every(enUnaFila)
+        && fila.ventanas.every((t) => !/reset/i.test(t) && /\d{1,2}:\d{2}/.test(t));
       const [primera, ...resto] = medido.filas;
       const otra = medido.filas.find((f) => f.cuenta === sembradas.otra);
-      const ok = medido.titulo && medido.pie === 1 && primera?.cuenta === sembradas.activa && primera.activa && conReset(primera)
-        && resto.every((f) => !f.activa && !f.linea) && conReset(otra) && medido.filas.filter((f) => f.activa).length === 1;
-      return { ok, detail: JSON.stringify({ sembradas, ...medido }) };
+      // Alto de una cuenta con dos ventanas y sin proyección cuando cada ventana ocupaba dos filas: la de ahora ocupa menos.
+      const ALTO_CUENTA_DOS_FILAS_PX = 122;
+      const ok = medido.titulo && medido.pie === 1 && primera?.cuenta === sembradas.activa && primera.activa && enLinea(primera)
+        && resto.every((f) => !f.activa && !f.linea) && enLinea(otra) && medido.filas.filter((f) => f.activa).length === 1
+        && otra.alto < ALTO_CUENTA_DOS_FILAS_PX;
+      return { ok, detail: JSON.stringify({ sembradas, altoCuentaSinUso: otra?.alto, altoCuentaEnUso: primera?.alto, ...medido }) };
     },
   },
   {

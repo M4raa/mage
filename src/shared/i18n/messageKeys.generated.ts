@@ -3054,6 +3054,7 @@ export interface MessageValues {
   readonly "usage.popover.openAccountsUsage": never;
   readonly "usage.popover.title": never;
   readonly "usage.popover.windowLine": { readonly "percent": string | number; readonly "reset": string | number };
+  readonly "usage.popover.windowPercent": { readonly "percent": string | number };
   readonly "usage.view.noApiBilling": { readonly "amount": string | number };
   readonly "usage.view.projectionDepleting": { readonly "duration": string | number };
   readonly "usage.view.projectionSafe": never;
