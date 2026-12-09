@@ -120,6 +120,20 @@ describe('AgentSession protocolo de control', () => {
     });
   });
 
+  it('setModel_conProceso_pideDesgloseTrasSetModel', () => {
+    // El desglose del CLI refleja el modelo nuevo al momento (2.1.337): sin pedirlo, la ventana esperaría al siguiente turno.
+    const h = harness();
+    h.session.start();
+    const before = written(h.children[0]!).length;
+
+    h.session.setModel('haiku');
+
+    expect(written(h.children[0]!).slice(before)).toEqual([
+      { model: 'haiku' },
+      { type: 'control_request', request_id: 'own-ctx', request: { subtype: 'get_context_usage' } },
+    ]);
+  });
+
   it('result_pideContextoYCatalogoDeComandos_enEseOrden', () => {
     // 2.2: el refresco del catalogo al cerrar turno es lo que hace que un `/reload-plugins` o un plugin
     // instalado a mitad de sesion aparezca sin reiniciar nada.

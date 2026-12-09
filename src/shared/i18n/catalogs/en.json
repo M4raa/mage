@@ -642,6 +642,7 @@
   "chat.context.noUsageData": "No token usage data in this transcript.",
   "chat.context.sinceOpened": "Since Mage opened this conversation: it is not rebuilt from the CLI history.",
   "chat.context.tokensUnit": "tok",
+  "chat.context.untilCompact": "{pct}% until compaction ({window})",
   "chat.context.used": "Used",
   "chat.context.windowSizeUnknown": "tokens. {name} does not report its window size.",
   "chat.context.windowTitle": "Context window",

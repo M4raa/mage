@@ -309,11 +309,13 @@ export class AgentSession {
     this.writePayload(payload);
   }
 
-  // Cambia el modelo de la sesion en caliente; el CLI lo aplica al siguiente turno.
+  // Cambia el modelo de la sesion en caliente; el CLI lo aplica al siguiente turno. Su desglose de contexto ya refleja el
+  // modelo nuevo al momento (medido, 2.1.337): se vuelve a pedir detrás, por el mismo stdin, para que la ventana cambie ya.
   setModel(model: string): void {
     if (model.trim().length === 0) throw new Error(`Modelo vacio para set_model: ${JSON.stringify(model)}`);
     this.log('info', 'Cambio de modelo en caliente', { sessionId: this.deps.params.sessionId, model });
     this.writePayload(this.deps.adapter.encodeSetModel(model));
+    this.requestContextUsage();
   }
 
   setEffort(effort: string): void {

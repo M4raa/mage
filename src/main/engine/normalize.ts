@@ -211,6 +211,8 @@ function normalizeControlResponse(raw: Record<string, unknown>): MageEvent[] {
         totalTokens: usage.totalTokens,
         maxTokens: usage.maxTokens,
         percentage: usage.percentage,
+        ...(usage.autocompactSource === undefined ? {} : { autocompactSource: usage.autocompactSource }),
+        ...(usage.model === undefined ? {} : { model: usage.model }),
         categories: usage.categories.map((category) => ({
           name: category.name,
           tokens: category.tokens,

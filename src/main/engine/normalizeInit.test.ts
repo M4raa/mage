@@ -107,6 +107,7 @@ describe('normalizeRawEvent: arranque y protocolo de control', () => {
           totalTokens: 39_365,
           maxTokens: 967_000,
           percentage: 4,
+          autocompactSource: 'model-default',
           categories: [
             { name: 'System prompt', tokens: 9_882, isDeferred: false },
             { name: 'MCP tools (deferred)', tokens: 3_954, isDeferred: true },
@@ -114,6 +115,26 @@ describe('normalizeRawEvent: arranque y protocolo de control', () => {
         },
       },
     ]);
+  });
+
+  // Respuesta de 2.1.337 con `CLAUDE_CODE_AUTO_COMPACT_WINDOW=400000` (recortada): `maxTokens` es la de compactado.
+  const contextResponse = (extra: Record<string, unknown>) => ({
+    type: 'control_response',
+    response: { subtype: 'success', request_id: 'r1', response: { totalTokens: 36_000, maxTokens: 400_000, percentage: 9, categories: [], ...extra } },
+  });
+
+  it('normalizeContextUsage_conAutocompactSource_loConserva', () => {
+    const raw = contextResponse({ rawMaxTokens: 400_000, autocompactSource: 'env', autoCompactThreshold: 367_000, model: 'claude-opus-5-5' });
+
+    expect(normalizeRawEvent(raw)).toEqual([
+      { kind: 'context_usage', usage: { totalTokens: 36_000, maxTokens: 400_000, percentage: 9, autocompactSource: 'env', model: 'claude-opus-5-5', categories: [] } },
+    ]);
+  });
+
+  it('normalizeContextUsage_sinAutocompactSource_noFalla', () => {
+    const events = normalizeRawEvent(contextResponse({ autocompactSource: 42, model: null }));
+
+    expect(events).toEqual([{ kind: 'context_usage', usage: { totalTokens: 36_000, maxTokens: 400_000, percentage: 9, categories: [] } }]);
   });
 
   it('normalize_hookCallback_devuelveHookFiredConSuRequestId', () => {

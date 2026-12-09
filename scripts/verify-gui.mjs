@@ -11593,6 +11593,22 @@ const CHECKS = [
             };
           }),
         );
+        // Ventana de compactado de 400k en un modelo de 1M (`CLAUDE_CODE_AUTO_COMPACT_WINDOW=400000`, medido con 2.1.337):
+        // la ventana que se enseña es la del modelo y se dice a cuánto compacta.
+        await page.evaluate(() => {
+          const dev = window.__mageDev;
+          const tabId = dev.store.getState().activeTabId;
+          dev.store.setState((s) => ({
+            contextUsageByChat: { ...s.contextUsageByChat, [tabId]: { ...s.contextUsageByChat[tabId], maxTokens: 400_000, percentage: 10, autocompactSource: 'env', model: 'claude-opus-5-5' } },
+          }));
+        });
+        const compacta = page.locator('[data-active-panel="context"] [data-context-window="true"] [data-context-compact]');
+        await compacta.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        medido.compactado = await page.evaluate(() => {
+          const ventana = document.querySelector('[data-active-panel="context"] [data-context-window="true"]');
+          const cifra = ventana?.querySelector('[data-context-breakdown] [data-context-figure]')?.parentElement?.textContent ?? '';
+          return { cifra, compacta: ventana?.querySelector('[data-context-compact]')?.getAttribute('data-context-compact') ?? null };
+        });
         await boton.click();
         await page.waitForTimeout(CONFIG.settleMs);
       } else {
@@ -11611,7 +11627,10 @@ const CHECKS = [
         medido.categorias?.includes('Free space') === false &&
         medido.pctPanel === '4' &&
         medido.pctStore === medido.pctPanel &&
-        medido.acumulado === true;
+        medido.acumulado === true &&
+        medido.compactado?.compacta === '400k' &&
+        medido.compactado.cifra.includes('/ 1M') &&
+        medido.compactado.cifra.includes('400k');
       return { ok, detail: JSON.stringify(medido) };
     },
   },

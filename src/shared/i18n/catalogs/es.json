@@ -642,6 +642,7 @@
   "chat.context.noUsageData": "Sin datos de uso de tokens en esta transcripción.",
   "chat.context.sinceOpened": "Desde que Mage abrió esta conversación: no se reconstruye del historial del CLI.",
   "chat.context.tokensUnit": "tok",
+  "chat.context.untilCompact": "{pct} % hasta compactar ({window})",
   "chat.context.used": "Usado",
   "chat.context.windowSizeUnknown": "tokens. {name} no informa el tamaño de su ventana.",
   "chat.context.windowTitle": "Ventana de contexto",

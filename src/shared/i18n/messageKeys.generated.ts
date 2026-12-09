@@ -644,6 +644,7 @@ export interface MessageValues {
   readonly "chat.context.noUsageData": never;
   readonly "chat.context.sinceOpened": never;
   readonly "chat.context.tokensUnit": never;
+  readonly "chat.context.untilCompact": { readonly "pct": string | number; readonly "window": string | number };
   readonly "chat.context.used": never;
   readonly "chat.context.windowSizeUnknown": { readonly "name": string | number };
   readonly "chat.context.windowTitle": never;
