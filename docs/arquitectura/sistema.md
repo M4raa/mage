@@ -453,10 +453,15 @@ arranque y cada 6 h; `nextUpdateState` calcula el estado que se difunde a todas 
   y `LOCALAPPDATA` dentro de ella (`scripts/lib/updateTestProfile.mjs`): antes comprueba que `os.homedir()` del ejecutable
   empaquetado (como node, con `ELECTRON_RUN_AS_NODE`) da esa carpeta y, ya abierta, que todas las cuentas que lista cuelgan de
   ella. Cuando no queda ningún proceso de la prueba (ni de la carpeta de instalación ni del perfil) durante 15 s, borra la carpeta.
-- **Límite medido:** el instalador de la actualización hereda ese entorno (descarga y se ejecuta dentro del perfil temporal), pero
-  la app que relanza al acabar NO: la arranca `explorer.exe` (la plantilla NSIS la ejecuta como el usuario) con el entorno real, así
-  que la versión nueva vuelve con el `userData` y las cuentas reales. Tras `install-update` hay que desinstalarla en cuanto
-  vuelve (lo que la cierra) y borrar `%APPDATA%\MageUpdateTest` y `%LOCALAPPDATA%\mage-update-test-updater`.
+- **La app de prueba no vuelve sola tras actualizar.** La plantilla NSIS de un clic relanza la app con `explorer.exe` y el
+  entorno REAL (medido: volvía con el `userData` y las cuentas reales), y `runAfterFinish: false` no basta: Mage llama a
+  `quitAndInstall(…, true)`, electron-updater pasa `--force-run` y la plantilla lo respeta siempre. Así que la build `to`
+  de la prueba (solo ella; la Mage real sigue volviendo sola) lleva un `installer.nsh` derivado del de Mage que termina tras
+  `customInstall` sin abrir la app (`installerWithoutRelaunch`). `launch` ve la versión nueva instalada, reabre la app con
+  el mismo perfil temporal y comprueba por CDP que dice esa versión. Al acabar comprueba que en el perfil real no queda
+  nada de la prueba (`realProfileLeftovers`): solo admite, y borra, lo que deja el instalador `from`, que se ejecuta fuera
+  de `launch` con el entorno real (medido): `installer-language` en `%APPDATA%\MageUpdateTest` y la copia de sí mismo
+  (`installer.exe`) que la plantilla NSIS guarda en `%LOCALAPPDATA%\mage-update-test-updater`.
 - **AppUserModelID.** Las notificaciones y el inicio con sesión van a nombre del AppUserModelID, que es el `appId` con el que se
   empaquetó: el hook `afterPack` (`scripts/after-pack.mjs`) lo escribe en `resources/app-id` y main lo lee al arrancar
   (`src/main/os/appUserModelId.ts`; sin empaquetar, el ejecutable). Mage es `com.m4raa.mage` y no puede cambiar (rompería lo ya

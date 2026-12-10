@@ -22,20 +22,21 @@
 //   1. Instalar un `from` (doble clic, o `/S` en silencio; un instalador asistido admite `/D=<carpeta>`).
 //   2. Con `serve` en marcha, `launch` (en otra consola: no vuelve hasta que la app se cierra). A los ~20 s descarga la
 //      siguiente: el dialogo propio sale en la ventana enfocada y la barra de estado la da por lista.
-//   3. «Reiniciar ahora» (o `drive install-update`): se instala y Mage vuelve sola en la version nueva. OJO: el instalador
-//      hereda el perfil temporal, pero la app que relanza la arranca explorer.exe con el entorno REAL (medido): vuelve
-//      con las cuentas reales. Desinstalarla en cuanto vuelve.
-//   4. Desinstalar con «Uninstall MageUpdateTest.exe /S» de su carpeta (cierra la app); `launch` borra entonces el perfil.
-//      Borrar %APPDATA%\MageUpdateTest y %LOCALAPPDATA%\mage-update-test-updater, que deja la app relanzada.
+//   3. «Reiniciar ahora» (o `drive install-update`): se instala la version nueva. La app de prueba NO vuelve sola (la
+//      plantilla la relanzaria con explorer.exe y el entorno REAL, medido): `launch` ve la version nueva instalada, la
+//      vuelve a abrir con el mismo perfil temporal y comprueba su version por CDP. Que la Mage real vuelve sola se mide
+//      con la Mage real, no aqui.
+//   4. Desinstalar con «Uninstall MageUpdateTest.exe /S» de su carpeta (cierra la app); `launch` borra entonces el perfil
+//      y comprueba que en el perfil real no queda nada de la prueba.
 // Nunca publica: `--publish never` y sin GH_TOKEN.
 import { spawn, spawnSync } from 'node:child_process';
-import { createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createReadStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { pathsOutside, testProfileEnv } from './lib/updateTestProfile.mjs';
-import { nextPatchVersion } from './lib/updateTestVersion.mjs';
+import { installerWithoutRelaunch, pathsOutside, realProfileLeftovers, testProfileEnv } from './lib/updateTestProfile.mjs';
+import { appVersionFromFileVersion, nextPatchVersion } from './lib/updateTestVersion.mjs';
 
 const repoRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const outRoot = path.join(repoRoot, 'release', 'update-test');
@@ -57,6 +58,7 @@ const ISOLATION = [
   '-c.extraMetadata.name=mage-update-test',
   '-c.extraMetadata.productName=MageUpdateTest',
   '-c.nsis.shortcutName=MageUpdateTest',
+  '-c.nsis.runAfterFinish=false',
 ];
 
 // El `publish` de GitHub no se puede pisar con -c (electron-builder FUSIONA el objeto y el `owner`/`repo`
@@ -101,8 +103,16 @@ function build() {
   const notesFile = path.join(outRoot, `NOTES-${nextVersion}.md`);
   writeFileSync(notesFile, `${FAKE_NOTES}\n`, 'utf-8');
   buildInstaller({ config, outDir: path.join(outRoot, 'from') });
-  buildInstaller({ config, outDir: path.join(outRoot, 'to'), extra: [`-c.extraMetadata.version=${nextVersion}`, `-c.releaseInfo.releaseNotesFile=${notesFile}`] });
+  const extra = [`-c.extraMetadata.version=${nextVersion}`, `-c.releaseInfo.releaseNotesFile=${notesFile}`, `-c.nsis.include=${writeInstallerWithoutRelaunch()}`];
+  buildInstaller({ config, outDir: path.join(outRoot, 'to'), extra });
   console.log(`[update-test] listo: from ${packageVersion(repoRoot)} y to ${nextVersion}; instala un from y luego «serve»`);
+}
+
+// Solo el `to`, que es el que instala la actualizacion: sin esto, `--force-run` relanza la app con el entorno real.
+function writeInstallerWithoutRelaunch() {
+  const file = path.join(outRoot, 'installer.update-test.nsh');
+  writeFileSync(file, installerWithoutRelaunch(readFileSync(path.join(repoRoot, 'resources', 'brand', 'installer.nsh'), 'utf-8')), 'utf-8');
+  return file;
 }
 
 // El instalador `from` de otro arbol (con sus dependencias ya instaladas), con el mismo aislamiento, en su propia
@@ -144,7 +154,7 @@ function serve() {
 }
 
 // --- drive: la app de prueba instalada, por CDP ------------------------------------------------------------------
-// La app la abre `launch` (o la relanza el instalador) con `--remote-debugging-port=9275`; cada accion se conecta,
+// La app la abre `launch` con `--remote-debugging-port=9275`; cada accion se conecta,
 // hace lo suyo con `window.mage` o el DOM, escribe un JSON por stdout y se desconecta sin cerrar la app.
 
 const DRIVE_WAIT_MS = 180_000;
@@ -327,34 +337,81 @@ async function waitUntilClosed(roots) {
   }
 }
 
-async function accountsSeenAtStart(profileDir) {
+// Las cuentas y la version que ve la app recien abierta.
+async function appSnapshot(profileDir) {
   const { browser, page } = await connectApp();
   try {
     await waitForWorkbench(page);
     const accounts = await accountDirs(page);
-    return { accounts, outside: pathsOutside(accounts, profileDir) };
+    const version = await page.evaluate(async () => (await window.mage.getAbout()).versions.app);
+    return { version, accounts, outside: pathsOutside(accounts, profileDir) };
   } finally {
     await browser.close();
   }
 }
 
+function openApp(exe, profile) {
+  spawn(exe, [`--remote-debugging-port=${CDP_PORT}`], { env: profile.env, detached: true, stdio: 'ignore' }).unref();
+}
+
+// La version del ejecutable instalado (null si ya no esta: desinstalado).
+function installedVersion(exe) {
+  if (!existsSync(exe)) return null;
+  const result = spawnSync('powershell.exe', ['-NoProfile', '-Command', '(Get-Item -LiteralPath $env:MAGE_UPDATE_TEST_EXE).VersionInfo.ProductVersion'], { env: { ...process.env, MAGE_UPDATE_TEST_EXE: exe }, encoding: 'utf8' });
+  if (result.status !== 0) throw new Error(`No se pudo leer la version de ${exe}: ${result.stderr}`);
+  return appVersionFromFileVersion(result.stdout.trim());
+}
+
+// Los fallos no cortan la espera: el perfil temporal solo se borra con la app cerrada.
+function snapshotFailures(snapshot, expectedVersion) {
+  console.log(JSON.stringify(snapshot));
+  const failures = [];
+  if (snapshot.outside.length > 0) failures.push(`La app de prueba ve cuentas fuera del perfil temporal: ${JSON.stringify(snapshot.outside)}`);
+  if (expectedVersion !== undefined && snapshot.version !== expectedVersion) failures.push(`La app reabierta dice ${snapshot.version} y la instalada es ${expectedVersion}`);
+  return failures;
+}
+
+// Abre la app y, cada vez que se cierra con una version nueva instalada (la actualizacion), la vuelve a abrir con el
+// mismo perfil y comprueba esa version. Acaba cuando se cierra sin cambio de version o desinstalada.
+async function runWithProfile(exe, profile) {
+  openApp(exe, profile);
+  let snapshot = await appSnapshot(profile.dir);
+  const failures = snapshotFailures(snapshot);
+  for (;;) {
+    await waitUntilClosed([path.dirname(exe), profile.dir]);
+    const version = installedVersion(exe);
+    if (version === null || version === snapshot.version) return failures;
+    console.log(`[update-test] instalada la ${version}: se reabre con el perfil temporal`);
+    openApp(exe, profile);
+    snapshot = await appSnapshot(profile.dir);
+    failures.push(...snapshotFailures(snapshot, version));
+  }
+}
+
+// En el perfil real solo puede quedar lo que deja el instalador `from` (y se borra); cualquier otra cosa la escribio la
+// app con el entorno real y se deja para mirarla.
+function checkRealProfile() {
+  const { remove, unexpected } = realProfileLeftovers(process.env, (dir) => (existsSync(dir) ? readdirSync(dir) : null));
+  if (unexpected.length > 0) throw new Error(`La prueba dejo esto en el perfil real: ${JSON.stringify(unexpected)}`);
+  for (const dir of remove) rmSync(dir, { recursive: true, force: true });
+  console.log(`[update-test] perfil real limpio${remove.length > 0 ? ` (borrado lo del instalador from: ${remove.join(', ')})` : ''}`);
+}
+
 async function launch(args) {
   const exe = installedExe(args.find((arg) => arg.startsWith('--exe='))?.slice('--exe='.length));
   const profile = createProfile();
-  let failure = null;
+  let failures;
   try {
     const homedir = packagedHomedir(exe, profile.env);
     if (path.resolve(homedir).toLowerCase() !== profile.dir.toLowerCase()) throw new Error(`os.homedir() de la app empaquetada no respeta USERPROFILE: ${homedir} (perfil ${profile.dir})`);
-    spawn(exe, [`--remote-debugging-port=${CDP_PORT}`], { env: profile.env, detached: true, stdio: 'ignore' }).unref();
-    const seen = await accountsSeenAtStart(profile.dir);
-    console.log(JSON.stringify({ profile: profile.dir, homedir, ...seen }));
-    if (seen.outside.length > 0) failure = new Error(`La app de prueba ve cuentas fuera del perfil temporal: ${JSON.stringify(seen.outside)}`);
-    await waitUntilClosed([path.dirname(exe), profile.dir]);
+    console.log(JSON.stringify({ profile: profile.dir, homedir }));
+    failures = await runWithProfile(exe, profile);
   } finally {
     rmSync(profile.dir, { recursive: true, force: true, maxRetries: 5 });
     console.log(`[update-test] perfil temporal borrado: ${profile.dir}`);
   }
-  if (failure !== null) throw failure;
+  checkRealProfile();
+  if (failures.length > 0) throw new Error(failures.join('\n'));
 }
 
 const command = process.argv[2];
