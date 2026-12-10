@@ -24,7 +24,7 @@
 //   4. Desinstalar con «Uninstall MageUpdateTest.exe /S» de su carpeta y borrar %APPDATA%\MageUpdateTest.
 // Nunca publica: `--publish never` y sin GH_TOKEN.
 import { spawnSync } from 'node:child_process';
-import { createReadStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { createReadStream, existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -102,7 +102,8 @@ function build() {
 // carpeta para no pisar el `from` de `build`.
 function buildFrom(tree) {
   if (tree === undefined || !existsSync(path.join(tree, 'electron-builder.yml'))) throw new Error(`build-from necesita la carpeta de un arbol de Mage (recibido: ${JSON.stringify(tree)})`);
-  const root = path.resolve(tree);
+  // La ruta larga: con una corta 8.3 (C:\Users\NOMBRE~1\...) lingui no reconoce sus catalogos y el build falla.
+  const root = realpathSync.native(path.resolve(tree));
   const version = packageVersion(root);
   run('pnpm', ['run', 'build'], root);
   const config = writeConfig(root, `from-${version}`);
@@ -169,15 +170,26 @@ async function waitFor(check, what) {
   }
 }
 
+// La marca que pone App.tsx al montar el workbench, y un respiro para que la bienvenida decida si sale (los ajustes
+// reales llegan por IPC justo después).
+const WORKBENCH_MOUNTED_MARK = 'mage:workbench-mounted';
+const WELCOME_SETTLE_MS = 3_000;
+
+async function waitForWorkbench(page) {
+  await page.waitForFunction((mark) => window.mage !== undefined && performance.getEntriesByName(mark).length > 0, WORKBENCH_MOUNTED_MARK, { timeout: DRIVE_WAIT_MS });
+  await page.waitForTimeout(WELCOME_SETTLE_MS);
+}
+
 const DRIVE_ACTIONS = {
   // Version, si se ve la bienvenida y el estado del actualizador.
   state: async (page) => {
-    await page.waitForFunction(() => window.mage !== undefined);
+    await waitForWorkbench(page);
     return page.evaluate(async () => ({ about: await window.mage.getAbout(), welcome: document.querySelectorAll('[data-welcome]').length, update: await window.mage.getUpdateState() }));
   },
   // Da la bienvenida (o el asistente de una version anterior) por completada, como si el usuario la hubiera hecho.
+  // Tras montar el workbench: antes, el renderer aún puede guardar sus ajustes recién leídos encima (medido).
   'complete-onboarding': async (page) => {
-    await page.waitForFunction(() => window.mage !== undefined);
+    await waitForWorkbench(page);
     return page.evaluate(async () => {
       const settings = await window.mage.loadSettings();
       await window.mage.saveSettings({ ...settings, onboardingCompletedVersion: 1 });
