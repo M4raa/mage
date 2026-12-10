@@ -153,7 +153,7 @@ export const SEARCH_ENTRIES: readonly SearchEntry[] = [
   ]),
   ...entries('accounts', ['accounts.add.title']),
   ...entries('providers', ['settings.providers.addProvider', 'settings.providers.shell.label', 'settings.providers.shell.field']),
-  ...entries('skills', ['settings.skills.addFromCatalog']),
+  ...entries('skills', ['capabilities.account.aria']),
   ...entries('mcp', [
     'settings.mcpServer.mageLabel',
     'mcp.tabs.servers',

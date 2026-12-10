@@ -1,7 +1,7 @@
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { catalogWithFixtures, fixtureContentsOf, FIXTURE_MARKETPLACE_SOURCE, FIXTURE_PLUGIN_ID, FIXTURE_SKILL_ID } from './copiedSkillFixture';
+import { catalogWithFixtures, FIXTURE_MARKETPLACE_SOURCE, FIXTURE_PLUGIN_ID } from './catalogFixture';
 import { type LibraryCatalogEntry } from './libraryCatalog';
 import { formatCommand, installBlockFor, previewInstall } from './libraryPreview';
 
@@ -13,41 +13,14 @@ const byId = (id: string): LibraryCatalogEntry => {
 };
 
 describe('previewInstall', () => {
-  it('previewInstall_claudeSkill_listsFilesUnderAccountSkillsDir', () => {
-    // Arrange
-    const entry = byId(FIXTURE_SKILL_ID);
-    // Act
-    const preview = previewInstall({ entry, engine: 'claude', accountDir, platform: 'linux' }, fixtureContentsOf(entry));
-    // Assert
-    const root = join(accountDir, 'skills', FIXTURE_SKILL_ID);
-    expect(preview.route).toBe('ownedFiles');
-    expect(preview.files.map((f) => f.absPath)).toEqual([join(root, 'SKILL.md'), join(root, 'LICENSE')]);
-    expect(preview.files.every((f) => f.bytes > 0)).toBe(true);
-    expect(preview.commands).toEqual([]);
-    expect(preview.envVar).toBe('CLAUDE_CONFIG_DIR');
-    expect(preview.runsCode).toBe(false);
-  });
-
-  it('previewInstall_codexSkill_listsFilesUnderCodexHomeSkills', () => {
-    // Arrange
-    const entry = byId(FIXTURE_SKILL_ID);
-    // Act
-    const preview = previewInstall({ entry, engine: 'codex', accountDir, platform: 'linux' }, fixtureContentsOf(entry));
-    // Assert
-    const root = join(accountDir, 'skills', FIXTURE_SKILL_ID);
-    expect(preview).toMatchObject({ block: null, route: 'ownedFiles', commands: [], envVar: 'CODEX_HOME' });
-    expect(preview.files.map((f) => f.absPath)).toEqual([join(root, 'SKILL.md'), join(root, 'LICENSE')]);
-  });
-
   it('previewInstall_mageMcp_sinComandosNiFicheros', () => {
     // Arrange
     const entry = byId('exa-mcp');
     // Act
-    const preview = previewInstall({ entry, engine: 'claude', accountDir, platform: 'linux' }, null);
+    const preview = previewInstall({ entry, engine: 'claude', accountDir, platform: 'linux' });
     // Assert
     expect(preview.block).toBeNull();
     expect(preview.route).toBe('mageMcp');
-    expect(preview.files).toEqual([]);
     expect(preview.commands).toEqual([]);
     expect(preview.requiresSecrets).toEqual(['EXA_API_KEY']);
   });
@@ -56,7 +29,7 @@ describe('previewInstall', () => {
     // Arrange
     const entry = byId('context7');
     // Act
-    const preview = previewInstall({ entry, engine: 'claude', accountDir, platform: 'win32' }, null);
+    const preview = previewInstall({ entry, engine: 'claude', accountDir, platform: 'win32' });
     // Assert
     expect(preview.commands).toEqual([
       'claude mcp add --scope user --transport stdio context7 -- cmd /c npx -y @upstash/context7-mcp@4.4.2',
@@ -69,7 +42,7 @@ describe('previewInstall', () => {
     // Arrange
     const entry = byId('context7');
     // Act
-    const preview = previewInstall({ entry, engine: 'codex', accountDir, platform: 'linux' }, null);
+    const preview = previewInstall({ entry, engine: 'codex', accountDir, platform: 'linux' });
     // Assert
     expect(preview.commands).toEqual(['codex mcp add context7 -- npx -y @upstash/context7-mcp@4.4.2']);
   });
@@ -78,7 +51,7 @@ describe('previewInstall', () => {
     // Arrange
     const entry = byId(FIXTURE_PLUGIN_ID);
     // Act
-    const preview = previewInstall({ entry, engine: 'claude', accountDir, platform: 'darwin' }, null);
+    const preview = previewInstall({ entry, engine: 'claude', accountDir, platform: 'darwin' });
     // Assert
     expect(preview.commands).toEqual([
       `claude plugin marketplace add ${FIXTURE_MARKETPLACE_SOURCE}#v1.0.0`,
@@ -92,7 +65,7 @@ describe('previewInstall', () => {
     // Arrange
     const entry = byId(FIXTURE_PLUGIN_ID);
     // Act
-    const preview = previewInstall({ entry, engine: 'codex', accountDir, platform: 'linux' }, null);
+    const preview = previewInstall({ entry, engine: 'codex', accountDir, platform: 'linux' });
     // Assert
     expect(preview.commands).toEqual([
       `codex plugin marketplace add ${FIXTURE_MARKETPLACE_SOURCE} --ref v1.0.0`,
@@ -106,17 +79,8 @@ describe('previewInstall', () => {
     // Arrange
     const entry = byId('context7');
     // Act / Assert
-    expect(() => previewInstall({ entry, engine: 'claude', accountDir: '.claude', platform: 'linux' }, null)).toThrow(
+    expect(() => previewInstall({ entry, engine: 'claude', accountDir: '.claude', platform: 'linux' })).toThrow(
       /"\.claude"/,
-    );
-  });
-
-  it('previewInstall_ownedFilesWithoutContents_throws', () => {
-    // Arrange
-    const entry = byId(FIXTURE_SKILL_ID);
-    // Act / Assert
-    expect(() => previewInstall({ entry, engine: 'claude', accountDir, platform: 'linux' }, null)).toThrow(
-      /fixture-skill/,
     );
   });
 });
@@ -150,11 +114,6 @@ describe('installBlockFor', () => {
     const entry = { ...base, package: pkg };
     // Act / Assert
     expect(installBlockFor(entry, 'claude', 'linux')).toBe('needsSecrets');
-  });
-
-  it('installBlockFor_codexSkill_returnsNull', () => {
-    // Arrange / Act / Assert
-    expect(installBlockFor(byId(FIXTURE_SKILL_ID), 'codex', 'linux')).toBeNull();
   });
 
   it('installBlockFor_context7Claude_returnsNull', () => {

@@ -2,7 +2,10 @@ import { join, resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { UserFacingError } from '@shared/i18n/localizedText';
 import type { LibraryActionResult, LibraryTarget } from '@shared/ipc';
-import { catalogWithFixtures, fixtureContentsOf, FIXTURE_PLUGIN_ID, FIXTURE_SKILL_ID } from '../catalog/copiedSkillFixture';
+import { catalogWithFixtures, FIXTURE_PLUGIN_ID } from '../catalog/catalogFixture';
+import { parseCapabilityPackage, type CapabilityEngine } from '../capabilityPackage';
+import { sha256Hex } from '../legacyOwnedFiles';
+import { ownershipRegistryPath, saveOwnershipRegistry, OWNERSHIP_SCHEMA_VERSION, type OwnershipEntry } from '../ownershipRegistry';
 import type { CommandResult, CommandRunner } from '../commandRunner';
 import { createMemoryCapabilityFs } from '../memoryCapabilityFs';
 import { NativeCommandError } from '../nativeRunner';
@@ -20,7 +23,8 @@ const ACCOUNTS: readonly LibraryAccount[] = [
   { configDir: CODEX_A, engine: 'codex' },
 ];
 const OK: CommandResult = { exitCode: 0, stdout: '', stderr: '' };
-const SKILL = FIXTURE_SKILL_ID;
+const SKILL = 'legacy-skill';
+const SKILL_FILES: Readonly<Record<string, string>> = { 'SKILL.md': '---\nname: legacy-skill\ndescription: Copia de antes\n---\n', LICENSE: 'MIT License\n' };
 const MCP_ARGS_NEW = ['-y', '@upstash/context7-mcp@4.4.2'];
 const CODEX_LIST_WITH_CONTEXT7 = JSON.stringify([
   {
@@ -50,7 +54,6 @@ function setup(overrides: Partial<LibraryServiceDeps> = {}, handler?: (args: rea
   });
   const deps: LibraryServiceDeps = {
     catalog: catalogWithFixtures(),
-    contentsOf: fixtureContentsOf,
     fs: mem.fs,
     userDataDir: USER_DATA,
     platform: 'linux',
@@ -103,14 +106,39 @@ function keyOf(error: unknown): string | undefined {
 
 const skillPath = (dir: string, file: string): string => resolve(join(dir, 'skills', SKILL, file));
 
+// Lo que dejó una versión anterior al copiar una skill del catálogo: sus ficheros, su registro de propiedad y su
+// instalación en library.json, con el paquete copiado. El catálogo de ahora ya no la tiene.
+function seedLegacySkill(h: Harness, installs: readonly { dir: string; engine: CapabilityEngine }[]): void {
+  const files = Object.entries(SKILL_FILES).map(([relPath, text]) => ({ relPath, sha256: sha256Hex(Buffer.from(text)) }));
+  const pkg = parseCapabilityPackage({
+    id: SKILL,
+    version: '1.0.0',
+    source: { url: 'https://example.com/legacy', sha256: files[0]!.sha256 },
+    license: 'MIT',
+    kind: 'skill',
+    engines: ['claude', 'codex'],
+    files,
+    requires: {},
+  });
+  const entries: OwnershipEntry[] = [];
+  for (const { dir, engine } of installs) {
+    for (const { relPath, sha256 } of files) {
+      h.mem.put(skillPath(dir, relPath), SKILL_FILES[relPath]!);
+      entries.push({ packageId: SKILL, engine, scope: 'user', absPath: skillPath(dir, relPath), sha256 });
+    }
+  }
+  saveOwnershipRegistry(h.mem.fs, ownershipRegistryPath(USER_DATA), { version: OWNERSHIP_SCHEMA_VERSION, entries });
+  const records: LibraryInstallRecord[] = installs.map(({ dir, engine }) => ({ packageId: SKILL, engine, accountDir: dir, version: '1.0.0', enabled: true, package: pkg }));
+  saveLibraryState(h.mem.fs, libraryStatePath(USER_DATA), { ...EMPTY_LIBRARY_STATE, installs: records });
+}
+
 describe('LibraryService.preview', () => {
-  it('preview_claudeSkill_hasNoSideEffects', () => {
+  it('preview_context7_hasNoSideEffects', () => {
     const h = setup();
 
-    const result = h.service.preview(target(SKILL, CLAUDE_A));
+    const result = h.service.preview(target('context7', CLAUDE_A));
 
-    expect(result.route).toBe('ownedFiles');
-    expect(result.files).toHaveLength(2);
+    expect(result.route).toBe('native');
     expect(h.runner).not.toHaveBeenCalled();
     expect(h.mem.files.size).toBe(0);
   });
@@ -120,7 +148,7 @@ describe('LibraryService.preview', () => {
 
     const error = (() => {
       try {
-        h.service.preview(target(SKILL, join(ROOT, '.claude-x')));
+        h.service.preview(target('context7', join(ROOT, '.claude-x')));
       } catch (e) {
         return e;
       }
@@ -134,62 +162,48 @@ describe('LibraryService.preview', () => {
   it('preview_accountOfOtherEngine_throws', () => {
     const h = setup();
 
-    expect(() => h.service.preview(target(SKILL, CLAUDE_A, 'codex'))).toThrow(/cuenta de codex/);
+    expect(() => h.service.preview(target('context7', CLAUDE_A, 'codex'))).toThrow(/cuenta de codex/);
   });
 });
 
-describe('LibraryService.apply (skills copiadas)', () => {
-  it('apply_installSkill_writesFilesAndRecord', async () => {
+describe('LibraryService.apply (skills que copió una versión anterior)', () => {
+  it('remove_legacySkillIntact_removesFilesAndRecord', async () => {
     const h = setup();
+    seedLegacySkill(h, [{ dir: CLAUDE_A, engine: 'claude' }]);
 
-    const result = await h.service.apply('install', target(SKILL, CLAUDE_A));
+    const result = await h.service.apply('remove', target(SKILL, CLAUDE_A));
 
-    expect(result).toEqual({ status: 'done', appliesOnNextSession: true });
-    expect(h.mem.files.has(skillPath(CLAUDE_A, 'SKILL.md'))).toBe(true);
-    expect(h.mem.files.has(skillPath(CLAUDE_A, 'LICENSE'))).toBe(true);
-    expect(h.service.view().installs).toEqual([
-      expect.objectContaining({ packageId: SKILL, enabled: true, version: '1.0.0', accountDir: CLAUDE_A }),
-    ]);
+    expect(result.status).toBe('done');
+    expect(h.mem.files.has(skillPath(CLAUDE_A, 'SKILL.md'))).toBe(false);
+    expect(h.mem.files.has(skillPath(CLAUDE_A, 'LICENSE'))).toBe(false);
+    expect(h.service.view().installs).toEqual([]);
     expect(h.runner).not.toHaveBeenCalled();
   });
 
-  it('install_codexSkill_writesUnderCodexHomeSkills', async () => {
+  it('view_legacySkill_isNotInCatalog', () => {
     const h = setup();
+    seedLegacySkill(h, [{ dir: CLAUDE_A, engine: 'claude' }]);
 
-    const result = await h.service.apply('install', target(SKILL, CODEX_A, 'codex'));
+    const installs = h.service.view().installs;
 
-    expect(result).toEqual({ status: 'done', appliesOnNextSession: true });
-    expect(h.mem.files.has(skillPath(CODEX_A, 'SKILL.md'))).toBe(true);
-    expect(h.mem.files.has(skillPath(CODEX_A, 'LICENSE'))).toBe(true);
-    expect(h.service.view().installs).toEqual([expect.objectContaining({ packageId: SKILL, engine: 'codex', accountDir: CODEX_A })]);
-    expect(h.runner).not.toHaveBeenCalled();
+    expect(installs).toEqual([expect.objectContaining({ packageId: SKILL, inCatalog: false, updateAvailable: false, keyed: false })]);
   });
 
-  it('remove_codexSkill_removesItsFolderOnly', async () => {
+  it('remove_legacyCodexSkill_removesItsFolderOnly', async () => {
     const h = setup();
-    await h.service.apply('install', target(SKILL, CODEX_A, 'codex'));
-    await h.service.apply('install', target(SKILL, CLAUDE_A));
+    seedLegacySkill(h, [{ dir: CODEX_A, engine: 'codex' }, { dir: CLAUDE_A, engine: 'claude' }]);
 
     const result = await h.service.apply('remove', target(SKILL, CODEX_A, 'codex'));
 
     expect(result.status).toBe('done');
     expect(h.mem.files.has(skillPath(CODEX_A, 'SKILL.md'))).toBe(false);
     expect(h.mem.files.has(skillPath(CLAUDE_A, 'SKILL.md'))).toBe(true);
+    expect(h.service.view().installs.map((i) => i.engine)).toEqual(['claude']);
   });
 
-  it('apply_installSkillTwiceSameAccount_throwsAlreadyInstalled', async () => {
+  it('remove_legacySkillTwoAccounts_removeOneKeepsOther', async () => {
     const h = setup();
-    await h.service.apply('install', target(SKILL, CLAUDE_A));
-
-    const error = await rejection(h.service.apply('install', target(SKILL, CLAUDE_A)));
-
-    expect(keyOf(error)).toBe('errors.capabilities.alreadyInstalled');
-  });
-
-  it('apply_sameSkillTwoAccounts_removeOneKeepsOther', async () => {
-    const h = setup();
-    await h.service.apply('install', target(SKILL, CLAUDE_A));
-    await h.service.apply('install', target(SKILL, CLAUDE_B));
+    seedLegacySkill(h, [{ dir: CLAUDE_A, engine: 'claude' }, { dir: CLAUDE_B, engine: 'claude' }]);
 
     const result = await h.service.apply('remove', target(SKILL, CLAUDE_B));
 
@@ -199,23 +213,38 @@ describe('LibraryService.apply (skills copiadas)', () => {
     expect(h.service.view().installs.map((i) => i.accountDir)).toEqual([CLAUDE_A]);
   });
 
-  it('apply_disableThenEnableSkill_removesAndRestoresFiles', async () => {
+  it('disable_legacySkill_removesFilesAndKeepsDisabledRecord', async () => {
     const h = setup();
-    await h.service.apply('install', target(SKILL, CLAUDE_A));
+    seedLegacySkill(h, [{ dir: CLAUDE_A, engine: 'claude' }]);
 
     await h.service.apply('disable', target(SKILL, CLAUDE_A));
-    const afterDisable = { exists: h.mem.files.has(skillPath(CLAUDE_A, 'SKILL.md')), installs: h.service.view().installs };
-    await h.service.apply('enable', target(SKILL, CLAUDE_A));
 
-    expect(afterDisable.exists).toBe(false);
-    expect(afterDisable.installs).toEqual([expect.objectContaining({ enabled: false })]);
-    expect(h.mem.files.has(skillPath(CLAUDE_A, 'SKILL.md'))).toBe(true);
-    expect(h.service.view().installs).toEqual([expect.objectContaining({ enabled: true })]);
+    expect(h.mem.files.has(skillPath(CLAUDE_A, 'SKILL.md'))).toBe(false);
+    expect(h.service.view().installs).toEqual([expect.objectContaining({ packageId: SKILL, enabled: false })]);
   });
 
-  it('apply_removeSkillModifiedByUser_returnsModifiedAndKeepsRecord', async () => {
+  it('enable_legacySkill_throwsUnknownPackage', async () => {
     const h = setup();
-    await h.service.apply('install', target(SKILL, CLAUDE_A));
+    seedLegacySkill(h, [{ dir: CLAUDE_A, engine: 'claude' }]);
+    await h.service.apply('disable', target(SKILL, CLAUDE_A));
+
+    const error = await rejection(h.service.apply('enable', target(SKILL, CLAUDE_A)));
+
+    expect(keyOf(error)).toBe('errors.capabilities.unknownPackage');
+  });
+
+  it('install_legacySkill_throwsUnknownPackage', async () => {
+    const h = setup();
+
+    const error = await rejection(h.service.apply('install', target(SKILL, CLAUDE_A)));
+
+    expect(keyOf(error)).toBe('errors.capabilities.unknownPackage');
+    expect(h.mem.files.size).toBe(0);
+  });
+
+  it('remove_legacySkillModifiedByUser_returnsModifiedAndKeepsRecord', async () => {
+    const h = setup();
+    seedLegacySkill(h, [{ dir: CLAUDE_A, engine: 'claude' }]);
     h.mem.put(skillPath(CLAUDE_A, 'SKILL.md'), 'cambiado por el usuario');
 
     const result = await h.service.apply('remove', target(SKILL, CLAUDE_A));
@@ -224,25 +253,15 @@ describe('LibraryService.apply (skills copiadas)', () => {
     expect(h.service.view().installs).toHaveLength(1);
   });
 
-  it('removeDiscardingChanges_skillModifiedByUser_removesFilesAndRecord', async () => {
+  it('removeDiscardingChanges_legacySkillModifiedByUser_removesFilesAndRecord', async () => {
     const h = setup();
-    await h.service.apply('install', target(SKILL, CLAUDE_A));
+    seedLegacySkill(h, [{ dir: CLAUDE_A, engine: 'claude' }]);
     h.mem.put(skillPath(CLAUDE_A, 'SKILL.md'), 'cambiado por el usuario');
 
     const result = await h.service.removeDiscardingChanges(target(SKILL, CLAUDE_A));
 
     expect(result.status).toBe('done');
     expect(h.mem.files.has(skillPath(CLAUDE_A, 'SKILL.md'))).toBe(false);
-    expect(h.service.view().installs).toHaveLength(0);
-  });
-
-  it('apply_installSkillOverForeignFile_returnsCollision', async () => {
-    const h = setup();
-    h.mem.put(skillPath(CLAUDE_A, 'notas.md'), 'mías');
-
-    const result = await h.service.apply('install', target(SKILL, CLAUDE_A));
-
-    expect(result).toEqual({ status: 'collision', items: [skillPath(CLAUDE_A, 'notas.md')] });
     expect(h.service.view().installs).toEqual([]);
   });
 });
@@ -292,11 +311,11 @@ describe('LibraryService.apply (MCP y plugins)', () => {
     expect(calls.every((c) => c.env.CODEX_HOME === CODEX_A)).toBe(true);
   });
 
-  it('apply_installSkillOverPluginOnlyEngine_throwsBlocked', async () => {
-    const claudeOnly = catalogWithFixtures().map((e) => (e.id === SKILL ? { ...e, package: { ...e.package, engines: ['claude' as const] } } : e));
+  it('apply_installOnEngineNotDeclared_throwsBlocked', async () => {
+    const claudeOnly = catalogWithFixtures().map((e) => (e.id === 'context7' ? { ...e, package: { ...e.package, engines: ['claude' as const] } } : e));
     const h = setup({ catalog: claudeOnly });
 
-    const error = await rejection(h.service.apply('install', target(SKILL, CODEX_A, 'codex')));
+    const error = await rejection(h.service.apply('install', target('context7', CODEX_A, 'codex')));
 
     expect(keyOf(error)).toBe('errors.capabilities.blocked');
   });
@@ -398,8 +417,8 @@ describe('LibraryService.apply (cola)', () => {
   it('apply_failingAction_doesNotBlockQueue', async () => {
     const h = setup();
 
-    const failing = rejection(h.service.apply('install', target(SKILL, join(ROOT, '.claude-x'))));
-    const next: Promise<LibraryActionResult> = h.service.apply('install', target(SKILL, CLAUDE_A));
+    const failing = rejection(h.service.apply('install', target('context7', join(ROOT, '.claude-x'))));
+    const next: Promise<LibraryActionResult> = h.service.apply('install', target('context7', CLAUDE_A));
 
     expect(keyOf(await failing)).toBe('errors.capabilities.unknownAccount');
     expect((await next).status).toBe('done');
@@ -427,7 +446,7 @@ describe('LibraryService.view', () => {
 
     const entries = h.service.view().entries;
 
-    expect(entries.find((e) => e.id === SKILL)?.blocks).toEqual({ claude: null, codex: null });
+    expect(entries.find((e) => e.id === FIXTURE_PLUGIN_ID)?.blocks).toEqual({ claude: null, codex: null });
     expect(entries.find((e) => e.id === 'exa-mcp')?.blocks).toEqual({ claude: null, codex: null });
   });
 

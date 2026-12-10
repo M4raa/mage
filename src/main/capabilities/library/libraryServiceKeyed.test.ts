@@ -2,7 +2,7 @@ import { join, resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { UserFacingError } from '@shared/i18n/localizedText';
 import type { LibraryTarget } from '@shared/ipc';
-import { loadBundledCatalog, noBundledContents } from '../catalog/libraryCatalog';
+import { loadBundledCatalog } from '../catalog/libraryCatalog';
 import type { CommandResult, CommandRunner } from '../commandRunner';
 import { createMemoryCapabilityFs } from '../memoryCapabilityFs';
 import { librarySecretId, type LibraryVault } from './librarySecrets';
@@ -35,7 +35,6 @@ function setup() {
   };
   const deps: LibraryServiceDeps = {
     catalog: loadBundledCatalog(),
-    contentsOf: noBundledContents,
     fs: mem.fs,
     userDataDir: USER_DATA,
     platform: 'linux',

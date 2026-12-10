@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import catalogJson from './catalog.json';
-import { fixtureCatalogRaw, fixtureSkillEntry } from './copiedSkillFixture';
-import { loadBundledCatalog, noBundledContents, parseLibraryCatalog } from './libraryCatalog';
+import { fixtureCatalogRaw, fixturePluginEntry } from './catalogFixture';
+import { loadBundledCatalog, parseLibraryCatalog } from './libraryCatalog';
 
 type RawCatalog = { version: number; entries: Record<string, any>[] };
 const rawCopy = (): RawCatalog => structuredClone(catalogJson) as unknown as RawCatalog;
@@ -12,14 +12,14 @@ describe('parseLibraryCatalog', () => {
     const entries = parseLibraryCatalog(catalogJson);
     // Assert
     expect(entries.map((e) => e.id)).toEqual(['context7', 'exa-mcp', 'firecrawl-mcp']);
-    expect(entries.every((e) => e.package.kind === 'mcp' && e.distribution === 'linked')).toBe(true);
+    expect(entries.every((e) => e.package.kind === 'mcp')).toBe(true);
   });
 
-  it('parseLibraryCatalog_copiedSkillFixture_parses', () => {
+  it('parseLibraryCatalog_pluginFixture_parses', () => {
     // Arrange / Act
-    const entry = fixtureSkillEntry();
+    const entry = fixturePluginEntry();
     // Assert
-    expect(entry).toMatchObject({ id: 'fixture-skill', distribution: 'copied' });
+    expect(entry).toMatchObject({ id: 'fixture-plugin', package: { kind: 'plugin' } });
   });
 
   it('parseLibraryCatalog_duplicatedId_throwsWithId', () => {
@@ -38,21 +38,23 @@ describe('parseLibraryCatalog', () => {
     expect(() => parseLibraryCatalog(raw)).toThrow(/no es la del paquete/);
   });
 
-  it('parseLibraryCatalog_copiedWithoutContentPrefix_throws', () => {
-    // Arrange
-    const raw = fixtureCatalogRaw();
-    delete raw.entries[0]!.contentPrefix;
-    // Act / Assert
-    expect(() => parseLibraryCatalog(raw)).toThrow(/contentPrefix/);
-  });
-
-  it('parseLibraryCatalog_linkedWithFiles_throws', () => {
+  it('parseLibraryCatalog_entryWithFiles_throws', () => {
     // Arrange
     const raw = rawCopy();
     const linked = raw.entries.find((e) => e.package.id === 'context7')!;
     linked.package.files = [{ relPath: 'x.md', sha256: '0'.repeat(64) }];
     // Act / Assert
-    expect(() => parseLibraryCatalog(raw)).toThrow(/lo enlazado/);
+    expect(() => parseLibraryCatalog(raw)).toThrow(/context7: una entrada del catálogo no lleva ficheros/);
+  });
+
+  // Lo que traían los catálogos que copiaban skills ya no entra: una skill necesita ficheros y el catálogo no los admite.
+  it('parseLibraryCatalog_copiedSkill_throws', () => {
+    // Arrange
+    const raw = fixtureCatalogRaw();
+    const entry = raw.entries[0]!;
+    entry.package = { ...entry.package, kind: 'skill', files: [{ relPath: 'SKILL.md', sha256: '0'.repeat(64) }], native: undefined };
+    // Act / Assert
+    expect(() => parseLibraryCatalog(raw)).toThrow(/fixture-plugin: una entrada del catálogo no lleva ficheros/);
   });
 
   it('parseLibraryCatalog_impossibleRetrievedAt_throws', () => {
@@ -113,12 +115,5 @@ describe('loadBundledCatalog', () => {
       const last = native?.type === 'mcpStdio' ? native.args.at(-1) : undefined;
       expect(last?.endsWith(`@${entry.package.version}`)).toBe(true);
     }
-  });
-});
-
-describe('noBundledContents', () => {
-  it('noBundledContents_anyEntry_throwsWithId', () => {
-    // Arrange / Act / Assert
-    expect(() => noBundledContents(fixtureSkillEntry())).toThrow(/fixture-skill/);
   });
 });

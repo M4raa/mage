@@ -18,7 +18,7 @@ Biblioteca y paquetes (`src/main/capabilities/`):
 - `installRoute.ts` — a qué ruta de instalación va un paquete (`native`, `ownedFiles`, `mageMcp`) y dónde cae una skill.
 - `nativeCommands.ts` — los comandos exactos de `claude`/`codex` para instalar, quitar y listar MCP y plugins.
 - `nativeRunner.ts` y `commandRunner.ts` — ejecutan esos comandos con el entorno saneado y sin shell.
-- `ownedFilesInstaller.ts`, `ownershipRegistry.ts`, `capabilityFs.ts` — instalador transaccional de ficheros propios y su registro de propiedad.
+- `legacyOwnedFiles.ts`, `ownershipRegistry.ts`, `capabilityFs.ts` — quitar las skills que la biblioteca copió en versiones anteriores, con su registro de propiedad.
 - `catalog/libraryCatalog.ts`, `catalog/libraryPreview.ts`, `catalog/catalog.json` — el catálogo incluido en la app y la vista previa sin efectos.
 - `library/libraryService.ts` — el ciclo instalar / activar / desactivar / actualizar / quitar, por cuenta y motor.
 - `library/libraryState.ts`, `library/librarySecrets.ts`, `library/libraryMcpSource.ts`, `library/libraryIpc.ts`, `library/testLibraryAccount.ts` — estado en disco, claves en la bóveda, fuente MCP, frontera IPC y cuentas de prueba.
@@ -49,16 +49,18 @@ Instrucciones, memoria y menciones:
 una cola (`enqueue`) y, según `installRoute` › `installRouteFor`, sigue una de tres rutas:
 
 ```
-skill            → ownedFiles → installOwnedFiles  (ficheros bajo <configDir>/skills/<id>/, registro de propiedad)
 plugin, MCP      → native     → claude|codex plugin|mcp add …  (gestor del propio CLI, entorno saneado)
 MCP con clave    → mageMcp    → clave a la bóveda + registro en library.json; Mage lo añade en cada lanzamiento
+skill            → ownedFiles → solo quitar (uninstallOwnedFiles): las que copiaron versiones anteriores
 ```
 
-Tras una acción `done`, `libraryIpc` llama a `afterApply` y main refresca el catálogo «/» de la skill. El
-estado (`library.json`) y el registro de propiedad (`ownership.json`) viven en `<userData>/capabilities/`.
+El catálogo ya no trae skills: Mage no copia ficheros. Las que copiaron las versiones que sí lo hacían siguen en
+las cuentas de quien las instaló, con su registro; quitarlas (desde Ajustes › Skills) borra solo lo propio y
+pide una segunda confirmación si el usuario las editó. El estado (`library.json`) y el registro de propiedad
+(`ownership.json`) viven en `<userData>/capabilities/`.
 
 **Vista previa.** `libraryPreview` › `previewInstall` recibe solo datos (sin FS ni ejecutor) y devuelve los
-ficheros con su hash, los comandos tal como se verían en una terminal, los componentes y el bloqueo si lo hay.
+los comandos tal como se verían en una terminal, los componentes y el bloqueo si lo hay.
 Los bloqueos se evalúan en orden: motor no declarado, plataforma no soportada, necesita claves (y no es un
 MCP stdio), tipo no instalable (agentes y hooks sueltos).
 
@@ -68,7 +70,7 @@ la clave `enabledPlugins` de `settings.json`) y las skills del disco (`skillsOnD
 «Descubrir» con los marketplaces que la cuenta ya conoce. `skillFiles` › `readSkillFile` lee el `SKILL.md` de
 una skill desde las raíces conocidas y `uninstallSkill` borra las propias o las del proyecto.
 
-**Skills de Codex.** `providerSkills` › `readCodexSkills` lista, en solo lectura, `<CODEX_HOME>/skills/<carpeta>/SKILL.md` (la forma que ya usa la biblioteca al instalar) y las que trae el propio CLI en `skills/.system/<carpeta>/SKILL.md`, marcadas como «Del CLI» (`system`). El nombre es el `name` del frontmatter o, sin él, la carpeta; una carpeta sin `SKILL.md` o una carpeta oculta que no es `.system` no cuenta; con dos del mismo nombre gana la propia. Sale por `capabilities:providerSkills` (`ProviderCapabilitiesService.skills`, solo Codex: agy trae sus skills dentro de sus plugins y pedirlas lanza). No se lanza ningún CLI y nada se copia entre proveedores.
+**Skills de Codex.** `providerSkills` › `readCodexSkills` lista, en solo lectura, `<CODEX_HOME>/skills/<carpeta>/SKILL.md` (donde las copiaba la biblioteca en versiones anteriores) y las que trae el propio CLI en `skills/.system/<carpeta>/SKILL.md`, marcadas como «Del CLI» (`system`). El nombre es el `name` del frontmatter o, sin él, la carpeta; una carpeta sin `SKILL.md` o una carpeta oculta que no es `.system` no cuenta; con dos del mismo nombre gana la propia. Sale por `capabilities:providerSkills` (`ProviderCapabilitiesService.skills`, solo Codex: agy trae sus skills dentro de sus plugins y pedirlas lanza). No se lanza ningún CLI y nada se copia entre proveedores.
 
 **Skills comunes entre proveedores.** La carpeta común es `~/.claude/skills` (la que comparten las cuentas de Claude, `SHARED_FOLDERS` de `accountService.ts`) y a **agy** llega por copias y a **Codex** por enlaces de directorio, sincronizados al lanzar (un enlace se quita sin seguir su destino): a **agy**, una copia de cada skill dentro de `<carpeta de cuenta>\.agents\skills` (`agySkillCopies.ts`, ver `motor.md#invariantes-y-trampas`); a **Codex**, un enlace por skill dentro de `<CODEX_HOME>/skills` (`codexHomeSkills.ts`) y solo en las cuentas de Codex de Mage, no en el `~/.codex` por defecto. Por skill y no con la carpeta entera porque Codex escribe su carpeta `.system` en `skills` (medido en 0.164 con `spike/codex-skills-spike.mjs`: con `skills` enlazada a otra carpeta, la escribe en el destino, y ensuciaría la de Claude). Los enlaces propios se anotan en `<CODEX_HOME>/.mage-skill-links.json`; una skill que ya es una carpeta real en la cuenta (la instaló el usuario) se deja, y el enlace de una skill que ya no está en la común se quita. Codex sigue los enlaces (`scope: user`), también los que son a su vez un enlace del usuario; agy solo ve carpetas reales dentro de `.agents\skills`, por eso las copia: no sigue ningún enlace que sea una entrada de esa carpeta (medido en 1.5.25, ver `motor.md#invariantes-y-trampas`).
 
@@ -127,10 +129,8 @@ documento cargado por main, texto en línea o solo la ruta). El resultado de cad
   por eso nunca pueden empezar por `-`; `source` del marketplace tampoco.
 - `libraryCatalog` › `parseLibraryCatalog`: el catálogo viaja dentro de la app pero se valida como si viniera
   de fuera; uno inválido lanza al cargarlo y lo atrapa un test, nunca un usuario. Comprueba que la licencia de
-  la ficha coincida con la del paquete y que lo «copiado» lleve contenido y lo «enlazado» solo `native`.
-- `libraryCatalog` › `noBundledContents`: el catálogo incluido solo trae entradas enlazadas (tres MCP) y no lleva
-  contenido copiado; el instalador de ficheros propios sigue ahí para entradas copiadas, que en los tests salen de
-  `catalog/copiedSkillFixture.ts`.
+  la ficha coincida con la del paquete y que ninguna entrada lleve ficheros y todas `native` (`checkLinked`): el
+  catálogo no copia nada. El catálogo incluido trae tres MCP; el plugin de los tests sale de `catalog/catalogFixture.ts`.
 - `libraryPreview` › `previewInstall`: por construcción no tiene efectos (no recibe FS ni ejecutor).
   `formatCommand` es solo para mostrar y nunca se ejecuta.
 
@@ -168,28 +168,19 @@ documento cargado por main, texto en línea o solo la ruta). El resultado de cad
   `EACCES`, `maxBuffer`…) es que no arrancó o se cortó su salida, y eso lanza en vez de devolver un resultado.
   Se usa `execFile` sin shell (argumentos en array) y no `execCapture`, que descarta stderr y el código de salida.
 
-**Instalador de ficheros propios**
+**Skills copiadas por versiones anteriores**
 - `ownershipRegistry` / `libraryState`: el esquema es **estricto** y un fichero corrupto lanza, nunca se
   sustituye por uno vacío; un registro mal leído acabaría borrando ficheros ajenos o quitando algo que Mage no
   instaló. Solo «no existe» equivale a vacío (`loadOwnershipRegistry`, `loadLibraryState`).
 - `capabilityFs` › `CapabilityFs`: síncrono a propósito, para que una instalación entera corra sin ceder el
   bucle de eventos y dos operaciones de main no se intercalen.
-- `ownedFilesInstaller` › `installOwnedFiles`: una colisión (ruta de otro paquete o fichero ajeno) se detecta
-  **antes** de escribir nada. Si el usuario tocó un fichero propio, el estado es `modifiedByUser` y no se
-  borra ni se pisa nada; `findModified` ignora un fichero propio ya ausente (el usuario lo borró).
-- `ownedFilesInstaller` › `isOwnEntry` / `isInsideRoot`: una entrada es de esta instalación solo si su fichero
+- `legacyOwnedFiles` › `isOwnEntry` / `isInsideRoot`: una entrada es de esta instalación solo si su fichero
   cuelga de la raíz de ESTA cuenta; la misma skill instalada en dos cuentas comparte `packageId`, motor y ámbito.
-- Instalar y actualizar son la misma operación, transaccional: `.stage-<id>` → se renombra conservando la versión
-  anterior en `.prev-<id>` hasta verificar y guardar el registro (`commit`, `publish`, `rollback`).
-  `rollback` usa `hadTarget` para no borrar un destino que sigue siendo la versión instalada si el fallo llegó
-  antes de moverla. Borrar `.prev` va fuera del `try` a propósito: la versión nueva ya está publicada y
-  registrada, y `recoverInterruptedUpdate` lo limpia si el proceso cae justo ahí.
-- Límite conocido de `publish`: en una instalación **nueva**, una caída entre publicar y guardar el registro
-  deja ficheros sin registrar que la siguiente instalación verá como ajenos. Mejora posible: un marcador en el stage.
-- `ownedFilesInstaller` › `uninstallOwnedFiles`: borra solo lo propio con el hash intacto; lo que el usuario
-  añadió se queda y los directorios vacíos no se borran. `discardChanges` solo lo pone la UI tras una segunda confirmación.
-- `ownedFilesInstaller` › `verifyContents` y `verifyTree`: los bytes recibidos deben ser exactamente los declarados
-  y se verifican de nuevo tras escribir.
+- `legacyOwnedFiles` › `uninstallOwnedFiles`: borra solo lo propio con el hash intacto (si el usuario cambió un
+  fichero propio, `modifiedByUser` y no se borra nada; uno ya ausente no cuenta); lo que el usuario añadió se queda
+  y los directorios vacíos no se borran. `discardChanges` solo lo pone la UI tras una segunda confirmación.
+- `libraryService` › `installPackage`: la ruta `ownedFiles` lanza; a ella solo se llegaría reactivando o
+  actualizando una skill de antes, y eso ya lo para `requireEntry` (no está en el catálogo).
 
 **Servicio de la biblioteca**
 - `libraryService` › `resolveTarget`: desde aquí manda el `configDir` de la lista de cuentas de main, nunca el que
@@ -204,7 +195,7 @@ documento cargado por main, texto en línea o solo la ruta). El resultado de cad
   exista es ajeno y se devuelve `collision`.
 - `libraryService` › `settle`: el estado se guarda solo si la acción terminó `done`; `collision` y
   `modifiedByUser` lo dejan como estaba. Toda acción hecha devuelve `appliesOnNextSession`: las sesiones vivas no cambian.
-- `libraryService` › `removeDiscardingChanges`: quitar una skill del catálogo que el usuario editó a mano pierde
+- `libraryService` › `removeDiscardingChanges`: quitar una skill copiada que el usuario editó a mano pierde
   sus cambios; solo lo pide Ajustes › Skills tras una segunda confirmación, y `apply('remove')` sigue negándose.
 - `libraryState` › `LibraryInstallRecord.package`: guarda una **copia** del paquete instalado para poder quitarlo
   o restaurarlo aunque una versión nueva del catálogo ya no lo tenga; `parseLibraryState` rechaza un registro cuyo
@@ -222,7 +213,7 @@ documento cargado por main, texto en línea o solo la ruta). El resultado de cad
 - `libraryMcpSource` › `resolveLibraryMcp`: tercera fuente de MCP de Mage. Los añade en cada lanzamiento de la
   cuenta y el motor donde se instalaron; la clave sale de la bóveda y viaja por `secrets` (nunca en un fichero ni
   en los argumentos de un comando). Un registro raro no tumba el lanzamiento: se omite con aviso.
-- `testLibraryAccount` › `decideTestDir`: las cuentas de prueba de verify:gui solo existen sin empaquetar y
+- `testLibraryAccount` › `decideTestDir`: la cuenta de prueba y el catálogo sembrado de verify:gui solo existen sin empaquetar y
   estrictamente dentro del `userData`; el harness aísla el `userData` pero no el HOME, y la biblioteca no puede
   escribir en las cuentas reales de la máquina.
 
@@ -347,15 +338,14 @@ documento cargado por main, texto en línea o solo la ruta). El resultado de cad
 Tests (`*.test.ts`) junto a cada módulo:
 - Paquetes y catálogo: `capabilityPackage.test.ts`, `catalog/libraryCatalog.test.ts`, `catalog/libraryPreview.test.ts`, `installRoute.test.ts`.
 - Comandos y ejecución: `nativeCommands.test.ts`, `nativeRunner.test.ts`, `commandRunner.test.ts`.
-- Instalador (con `memoryCapabilityFs.ts`, que simula fallos de `writeFile` y `rename`): `ownedFilesInstaller.test.ts`, `ownershipRegistry.test.ts`.
-- Servicio y estado: `library/libraryService.test.ts`, `libraryServiceKeyed.test.ts`, `libraryState.test.ts`, `librarySecrets.test.ts`, `libraryMcpSource.test.ts`, `libraryIpc.test.ts`, `testLibraryAccount.test.ts`.
+- Skills copiadas de antes (con `memoryCapabilityFs.ts`): `legacyOwnedFiles.test.ts`, `ownershipRegistry.test.ts`.
+- Servicio y estado: `library/libraryService.test.ts`, `libraryServiceKeyed.test.ts`, `libraryState.test.ts`, `librarySecrets.test.ts`, `libraryMcpSource.test.ts`, `libraryIpc.test.ts`, `testLibraryAccount.test.ts`, `testLibraryCatalog.test.ts`.
 - Lectura de cuentas: `overview/capabilitiesOverview.test.ts`, `capabilitiesIpc.test.ts`, `pluginFiles.test.ts` (con fixtures de Claude Code 2.1.319), `policyFiles.test.ts`, `skillFiles.test.ts`, `skillsOnDisk.test.ts`.
 - Plugins y hooks por proveedor: `provider/providerPlugins.test.ts` (con las salidas medidas), `provider/providerHooks.test.ts`, `provider/providerCapabilitiesService.test.ts` y `provider/providerCapabilitiesIpc.test.ts`; en el renderer, `components/settings/providerCapabilitiesModel.test.ts`.
 - `src/main/instructions/*.test.ts`, `src/main/memory/memoryService.test.ts`, `src/main/mentions/*.test.ts` y `src/shared/mentionDelivery.test.ts`.
 
-Comprobaciones de `scripts/verify-gui.mjs` (por nombre): «Skills: …» (catálogo con vista previa sin efectos,
-instalación y desinstalación en una cuenta de Claude de prueba y otra de Codex bajo `CODEX_HOME\skills`,
-desinstalar una skill propia, detalle con su `SKILL.md`, una skill añadida sale sin reiniciar), «Skills y
+Comprobaciones de `scripts/verify-gui.mjs` (por nombre): «Skills: …» (desinstalar una skill propia, detalle con su
+`SKILL.md`), «Skills y
 Organización» (origen y políticas sin secretos en el DOM), «Plugins, MCP y conectores» (instalados y descubrir sin instalar
 nada), «Ajustes › Plugins: plugins y hooks por proveedor» (grupos por proveedor con los CLI reales y `hooks.json` sembrados, sin turnos), «Ajustes › Skills: las de Codex» (dos skills sembradas, la propia y la del CLI, y cada filtro dejando solo lo suyo), «Ajustes › Plugins: los de Codex» (una lista guardada sembrada que se ve al instante, la reemplaza la del CLI real y se guarda), «R: Biblioteca: …» (un MCP con clave deja la clave solo en la bóveda), «Instrucciones: dice que Codex y agy
 reciben el CLAUDE.md del proyecto» y las de `@` («adjuntar un fichero…»).

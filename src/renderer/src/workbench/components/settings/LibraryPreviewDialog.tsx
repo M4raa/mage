@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { LibraryAccountView, LibraryComponentView, LibraryEntryView, LibraryPreviewView } from '@shared/ipc';
 import { useT } from '../../../i18n/uiLanguage';
-import { formatInteger } from '../../../i18n/format';
 import { describeError } from '../../describeError';
 import { blockKey, canInstallKeyed, componentKey, keyedFieldsFor } from './libraryModel';
 import { MCP_BUTTON_CLASS, MCP_DIALOG_PANEL_CLASS, MCP_DIALOG_SCRIM_CLASS, MCP_PRIMARY_BUTTON_CLASS, stopEscape } from './mcpStyles';
@@ -130,7 +129,6 @@ function PreviewBody({ preview }: { readonly preview: LibraryPreviewView }): Rea
           {t('library.preview.blocked', { reason: t(blockKey(preview.block)) })}
         </p>
       )}
-      {preview.files.length > 0 && <PreviewFiles files={preview.files} />}
       {preview.commands.length > 0 && <PreviewCommands preview={preview} />}
       <PreviewSection title={t('library.preview.components')}>
         {preview.components.map((component) => (
@@ -145,19 +143,6 @@ function PreviewBody({ preview }: { readonly preview: LibraryPreviewView }): Rea
   function describeComponent(component: LibraryPreviewView['components'][number]): string {
     return t(componentKey(component.kind), { count: component.count ?? component.names.length, names: component.names.join(LIST_SEPARATOR) });
   }
-}
-
-function PreviewFiles({ files }: { readonly files: LibraryPreviewView['files'] }): React.JSX.Element {
-  const t = useT();
-  return (
-    <PreviewSection title={t('library.preview.files')}>
-      {files.map((file) => (
-        <li key={file.absPath} data-library-preview-file={file.absPath} className="break-all font-mono text-ui-sm">
-          {t('library.preview.fileLine', { path: file.absPath, bytes: formatInteger(file.bytes) })}
-        </li>
-      ))}
-    </PreviewSection>
-  );
 }
 
 function PreviewCommands({ preview }: { readonly preview: LibraryPreviewView }): React.JSX.Element {

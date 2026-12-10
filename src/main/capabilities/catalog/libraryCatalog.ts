@@ -18,7 +18,6 @@ export const COMPONENT_KINDS = [...CAPABILITY_KINDS, 'command'] as const;
 export const COMPONENT_ENGINES = ['claude', 'codex', 'both'] as const;
 const RETRIEVED_AT = /^\d{4}-\d{2}-\d{2}$/;
 const GIT_COMMIT = /^[0-9a-f]{40}$/;
-const CONTENT_PREFIX = /^[A-Za-z0-9._/-]+\/$/;
 
 export type LibraryPlatform = (typeof LIBRARY_PLATFORMS)[number];
 export type LibraryScope = (typeof LIBRARY_SCOPES)[number];
@@ -53,12 +52,10 @@ const entrySchema = z.object({
     retrievedAt: z.string().regex(RETRIEVED_AT).refine(isRealDate, 'fecha inexistente'),
   }),
   license: z.object({ spdx: nonEmpty, url: httpsUrl }),
-  distribution: z.enum(['copied', 'linked']),
   platforms: z.array(z.enum(LIBRARY_PLATFORMS)).min(1),
   scopes: z.array(z.enum(LIBRARY_SCOPES)).min(1),
   runsCode: z.boolean(),
   components: z.array(component).min(1),
-  contentPrefix: z.string().regex(CONTENT_PREFIX).optional(),
   package: z.unknown(),
 });
 
@@ -94,13 +91,11 @@ function checkLicense(entry: LibraryCatalogEntry): void {
   );
 }
 
-function checkDistribution(entry: LibraryCatalogEntry): void {
-  const { id, distribution, contentPrefix, package: pkg } = entry;
-  if (distribution === 'copied' && (contentPrefix === undefined || pkg.files.length === 0)) {
-    throw entryError(id, 'lo copiado necesita contentPrefix y ficheros');
-  }
-  if (distribution === 'linked' && (pkg.files.length > 0 || pkg.native === undefined)) {
-    throw entryError(id, 'lo enlazado no lleva ficheros y necesita native');
+// Todo lo del catálogo lo instala el gestor del CLI (o Mage, un MCP con clave): Mage no copia ficheros.
+function checkLinked(entry: LibraryCatalogEntry): void {
+  const { id, package: pkg } = entry;
+  if (pkg.files.length > 0 || pkg.native === undefined) {
+    throw entryError(id, 'una entrada del catálogo no lleva ficheros y necesita native');
   }
 }
 
@@ -108,7 +103,7 @@ function checkCatalogConsistency(entries: readonly LibraryCatalogEntry[]): void 
   checkUniqueIds(entries);
   for (const entry of entries) {
     checkLicense(entry);
-    checkDistribution(entry);
+    checkLinked(entry);
   }
 }
 
@@ -130,10 +125,4 @@ let bundledCatalog: readonly LibraryCatalogEntry[] | undefined;
 export function loadBundledCatalog(): readonly LibraryCatalogEntry[] {
   bundledCatalog ??= parseLibraryCatalog(catalogJson);
   return bundledCatalog;
-}
-
-// El catálogo incluido no trae contenido copiado (solo entradas enlazadas): si una entrada copiada llegara hasta aquí,
-// sería un catálogo mal montado y se dice con el id.
-export function noBundledContents(entry: LibraryCatalogEntry): ReadonlyMap<string, Buffer> {
-  throw new Error(`El catálogo incluido no trae contenido copiado: ${entry.id}`);
 }

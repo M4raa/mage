@@ -1,7 +1,7 @@
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createMemoryCapabilityFs } from '../memoryCapabilityFs';
-import { fixtureSkillEntry, FIXTURE_SKILL_ID } from '../catalog/copiedSkillFixture';
+import { fixturePluginEntry, FIXTURE_PLUGIN_ID } from '../catalog/catalogFixture';
 import {
   EMPTY_LIBRARY_STATE,
   findInstall,
@@ -20,7 +20,7 @@ const ACCOUNT_B = join(ROOT, '.claude-b');
 const STATE_PATH = libraryStatePath(join(ROOT, 'userData'));
 
 function pkg() {
-  return fixtureSkillEntry().package;
+  return fixturePluginEntry().package;
 }
 
 function record(accountDir: string, enabled = true): LibraryInstallRecord {
@@ -72,7 +72,7 @@ describe('libraryState', () => {
   it('findInstall_differentCaseOnWindows_findsIt', () => {
     const state = stateOf(record(ACCOUNT_A));
 
-    const found = findInstall(state, { packageId: FIXTURE_SKILL_ID, engine: 'claude', accountDir: ACCOUNT_A.toUpperCase() }, true);
+    const found = findInstall(state, { packageId: FIXTURE_PLUGIN_ID, engine: 'claude', accountDir: ACCOUNT_A.toUpperCase() }, true);
 
     expect(found).not.toBeNull();
   });
@@ -80,7 +80,7 @@ describe('libraryState', () => {
   it('findInstall_differentCaseOnLinux_returnsNull', () => {
     const state = stateOf(record(ACCOUNT_A));
 
-    const found = findInstall(state, { packageId: FIXTURE_SKILL_ID, engine: 'claude', accountDir: ACCOUNT_A.toUpperCase() }, false);
+    const found = findInstall(state, { packageId: FIXTURE_PLUGIN_ID, engine: 'claude', accountDir: ACCOUNT_A.toUpperCase() }, false);
 
     expect(found).toBeNull();
   });

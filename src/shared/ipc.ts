@@ -1524,7 +1524,7 @@ export interface MageApi {
   capabilitiesPluginAction(params: PluginActionParams): Promise<void>;
   capabilitiesSkillFile(params: SkillFileParams): Promise<SkillFileView>;
   // Borra la carpeta de una skill propia o de proyecto (nunca la de una organización ni la de un plugin). No se puede deshacer.
-  // Una del catálogo editada a mano devuelve `modifiedByUser` sin tocar nada, salvo con `discardChanges`.
+  // Una que copió la biblioteca y se editó a mano devuelve `modifiedByUser` sin tocar nada, salvo con `discardChanges`.
   capabilitiesUninstallSkill(params: SkillUninstallParams): Promise<SkillUninstallResult>;
   browserList(): Promise<readonly BrowserEntryState[]>;
   browserOpen(sessionId: string): Promise<readonly BrowserEntryState[]>;
@@ -1586,7 +1586,7 @@ export interface LibraryEntryView {
   readonly platforms: readonly string[]; readonly scopes: readonly ('user' | 'project')[];
   readonly provenance: { readonly repo: string; readonly ref: string; readonly commit: string | null; readonly path: string | null; readonly retrievedAt: string };
   readonly license: { readonly spdx: string; readonly url: string };
-  readonly distribution: 'copied' | 'linked'; readonly runsCode: boolean;
+  readonly runsCode: boolean;
   readonly components: readonly LibraryComponentView[];
   readonly requiresCommands: readonly string[]; readonly missingCommands: readonly string[]; readonly requiresSecrets: readonly string[];
   readonly blocks: { readonly claude: LibraryBlock | null; readonly codex: LibraryBlock | null };
@@ -1597,7 +1597,6 @@ export interface LibraryView { readonly platform: string; readonly accounts: rea
 export interface LibraryPreviewView {
   readonly packageId: string; readonly version: string; readonly engine: LibraryEngine; readonly accountDir: string;
   readonly block: LibraryBlock | null; readonly route: 'native' | 'ownedFiles' | 'mageMcp' | null;
-  readonly files: readonly { readonly absPath: string; readonly bytes: number; readonly sha256: string }[];
   readonly commands: readonly string[]; readonly envVar: 'CLAUDE_CONFIG_DIR' | 'CODEX_HOME';
   readonly components: readonly LibraryComponentView[]; readonly runsCode: boolean;
   readonly requiresCommands: readonly string[]; readonly requiresSecrets: readonly string[];

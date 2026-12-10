@@ -80,7 +80,7 @@ export class CommandCatalogStore {
     this.writeEntry(accountDir, entry.measuredAtMs, (previous) => ({ ...previous, commands: previous.commands.filter((command) => command.name !== name) }));
   }
 
-  // Añade (o sustituye, por nombre) una skill instalada desde Mage al catálogo de una cuenta: el CLI no la ve hasta
+  // Añade (o sustituye, por nombre) una skill propia al catálogo de una cuenta: el CLI no la ve hasta
   // reiniciarse (spike/claude-skills-reload-spike.mjs) y el «/» de una pestaña sin sesión no la ofreceria. Sin entrada de
   // esa cuenta no crea nada: un catálogo con una sola skill taparía los comandos curados.
   addSkill(accountDir: string, command: SlashCommandInfo): void {
@@ -89,19 +89,6 @@ export class CommandCatalogStore {
     if (entry === undefined) return;
     const others = entry.commands.filter((existing) => existing.name !== command.name);
     this.writeEntry(accountDir, entry.measuredAtMs, (previous) => ({ ...previous, commands: [...others, command] }));
-  }
-
-  // Quita la skill de la carpeta `folder`: por nombre o por alias (el CLI pone la carpeta de alias cuando el frontmatter le
-  // da otro nombre, medido). Devuelve los nombres quitados; sin entrada o sin coincidencias no escribe. Un comando del
-  // CLI con ese alias tambien saldria: habria que guardar el origen en la cache.
-  removeSkill(accountDir: string, folder: string): readonly string[] {
-    const entry = this.readFileOrNull()?.byAccount[accountDir];
-    if (entry === undefined) return [];
-    const matches = (command: SlashCommandInfo): boolean => command.name === folder || command.aliases.includes(folder);
-    const removed = entry.commands.filter(matches).map((command) => command.name);
-    if (removed.length === 0) return removed;
-    this.writeEntry(accountDir, entry.measuredAtMs, (previous) => ({ ...previous, commands: previous.commands.filter((command) => !matches(command)) }));
-    return removed;
   }
 
   // Modelos cacheados de una cuenta. Vacio en los mismos casos que `load`: el selector usa la lista de reserva.

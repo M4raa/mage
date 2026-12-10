@@ -14,7 +14,6 @@
         "spdx": "MIT",
         "url": "https://github.com/upstash/context7/blob/master/LICENSE"
       },
-      "distribution": "linked",
       "platforms": [
         "win32",
         "darwin",
@@ -77,7 +76,6 @@
         "spdx": "MIT",
         "url": "https://github.com/exa-labs/exa-mcp-server/blob/main/LICENSE"
       },
-      "distribution": "linked",
       "platforms": [
         "win32",
         "darwin",
@@ -143,7 +141,6 @@
         "spdx": "MIT",
         "url": "https://github.com/firecrawl/firecrawl-mcp-server/blob/main/LICENSE"
       },
-      "distribution": "linked",
       "platforms": [
         "win32",
         "darwin",

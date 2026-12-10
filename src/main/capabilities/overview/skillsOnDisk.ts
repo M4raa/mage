@@ -64,11 +64,6 @@ export function skillsOnDisk(deps: SkillsOnDiskDeps, accountDir: string, plugins
   return [...byName.values()];
 }
 
-// La skill propia de la carpeta `<cuenta>/skills/<folder>`, o null si no hay SKILL.md.
-export function userSkillInFolder(fs: OverviewFs, accountDir: string, folder: string): SkillView | null {
-  return readSkill(fs, { dir: join(accountDir, 'skills'), origin: 'user', plugin: null }, folder);
-}
-
 // Una skill propia como la anuncia el CLI en su catálogo «/»: descripción con « (user)» y la carpeta de alias si el nombre difiere.
 export function userSkillCommand(skill: SkillView): SlashCommandInfo {
   const aliases = skill.folder === skill.name ? [] : [skill.folder];

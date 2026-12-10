@@ -28,7 +28,7 @@ import {
   withPlatformLauncher,
 } from '../nativeCommands';
 import { runNativeCommand, runNativeCommands, type NativeRunContext } from '../nativeRunner';
-import { installOwnedFiles, uninstallOwnedFiles, type OwnedFilesContext } from '../ownedFilesInstaller';
+import { uninstallOwnedFiles, type OwnedFilesContext } from '../legacyOwnedFiles';
 import { ownershipRegistryPath } from '../ownershipRegistry';
 import type { LibraryCatalogEntry, LibraryComponent } from '../catalog/libraryCatalog';
 import { INSTALL_BLOCKS, installBlockFor, previewInstall } from '../catalog/libraryPreview';
@@ -63,7 +63,6 @@ export interface LibraryAccount {
 
 export interface LibraryServiceDeps {
   readonly catalog: readonly LibraryCatalogEntry[];
-  readonly contentsOf: (entry: LibraryCatalogEntry) => ReadonlyMap<string, Buffer>;
   readonly fs: CapabilityFs;
   readonly userDataDir: string;
   readonly platform: NodeJS.Platform;
@@ -115,8 +114,7 @@ export class LibraryService {
     const { key, entry } = this.resolveTarget(target, true);
     if (entry === null) throw new Error(`Vista previa sin paquete: ${previewValue(target)}`);
     const { engine, accountDir } = key;
-    const contents = entry.distribution === 'copied' ? this.deps.contentsOf(entry) : null;
-    const result = previewInstall({ entry, engine, accountDir, platform: this.deps.platform }, contents);
+    const result = previewInstall({ entry, engine, accountDir, platform: this.deps.platform });
     return { ...result, components: result.components.map(toComponentView) };
   }
 
@@ -126,7 +124,7 @@ export class LibraryService {
     return this.enqueue(() => this.applyNow(action, target, secrets));
   }
 
-  // Quitar una skill del catálogo que el usuario editó a mano: se pierden sus cambios. Solo lo pide Ajustes › Skills
+  // Quitar una skill que copió una versión anterior y que el usuario editó a mano: se pierden sus cambios. Solo lo pide Ajustes › Skills
   // tras una segunda confirmación explícita; `apply('remove')` sigue negándose (`modifiedByUser`).
   removeDiscardingChanges(target: LibraryTarget): Promise<LibraryActionResult> {
     return this.enqueue(() => {
@@ -249,7 +247,7 @@ export class LibraryService {
     }
     this.assertInstallable(entry, op.key.engine);
     if (installRouteFor(entry.package, op.key.engine) === 'mageMcp') return this.installKeyed(op, entry, secrets);
-    const result = await this.installPackage(entry.package, op.key, entry);
+    const result = await this.installPackage(entry.package, op.key);
     return this.settle(result, op, () => this.recordOf(op.key, entry.package, true));
   }
 
@@ -261,7 +259,7 @@ export class LibraryService {
     }
     this.assertInstallable(entry, op.key.engine);
     if (installRouteFor(entry.package, op.key.engine) === 'mageMcp') this.assertSecretsInVault(entry.package, op.key);
-    const result = await this.installPackage(entry.package, op.key, entry);
+    const result = await this.installPackage(entry.package, op.key);
     return this.settle(result, op, () => this.recordOf(op.key, entry.package, true));
   }
 
@@ -297,7 +295,7 @@ export class LibraryService {
     const route = installRouteFor(entry.package, op.key.engine);
     if (route === 'mageMcp') this.assertSecretsInVault(entry.package, op.key);
     const result =
-      route === 'native' ? await this.replaceNative(record, op.key, entry) : await this.installPackage(entry.package, op.key, entry);
+      route === 'native' ? await this.replaceNative(record, op.key, entry) : await this.installPackage(entry.package, op.key);
     return this.settle(result, op, () => this.recordOf(op.key, entry.package, true));
   }
 
@@ -307,7 +305,7 @@ export class LibraryService {
     const removed = await this.uninstallPackage(record.package, key);
     if (removed.status !== 'done') return removed;
     try {
-      return await this.installPackage(entry.package, key, entry);
+      return await this.installPackage(entry.package, key);
     } catch (newError) {
       return this.restoreOld(record, key, newError);
     }
@@ -316,7 +314,7 @@ export class LibraryService {
   private async restoreOld(record: LibraryInstallRecord, key: LibraryKey, newError: unknown): Promise<LibraryActionResult> {
     const detail = newError instanceof Error ? newError.message : String(newError);
     try {
-      await this.installPackage(record.package, key, null);
+      await this.installPackage(record.package, key);
     } catch (oldError) {
       const oldDetail = oldError instanceof Error ? oldError.message : String(oldError);
       // El estado dice instalada una versión que no lo está; se arregla quitándola y volviendo a instalar.
@@ -352,20 +350,13 @@ export class LibraryService {
     return { engine: key.engine, binary: binaryFor(key.engine), configDir: key.accountDir, runner, baseEnv: baseEnv() };
   }
 
-  private async installPackage(pkg: CapabilityPackage, key: LibraryKey, entry: LibraryCatalogEntry | null): Promise<LibraryActionResult> {
+  // Las skills copiadas solo se quitan: el catálogo ya no trae ninguna y una de antes no se reactiva ni se actualiza
+  // (sin entrada en el catálogo, `enable` y `update` lanzan antes de llegar aquí).
+  private async installPackage(pkg: CapabilityPackage, key: LibraryKey): Promise<LibraryActionResult> {
     const route = installRouteFor(pkg, key.engine);
     if (route === 'mageMcp') return DONE; // lo añade Mage en cada lanzamiento (libraryMcpSource)
-    if (route === 'ownedFiles') return this.installFiles(pkg, key, entry);
+    if (route === 'ownedFiles') throw new Error(`La biblioteca ya no copia skills: ${pkg.id}`);
     return this.installNative(pkg, key);
-  }
-
-  private installFiles(pkg: CapabilityPackage, key: LibraryKey, entry: LibraryCatalogEntry | null): LibraryActionResult {
-    if (entry === null) throw new Error(`Faltan los contenidos que copiar de ${pkg.id}`);
-    const targetRoot = skillRoot(key.accountDir, pkg.id);
-    const result = installOwnedFiles(this.ownedCtx(), { pkg, engine: key.engine, scope: 'user', targetRoot }, this.deps.contentsOf(entry));
-    if (result.status === 'installed') return DONE;
-    if (result.status === 'collision') return { status: 'collision', items: result.collisions.map((c) => c.absPath) };
-    return { status: 'modifiedByUser', items: result.paths };
   }
 
   private async installNative(pkg: CapabilityPackage, key: LibraryKey): Promise<LibraryActionResult> {
@@ -419,7 +410,6 @@ export class LibraryService {
       scopes: entry.scopes,
       provenance: { ...provenance, commit: provenance.commit ?? null, path: provenance.path ?? null },
       license: entry.license,
-      distribution: entry.distribution,
       runsCode: entry.runsCode,
       components: entry.components.map(toComponentView),
       requiresCommands: pkg.requires.commands ?? [],

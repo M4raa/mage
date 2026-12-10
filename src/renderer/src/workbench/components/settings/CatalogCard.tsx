@@ -56,7 +56,6 @@ export function CardSource({ entry }: { readonly entry: LibraryEntryView }): Rea
       </span>
       {commit !== null && <span>{t('library.provenanceCommit', { commit })}</span>}
       <ExternalLink url={license.url}>{t('library.license', { spdx: license.spdx })}</ExternalLink>
-      <span>{entry.distribution === 'copied' ? t('library.distribution.copied') : t('library.distribution.linked')}</span>
     </div>
   );
 }

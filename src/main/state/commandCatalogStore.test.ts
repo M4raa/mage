@@ -236,7 +236,7 @@ describe('CommandCatalogStore.removeCommand', () => {
   });
 });
 
-describe('CommandCatalogStore.addSkill / removeSkill', () => {
+describe('CommandCatalogStore.addSkill', () => {
   const SKILL: SlashCommandInfo = { name: 'nueva', description: 'Skill nueva (user)', argumentHint: null, aliases: [] };
 
   it('addSkillToCachedCatalog_anadeSinBorrarElResto', () => {
@@ -258,25 +258,6 @@ describe('CommandCatalogStore.addSkill / removeSkill', () => {
 
     store.addSkill(ACCOUNT, SKILL);
 
-    expect(writeFile).not.toHaveBeenCalled();
-  });
-
-  it('removeSkillFromCachedCatalog_laQuita', () => {
-    const { store } = memoryStore();
-    store.save(ACCOUNT, [...COMMANDS, SKILL, { ...SKILL, name: 'renombrada', aliases: ['carpeta'] }], 1);
-
-    const removedByName = store.removeSkill(ACCOUNT, 'nueva');
-    const removedByAlias = store.removeSkill(ACCOUNT, 'carpeta');
-
-    expect([removedByName, removedByAlias]).toEqual([['nueva'], ['renombrada']]);
-    expect(store.load(ACCOUNT)).toEqual(COMMANDS);
-  });
-
-  it('removeSkillFromCachedCatalog_cuentaSinEntrada_noCrea', () => {
-    const writeFile = vi.fn();
-    const store = new CommandCatalogStore(buildDeps({ exists: () => false, writeFile }));
-
-    expect(store.removeSkill(ACCOUNT, 'nueva')).toEqual([]);
     expect(writeFile).not.toHaveBeenCalled();
   });
 

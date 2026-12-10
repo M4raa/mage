@@ -1,8 +1,8 @@
-// La vista previa dice qué ficheros, comandos y componentes se incorporarían, y por construcción no puede tener
+// La vista previa dice qué comandos y componentes se incorporarían, y por construcción no puede tener
 // efectos: no recibe sistema de ficheros ni ejecutor, solo datos.
-import { isAbsolute, join } from 'node:path';
+import { isAbsolute } from 'node:path';
 import type { CapabilityEngine, CapabilityPackage } from '../capabilityPackage';
-import { installRouteFor, skillRoot, type InstallRoute } from '../installRoute';
+import { installRouteFor, type InstallRoute } from '../installRoute';
 import { configDirEnvVar, nativeInstallCommands, withPlatformLauncher, type NativeCommand } from '../nativeCommands';
 import type { LibraryCatalogEntry, LibraryComponent } from './libraryCatalog';
 
@@ -18,12 +18,6 @@ export interface PreviewRequest {
   readonly platform: NodeJS.Platform;
 }
 
-export interface PreviewFile {
-  readonly absPath: string;
-  readonly bytes: number;
-  readonly sha256: string;
-}
-
 export interface InstallPreview {
   readonly packageId: string;
   readonly version: string;
@@ -31,7 +25,6 @@ export interface InstallPreview {
   readonly accountDir: string;
   readonly block: InstallBlock | null;
   readonly route: InstallRoute | null; // null si está bloqueado
-  readonly files: readonly PreviewFile[];
   readonly commands: readonly string[]; // tal como se verían en una terminal, con el nombre corto del CLI
   readonly envVar: 'CLAUDE_CONFIG_DIR' | 'CODEX_HOME';
   readonly components: readonly LibraryComponent[]; // solo los de este motor o 'both'
@@ -68,17 +61,6 @@ export function formatCommand(command: NativeCommand): string {
   return [command.engine, ...command.args].map(quoteForDisplay).join(' ');
 }
 
-function previewFiles(request: PreviewRequest, contents: ReadonlyMap<string, Buffer> | null): PreviewFile[] {
-  const { entry, accountDir } = request;
-  if (contents === null) throw new Error(`Vista previa de ${entry.id}: faltan los contenidos que se copiarían`);
-  const root = skillRoot(accountDir, entry.package.id);
-  return entry.package.files.map(({ relPath, sha256 }) => {
-    const data = contents.get(relPath);
-    if (data === undefined) throw new Error(`Vista previa de ${entry.id}: falta el contenido de ${relPath}`);
-    return { absPath: join(root, relPath), bytes: data.length, sha256 };
-  });
-}
-
 function previewCommands(request: PreviewRequest): string[] {
   const { entry, engine, platform } = request;
   const { native } = entry.package;
@@ -86,7 +68,7 @@ function previewCommands(request: PreviewRequest): string[] {
   return nativeInstallCommands(engine, withPlatformLauncher(native, platform)).map(formatCommand);
 }
 
-export function previewInstall(request: PreviewRequest, contents: ReadonlyMap<string, Buffer> | null): InstallPreview {
+export function previewInstall(request: PreviewRequest): InstallPreview {
   const { entry, engine, accountDir, platform } = request;
   if (accountDir === '' || !isAbsolute(accountDir)) {
     throw new Error(`Vista previa sin config dir absoluto de la cuenta: ${JSON.stringify(accountDir)}`);
@@ -100,7 +82,6 @@ export function previewInstall(request: PreviewRequest, contents: ReadonlyMap<st
     accountDir,
     block,
     route,
-    files: route === 'ownedFiles' ? previewFiles(request, contents) : [],
     commands: route === 'native' ? previewCommands(request) : [],
     envVar: configDirEnvVar(engine),
     components: entry.components.filter((c) => c.engine === engine || c.engine === 'both'),

@@ -1,18 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { LibraryKind } from '@shared/ipc';
 import type { MessageKey } from '@shared/i18n/messageKeys.generated';
 import type { Translate } from '@shared/i18n/translator';
 import { useT } from '../../../i18n/uiLanguage';
 import { describeError } from '../../describeError';
 import type { Account } from '../../types';
 import { accountChoice, useClaudeAccountChoice } from './useClaudeAccountChoice';
-import { CatalogList } from './CatalogList';
-import { useCatalogOffersKinds } from './useLibraryCatalog';
 import { ProviderSkillsGroup } from './ProviderCapabilityGroups';
 import { NothingForProvider, useProviderFilter } from './ProviderFilterBar';
 import { showsProvider } from './providerFilterModel';
 import { RecordList, type RecordListSpec } from './RecordList';
-import { BUTTON_CLASS, InlineConfirm, SettingsPage } from './SettingsKit';
+import { InlineConfirm, SettingsPage } from './SettingsKit';
 import { SkillDetail } from './SkillDetail';
 import { canUninstall, SKILL_GROUP_ORDER, sortByName, type SkillEntry, type SkillOriginKind } from './skillsModel';
 import { useWorkbenchStore } from '../../workbenchStore';
@@ -20,7 +17,6 @@ import { useWorkbenchStore } from '../../workbenchStore';
 // Las lee main del disco (el resumen de capacidades): una skill añadida sale sin reiniciar nada. Las propias y las
 // del proyecto se desinstalan; las de la organización y las de los plugins se ven con su candado: se gestionan en su origen.
 
-const SKILL_LIBRARY_KINDS: readonly LibraryKind[] = ['skill', 'agent', 'hook'];
 const GROUP_LABELS = {
   user: 'settings.skills.group.user',
   organization: 'settings.skills.group.organization',
@@ -73,11 +69,9 @@ interface SkillListDeps {
   readonly accountDir: string;
   readonly head: React.ReactNode;
   readonly uninstall: (entry: SkillEntry) => Promise<void>;
-  // La skill del catálogo editada a mano que espera la segunda confirmación (perder los cambios), si la hay.
+  // La skill que copió la biblioteca, editada a mano, que espera la segunda confirmación (perder los cambios), si la hay.
   readonly discard: React.ReactNode;
   readonly discardFor: string | null;
-  // Si el catálogo de Mage trae skills: sin ellas no se nombra en el estado vacío.
-  readonly catalogOffered: boolean;
 }
 
 // El motivo por el que una skill no se puede quitar desde aquí (su candado), o null si se puede.
@@ -118,35 +112,31 @@ export function skillListSpec(deps: SkillListDeps): RecordListSpec<SkillEntry, n
     removeLabel: t('settings.skills.uninstall'),
     removeConfirmLabel: t('settings.skills.uninstallConfirm'),
     removeText: (entry) => t('settings.skills.uninstallText', { name: entry.name }),
-    empty: { title: t('capabilities.skills.empty'), ...(deps.catalogOffered ? { text: t('settings.skills.emptyText') } : {}) },
+    empty: { title: t('capabilities.skills.empty') },
     state: deps.state,
   };
 }
 
-function SkillsHead({ accounts, accountDir, onAccount, onCatalog }: {
+function SkillsHead({ accounts, accountDir, onAccount }: {
   readonly accounts: readonly Account[];
   readonly accountDir: string;
   readonly onAccount: (dir: string) => void;
-  // null: el catálogo no trae skills y no se ofrece.
-  readonly onCatalog: (() => void) | null;
 }): React.JSX.Element {
   const t = useT();
   const choice = accountChoice(t, accounts, accountDir, onAccount);
   return (
-    <>
-      <select
-        data-capability-choice={choice.id}
-        aria-label={choice.ariaLabel}
-        value={choice.value}
-        onChange={(e) => choice.onChange(e.target.value)}
-        className="min-w-0 rounded-mg-ctl border border-mg-border-ctrl bg-mg-window px-[7px] py-[5px] text-ui-lg text-mg-body"
-      >
-        {choice.options.map((option) => (
-          <option key={option.id} value={option.id}>{option.label}</option>
-        ))}
-      </select>
-      {onCatalog !== null && <button type="button" data-skills-catalog="true" data-setting-label="settings.skills.addFromCatalog" onClick={onCatalog} className={BUTTON_CLASS}>{t('settings.skills.addFromCatalog')}</button>}
-    </>
+    <select
+      data-capability-choice={choice.id}
+      data-setting-label="capabilities.account.aria"
+      aria-label={choice.ariaLabel}
+      value={choice.value}
+      onChange={(e) => choice.onChange(e.target.value)}
+      className="min-w-0 rounded-mg-ctl border border-mg-border-ctrl bg-mg-window px-[7px] py-[5px] text-ui-lg text-mg-body"
+    >
+      {choice.options.map((option) => (
+        <option key={option.id} value={option.id}>{option.label}</option>
+      ))}
+    </select>
   );
 }
 
@@ -157,7 +147,7 @@ interface DiscardChangesProps {
   readonly onCancel: () => void;
 }
 
-// Segunda confirmación, en la línea: la skill vino del catálogo y el usuario cambió sus ficheros; desinstalarla los pierde.
+// Segunda confirmación, en la línea: la skill la copió la biblioteca y el usuario cambió sus ficheros; desinstalarla los pierde.
 function DiscardChangesConfirm({ name, items, onConfirm, onCancel }: DiscardChangesProps): React.JSX.Element {
   const t = useT();
   const [failure, setFailure] = useState<string | null>(null);
@@ -188,14 +178,12 @@ function listState(state: SkillsState): SkillListDeps['state'] {
 function ClaudeSkills(): React.JSX.Element {
   const t = useT();
   const { accounts, accountDir, setAccountDir } = useClaudeAccountChoice();
-  const [catalog, setCatalog] = useState(false);
   const [discard, setDiscard] = useState<{ readonly name: string; readonly items: readonly string[] } | null>(null);
-  const catalogOffered = useCatalogOffersKinds(SKILL_LIBRARY_KINDS);
   const state = useSkillEntries(accountDir);
   const entries = useMemo(() => sortByName(state.entries ?? []), [state.entries]);
   if (accountDir === null) return <p className="text-ui-lg text-mg-muted">{t('capabilities.noClaudeAccounts')}</p>;
   // Quitarla borra su carpeta (main) y la saca del catálogo cacheado; se vuelve a leer para que desaparezca de la lista.
-  // Una del catálogo editada a mano no se toca: queda esperando la segunda confirmación y el pie dice por qué.
+  // Una que copió la biblioteca y se editó a mano no se toca: queda esperando la segunda confirmación y el pie dice por qué.
   const uninstall = async (entry: SkillEntry, discardChanges = false): Promise<void> => {
     const result = await window.mage.capabilitiesUninstallSkill({ accountDir, name: entry.name, origin: entry.origin, folder: entry.folder, discardChanges });
     if (result.status === 'modifiedByUser') {
@@ -209,23 +197,11 @@ function ClaudeSkills(): React.JSX.Element {
   const discardNode = pending === null || discard === null ? null : (
     <DiscardChangesConfirm name={pending.name} items={discard.items} onConfirm={() => uninstall(pending, true)} onCancel={() => setDiscard(null)} />
   );
-  const head = <SkillsHead accounts={accounts} accountDir={accountDir} onAccount={setAccountDir} onCatalog={catalogOffered ? () => setCatalog(true) : null} />;
-  const spec = skillListSpec({ t, entries, state: listState(state), accountDir, head, uninstall, discard: discardNode, discardFor: discard?.name ?? null, catalogOffered });
+  const head = <SkillsHead accounts={accounts} accountDir={accountDir} onAccount={setAccountDir} />;
+  const spec = skillListSpec({ t, entries, state: listState(state), accountDir, head, uninstall, discard: discardNode, discardFor: discard?.name ?? null });
   return (
     <div data-capabilities-page="skills" className="flex flex-col gap-[10px]">
-      {catalog ? (
-        <CatalogList
-          kinds={SKILL_LIBRARY_KINDS}
-          preferredAccountDir={accountDir}
-          backLabel={t('settings.skills.backToMine')}
-          onBack={() => {
-            setCatalog(false);
-            state.reload();
-          }}
-        />
-      ) : (
-        <RecordList spec={spec} />
-      )}
+      <RecordList spec={spec} />
     </div>
   );
 }

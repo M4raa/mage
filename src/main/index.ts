@@ -147,12 +147,12 @@ import { migrateMcpCommonFile } from './config/mcpCommonSecrets';
 import { execFileRunner } from './capabilities/commandRunner';
 import { nodeCapabilityFs, nodeSkillDiskFs, nodeSkillRemoveFs } from './capabilities/capabilityFs';
 import type { CapabilityEngine } from './capabilities/capabilityPackage';
-import { loadBundledCatalog, noBundledContents } from './capabilities/catalog/libraryCatalog';
+import { loadBundledCatalog, type LibraryCatalogEntry } from './capabilities/catalog/libraryCatalog';
 import { registerLibraryIpc } from './capabilities/library/libraryIpc';
 import { registerCapabilitiesIpc } from './capabilities/overview/capabilitiesIpc';
 import { managedSettingsDir, readCapabilitiesOverview, readPluginCatalog } from './capabilities/overview/capabilitiesOverview';
 import { readSkillFile, uninstallSkill } from './capabilities/overview/skillFiles';
-import { reconcileUserSkills, skillsOnDisk, userSkillCommand, userSkillInFolder } from './capabilities/overview/skillsOnDisk';
+import { reconcileUserSkills, skillsOnDisk } from './capabilities/overview/skillsOnDisk';
 import { NATIVE_COMMAND_TIMEOUT_MS, runNativeCommand } from './capabilities/nativeRunner';
 import { registerProviderCapabilitiesIpc } from './capabilities/provider/providerCapabilitiesIpc';
 import { ProviderCapabilitiesService } from './capabilities/provider/providerCapabilitiesService';
@@ -169,8 +169,8 @@ import { createParkingHost, ViewPlacement } from './browser/viewPlacement';
 import { BrowserPopouts, type PopoutWindow } from './browser/browserPopout';
 import { libraryStatePath, loadLibraryState, sameAccountDir } from './capabilities/library/libraryState';
 import { LibraryService, type LibraryAccount } from './capabilities/library/libraryService';
-import { decideTestLibraryCatalogFile, decideTestLibraryClaudeDir, decideTestLibraryCodexDir, testLibraryAccounts } from './capabilities/library/testLibraryAccount';
-import { parseTestLibraryCatalog, type TestLibraryCatalog } from './capabilities/library/testLibraryCatalog';
+import { decideTestLibraryCatalogFile, decideTestLibraryClaudeDir, testLibraryAccounts } from './capabilities/library/testLibraryAccount';
+import { parseTestLibraryCatalog } from './capabilities/library/testLibraryCatalog';
 import { registerTaskIpc } from './tasks/taskIpc';
 import { buildTaskInstructions } from './tasks/taskInstructions';
 import { nodeDeliverableFs, nodeDesktopTaskFs, nodeIsDirectory, nodeIsFile, nodeTaskStoreFs } from './tasks/taskNodeFs';
@@ -4856,7 +4856,7 @@ function libraryAccounts(): readonly LibraryAccount[] {
     a.providerId === 'claude' || a.providerId === 'codex' ? [{ configDir: a.configDir, engine: a.providerId satisfies CapabilityEngine }] : [],
   );
   const input = { env: process.env, isPackaged: app.isPackaged, userDataDir: app.getPath('userData') };
-  return [...real, ...testLibraryAccounts({ claude: decideTestLibraryClaudeDir(input), codex: decideTestLibraryCodexDir(input) })];
+  return [...real, ...testLibraryAccounts(decideTestLibraryClaudeDir(input))];
 }
 
 // Modo de tareas: perezoso porque depende de `userData`.
@@ -4936,16 +4936,14 @@ function startTaskScheduler(): void {
 }
 
 // El catálogo sembrado por verify:gui (solo sin empaquetar, dentro del userData); null en una app real.
-function loadTestLibraryCatalog(): TestLibraryCatalog | null {
+function loadTestLibraryCatalog(): readonly LibraryCatalogEntry[] {
   const file = decideTestLibraryCatalogFile({ env: process.env, isPackaged: app.isPackaged, userDataDir: app.getPath('userData') });
-  return file === null ? null : parseTestLibraryCatalog(readFileSync(file, 'utf8'), file);
+  return file === null ? [] : parseTestLibraryCatalog(readFileSync(file, 'utf8'), file);
 }
 
 function getLibraryService(): LibraryService {
-  const seeded = loadTestLibraryCatalog();
   librarySingleton ??= new LibraryService({
-    catalog: seeded === null ? loadBundledCatalog() : [...seeded.entries, ...loadBundledCatalog()],
-    contentsOf: seeded === null ? noBundledContents : seeded.contentsOf,
+    catalog: [...loadTestLibraryCatalog(), ...loadBundledCatalog()],
     fs: nodeCapabilityFs(),
     userDataDir: app.getPath('userData'),
     platform: process.platform,
@@ -4988,7 +4986,6 @@ function registerPromptIpc1(): void {
   registerLibraryIpc({
     handle: (channel, listener) => ipcMain.handle(channel, listener as Parameters<typeof ipcMain.handle>[1]),
     service: getLibraryService,
-    afterApply: refreshCachedLibrarySkillLogged,
   });
   registerCapabilitiesIpcFromMain();
   registerProviderCapabilitiesIpcFromMain();
@@ -5079,33 +5076,6 @@ function registerCapabilitiesIpcFromMain(): void {
 // Una skill añadida o quitada desde Mage: las ventanas releen la caché del catálogo «/» de esa cuenta y su lista de Skills.
 function announceSkillChange(change: CommandCatalogChange): void {
   windowManager.broadcast(COMMAND_CATALOG_CHANGED_CHANNEL, change);
-}
-
-// La acción de la biblioteca ya está hecha: un fallo al poner al día la caché se registra, no se le devuelve como error al usuario.
-function refreshCachedLibrarySkillLogged(target: LibraryTarget): void {
-  try {
-    refreshCachedLibrarySkill(target);
-  } catch (err) {
-    mainLog('warn', `No se pudo poner al día el catálogo de comandos tras ${target.packageId}: ${err instanceof Error ? err.message : String(err)}`);
-  }
-}
-
-// Tras una acción de la biblioteca sobre una skill de Claude: el CLI no relee sus skills a mitad de sesión
-// (spike/claude-skills-reload-spike.mjs), así que la caché del catálogo «/» de esa cuenta la añade si su carpeta tiene
-// SKILL.md o la quita si no, sin tocar el resto. Así la ve el «/» de una pestaña sin sesión sin reiniciar Mage.
-function refreshCachedLibrarySkill(target: LibraryTarget): void {
-  if (target.engine !== 'claude') return;
-  const kind = getLibraryService().view().entries.find((entry) => entry.id === target.packageId)?.kind;
-  if (kind !== 'skill') return;
-  const store = getCommandCatalogStore();
-  const skill = userSkillInFolder(nodeCapabilityFs(), target.accountDir, target.packageId);
-  if (skill === null) {
-    const removed = store.removeSkill(target.accountDir, target.packageId);
-    announceSkillChange({ configDir: target.accountDir, skill: removed[0] ?? target.packageId, change: 'removed' });
-    return;
-  }
-  store.addSkill(target.accountDir, userSkillCommand(skill));
-  announceSkillChange({ configDir: target.accountDir, skill: skill.name, change: 'added' });
 }
 
 // Una skill copiada o borrada a mano en `<cuenta>/skills/` (terminal, otro agente) no pasa por Mage: se detecta al leer la

@@ -231,192 +231,41 @@ const VENTANAS_PEQUENAS = [{ etiqueta: 'minima', width: 900, height: 600 }];
 
 // Biblioteca: la cuenta de prueba vive en `library-fixture` dentro del perfil aislado.
 const LIBRARY_FIXTURE_ACCOUNT_SUFFIX = '.claude-vglib';
-const LIBRARY_CODEX_FIXTURE_ACCOUNT_SUFFIX = '.codex-vglib';
-// El catálogo incluido en la app solo trae MCP; la skill con la que se prueba instalar y quitar sale de un catálogo
-// SEMBRADO en el perfil de prueba (MAGE_TEST_LIBRARY_CATALOG), nunca del real. Su carpeta (`LIBRARY_SKILL_ID`) no es su
-// `name` (`LIBRARY_SKILL_NAME`).
-const LIBRARY_SKILL_ID = 'vg-sample-skill';
-const LIBRARY_SKILL_NAME = 'sample-skill';
-const LIBRARY_SKILL_VERSION = '1.0.0';
-const LIBRARY_SKILL_TEXT = `---\nname: ${LIBRARY_SKILL_NAME}\ndescription: Skill de prueba del catálogo sembrado\n---\nCuerpo de prueba\n`;
-const LIBRARY_LICENSE_TEXT = 'MIT License\n\nTexto de prueba\n';
-const sha256OfText = (text) => createHash('sha256').update(Buffer.from(text, 'utf8')).digest('hex');
-const LIBRARY_SKILL_SHA256 = sha256OfText(LIBRARY_SKILL_TEXT);
-const LIBRARY_LICENSE_SHA256 = sha256OfText(LIBRARY_LICENSE_TEXT);
-// La skill y el plugin sembrados más los tres MCP del catálogo incluido.
-const LIBRARY_MIN_ENTRIES = 5;
 
-// Escribe el catálogo de prueba (una skill copiada) que la app lee de MAGE_TEST_LIBRARY_CATALOG; devuelve su ruta.
+// Escribe el catálogo de prueba que la app lee de MAGE_TEST_LIBRARY_CATALOG (un plugin: el incluido en la app solo trae
+// MCP, y sin él «Añadir desde el catálogo» de Plugins no se ofrece); devuelve su ruta.
 function writeLibraryCatalogSeed(userDataDir) {
   const file = path.join(userDataDir, 'library-fixture', 'catalog-seed.json');
   const seed = {
     catalog: {
       version: 1,
       entries: [{
-        title: LIBRARY_SKILL_NAME,
-        summary: 'Skill de prueba del catálogo sembrado',
-        publisher: 'verify:gui',
-        provenance: { repo: 'https://example.com/verify-gui', ref: `v${LIBRARY_SKILL_VERSION}`, retrievedAt: '2026-01-01' },
-        license: { spdx: 'MIT', url: 'https://example.com/verify-gui/LICENSE' },
-        distribution: 'copied',
-        platforms: ['win32', 'darwin', 'linux'],
-        scopes: ['user', 'project'],
-        runsCode: false,
-        components: [{ engine: 'both', kind: 'skill', count: 1 }],
-        contentPrefix: 'skills/sample-skill/',
-        package: {
-          id: LIBRARY_SKILL_ID,
-          version: LIBRARY_SKILL_VERSION,
-          source: { url: 'https://example.com/verify-gui/skills/sample-skill', sha256: LIBRARY_SKILL_SHA256 },
-          license: 'MIT',
-          kind: 'skill',
-          engines: ['claude', 'codex'],
-          files: [{ relPath: 'SKILL.md', sha256: LIBRARY_SKILL_SHA256 }, { relPath: 'LICENSE', sha256: LIBRARY_LICENSE_SHA256 }],
-          requires: {},
-        },
-      }, {
-        // Un plugin enlazado: solo se mira (sin él, «Añadir desde el catálogo» de Plugins no se ofrece).
         title: 'sample-plugin',
         summary: 'Plugin de prueba del catálogo sembrado',
         publisher: 'verify:gui',
-        provenance: { repo: 'https://example.com/verify-gui', ref: `v${LIBRARY_SKILL_VERSION}`, retrievedAt: '2026-01-01' },
+        provenance: { repo: 'https://example.com/verify-gui', ref: 'v1.0.0', retrievedAt: '2026-01-01' },
         license: { spdx: 'MIT', url: 'https://example.com/verify-gui/LICENSE' },
-        distribution: 'linked',
         platforms: ['win32', 'darwin', 'linux'],
         scopes: ['user', 'project'],
         runsCode: true,
         components: [{ engine: 'claude', kind: 'skill', count: 1 }],
         package: {
           id: 'vg-sample-plugin',
-          version: LIBRARY_SKILL_VERSION,
-          source: { url: 'https://example.com/verify-gui/tree/plugin', sha256: LIBRARY_LICENSE_SHA256 },
+          version: '1.0.0',
+          source: { url: 'https://example.com/verify-gui/tree/plugin', sha256: '0'.repeat(64) },
           license: 'MIT',
           kind: 'plugin',
           engines: ['claude'],
           files: [],
           requires: {},
-          native: { type: 'plugin', name: 'sample-plugin', marketplace: { name: 'vg-sample-market', source: 'https://example.com/verify-gui-market.git', ref: `v${LIBRARY_SKILL_VERSION}` } },
+          native: { type: 'plugin', name: 'sample-plugin', marketplace: { name: 'vg-sample-market', source: 'https://example.com/verify-gui-market.git', ref: 'v1.0.0' } },
         },
       }],
     },
-    contents: { [LIBRARY_SKILL_ID]: { 'SKILL.md': LIBRARY_SKILL_TEXT, LICENSE: LIBRARY_LICENSE_TEXT } },
   };
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, JSON.stringify(seed), 'utf8');
   return file;
-}
-
-// Lista recursiva «ruta relativa:tamaño» de una carpeta (vacía si no existe), ordenada para poder compararla.
-function listTreeWithSizes(root) {
-  if (!fs.existsSync(root)) return [];
-  return fs.readdirSync(root, { recursive: true, withFileTypes: true })
-    .filter((item) => item.isFile())
-    .map((item) => {
-      const file = path.join(item.parentPath, item.name);
-      return `${path.relative(root, file).split(path.sep).join('/')}:${fs.statSync(file).size}`;
-    })
-    .sort();
-}
-
-function sha256OfFile(file) {
-  return fs.existsSync(file) ? createHash('sha256').update(fs.readFileSync(file)).digest('hex') : null;
-}
-
-// Abre el registro de una ficha del catálogo (la lista abre sola la primera) y espera a su detalle.
-async function openCatalogRecord(page, id) {
-  await page.locator(`[data-library-entry="${id}"] button`).click();
-  await page.locator(`[data-library-detail="${id}"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-}
-
-// Mide la ficha de la skill de prueba en el catálogo de Skills: su fila y su detalle (todo en una sola lectura del DOM).
-async function measureCatalogSkill(page) {
-  await openCatalogRecord(page, LIBRARY_SKILL_ID);
-  return page.evaluate(([skillId, version]) => {
-    const row = document.querySelector(`[data-library-entry="${skillId}"]`);
-    const detail = document.querySelector(`[data-library-detail="${skillId}"]`);
-    return {
-      filas: document.querySelectorAll('[data-record-list="catalog"] [data-library-entry]').length,
-      tipo: (row?.textContent ?? '').includes('Skill'),
-      version: (row?.textContent ?? '').includes(version),
-      licencia: (detail?.textContent ?? '').includes('MIT'),
-      claudeBloqueo: detail?.querySelector('[data-library-engine="claude"]')?.getAttribute('data-library-block') ?? null,
-      codexBloqueo: detail?.querySelector('[data-library-engine="codex"]')?.getAttribute('data-library-block') ?? null,
-    };
-  }, [LIBRARY_SKILL_ID, LIBRARY_SKILL_VERSION]);
-}
-
-// Abre la vista previa de la skill de prueba, espera al diálogo y devuelve las rutas de los ficheros que enseña.
-async function openLibraryPreview(page) {
-  const dialog = page.locator(`[data-library-preview="${LIBRARY_SKILL_ID}"]`);
-  await openCatalogRecord(page, LIBRARY_SKILL_ID);
-  await page.locator('[data-record-list="catalog"] [data-library-action="preview"]').click();
-  await dialog.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  await dialog.locator('[data-library-preview-file]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  return dialog.locator('[data-library-preview-file]').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-library-preview-file') ?? ''));
-}
-
-// Skills › «Añadir desde el catálogo» con «Para:» en la cuenta `cuenta` (ruta exacta): instala la skill de prueba y vuelve
-// a la lista de Skills. `false` si la cuenta no está en el selector.
-async function installCatalogSkillFor(page, cuenta) {
-  await page.locator(MODAL).first().getByRole('tab', { name: uiRegExp('settings.sections.skills.nav') }).click();
-  if (!(await selectCapabilityAccount(page, cuenta))) return false;
-  await page.locator('[data-skills-catalog]').click();
-  const picker = page.locator('[data-library-account]');
-  await picker.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  const value = await picker.locator('option').evaluateAll((options, wanted) => options.map((o) => o.value).find((v) => v.toLowerCase() === wanted.toLowerCase()) ?? null, cuenta);
-  if (value === null) return false;
-  await picker.selectOption(value);
-  const dialog = page.locator(`[data-library-preview="${LIBRARY_SKILL_ID}"]`);
-  await openLibraryPreview(page);
-  await dialog.locator('[data-library-action="install"]').click();
-  await dialog.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-  await page.locator(`[data-library-entry="${LIBRARY_SKILL_ID}"][data-library-status="installed"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  await page.locator('[data-catalog-back]').click();
-  return true;
-}
-
-// Ajustes › Skills (ya en la cuenta de prueba): abre el detalle de la skill de prueba, cuyo `name` NO es el de su carpeta, y
-// mide que «Contenido» enseña su SKILL.md y no el estado «no encontrada» (main busca la carpeta, no el nombre).
-async function measureLibrarySkillDetail(page) {
-  await page.locator(`[data-capability-row="${LIBRARY_SKILL_NAME}"] button`).click();
-  const detalle = page.locator(`[data-skill-detail="${LIBRARY_SKILL_NAME}"]`);
-  await detalle.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  await detalle.locator('[data-skill-detail-tab="content"]').click();
-  const contenido = detalle.locator('[data-skill-content="ok"]');
-  await contenido.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  return { sinFichero: await detalle.locator('[data-skill-content="missing"]').count(), caracteres: ((await contenido.textContent()) ?? '').trim().length };
-}
-
-// Desinstala desde Ajustes (no desde el catálogo) la skill de prueba cuyo detalle está abierto: pide confirmación y espera a
-// que su fila salga de la lista; un fallo de main deja la fila y el aviso de error, y la espera caduca.
-async function uninstallLibrarySkillFromSettings(page) {
-  await page.getByRole('button', { name: ui('settings.skills.uninstall'), exact: true }).click();
-  const aviso = page.locator(`${MODAL} [role="alert"]`).filter({ hasText: ui('settings.skills.uninstallConfirm') });
-  await aviso.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  await aviso.getByRole('button', { name: ui('settings.skills.uninstallConfirm'), exact: true }).click();
-  await page.locator(`[data-capability-row="${LIBRARY_SKILL_NAME}"]`).waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-}
-
-// Nombres del popover «/» tras teclear `query` en la pestaña activa (sin Enter); deja el prompt vacío.
-async function slashNamesFor(page, query) {
-  await clearPrompt(page);
-  await typeInPrompt(page, query);
-  const names = await slashOptionNames(page);
-  await clearPrompt(page);
-  return names;
-}
-
-// Entra en Skills › «Añadir desde el catálogo» y elige en «Para:» la cuenta de prueba que acaba en `suffix`. `false` si no existe.
-async function openSkillsCatalogFor(page, suffix) {
-  await page.locator(MODAL).first().getByRole('tab', { name: uiRegExp('settings.sections.skills.nav') }).click();
-  await page.locator('[data-skills-catalog]').click();
-  const picker = page.locator('[data-library-account]');
-  await picker.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  const value = await picker.locator('option').evaluateAll((options, wanted) => options.map((option) => option.value).find((v) => v.endsWith(wanted)) ?? null, suffix);
-  if (value === null) return false;
-  await picker.selectOption(value);
-  await page.locator('[data-record-list="catalog"] [data-library-entry]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  return true;
 }
 
 const CHECKS = [
@@ -20589,104 +20438,6 @@ const CHECKS = [
     },
   },
   {
-    // «Añadir desde el catálogo» de Skills, contra una cuenta de Claude de PRUEBA dentro del perfil aislado
-    // (MAGE_TEST_LIBRARY_CLAUDE_DIR). Mide las fichas, que la vista previa no escribe nada, y que instalar y quitar una skill
-    // deja en disco lo esperado y lo borra. Lo de las fichas de MCP (Exa con clave, Context7 que ejecuta código) se
-    // lee de la vista de la biblioteca, que es la misma que pinta sus catálogos. No lanza ningún CLI ni pulsa Enter. Abre
-    // Ajustes y lo cierra; autosuficiente con --only=Skills.
-    name: 'Skills: «Añadir desde el catálogo» enseña la vista previa sin efectos, instala y quita en una cuenta de Claude de prueba',
-    async run(page, { userDataDir, runDir }) {
-      const fixtureRoot = path.join(userDataDir, 'library-fixture');
-      const capabilitiesRoot = path.join(userDataDir, 'capabilities');
-      const skillDir = path.join(fixtureRoot, LIBRARY_FIXTURE_ACCOUNT_SUFFIX, 'skills', LIBRARY_SKILL_ID);
-      await openSettingsDialog(page);
-      try {
-        if (!(await openSkillsCatalogFor(page, LIBRARY_FIXTURE_ACCOUNT_SUFFIX))) return { ok: false, detail: 'sin cuenta de prueba: falta MAGE_TEST_LIBRARY_CLAUDE_DIR' };
-        const fichas = await measureCatalogSkill(page);
-        await page.screenshot({ path: path.join(runDir, 'skills-catalogo.png') });
-        const vista = await page.evaluate(() => window.mage.libraryView());
-        const entrada = (id) => vista.entries.find((item) => item.id === id);
-        const filasEsperadas = vista.entries.filter((item) => ['skill', 'agent', 'hook'].includes(item.kind)).length;
-        // Desde R, Exa (MCP stdio con clave) se instala: sin bloqueo para Claude y pidiendo una clave. Context7 (npx) ejecuta código.
-        const exa = entrada('exa-mcp');
-        const fichasOk = vista.entries.length >= LIBRARY_MIN_ENTRIES && fichas.filas === filasEsperadas && filasEsperadas > 0 && fichas.tipo && fichas.version && fichas.licencia
-          && fichas.claudeBloqueo === '' && fichas.codexBloqueo === ''
-          && exa?.blocks.claude === null && exa.requiresSecrets.length > 0 && entrada('context7')?.runsCode === true;
-
-        // Sin efectos: abrir la vista previa y cancelarla no cambia ni un fichero.
-        const antes = [...listTreeWithSizes(fixtureRoot), '--', ...listTreeWithSizes(capabilitiesRoot)];
-        const rutas = (await openLibraryPreview(page)).map((ruta) => ruta.split('\\').join('/'));
-        const previewFiles = rutas.length === 2 && rutas.some((r) => r.endsWith(`${LIBRARY_SKILL_ID}/SKILL.md`)) && rutas.some((r) => r.endsWith('/LICENSE'));
-        const despues = [...listTreeWithSizes(fixtureRoot), '--', ...listTreeWithSizes(capabilitiesRoot)];
-        const dialog = page.locator(`[data-library-preview="${LIBRARY_SKILL_ID}"]`);
-        await dialog.getByRole('button', { name: ui('accounts.add.cancel'), exact: true }).click();
-        await dialog.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-        const sinEfectos = JSON.stringify(antes) === JSON.stringify(despues);
-
-        // Instalar: solo desde dentro de la vista previa.
-        await openLibraryPreview(page);
-        await dialog.locator('[data-library-action="install"]').click();
-        await page.locator('[data-library-notice="done"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        await dialog.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-        await page.locator(`[data-library-entry="${LIBRARY_SKILL_ID}"][data-library-status="installed"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        const skillSha = sha256OfFile(path.join(skillDir, 'SKILL.md'));
-        const licenseSha = sha256OfFile(path.join(skillDir, 'LICENSE'));
-        const instalada = skillSha === LIBRARY_SKILL_SHA256 && licenseSha === LIBRARY_LICENSE_SHA256;
-
-        // Quitar: el estado de la ficha llega tras recargar la vista, o sea con la acción ya aplicada.
-        await page.locator('[data-record-list="catalog"] [data-library-action="remove"]').click();
-        await page.locator(`[data-library-entry="${LIBRARY_SKILL_ID}"][data-library-status="none"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        const registro = readIfExists(path.join(capabilitiesRoot, 'library.json'));
-        const instalaciones = registro === null ? null : JSON.parse(registro).installs;
-        const quitada = !fs.existsSync(path.join(skillDir, 'SKILL.md')) && !fs.existsSync(path.join(skillDir, 'LICENSE'))
-          && Array.isArray(instalaciones) && instalaciones.length === 0;
-
-        const ok = fichasOk && previewFiles && sinEfectos && instalada && quitada;
-        return { ok, detail: `fichas=${JSON.stringify(fichas)} previewFicheros=${previewFiles} sinEfectos=${sinEfectos} instalada=${instalada} skillSha=${skillSha} licenseSha=${licenseSha} quitada=${quitada} installs=${JSON.stringify(instalaciones)}` };
-      } finally {
-        await page.keyboard.press('Escape');
-        await page.locator(MODAL).first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-      }
-    },
-  },
-  {
-    // Skills de Codex: el catálogo instala una skill en una cuenta de Codex de PRUEBA, bajo su
-    // CODEX_HOME\skills (MAGE_TEST_LIBRARY_CODEX_DIR, dentro del perfil aislado), y la quita. Es la misma ruta de ficheros que
-    // Claude: no lanza ningún CLI ni pulsa Enter. Abre Ajustes y lo cierra; autosuficiente con --only=Skills.
-    name: 'Skills: el catálogo instala una skill en una cuenta de Codex de prueba bajo CODEX_HOME\\skills y la quita',
-    async run(page, { userDataDir }) {
-      const fixtureRoot = path.join(userDataDir, 'library-fixture');
-      const capabilitiesRoot = path.join(userDataDir, 'capabilities');
-      const skillDir = path.join(fixtureRoot, LIBRARY_CODEX_FIXTURE_ACCOUNT_SUFFIX, 'skills', LIBRARY_SKILL_ID);
-      const dialog = page.locator(`[data-library-preview="${LIBRARY_SKILL_ID}"]`);
-      await openSettingsDialog(page);
-      try {
-        if (!(await openSkillsCatalogFor(page, LIBRARY_CODEX_FIXTURE_ACCOUNT_SUFFIX))) return { ok: false, detail: 'sin cuenta de Codex de prueba: falta MAGE_TEST_LIBRARY_CODEX_DIR' };
-        // La vista previa de Codex ya no está bloqueada: lista los ficheros bajo `<CODEX_HOME>/skills/<nombre>` y deja instalar.
-        const antes = listTreeWithSizes(fixtureRoot);
-        const rutas = (await openLibraryPreview(page)).map((ruta) => ruta.split('\\').join('/'));
-        const bajoCodexHome = rutas.length === 2 && rutas.every((ruta) => ruta.includes(`/${LIBRARY_CODEX_FIXTURE_ACCOUNT_SUFFIX}/skills/${LIBRARY_SKILL_ID}/`));
-        const instalable = await dialog.locator('[data-library-action="install"]').isEnabled();
-        const sinEfectos = JSON.stringify(antes) === JSON.stringify(listTreeWithSizes(fixtureRoot));
-        await dialog.locator('[data-library-action="install"]').click();
-        await page.locator('[data-library-notice="done"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        await dialog.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-        await page.locator(`[data-library-entry="${LIBRARY_SKILL_ID}"][data-library-status="installed"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        const instalada = sha256OfFile(path.join(skillDir, 'SKILL.md')) === LIBRARY_SKILL_SHA256 && sha256OfFile(path.join(skillDir, 'LICENSE')) === LIBRARY_LICENSE_SHA256;
-        const registrada = JSON.parse(readIfExists(path.join(capabilitiesRoot, 'library.json')) ?? '{"installs":[]}').installs.map((item) => item.engine);
-        await page.locator('[data-record-list="catalog"] [data-library-action="remove"]').click();
-        await page.locator(`[data-library-entry="${LIBRARY_SKILL_ID}"][data-library-status="none"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        const instalaciones = JSON.parse(readIfExists(path.join(capabilitiesRoot, 'library.json')) ?? '{"installs":[]}').installs;
-        const quitada = !fs.existsSync(path.join(skillDir, 'SKILL.md')) && !fs.existsSync(path.join(skillDir, 'LICENSE')) && instalaciones.length === 0;
-        const ok = bajoCodexHome && instalable && sinEfectos && instalada && JSON.stringify(registrada) === JSON.stringify(['codex']) && quitada;
-        return { ok, detail: `rutas=${JSON.stringify(rutas)} bajoCodexHome=${bajoCodexHome} instalable=${instalable} sinEfectos=${sinEfectos} instalada=${instalada} registrada=${JSON.stringify(registrada)} quitada=${quitada}` };
-      } finally {
-        await page.keyboard.press('Escape');
-        await page.locator(MODAL).first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-      }
-    },
-  },
-  {
     // Desinstalar una skill propia: «Desinstalar» pide confirmación en la línea («no se puede deshacer»); «No» no borra nada;
     // confirmar borra su carpeta de la cuenta de prueba (el HOME de la tanda) y la skill sale de la lista. Las de la organización
     // y las de un plugin no lo ofrecen: llevan su candado. Siembra y deshace lo suyo; sin CLI ni Enter. Abre Ajustes y lo cierra.
@@ -20803,62 +20554,6 @@ const CHECKS = [
       } finally {
         await page.keyboard.press('Escape');
         await page.locator(MODAL).first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-        restoreCapabilitiesFixture(sembrados);
-      }
-    },
-  },
-  {
-    // Una skill instalada desde el catálogo sale sin reiniciar: en Ajustes › Skills (se lee del disco) y en el «/» de una
-    // pestaña NUEVA de esa cuenta (main la añade a la caché del catálogo). Su nombre no es el de su carpeta: el detalle enseña
-    // su SKILL.md y se desinstala desde Ajustes (no desde el catálogo); eso la saca de los dos, con la pestaña ya
-    // abierta (main avisa y el «/» relee la caché). Cuenta de Claude del HOME de prueba; siembra y deshace lo suyo. Sin CLI
-    // ni Enter: la pestaña no tiene sesión. Abre Ajustes y lo cierra; deja una pestaña de más, que la
-    // restauración retira.
-    name: 'Skills: una skill añadida desde el catálogo sale en Ajustes y en el menú «/» sin reiniciar',
-    state: { tabs: 1 },
-    async run(page, { userDataDir }) {
-      if (HARNESS_HOME === os.homedir()) return { ok: false, notRunnable: true, detail: 'HOME real: no se escribe en él' };
-      const cuenta = path.join(HARNESS_HOME, '.claude');
-      const sembrados = seedCapabilitiesFixture(cuenta, userDataDir);
-      const fila = page.locator(`[data-capability-row="${LIBRARY_SKILL_NAME}"]`);
-      const cerrarAjustes = async () => {
-        await page.keyboard.press('Escape');
-        await page.locator(MODAL).first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-      };
-      try {
-        await openSettingsDialog(page);
-        if (!(await installCatalogSkillFor(page, cuenta))) return { ok: false, detail: 'sin la cuenta de prueba en los selectores' };
-        await fila.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        const enAjustes = await fila.count();
-        await cerrarAjustes();
-        const pestana = await page.evaluate(async (dir) => {
-          const store = window.__mageDev.store;
-          const account = store.getState().accounts.find((a) => a.id.toLowerCase() === dir.toLowerCase());
-          if (account === undefined) return null;
-          const cwd = store.getState().tabs.find((tab) => tab.id === store.getState().activeTabId)?.cwd ?? '';
-          await store.getState().newTab({ accountId: account.id, cwd, model: 'haiku', provider: 'claude' });
-          const state = store.getState();
-          return { provider: state.tabs.find((tab) => tab.id === state.activeTabId)?.provider ?? null, sesion: state.sessionIdByChat[state.activeTabId] ?? null };
-        }, cuenta);
-        if (pestana === null) return { ok: false, detail: 'sin la cuenta de prueba en el store' };
-        const conSkill = await slashNamesFor(page, `/${LIBRARY_SKILL_NAME}`);
-        await openSettingsDialog(page);
-        await page.locator(MODAL).first().getByRole('tab', { name: uiRegExp('settings.sections.skills.nav') }).click();
-        if (!(await selectCapabilityAccount(page, cuenta))) return { ok: false, detail: 'sin la cuenta de prueba en el selector' };
-        const detalle = await measureLibrarySkillDetail(page);
-        await uninstallLibrarySkillFromSettings(page);
-        // La biblioteca quita los ficheros que instaló y puede dejar la carpeta vacía: se mira el SKILL.md.
-        const carpetaQuitada = !fs.existsSync(path.join(cuenta, 'skills', LIBRARY_SKILL_ID, 'SKILL.md'));
-        await cerrarAjustes();
-        const sinSkill = await slashNamesFor(page, `/${LIBRARY_SKILL_NAME}`);
-        const cache = JSON.parse(fs.readFileSync(path.join(userDataDir, 'command-catalog.json'), 'utf8')).byAccount[cuenta]?.commands ?? [];
-        const enCache = cache.some((c) => c.name === LIBRARY_SKILL_NAME);
-        const ok = enAjustes === 1 && pestana.provider === 'claude' && pestana.sesion === null
-          && conSkill.includes(`/${LIBRARY_SKILL_NAME}`) && !sinSkill.includes(`/${LIBRARY_SKILL_NAME}`) && !enCache
-          && detalle.sinFichero === 0 && detalle.caracteres > 0 && carpetaQuitada;
-        return { ok, detail: JSON.stringify({ enAjustes, pestana, conSkill, sinSkill, enCache, detalle, carpetaQuitada }) };
-      } finally {
-        if ((await page.locator(MODAL).count()) > 0) await cerrarAjustes();
         restoreCapabilitiesFixture(sembrados);
       }
     },
@@ -21544,8 +21239,8 @@ const CHECKS = [
   },
   {
     // Un MCP con clave se instala con la clave en la bóveda de main y esa clave no queda escrita en ningún
-    // fichero del perfil aislado (ni de la cuenta de prueba ni de la carpeta de la tanda). Usa la MISMA cuenta de prueba
-    // que la comprobación de la Biblioteca (`.claude-vglib`, MAGE_TEST_LIBRARY_CLAUDE_DIR). No lanza ningún CLI ni pulsa
+    // fichero del perfil aislado (ni de la cuenta de prueba ni de la carpeta de la tanda). Usa la cuenta de prueba de la
+    // biblioteca (`.claude-vglib`, MAGE_TEST_LIBRARY_CLAUDE_DIR). No lanza ningún CLI ni pulsa
     // Enter. El log de main no llega a las comprobaciones (vive en `main()`), así que se miran los ficheros de log del perfil.
     name: 'R: Biblioteca: un MCP con clave se instala con la clave en la bóveda y no queda en ningún fichero',
     async run(page, { userDataDir, runDir }) {
@@ -29185,10 +28880,8 @@ function launchApp(userDataDir, extraEnv = {}) {
       MAGE_SKIP_MODEL_PROBE: '1',
       // La biblioteca instala en una cuenta de Claude de PRUEBA dentro del perfil aislado, nunca en una real, tampoco con
       // `--turn=real`. Solo la lee una app sin empaquetar.
-      MAGE_TEST_LIBRARY_CLAUDE_DIR: path.join(userDataDir, 'library-fixture', '.claude-vglib'),
-      // Igual para Codex: instalar una skill copia ficheros bajo su CODEX_HOME de prueba; no se lanza ningún CLI.
-      MAGE_TEST_LIBRARY_CODEX_DIR: path.join(userDataDir, 'library-fixture', LIBRARY_CODEX_FIXTURE_ACCOUNT_SUFFIX),
-      // El catálogo de prueba con la skill copiada (el incluido en la app ya no trae ninguna).
+      MAGE_TEST_LIBRARY_CLAUDE_DIR: path.join(userDataDir, 'library-fixture', LIBRARY_FIXTURE_ACCOUNT_SUFFIX),
+      // El catálogo de prueba con un plugin (el incluido en la app solo trae MCP).
       MAGE_TEST_LIBRARY_CATALOG: writeLibraryCatalogSeed(userDataDir),
       MAGE_MCP_FAKE_SOURCES: mcpFakeSourcesDir(userDataDir),
       MAGE_MCP_FAKE_CLI: '1',

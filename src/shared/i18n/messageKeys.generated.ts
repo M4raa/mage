@@ -1546,8 +1546,6 @@ export interface MessageValues {
   readonly "library.component.mcp": { readonly "names": string | number };
   readonly "library.component.plugin": { readonly "names": string | number };
   readonly "library.component.skill": { readonly "count": string | number };
-  readonly "library.distribution.copied": never;
-  readonly "library.distribution.linked": never;
   readonly "library.engineBlocked": { readonly "engine": string | number };
   readonly "library.engineOk": { readonly "engine": string | number };
   readonly "library.error.secretsChanged": { readonly "packageId": string | number };
@@ -1572,8 +1570,6 @@ export interface MessageValues {
   readonly "library.preview.commands": never;
   readonly "library.preview.components": never;
   readonly "library.preview.env": { readonly "name": string | number; readonly "value": string | number };
-  readonly "library.preview.fileLine": { readonly "bytes": string | number; readonly "path": string | number };
-  readonly "library.preview.files": never;
   readonly "library.preview.nothingRun": never;
   readonly "library.preview.title": { readonly "account": string | number; readonly "title": string | number };
   readonly "library.provenance": { readonly "date": string | number; readonly "ref": string | number; readonly "repo": string | number };
@@ -2742,11 +2738,8 @@ export interface MessageValues {
   readonly "settings.sharedConfig.staleCheckFailed": { readonly "detail": string | number; readonly "path": string | number };
   readonly "settings.sharedConfig.staleKeepEditing": { readonly "stale": string | number };
   readonly "settings.sharedConfig.unknownContent": never;
-  readonly "settings.skills.addFromCatalog": never;
-  readonly "settings.skills.backToMine": never;
   readonly "settings.skills.discardConfirm": never;
   readonly "settings.skills.discardText": { readonly "items": string | number; readonly "name": string | number };
-  readonly "settings.skills.emptyText": never;
   readonly "settings.skills.group.organization": never;
   readonly "settings.skills.group.plugin": never;
   readonly "settings.skills.group.project": never;
