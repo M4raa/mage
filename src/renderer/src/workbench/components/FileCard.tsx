@@ -38,9 +38,10 @@ function FileCardHeader({ card, expandable, open, bodyId, disabled, onClick }: F
       <span className={`flex size-[18px] shrink-0 items-center justify-center rounded-[4px] ${skin.className}`}>
         <Icon name={skin.icon} size={12} />
       </span>
-      <span className="min-w-0 flex-1 truncate font-mono text-mg-body">{label}</span>
+      {/* La etiqueta con la letra del hilo; las cifras, en mono (tabulares). */}
+      <span data-file-card-label="true" className="min-w-0 flex-1 truncate text-mg-body">{label}</span>
       {expandable && (
-        <span className="flex shrink-0 gap-[5px] font-mono text-ui-xs">
+        <span data-file-card-counts="true" className="flex shrink-0 gap-[5px] font-mono text-ui-xs">
           {card.added > 0 && <span className="text-mg-diff-add">+{card.added}</span>}
           {card.removed > 0 && <span className="text-mg-diff-del">−{card.removed}</span>}
         </span>

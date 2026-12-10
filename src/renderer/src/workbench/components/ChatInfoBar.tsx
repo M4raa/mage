@@ -1,6 +1,10 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import type { LightCopyOrigin } from '@shared/conversations';
+import type { AccountProviderId } from '@shared/accounts';
+import type { TranscriptLocationParams } from '@shared/ipc';
+import { AGY_PROVIDER_ID, CODEX_PROVIDER_ID } from '@shared/providers';
+import { reportActionError } from '../notificationStore';
 import { useWorkbenchStore } from '../workbenchStore';
 import { creatorTabOf } from '../adoptSession';
 import { conversationIdOfTab } from '../conversationId';
@@ -47,6 +51,7 @@ export function ChatInfoBar({ children }: { readonly children?: ReactNode }): Re
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-[6px] whitespace-nowrap">
         <TabSubline />
         <LocateConversationButton tabId={tabId} />
+        <ConversationFileButton tabId={tabId} />
         <CreatorChip tabId={tabId} />
         <LightCopyChip tabId={tabId} />
         <AwaitingCreatorChip tabId={tabId} />
@@ -70,6 +75,65 @@ function LocateConversationButton({ tabId }: { readonly tabId: string }): React.
       <Icon name="panelConversations" size={12} />
     </button>
   );
+}
+
+// Dónde guarda el proveedor esta conversación. La ruta se pide a main al pasar el ratón o enfocar el botón (no en cada
+// pintado) y solo se recuerda la encontrada: una conversación nueva escribe su fichero más tarde.
+function ConversationFileButton({ tabId }: { readonly tabId: string }): React.JSX.Element | null {
+  const target = useWorkbenchStore(useShallow((s) => transcriptLocationParamsOfTab(s, tabId)));
+  const found = useRef(new Map<string, string>());
+  const [resolved, setResolved] = useState<{ readonly sessionId: string; readonly path: string | null } | null>(null);
+  const t = useT();
+  if (target === null) return null;
+  const resolve = async (): Promise<string | null> => {
+    const path = found.current.get(target.sessionId) ?? (await window.mage.transcriptLocation(target));
+    if (path !== null) found.current.set(target.sessionId, path);
+    setResolved({ sessionId: target.sessionId, path });
+    return path;
+  };
+  const report = (err: unknown): void => reportActionError(t('chat.conversationFile.revealFailed'), err, 'chat', 'conversation-file');
+  const reveal = async (): Promise<void> => {
+    const path = await resolve();
+    if (path !== null) await window.mage.revealFile(path);
+  };
+  const current = resolved?.sessionId === target.sessionId ? resolved.path : undefined;
+  const label = conversationFileLabel(current, t);
+  return (
+    <button
+      type="button"
+      data-conversation-file
+      data-tip={label}
+      aria-label={label}
+      onMouseEnter={() => void resolve().catch(report)}
+      onFocus={() => void resolve().catch(report)}
+      onClick={() => void reveal().catch(report)}
+      className={CHIP_ACTION_CLASS}
+    >
+      <Icon name="file" size={12} />
+    </button>
+  );
+}
+
+// Sin resolver aún, el nombre del botón; resuelta, dónde está o que aún no existe.
+function conversationFileLabel(path: string | null | undefined, t: ReturnType<typeof useT>): string {
+  if (path === undefined) return t('chat.conversationFile.label');
+  if (path === null) return t('chat.conversationFile.notSaved');
+  return t('chat.conversationFile.savedAt', { path });
+}
+
+function transcriptLocationParamsOfTab(state: ReturnType<typeof useWorkbenchStore.getState>, tabId: string): TranscriptLocationParams | null {
+  const tab = state.tabs.find((candidate) => candidate.id === tabId);
+  const sessionId = tab === undefined ? undefined : conversationIdOfTab(tab, state.sessionIdByChat[tabId]);
+  if (tab === undefined || sessionId === undefined) return null;
+  const provider = ownTranscriptProviderOf(tab.provider);
+  return { accountDir: tab.resolvedConfigDir ?? tab.accountId, cwd: tab.cwd, sessionId, ...(provider === undefined ? {} : { provider }) };
+}
+
+// Codex y agy guardan la conversación a su manera; el resto (Claude y el runtime propio), en el .jsonl de Claude.
+function ownTranscriptProviderOf(provider: string): AccountProviderId | undefined {
+  if (provider === CODEX_PROVIDER_ID) return CODEX_PROVIDER_ID;
+  if (provider === AGY_PROVIDER_ID) return AGY_PROVIDER_ID;
+  return undefined;
 }
 
 // «Encargada por …» en la pestaña de una sesión delegada por el MCP. Con la creadora abierta lleva a su

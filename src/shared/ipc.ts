@@ -182,6 +182,7 @@ export const IpcChannel = {
   TranscriptOpen: 'transcript:open',
   TranscriptCancel: 'transcript:cancel',
   TranscriptContinue: 'transcript:continue',
+  ConversationTranscriptLocation: 'conversation:transcriptLocation',
   MemoryRead: 'memory:read',
   // Lectura y escritura con la ruta validada contra el cwd en main: es la única vía por la que el
   // renderer puede escribir un fichero del proyecto.
@@ -589,6 +590,14 @@ export interface OpenTranscriptParams {
   readonly provider?: AccountProviderId;
   // Lectura incremental: reanuda desde esta posición. Ausente o `TRANSCRIPT_TAIL_START` = todo el fichero.
   readonly resumeFrom?: TranscriptTailPosition;
+}
+
+// La conversación de una pestaña. Ausente `provider` = Claude o el runtime propio.
+export interface TranscriptLocationParams {
+  readonly provider?: AccountProviderId;
+  readonly accountDir: string;
+  readonly cwd: string;
+  readonly sessionId: string;
 }
 
 // Un hilo de Codex de una cuenta: main resuelve el CODEX_HOME por la cuenta, nunca una ruta del renderer.
@@ -1187,6 +1196,8 @@ export interface MageApi {
   // Tras recibir y pintar la COLA de una lectura entera (lote `tail`), pide lo anterior: main no lo envía antes para que
   // ese lote grande no se procese en el renderer antes del primer pintado.
   continueTranscript(transcriptId: string): Promise<void>;
+  // Ruta del fichero donde el proveedor guarda la conversación, o null si aún no existe.
+  transcriptLocation(params: TranscriptLocationParams): Promise<string | null>;
   onTranscriptBatch(listener: (payload: TranscriptBatchPayload) => void): () => void;
   // Ficheros .md crudos (el parseo va en el renderer); [] si el proyecto no tiene memoria.
   readMemory(params: ReadMemoryParams): Promise<readonly MemoryFile[]>;

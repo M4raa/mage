@@ -59,7 +59,7 @@ export function MentionPopover({ suggestions, anchor }: { readonly suggestions: 
       data-mention-popover="true"
       aria-label={t('prompt.mentions.listLabel')}
       style={anchor}
-      className={`absolute bottom-full left-0 mb-[6px] w-[340px] overflow-hidden ${MENU_PANEL_CLASS}`}
+      className={`absolute bottom-full left-0 z-20 mb-[6px] w-[340px] overflow-hidden ${MENU_PANEL_CLASS}`}
     >
       {untrusted && <div className="px-[11px] py-[6px] text-ui-sm text-mg-muted">{t('prompt.mentions.untrusted')}</div>}
       {state.status === 'error' && <div role="alert" className="px-[11px] py-[6px] text-ui-sm text-mg-danger">{state.message}</div>}

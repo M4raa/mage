@@ -15,6 +15,7 @@ import type { Block } from '../types';
 import { Icon } from './Icon';
 import { BackgroundTaskLine } from './BackgroundTaskLine';
 import { MENU_ITEM_CLASS, MENU_PANEL_CLASS } from './menuSkin';
+import { PROMPT_BOX_BACKGROUND_CLASS, PROMPT_BOX_BORDER_CLASS, PROMPT_BOX_HALO_CLASS, PROMPT_BOX_TRANSITION_CLASS } from './promptBoxSkin';
 
 // Encima del borde de la caja del prompt, una pestaña por elemento vivo: cada subagente en marcha (abre su detalle en el
 // panel Subagentes), cada subsesión viva que creó esta conversación (va a su pestaña) y cada tarea en segundo plano (su
@@ -45,9 +46,9 @@ const GROUP_LABEL_KEY = {
   task: 'chat.tasks.ariaLabel',
 } as const satisfies Readonly<Record<ComposerTabKind, string>>;
 
-// Pegada al borde de la caja: sin borde abajo, la caja pone la línea.
-const TAB_CLASS =
-  'inline-flex h-[18px] max-w-[180px] flex-none items-center gap-[4px] rounded-t-mg-ctl border border-b-0 border-mg-border-ctrl bg-mg-panel px-[7px] text-ui-sm text-mg-body2 transition-colors duration-90 ease-out hover:bg-mg-sel hover:text-mg-text aria-expanded:bg-mg-sel aria-expanded:text-mg-text';
+// Con la piel de la caja (borde, fondo y halo) y sin borde abajo: la franja baja 1 px y cada pestaña tapa el borde
+// superior de la caja, como las pestañas de un navegador. El halo se recorta por abajo para no pintar sobre la caja.
+const TAB_CLASS = `inline-flex h-[18px] max-w-[180px] flex-none items-center gap-[4px] rounded-t-mg-ctl ${PROMPT_BOX_BORDER_CLASS} border-b-0 ${PROMPT_BOX_BACKGROUND_CLASS} ${PROMPT_BOX_HALO_CLASS} [clip-path:inset(-4px_-4px_0_-4px)] px-[7px] text-ui-sm text-mg-body2 ${PROMPT_BOX_TRANSITION_CLASS} hover:bg-mg-sel hover:text-mg-text aria-expanded:bg-mg-sel aria-expanded:text-mg-text`;
 
 export function ComposerTabs(): React.JSX.Element {
   const t = useT();
@@ -62,7 +63,8 @@ export function ComposerTabs(): React.JSX.Element {
   const sources = useMemo(() => ({ subagents, subsessions, tasks }), [subagents, subsessions, tasks]);
   const items = useArrivalOrderedTabs(tabId, sources, t('chat.activity.subagentFallback'));
   return (
-    <div data-composer-tabs-strip="true" className="relative h-[18px] min-w-0">
+    // Por encima de la caja (z-[1]): las pestañas, que bajan 1 px, tapan su borde superior.
+    <div data-composer-tabs-strip="true" className="relative z-[1] h-[18px] min-w-0">
       {items.length > 0 && <TabsRow tabId={tabId} items={items} sources={sources} />}
     </div>
   );
@@ -137,8 +139,9 @@ function TabsRow({ tabId, items, sources }: { readonly tabId: string; readonly i
   const openItems = popover === null ? [] : popover.key === MORE_KEY ? rest : items.filter((item) => composerTabKey(item) === popover.key);
   const showPopover = popover !== null && openItems.length > 0;
   return (
-    <div className="absolute inset-0 flex items-end pl-[10px] pr-[10px]">
-      <div ref={listRef} role="list" aria-label={t('chat.composerTabs.listAria')} data-composer-tabs="true" className="flex min-w-0 flex-1 items-end overflow-hidden" style={{ gap: TAB_GAP_PX }}>
+    <div className="absolute inset-0 flex translate-y-px items-end pl-[10px] pr-[10px]">
+      {/* Recorta lo que no cabe, pero deja asomar el halo de las pestañas. */}
+      <div ref={listRef} role="list" aria-label={t('chat.composerTabs.listAria')} data-composer-tabs="true" className="flex min-w-0 flex-1 items-end overflow-clip [overflow-clip-margin:4px]" style={{ gap: TAB_GAP_PX }}>
         {shown.map((item) => (
           <div key={composerTabKey(item)} role="listitem" className="flex min-w-0">
             <TabButton item={item} expanded={item.kind === 'task' ? popover?.key === composerTabKey(item) : undefined} onActivate={activate} />

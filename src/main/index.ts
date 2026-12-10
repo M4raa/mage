@@ -103,6 +103,7 @@ import type {
   AdoptLoginParams,
   LoginStartParams,
   OpenTranscriptParams,
+  TranscriptLocationParams,
   CodexThreadParams,
   CodexLegacyStatus,
   CodexLegacyUpdateResult,
@@ -287,6 +288,7 @@ import { DebugWindowController } from './debug/debugWindow';
 import { TranscriptService, type BranchReadOptions } from './transcripts/transcriptService';
 import { deliveryBatches, readTranscriptTail, type TailReadDeps } from './transcripts/transcriptDelivery';
 import { resolveSubagentTranscriptPath, resolveTranscriptPath } from './transcripts/transcriptPath';
+import { transcriptLocation, type TranscriptLocationDeps } from './transcripts/transcriptLocation';
 import { MemoryService, resolveMemoryDir } from './memory/memoryService';
 import { WorkspaceStore } from './state/workspaceStore';
 import { CommandCatalogStore } from './state/commandCatalogStore';
@@ -931,10 +933,12 @@ function runtimeTranscriptRoot(): string {
 // Donde esta la transcripcion de una conversacion: la de la cuenta si existe y, si no, la del runtime propio
 // (una pestaña del runtime conserva su cuenta de Claude). Los ids son UUID: no hay dos conversaciones con el mismo.
 function conversationTranscriptPath(accountDir: string, cwd: string, sessionId: string): string {
-  const own = resolveTranscriptPath(accountDir, cwd, sessionId);
-  if (existsSync(own)) return own;
-  const runtime = resolveTranscriptPath(runtimeTranscriptRoot(), cwd, sessionId);
-  return existsSync(runtime) ? runtime : own;
+  const candidates = conversationTranscriptCandidates(accountDir, cwd, sessionId);
+  return candidates.find((path) => existsSync(path)) ?? candidates[0];
+}
+
+function conversationTranscriptCandidates(accountDir: string, cwd: string, sessionId: string): readonly [string, string] {
+  return [resolveTranscriptPath(accountDir, cwd, sessionId), resolveTranscriptPath(runtimeTranscriptRoot(), cwd, sessionId)];
 }
 
 // Lo que las herramientas del runtime leen y escriben del disco (fs/promises: no bloquea main).
@@ -3926,7 +3930,18 @@ function registerTranscriptIpc1(): void {
     if (params.provider === 'agy') openAgyTranscript(event.sender, transcriptId, params);
     else streamTranscript(event.sender, transcriptId, params);
   });
+  ipcMain.handle(IpcChannel.ConversationTranscriptLocation, (_e, params: TranscriptLocationParams) => transcriptLocation(params, transcriptLocationDeps));
 }
+
+const transcriptLocationDeps: TranscriptLocationDeps = {
+  exists: existsSync,
+  claudeTranscriptPaths: conversationTranscriptCandidates,
+  isAllowedTranscriptPath: isUnderManagedProjects,
+  codexHomeOf: (accountDir) => getProviderAccounts().find('codex', accountDir)?.home ?? null,
+  findCodexRollout: (home, sessionId) => codexHistory.findRollout(home, sessionId),
+  agyProfileOf: agyProfileOfAccount,
+  findAgyDb: (profile, accountDir, sessionId) => agyHistory.findDb(profile, sessionId, agyExternalProfileOf(accountDir)),
+};
 
 // Ruta de la transcripción y, si el CLI no es Claude, cómo traducir sus líneas. Con `agentId` se abre la del
 // subagente. Los resolvers de Claude validan sus segmentos (anti path-traversal) y la ruta cae bajo projects/; la de

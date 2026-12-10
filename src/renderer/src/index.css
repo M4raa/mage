@@ -705,6 +705,19 @@ select:focus-visible,
   font-family: var(--font-mono);
   color: var(--color-mg-sec);
 }
+/* Enlaces, comandos y menciones (`promptTokens.ts`): el enlace como los del chat; comando y mención como el código en
+   línea del chat. Sin padding horizontal: el texto no cambia de ancho y el cursor cae donde se espera. */
+.cm-mg-link {
+  color: var(--color-mg-focus);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.cm-mg-skill,
+.cm-mg-mention {
+  background: var(--color-mg-sel);
+  color: var(--color-mg-sel-ink);
+  border-radius: 3px;
+}
 .cm-mg-h1,
 .cm-mg-h2,
 .cm-mg-h3,

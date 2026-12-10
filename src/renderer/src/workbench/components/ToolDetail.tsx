@@ -7,8 +7,18 @@ import { langFromPath } from '../codeHighlight';
 import type { Block } from '../types';
 import { useT } from '../../i18n/uiLanguage';
 
-// Cuerpos de una herramienta ya ejecutada: salida, diff, contenido escrito y acciones sobre el fichero. Los usa el
-// panel de Actividad.
+// Cuerpos de una herramienta ya ejecutada: salida, diff, contenido escrito y acciones sobre el fichero. Los usan el
+// panel de Actividad y el fallo desplegado en el hilo.
+
+// El detalle entero de una ejecución: el comando y lo que devolvió.
+export function ToolRunDetail({ block }: { readonly block: Extract<Block, { kind: 'tool' }> }): React.JSX.Element {
+  return (
+    <div className="flex flex-col gap-[6px]">
+      <pre className="whitespace-pre-wrap break-all font-mono text-ui-sm text-mg-body2">{block.command}</pre>
+      <ToolBody block={block} />
+    </div>
+  );
+}
 
 export function ToolBody({ block }: { readonly block: Extract<Block, { kind: 'tool' }> }): React.JSX.Element {
   return (

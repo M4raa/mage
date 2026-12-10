@@ -8613,6 +8613,54 @@ const CHECKS = [
     },
   },
   {
+    // El fallo de una herramienta se despliega en el propio hilo (comando y salida) y se pliega otra vez; el icono de al
+    // lado sigue abriendo Actividad, que tiene el paso. Entra por el reducer real; sin Enter ni turno.
+    name: 'Chat: el fallo de una herramienta se despliega en el hilo y Actividad lo sigue teniendo',
+    async run(page) {
+      const previo = await captureTurnState(page);
+      const actividadAbierta = await page.evaluate(() => window.__mageDev.panelStore.getState().isPanelOpen('activity'));
+      try {
+        await openTemporaryConversation(page);
+        await injectTurn(page, [
+          { kind: 'tool_use', tool: { toolUseId: 'u24-t1', toolName: 'Bash', input: { command: 'pnpm vg-fallo' } } },
+          { kind: 'tool_result', result: { toolUseId: 'u24-t1', isError: true, output: 'salida del fallo u24', durationMs: 5 } },
+        ]);
+        const toggle = page.locator('[data-block="tool-failed"] [data-tool-failed-toggle]');
+        await toggle.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const lineas = await page.locator('[data-block="tool-failed"]').count();
+        const texto = (await toggle.first().textContent())?.trim() ?? '';
+        const plegada = await toggle.first().getAttribute('aria-expanded');
+        await toggle.first().click();
+        const cuerpo = page.locator('[data-block="tool-failed"] [data-tool-failed-body]');
+        await cuerpo.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await page.waitForFunction(() => {
+          const motionBox = document.querySelector('[data-block="tool-failed"] [data-tool-failed-body]')?.parentElement;
+          return motionBox !== null && motionBox !== undefined && motionBox.style.height === 'auto' && getComputedStyle(motionBox).opacity === '1';
+        }, undefined, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        const desplegada = await toggle.first().getAttribute('aria-expanded');
+        const enElCuerpo = await page.evaluate(() => {
+          const body = document.querySelector('[data-block="tool-failed"] [data-tool-failed-body]');
+          const rect = body?.getBoundingClientRect();
+          return { texto: body?.textContent ?? '', alto: Math.round(rect?.height ?? 0) };
+        });
+        await toggle.first().click();
+        await cuerpo.first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        const plegadaOtraVez = await toggle.first().getAttribute('aria-expanded');
+        await page.locator('[data-block="tool-failed"] [data-tool-failed-activity]').first().click();
+        await page.locator('[data-panel="activity"]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const enActividad = await page.locator('[data-panel="activity"] [data-activity-error="true"]').count();
+        const ok = lineas === 1 && texto === ui('chat.toolFailed.line', { tool: 'Bash' })
+          && plegada === 'false' && desplegada === 'true' && plegadaOtraVez === 'false'
+          && enElCuerpo.texto.includes('pnpm vg-fallo') && enElCuerpo.texto.includes('salida del fallo u24') && enElCuerpo.alto > 0
+          && enActividad === 1;
+        return { ok, detail: JSON.stringify({ lineas, texto, plegada, desplegada, enElCuerpo, plegadaOtraVez, enActividad }) };
+      } finally {
+        if (!actividadAbierta) await page.evaluate(() => window.__mageDev.panelStore.getState().hidePanel('activity'));
+        await restoreTurnState(page, previo);
+      }
+    },
+  },
+  {
     // El diff de un Edit, en el DETALLE del panel: numerado con el hunk real (la primera fila del
     // borrado empieza por su linea antigua, 14), fondo distinto por insercion/borrado y codigo resaltado.
     name: 'Actividad: el detalle de un Edit en Actividad pinta el diff numerado, con fondos y resaltado',
@@ -8798,6 +8846,48 @@ const CHECKS = [
         final.linea.includes(uiPlural('chat.subagents.done', { count: 2 })) &&
         final.linea.includes(ui('chat.subagents.failed', { count: 1 }));
       return { ok, detail: `vivo=${JSON.stringify(vivo)} enElPanel=${JSON.stringify(enElPanel)} layoutEvidence=${JSON.stringify(layoutEvidence)} final=${JSON.stringify(final)}` };
+    },
+  },
+  {
+    // La pestaña de encima del input y la caja se leen como una pieza: con el panel enfocado, mismo borde y mismo fondo,
+    // halo en las dos, y la pestaña baja 1 px y tapa el borde superior de la caja (en el punto de ese borde bajo la
+    // pestaña, lo que hay es la pestaña).
+    name: 'Prompt: las pestañas de encima del input llevan el borde y el halo de la caja y tapan su línea',
+    async run(page) {
+      const previo = await captureTurnState(page);
+      await openTemporaryConversation(page);
+      await injectTurn(page, [{ kind: 'tool_use', tool: { toolUseId: 'vg-tab-s1', toolName: 'Agent', input: { subagent_type: 'Explore', description: 'piel de la pestaña' } } }]);
+      try {
+        await waitForComposerTabs(page);
+        await page.waitForFunction(() => document.querySelector('[data-composer-tab]')?.closest('[data-pane-focused]')?.getAttribute('data-pane-focused') === 'true', undefined, { timeout: CONFIG.actionTimeoutMs });
+        await waitForFiniteAnimations(page);
+        const medido = await page.evaluate(() => {
+          const tab = document.querySelector('[data-composer-tab]');
+          const box = tab.closest('[data-pane-focused]').querySelector('[data-prompt-box="true"]');
+          const tabStyle = getComputedStyle(tab);
+          const boxStyle = getComputedStyle(box);
+          const tabRect = tab.getBoundingClientRect();
+          const boxRect = box.getBoundingClientRect();
+          const onBorder = document.elementFromPoint(tabRect.left + tabRect.width / 2, boxRect.top + 0.5);
+          return {
+            bordeTab: tabStyle.borderTopColor, bordeCaja: boxStyle.borderTopColor,
+            fondoTab: tabStyle.backgroundColor, fondoCaja: boxStyle.backgroundColor,
+            haloTab: tabStyle.boxShadow, haloCaja: boxStyle.boxShadow,
+            bottomTab: tabRect.bottom, topCaja: boxRect.top,
+            tapaLaLinea: onBorder !== null && tab.contains(onBorder),
+          };
+        });
+        const ok = medido.bordeTab === medido.bordeCaja && medido.fondoTab === medido.fondoCaja && medido.haloTab !== 'none' && medido.haloCaja !== 'none'
+          && medido.bottomTab >= medido.topCaja + 1 && medido.tapaLaLinea;
+        return { ok, detail: JSON.stringify(medido) };
+      } finally {
+        await page.evaluate(() => {
+          const dev = window.__mageDev;
+          const tabId = dev.store.getState().activeTabId;
+          dev.store.setState((s) => dev.reduceEvent(s, tabId, { kind: 'tool_result', result: { toolUseId: 'vg-tab-s1', isError: false, output: 'ok', durationMs: 1 } }));
+        });
+        await restoreTurnState(page, previo);
+      }
     },
   },
   {
@@ -9156,6 +9246,21 @@ const CHECKS = [
           const queue = document.querySelector('[data-send-queue]');
           return { parar: withLabel(window.__mageDev.t('prompt.stop.ariaLabel')), cola: queue?.textContent, colaDesactivado: queue?.disabled, retorno: withLabel(window.__mageDev.t('menu.action.promptSend')) };
         });
+        // «Parar» y «A la cola ▾» centrados en vertical con el «+» de la caja, con una línea y con cinco (siguen abajo).
+        const measureCenters = () => page.evaluate(() => {
+          const split = document.querySelector('[data-send-split]');
+          const box = split?.closest('[data-prompt-box]');
+          const stop = [...(box?.querySelectorAll('button[aria-label]') ?? [])].find((b) => b.getAttribute('aria-label') === window.__mageDev.t('prompt.stop.ariaLabel'));
+          const plus = box?.querySelector('[data-prompt-actions] button');
+          const center = (el) => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; };
+          if (!split || !stop || !plus) return null;
+          return { parar: center(stop) - center(plus), cola: center(split) - center(plus), alturaCaja: box.getBoundingClientRect().height };
+        });
+        const centrosUnaLinea = await measureCenters();
+        await page.evaluate((id) => window.__mageDev.store.getState().setDraft(id, { text: 'uno\ndos\ntres\ncuatro\ncinco', attachments: [], mentions: [], documents: [] }), tabId);
+        await page.waitForFunction((h) => (document.querySelector('[data-send-split]')?.closest('[data-prompt-box]')?.getBoundingClientRect().height ?? 0) > h + 40, centrosUnaLinea?.alturaCaja ?? 0, { timeout: CONFIG.actionTimeoutMs });
+        const centrosCincoLineas = await measureCenters();
+        const centrado = (c) => c !== null && Math.abs(c.parar) <= 1 && Math.abs(c.cola) <= 1;
         await page.evaluate((id) => window.__mageDev.store.getState().setDraft(id, { text: 'hola', attachments: [], mentions: [], documents: [] }), tabId);
         const claude = await openMeasureClose();
         await setProvider('agy');
@@ -9188,11 +9293,66 @@ const CHECKS = [
           agy.desactivado === true && (agy.tip ?? '').includes(ui('prompt.sendNow.providerUnsupported', { provider: 'agy' })) &&
           review.desactivado === true && (review.tip ?? '').includes(uiPlural('chat.steer.notSteerable', { turnKind: 'review' })) &&
           vacio.desactivado === true &&
-          reposo.retorno === 1 && reposo.split === 0;
-        return { ok, detail: JSON.stringify({ inicial, claude, agy, review, vacio, reposo }) };
+          reposo.retorno === 1 && reposo.split === 0 &&
+          centrado(centrosUnaLinea) && centrado(centrosCincoLineas);
+        return { ok, detail: JSON.stringify({ inicial, centrosUnaLinea, centrosCincoLineas, claude, agy, review, vacio, reposo }) };
       } finally {
         if (abierto !== null) await page.evaluate(({ previos }) => window.__mageDev.store.setState(previos), abierto);
         await restoreTurnState(page, previo);
+      }
+    },
+  },
+  {
+    // Un clic simple sobre el texto del hilo (no un enlace ni un botón) lleva el foco al input del panel. El scroller del
+    // hilo tiene tabindex (Virtuoso, para desplazarse con el teclado): si contara como control, el foco se quedaría en él
+    // y la primera tecla le pintaría el contorno de :focus-visible. Pulsa Shift, que no escribe ni envía.
+    name: 'Chat: pulsar en el texto del hilo lleva el foco al input y no pinta contorno',
+    async run(page) {
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { tabs: s.tabs, activeTabId: s.activeTabId, splitLayout: s.splitLayout, blocksByChat: s.blocksByChat };
+      });
+      try {
+        await openTemporaryConversation(page);
+        const texto = 'Párrafo del asistente para pulsar encima';
+        await page.evaluate((text) => {
+          const dev = window.__mageDev;
+          const s = dev.store.getState();
+          dev.store.setState({ blocksByChat: { ...s.blocksByChat, [s.activeTabId]: [{ kind: 'agent', id: 'vg-foco-a', runs: [{ code: false, text }], streaming: false }] } });
+        }, texto);
+        await page.waitForFunction((text) => document.querySelector('[data-chat-scroller]')?.textContent?.includes(text) === true, texto, { timeout: CONFIG.actionTimeoutMs });
+        const punto = await page.evaluate((text) => {
+          const scroller = document.querySelector('[data-chat-scroller]');
+          const walker = document.createTreeWalker(scroller, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+            const at = node.textContent.indexOf(text);
+            if (at < 0) continue;
+            const range = document.createRange();
+            range.setStart(node, at);
+            range.setEnd(node, at + 8);
+            const r = range.getBoundingClientRect();
+            return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+          }
+          return null;
+        }, texto);
+        if (punto === null) return { ok: false, detail: 'no se encontró el texto del asistente en el hilo' };
+        await page.mouse.click(punto.x, punto.y);
+        // El input toma el foco en el siguiente frame (PromptBar lo pide con requestAnimationFrame): se espera a él.
+        await page.waitForFunction(() => document.activeElement?.closest('[data-prompt-box] .cm-content') !== null, undefined, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        const trasClic = await page.evaluate(() => {
+          const active = document.activeElement;
+          return { activo: active?.getAttribute('data-chat-scroller') === 'true' ? 'scroller' : (active?.className?.toString().slice(0, 40) ?? null), enInput: active?.closest('[data-prompt-box]') !== null && active?.closest('.cm-content') !== null };
+        });
+        await page.keyboard.press('Shift');
+        const trasTecla = await page.evaluate(() => {
+          const scroller = document.querySelector('[data-chat-scroller]');
+          const style = getComputedStyle(scroller);
+          return { scrollerFocusVisible: scroller.matches(':focus-visible'), outline: `${style.outlineStyle} ${style.outlineWidth}`, enInput: document.activeElement?.closest('[data-prompt-box] .cm-content') !== null };
+        });
+        const ok = trasClic.enInput === true && trasTecla.enInput === true && trasTecla.scrollerFocusVisible === false;
+        return { ok, detail: JSON.stringify({ trasClic, trasTecla }) };
+      } finally {
+        await page.evaluate((state) => window.__mageDev.store.setState(state), previo);
       }
     },
   },
@@ -10633,6 +10793,83 @@ const CHECKS = [
       }
     },
   },
+  {
+    // Una ruta que el modelo escribe como código en línea es un botón que abre el fichero en Ficheros (aunque ninguna
+    // herramienta lo haya tocado); un comando en código no lo es. Conversación temporal con un fichero escrito por el
+    // harness y un mensaje del agente sembrado: ningún turno. Una ruta con `:línea` abre el fichero con esa línea a la vista
+    // y resaltada; con una línea que no existe, el aviso de «ya no está». Deja el panel Ficheros como estaba.
+    name: 'Chat: una ruta en código del modelo abre el fichero en Ficheros, en su línea',
+    async run(page) {
+      const ficherosAbierto = await page.evaluate(() => window.__mageDev.panelStore.getState().isPanelOpen('files'));
+      let carpeta = null;
+      try {
+        await openTemporaryConversation(page);
+        const cwd = await page.evaluate(() => {
+          const s = window.__mageDev.store.getState();
+          return s.tabs.find((t) => t.id === s.activeTabId)?.cwd ?? null;
+        });
+        if (cwd === null) throw new Error('la conversacion temporal no tiene cwd');
+        carpeta = path.join(cwd, 'sub');
+        fs.mkdirSync(carpeta, { recursive: true });
+        fs.writeFileSync(path.join(carpeta, 'fichero.ts'), `${Array.from({ length: 60 }, (_, i) => `export const l${i + 1} = ${i + 1};`).join('\n')}\n`, 'utf-8');
+        await page.evaluate(() => {
+          const dev = window.__mageDev;
+          const tabId = dev.store.getState().activeTabId;
+          const agente = { kind: 'agent', id: 'u23-agent', runs: [{ code: false, text: 'Cambié `sub/fichero.ts:45`; luego corre `pnpm test` y mira `console.log`.' }], streaming: false };
+          dev.store.setState((state) => ({ blocksByChat: { ...state.blocksByChat, [tabId]: [...(state.blocksByChat[tabId] ?? []), agente] } }));
+        });
+        const boton = page.locator('[data-code-path="sub/fichero.ts"]');
+        await boton.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const botones = await page.locator('[data-code-path]').count();
+        await boton.first().click();
+        const abierto = await page
+          .waitForFunction(() => {
+            const panel = document.querySelector('[data-files-panel="true"]');
+            const elegido = [...(panel?.querySelectorAll('[data-created-file]') ?? [])].find((n) => n.getAttribute('aria-pressed') === 'true');
+            return elegido?.getAttribute('data-created-file') ?? null;
+          }, null, { timeout: CONFIG.actionTimeoutMs })
+          .then((handle) => handle.jsonValue())
+          .catch(() => null);
+        // La línea 45 a la vista dentro de su contenedor con scroll y resaltada (el resaltado dura 2 s desde que se desplaza).
+        const medirLinea = (n) => page.evaluate((linea) => {
+          const el = document.querySelector(`[data-file-viewer] [data-file-line="${linea}"]`);
+          if (el === null) return null;
+          let scroller = el.parentElement;
+          while (scroller !== null && !['auto', 'scroll'].includes(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+          const caja = el.getBoundingClientRect();
+          const area = scroller?.getBoundingClientRect() ?? null;
+          return {
+            resaltada: el.getAttribute('data-anchor-highlight') === 'true',
+            visible: area !== null && caja.top >= area.top && caja.bottom <= area.bottom,
+            scrollTop: scroller?.scrollTop ?? null,
+          };
+        }, n);
+        let linea45 = null;
+        const limite = Date.now() + CONFIG.actionTimeoutMs;
+        while (Date.now() < limite) {
+          linea45 = await medirLinea(45);
+          if (linea45?.resaltada && linea45.visible) break;
+          await page.waitForTimeout(50);
+        }
+        // Una línea que no existe: el visor avisa y no desplaza nada.
+        await page.evaluate(() => {
+          const dev = window.__mageDev;
+          const tabId = dev.store.getState().activeTabId;
+          const agente = { kind: 'agent', id: 'u23-agent-2', runs: [{ code: false, text: 'Y mira `sub/fichero.ts:999`.' }], streaming: false };
+          dev.store.setState((state) => ({ blocksByChat: { ...state.blocksByChat, [tabId]: [...(state.blocksByChat[tabId] ?? []), agente] } }));
+        });
+        const botonFuera = page.locator('[data-code-path="sub/fichero.ts"]', { hasText: 'sub/fichero.ts:999' });
+        await botonFuera.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await botonFuera.first().click();
+        const aviso = await page.waitForSelector('[data-file-viewer] [data-anchor-gone="true"]', { timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
+        const ok = botones === 1 && (abierto ?? '').replaceAll('\\', '/').endsWith('sub/fichero.ts') && linea45?.resaltada === true && linea45.visible === true && aviso;
+        return { ok, detail: JSON.stringify({ botones, abierto, linea45, aviso }) };
+      } finally {
+        if (!ficherosAbierto) await page.evaluate(() => window.__mageDev.panelStore.getState().hidePanel('files'));
+        if (carpeta !== null) fs.rmSync(carpeta, { recursive: true, force: true });
+      }
+    },
+  },
   // Las referencias del chat (F0.4, §3.4…) se enlazan a encabezados UNICOS de los documentos asociados. Cada comprobación monta SU conversación temporal con dos .md escritos por el harness y un mensaje del agente con las referencias: runGuiCheck restaura los stores al acabar cada caso, así que nada se comparte entre ellas. Se inyecta por `handleEvent` y `setState`: ningún turno, ningún CLI.
   ...(() => {
     const REFERENCIA = '[data-plan-ref="F0.4"]';
@@ -11342,6 +11579,53 @@ const CHECKS = [
           abreFicheros: abre,
         };
         return { ok: Object.values(hechos).every(Boolean), detail: JSON.stringify({ hechos, plegada, edit, write, vacia }) };
+      } finally {
+        await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
+        await page.waitForTimeout(CONFIG.settleMs);
+      }
+    },
+  },
+  {
+    // «Creado …» y «Editado …» se leen con la letra del resto del hilo (la de un párrafo del asistente); los contadores
+    // +A −R siguen en mono. Sin Enter ni CLI.
+    name: 'Chat: la ficha de un fichero creado o editado usa la fuente del hilo',
+    async run(page) {
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { tabs: s.tabs, activeTabId: s.activeTabId, splitLayout: s.splitLayout };
+      });
+      await openTemporaryConversation(page);
+      const tool = (id, name, kind, over) => ({
+        kind: 'tool', id: `vg-ff-${id}`, toolUseId: `u-vg-ff-${id}`, tool: kind, toolClass: 'edit', command: name, meta: 'ok', isError: false,
+        output: [], filePath: name, diff: null, writtenContent: null, artifact: null, artifactDraft: null, parentToolUseId: null, ...over,
+      });
+      try {
+        await hydrateBlocks(page, [
+          { kind: 'agent', id: 'vg-ff-a', runs: [{ code: false, text: 'Párrafo del asistente' }], streaming: false },
+          tool('e', 'notas.md', 'Edit', { diff: [{ sign: '-', text: 'a', oldLine: 1, newLine: null }, { sign: '+', text: 'b', oldLine: null, newLine: 1 }] }),
+          tool('w', 'nuevo.md', 'Write', { writtenContent: ['# Nuevo'] }),
+        ]);
+        await page.locator('[data-file-card$="nuevo.md"]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const medido = await page.evaluate(() => {
+          const scroller = document.querySelector('[data-chat-scroller]');
+          const walker = document.createTreeWalker(scroller, NodeFilter.SHOW_TEXT);
+          let parrafo = null;
+          for (let node = walker.nextNode(); node !== null && parrafo === null; node = walker.nextNode()) {
+            if (node.textContent.includes('Párrafo del asistente')) parrafo = node.parentElement;
+          }
+          const fuente = (el) => (el === null ? null : getComputedStyle(el).fontFamily);
+          const etiqueta = (name) => document.querySelector(`[data-file-card$="${name}"] [data-file-card-label]`);
+          return {
+            parrafo: fuente(parrafo),
+            editado: fuente(etiqueta('notas.md')), textoEditado: etiqueta('notas.md')?.textContent ?? null,
+            creado: fuente(etiqueta('nuevo.md')),
+            contadores: fuente(document.querySelector('[data-file-card$="notas.md"] [data-file-card-counts]')),
+          };
+        });
+        const ok = medido.parrafo !== null && medido.editado === medido.parrafo && medido.creado === medido.parrafo
+          && medido.contadores !== null && /mono/i.test(medido.contadores) && medido.contadores !== medido.parrafo
+          && medido.textoEditado === ui('chat.fileCard.edited', { name: 'notas.md' });
+        return { ok, detail: JSON.stringify(medido) };
       } finally {
         await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
         await page.waitForTimeout(CONFIG.settleMs);
@@ -12253,6 +12537,53 @@ const CHECKS = [
         (todo.etiquetas[1]?.titulo ?? '').includes(todo.cwd) &&
         (todo.etiquetaScratch ?? '').includes('Scratchpad');
       return { ok, detail: JSON.stringify(todo) };
+    },
+  },
+  {
+    // Junto a «Localizar en Conversaciones», el botón del fichero de la conversación: al pasar el ratón pregunta a main
+    // dónde está; sin fichero dice que aún no se ha guardado y, con su .jsonl escrito en el HOME de prueba, da su ruta.
+    // Sin turno. NO se pulsa: abriría el explorador de ficheros del sistema.
+    name: 'Chat: debajo del input se ve dónde se guarda la conversación',
+    async run(page) {
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { tabs: s.tabs, activeTabId: s.activeTabId, splitLayout: s.splitLayout, sessionIdByChat: s.sessionIdByChat };
+      });
+      await openTemporaryConversation(page);
+      const tab = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        const active = s.tabs.find((t) => t.id === s.activeTabId);
+        return { id: active?.id ?? null, cwd: active?.cwd ?? null, accountDir: active?.resolvedConfigDir ?? active?.accountId ?? null };
+      });
+      if (tab.cwd === null || tab.accountDir === null || tab.accountDir.length === 0) throw new Error(`la conversacion temporal no tiene cwd o cuenta: ${JSON.stringify(tab)}`);
+      const transcriptDir = path.join(tab.accountDir, 'projects', encodeProjectFolderName(tab.cwd));
+      const chip = page.locator(`[data-pane-tab-id="${tab.id}"] [data-conversation-file]`);
+      const setSession = (id) => page.evaluate(({ tabId, sessionId }) => window.__mageDev.store.setState((s) => ({ sessionIdByChat: { ...s.sessionIdByChat, [tabId]: sessionId } })), { tabId: tab.id, sessionId: id });
+      const hoverAndWaitFor = async (expected) => {
+        await page.mouse.move(0, 0);
+        await chip.hover();
+        await page.waitForFunction(({ tabId, label }) => document.querySelector(`[data-pane-tab-id="${tabId}"] [data-conversation-file]`)?.getAttribute('aria-label') === label, { tabId: tab.id, label: expected }, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        return chip.getAttribute('aria-label');
+      };
+      try {
+        const sinSesion = await chip.count();
+        await setSession(randomUUID());
+        await chip.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const sinFichero = await hoverAndWaitFor(ui('chat.conversationFile.notSaved'));
+        const sessionId = randomUUID();
+        const fichero = path.join(transcriptDir, `${sessionId}.jsonl`);
+        fs.mkdirSync(transcriptDir, { recursive: true });
+        fs.writeFileSync(fichero, `${JSON.stringify({ type: 'user', uuid: randomUUID(), parentUuid: null, isSidechain: false, timestamp: new Date().toISOString(), sessionId, message: { role: 'user', content: 'hola' } })}\n`, 'utf-8');
+        await setSession(sessionId);
+        const conFichero = await hoverAndWaitFor(ui('chat.conversationFile.savedAt', { path: fichero }));
+        const ok = sinSesion === 0 && sinFichero === ui('chat.conversationFile.notSaved') && conFichero === ui('chat.conversationFile.savedAt', { path: fichero }) && (await chip.count()) === 1;
+        return { ok, detail: JSON.stringify({ sinSesion, sinFichero, conFichero, esperado: fichero }) };
+      } finally {
+        await page.mouse.move(0, 0);
+        fs.rmSync(transcriptDir, { recursive: true, force: true });
+        await page.evaluate((p) => window.__mageDev.store.setState(p), previo);
+        await page.waitForTimeout(CONFIG.settleMs);
+      }
     },
   },
   {
@@ -17911,6 +18242,102 @@ const CHECKS = [
         await page.locator('[data-mention-chip="notas.md"]').first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
         const fichas = await page.locator('[data-mention-chip]').count();
         return { ok: fichas === 0, detail: JSON.stringify({ fichas }) };
+      });
+    },
+  },
+  {
+    // La ficha de una mención no ofrece «Usar la ruta»; su ✕ quita token y ficha, Ctrl+Z los devuelve juntos (en el
+    // borrador del store, que es lo que se envía) y Ctrl+Y los vuelve a quitar. Sin Enter: no envía nada.
+    name: 'Menciones @: la ✕ de la ficha se deshace con Ctrl+Z y se rehace con Ctrl+Y, texto y ficha juntos',
+    async run(page, { userDataDir }) {
+      return withMentionTab(page, userDataDir, async ({ tabId }) => {
+        await mentionFile(page, 'not', 'notas.md');
+        const borrador = () => page.evaluate((id) => {
+          const draft = window.__mageDev.store.getState().draftByChat[id];
+          return { texto: draft?.text ?? '', fichas: (draft?.mentions ?? []).map((m) => m.relPath) };
+        }, tabId);
+        const esperar = (texto, fichas) => page.waitForFunction(({ id, texto: t, fichas: f }) => {
+          const draft = window.__mageDev.store.getState().draftByChat[id];
+          return (draft?.text ?? '') === t && (draft?.mentions.length ?? 0) === f;
+        }, { id: tabId, texto, fichas }, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        const usarRuta = await page.locator('[data-mention-chip] [data-use-path]').count();
+        await page.locator('[data-mention-chip="notas.md"]').getByRole('button', { name: ui('prompt.mentions.remove', { name: 'notas.md' }) }).click();
+        await esperar('', 0);
+        const trasQuitar = await borrador();
+        await page.keyboard.press('Control+z');
+        await esperar('@notas.md ', 1);
+        const trasDeshacer = await borrador();
+        const fichaVisible = await page.locator('[data-mention-chip="notas.md"]').count();
+        await page.keyboard.press('Control+y');
+        await esperar('', 0);
+        const trasRehacer = await borrador();
+        const ok = usarRuta === 0
+          && trasQuitar.texto === '' && trasQuitar.fichas.length === 0
+          && trasDeshacer.texto === '@notas.md ' && JSON.stringify(trasDeshacer.fichas) === '["notas.md"]' && fichaVisible === 1
+          && trasRehacer.texto === '' && trasRehacer.fichas.length === 0;
+        return { ok, detail: JSON.stringify({ usarRuta, trasQuitar, trasDeshacer, fichaVisible, trasRehacer }) };
+      });
+    },
+  },
+  {
+    // El editor es uno por panel: escribir en A, pasar a B y pulsar Ctrl+Z no trae a B el texto de A (cada pestaña empieza
+    // su deshacer limpia) y volver a A conserva su borrador. Dos conversaciones temporales; sin Enter.
+    name: 'Prompt: Ctrl+Z en otra pestaña no trae el texto de la anterior',
+    async run(page) {
+      const previo = await page.evaluate(() => window.__mageDev.store.getState().activeTabId);
+      const abiertas = [];
+      const activa = () => page.evaluate(() => window.__mageDev.store.getState().activeTabId);
+      const borradorDe = (id) => page.evaluate((tab) => window.__mageDev.store.getState().draftByChat[tab]?.text ?? '', id);
+      try {
+        await openTemporaryConversation(page);
+        abiertas.push(await activa());
+        await openTemporaryConversation(page);
+        abiertas.push(await activa());
+        const [a, b] = abiertas;
+        // B con su propio borrador: con la fuga, Ctrl+Z en B lo cambiaba por el texto de A (o lo vaciaba, si el cambio de
+        // pestaña llegaba a tiempo de juntarse con lo último escrito en A).
+        await page.evaluate((id) => window.__mageDev.store.getState().setDraft(id, { text: 'borrador de B', attachments: [], mentions: [], documents: [] }), b);
+        await page.evaluate((id) => window.__mageDev.store.getState().setActiveTab(id), a);
+        await clearPrompt(page);
+        await typeInPrompt(page, 'texto de A');
+        await page.evaluate((id) => window.__mageDev.store.getState().setActiveTab(id), b);
+        await page.waitForTimeout(CONFIG.settleMs);
+        await promptAreas(page).first().click();
+        await page.keyboard.press('Control+z');
+        await page.waitForTimeout(CONFIG.settleMs);
+        const enB = await borradorDe(b);
+        const enA = await borradorDe(a);
+        return { ok: enB === 'borrador de B' && enA === 'texto de A', detail: JSON.stringify({ enB, enA }) };
+      } finally {
+        await page.evaluate(async (ids) => {
+          const state = window.__mageDev.store.getState();
+          for (const id of ids) {
+            state.setDraft(id, null);
+            await state.closeTab(id);
+          }
+        }, abiertas);
+        if (previo !== '') await page.evaluate((id) => window.__mageDev.store.getState().setActiveTab(id), previo);
+      }
+    },
+  },
+  {
+    // Mientras se escribe, un enlace, un comando del catálogo y una mención con ficha se pintan cada uno con su clase; el
+    // borrador sigue siendo el mismo texto plano. Sin Enter: no envía nada.
+    name: 'Prompt: enlaces, comandos y menciones se resaltan mientras se escriben',
+    async run(page, { userDataDir }) {
+      return withMentionTab(page, userDataDir, async ({ tabId }) => {
+        await mentionFile(page, 'not', 'notas.md');
+        await page.keyboard.type('mira https://ejemplo.com /compact ', { delay: PROMPT_TYPE_DELAY_MS });
+        await page.waitForTimeout(CONFIG.settleMs);
+        const pane = `[data-pane-tab-id="${tabId}"] [data-prompt-editor]`;
+        const marcas = await page.evaluate((sel) => {
+          const read = (cls) => [...document.querySelectorAll(`${sel} .${cls}`)].map((el) => el.textContent);
+          return { link: read('cm-mg-link'), skill: read('cm-mg-skill'), mention: read('cm-mg-mention') };
+        }, pane);
+        const texto = await page.evaluate((id) => window.__mageDev.store.getState().draftByChat[id]?.text ?? '', tabId);
+        const ok = JSON.stringify(marcas) === JSON.stringify({ link: ['https://ejemplo.com'], skill: ['/compact'], mention: ['@notas.md'] })
+          && texto === '@notas.md mira https://ejemplo.com /compact ';
+        return { ok, detail: JSON.stringify({ marcas, texto }) };
       });
     },
   },

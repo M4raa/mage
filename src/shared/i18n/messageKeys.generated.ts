@@ -647,6 +647,10 @@ export interface MessageValues {
   readonly "chat.context.used": never;
   readonly "chat.context.windowSizeUnknown": { readonly "name": string | number };
   readonly "chat.context.windowTitle": never;
+  readonly "chat.conversationFile.label": never;
+  readonly "chat.conversationFile.notSaved": never;
+  readonly "chat.conversationFile.revealFailed": never;
+  readonly "chat.conversationFile.savedAt": { readonly "path": string | number };
   readonly "chat.copy.agentReply": never;
   readonly "chat.copy.copied": never;
   readonly "chat.copy.copy": never;

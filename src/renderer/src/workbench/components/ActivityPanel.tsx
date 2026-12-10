@@ -15,7 +15,7 @@ import { isTurnOpen, stepNumbers, toggledManual, type ManualTurnState } from '..
 import { Icon } from './Icon';
 import { RotatingChevron } from './AnimatedIcon';
 import { JumpToEndButton } from './JumpToEndButton';
-import { ToolBody } from './ToolDetail';
+import { ToolRunDetail } from './ToolDetail';
 import { SubagentTranscriptView } from './SubagentTranscriptView';
 import type { Block } from '../types';
 import { conversationIdOfTab } from '../conversationId';
@@ -342,12 +342,7 @@ function StepDetailBody({ block }: { readonly block: Block }): React.JSX.Element
   const t = useT();
   switch (block.kind) {
     case 'tool':
-      return (
-        <div className="flex flex-col gap-[6px]">
-          <pre className="whitespace-pre-wrap break-all font-mono text-ui-sm text-mg-body2">{block.command}</pre>
-          <ToolBody block={block} />
-        </div>
-      );
+      return <ToolRunDetail block={block} />;
     case 'thinking': {
       const text = runsText(block.runs);
       // Una conversacion reanudada trae el pensamiento vacio (el CLI lo persiste con texto "").

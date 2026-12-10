@@ -1,8 +1,9 @@
 import { useEffect, useImperativeHandle, useRef, type Ref } from 'react';
 import { EditorView, keymap, placeholder as cmPlaceholder, type ViewUpdate } from '@codemirror/view';
 import { Compartment, EditorState, Prec } from '@codemirror/state';
-import { history, historyKeymap, standardKeymap } from '@codemirror/commands';
-import { promptExtensions } from '../promptExtensions';
+import { history, historyKeymap, isolateHistory, standardKeymap } from '@codemirror/commands';
+import { externalReplaceSpecs, promptExtensions, promptTokenContext } from '../promptExtensions';
+import type { PromptTokenContext } from '../promptTokens';
 import type { TextState } from '../promptEditing';
 import { withoutImageTokens } from '@shared/imageRefs';
 import { droppedLink, isLinkDrag } from '../linkDrop';
@@ -19,8 +20,8 @@ export interface PromptEditorHandle {
   focus: () => void;
   getTextState: () => TextState;
   // Aplica un resultado de `promptEditing` (indentar, desindentar, continuar lista) como una transacción,
-  // reponiendo la selección.
-  applyTextState: (next: TextState) => void;
+  // reponiendo la selección. `separateUndoStep`: Ctrl+Z la deshace sola, sin juntarla con lo escrito justo antes.
+  applyTextState: (next: TextState, options?: { readonly separateUndoStep?: boolean }) => void;
   // Caja en pantalla del carácter en `pos` (null si aún no está pintado): ancla los popovers de `@` y `/`.
   coordsAt: (pos: number) => { readonly left: number; readonly right: number; readonly top: number; readonly bottom: number } | null;
 }
@@ -38,6 +39,10 @@ export interface PromptEditorProps {
   // Devuelve `true` si la tecla se ha consumido (entonces CodeMirror no la ve).
   readonly onKeyDown: (event: KeyboardEvent) => boolean;
   readonly onPasteFiles: (files: readonly File[]) => void;
+  // Qué es comando y qué es mención en el texto (catálogo «/» y fichas del borrador), para resaltarlos.
+  readonly highlightContext: PromptTokenContext;
+  // De quién es el deshacer (la pestaña del panel): el editor es uno por panel y no se recrea al cambiar de pestaña.
+  readonly historyKey: string;
   readonly handleRef: Ref<PromptEditorHandle>;
 }
 
@@ -76,6 +81,8 @@ export function PromptEditor({
   onSelectionChange,
   onKeyDown,
   onPasteFiles,
+  highlightContext,
+  historyKey,
   handleRef,
 }: PromptEditorProps): React.JSX.Element {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -87,6 +94,10 @@ export function PromptEditor({
   // El placeholder SI cambia (depende de `disabled`: «Abre una pestaña…» sin pestaña): va en su propio
   // compartimento para reconfigurarlo sin recrear el editor.
   const placeholderRef = useRef(new Compartment());
+  const highlightRef = useRef(new Compartment());
+  // El historial de deshacer es de la pestaña: se vacía al cambiar `historyKey`.
+  const historyCompartmentRef = useRef(new Compartment());
+  const historyKeyRef = useRef(historyKey);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -98,7 +109,8 @@ export function PromptEditor({
         extensions: [
           ...promptExtensions(),
           placeholderRef.current.of(cmPlaceholder(placeholder)),
-          history(),
+          highlightRef.current.of(promptTokenContext.of(highlightContext)),
+          historyCompartmentRef.current.of(history()),
           keymap.of([...standardKeymap, ...historyKeymap]),
           Prec.highest(
             EditorView.domEventHandlers({
@@ -135,21 +147,24 @@ export function PromptEditor({
 
   // Sincroniza el documento cuando el `value` controlado cambia POR FUERA (limpiar al enviar, aceptar
   // una mejora, completar un comando). Si ya coincide no se toca: reemplazar el documento en cada
-  // pulsacion tiraria el cursor al final.
+  // pulsacion tiraria el cursor al final. Al cambiar de pestaña (`historyKey`) el deshacer empieza de cero, aunque el
+  // texto coincida: el de la pestaña anterior no es de esta.
   useEffect(() => {
     const view = viewRef.current;
-    if (view === null || view.state.doc.toString() === value) return;
-    view.dispatch({
-      changes: { from: 0, to: view.state.doc.length, insert: value },
-      selection: { anchor: value.length },
-      // Al volver a una pestaña el cursor (al final del borrador) tiene que quedar a la vista.
-      scrollIntoView: true,
-    });
-  }, [value]);
+    if (view === null) return;
+    const switched = historyKeyRef.current !== historyKey;
+    historyKeyRef.current = historyKey;
+    if (!switched && view.state.doc.toString() === value) return;
+    for (const spec of externalReplaceSpecs(view.state, value, switched ? historyCompartmentRef.current : null)) view.dispatch(spec);
+  }, [value, historyKey]);
 
   useEffect(() => {
     viewRef.current?.dispatch({ effects: placeholderRef.current.reconfigure(cmPlaceholder(placeholder)) });
   }, [placeholder]);
+
+  useEffect(() => {
+    viewRef.current?.dispatch({ effects: highlightRef.current.reconfigure(promptTokenContext.of(highlightContext)) });
+  }, [highlightContext]);
 
   useEffect(() => {
     viewRef.current?.contentDOM.setAttribute('aria-label', ariaLabel);
@@ -168,7 +183,7 @@ export function PromptEditor({
         const { from, to } = view.state.selection.main;
         return { value: view.state.doc.toString(), selectionStart: from, selectionEnd: to };
       },
-      applyTextState: (next) => {
+      applyTextState: (next, options) => {
         const view = viewRef.current;
         if (view === null) return;
         view.dispatch({
@@ -176,6 +191,7 @@ export function PromptEditor({
           selection: { anchor: next.selectionStart, head: next.selectionEnd },
           // Sin esto, el Enter que continua una lista en el tope de altura deja el cursor fuera de vista.
           scrollIntoView: true,
+          annotations: options?.separateUndoStep === true ? isolateHistory.of('full') : [],
         });
         view.focus();
       },
