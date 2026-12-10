@@ -3,7 +3,7 @@ import type { AgentDetection } from '@shared/ipc';
 import type { CustomProvider } from '@shared/providers';
 import { DEFAULT_APP_SETTINGS, ONBOARDING_VERSION, clampUiScale, UI_SCALE_MAX, UI_SCALE_MIN } from '@shared/settings';
 import type { AppSettings } from '@shared/settings';
-import { agentRows, hasUsableAgent, readyAgentNames, stepAfter, stepBefore, welcomeMode, welcomeSteps, type WelcomeModeInput } from './onboarding';
+import { agentRows, hasUsableAgent, pathWasAdded, preparingRows, readyAgentNames, stepAfter, stepBefore, welcomeMode, welcomeSteps, type WelcomeModeInput } from './onboarding';
 
 const NONE: AgentDetection = { claude: { state: 'missing' }, agy: { state: 'missing' }, codex: { state: 'missing' }, localServers: [] };
 const CLAUDE_OK: AgentDetection = { ...NONE, claude: { state: 'ok', path: 'C:\\Users\\ana\\.local\\bin\\claude.exe', source: 'native', version: '2.1.335' }, localServers: null };
@@ -96,8 +96,8 @@ describe('agentRows', () => {
 });
 
 describe('welcomeSteps', () => {
-  it('welcomeSteps_full_bienvenidaIasListo', () => {
-    expect(welcomeSteps('full')).toEqual(['welcome', 'agents', 'done']);
+  it('welcomeSteps_full_cincoPasosEnOrden', () => {
+    expect(welcomeSteps('full')).toEqual(['welcome', 'options', 'agents', 'preparing', 'done']);
   });
 
   it('welcomeSteps_agents_soloIas', () => {
@@ -107,11 +107,57 @@ describe('welcomeSteps', () => {
   it('stepAfterYStepBefore_enLosExtremos_null', () => {
     const steps = welcomeSteps('full');
 
-    expect(stepAfter(steps, 'welcome')).toBe('agents');
+    expect(stepAfter(steps, 'welcome')).toBe('options');
+    expect(stepAfter(steps, 'agents')).toBe('preparing');
     expect(stepAfter(steps, 'done')).toBeNull();
-    expect(stepBefore(steps, 'agents')).toBe('welcome');
+    expect(stepBefore(steps, 'agents')).toBe('options');
     expect(stepBefore(steps, 'welcome')).toBeNull();
     expect(stepBefore(welcomeSteps('agents'), 'agents')).toBeNull();
+  });
+});
+
+describe('preparingRows', () => {
+  const TASKS = [
+    { id: 'path', enable: true },
+    { id: 'desktopShortcut', enable: false },
+    { id: 'openAtLogin', enable: true },
+  ] as const;
+
+  it('preparingRows_fallo_noBloqueaYDiceElMotivo', () => {
+    const view = preparingRows(TASKS, [
+      { id: 'path', enable: true, ok: false, ms: 612, error: 'powershell salió con 1' },
+      { id: 'desktopShortcut', enable: false, ok: true, ms: 3 },
+      { id: 'openAtLogin', enable: true, ok: true, ms: 12 },
+    ]);
+    expect(view.rows.map((row) => row.state)).toEqual(['failed', 'ok', 'ok']);
+    expect(view.rows[0]?.error).toBe('powershell salió con 1');
+    expect(view.finished).toBe(true);
+    expect(view.done).toBe(3);
+  });
+
+  it('preparingRows_aMedias_laSiguienteEnMarcha', () => {
+    const view = preparingRows(TASKS, [{ id: 'path', enable: true, ok: true, ms: 600 }]);
+    expect(view.rows.map((row) => row.state)).toEqual(['ok', 'running', 'pending']);
+    expect(view.rows[0]?.ms).toBe(600);
+    expect(view.finished).toBe(false);
+    expect(view.done).toBe(1);
+    expect(view.total).toBe(3);
+  });
+
+  it('preparingRows_sinOpciones_nadaQuePreparar', () => {
+    const view = preparingRows([], []);
+    expect(view.nothingToPrepare).toBe(true);
+    expect(view.finished).toBe(true);
+    expect(view.rows).toEqual([]);
+  });
+});
+
+describe('pathWasAdded', () => {
+  it('pathWasAdded_soloSiSePusoYSalio', () => {
+    expect(pathWasAdded([{ id: 'path', enable: true, ok: true, ms: 1 }])).toBe(true);
+    expect(pathWasAdded([{ id: 'path', enable: true, ok: false, ms: 1, error: 'x' }])).toBe(false);
+    expect(pathWasAdded([{ id: 'path', enable: false, ok: true, ms: 1 }])).toBe(false);
+    expect(pathWasAdded([])).toBe(false);
   });
 });
 

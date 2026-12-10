@@ -313,7 +313,11 @@ async function shotOnboardingEngine(c) {
   await evalIn(c.page, () => window.__mageDev.store.getState().setOnboardingCompleted(false));
   const welcome = c.page.locator('[data-welcome="full"]');
   await welcome.waitFor({ state: 'visible', timeout: WAIT_MS });
-  await welcome.locator('[data-welcome-action="next"]').click();
+  // Bienvenida → Opciones → Tus IAs.
+  for (const step of ['options', 'agents']) {
+    await welcome.locator('[data-welcome-action="next"]').click();
+    await c.page.locator(`[data-welcome-step="${step}"]`).waitFor({ state: 'visible', timeout: WAIT_MS });
+  }
   await welcome.locator('[data-welcome-agent="claude"]').waitFor({ state: 'visible', timeout: WAIT_MS });
   const cleanup = async () => {
     await evalIn(c.page, () => window.__mageDev.store.getState().setOnboardingCompleted(true));

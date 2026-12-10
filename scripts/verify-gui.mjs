@@ -2489,15 +2489,17 @@ const CHECKS = [
   // Estas cuatro llegan con el DOM SIN dialogos (justo despues de "Escape cierra el dialogo") y cada una
   // abre y cierra lo que necesita, para poder leerse (y reordenarse) por separado.
   {
-    // La bienvenida entera sobre la ventana principal. Se mide el CICLO: reabrirla pone la ventana a 760 × 480, «Tus IAs»
-    // enseña a Claude Code listo con su versión (el CLI real de esta máquina, medido por main), «Abrir Mage» la cierra,
-    // devuelve la ventana a su tamaño de antes y no vuelve a salir. Los tamaños son los bounds que main anota en su log:
-    // fuera de pantalla el viewport del renderer no siempre sigue al cambio (medido). Deja capturas de cada paso en oscuro
-    // y en claro, la bienvenida completada y el tema como estaba.
+    // La bienvenida entera sobre la ventana principal. Se mide el CICLO: reabrirla pone la ventana a 760 × 480, «Opciones»
+    // (sin empaquetar) no ofrece ninguna y lo dice, «Tus IAs» enseña a Claude Code listo con su versión (el CLI real de
+    // esta máquina, medido por main), «Preparando» no tiene nada que preparar y el PATH del usuario sigue IGUAL (registro
+    // antes y después), «Abrir Mage» la cierra, devuelve la ventana a su tamaño de antes y no vuelve a salir. Los tamaños
+    // son los bounds que main anota en su log: fuera de pantalla el viewport del renderer no siempre sigue al cambio
+    // (medido). Deja capturas de cada paso en oscuro y en claro, la bienvenida completada y el tema como estaba.
     name: 'Bienvenida: recorre sus pasos, la ventana pasa a 760×480 y vuelve a su tamaño, y no vuelve a salir',
     async run(page, { runDir, userDataDir }) {
       const capa = page.locator('[data-welcome="full"]');
       const medido = {};
+      const pathAntes = readUserPathValue();
       try {
         const entradas = readWelcomeModeLog(userDataDir).length;
         await page.evaluate(() => window.__mageDev.store.getState().setOnboardingCompleted(false));
@@ -2506,15 +2508,24 @@ const CHECKS = [
         medido.antes = entrada?.previous ?? null;
         medido.enBienvenida = entrada?.bounds ?? null;
         await shotWelcomeInBothThemes(page, runDir, 'bienvenida-1-bienvenida');
-        await capa.locator('[data-welcome-action="next"]').click();
+        await advanceWelcomeTo(page, 'options');
+        await capa.locator('[data-welcome-options-empty]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        medido.opciones = await capa.locator('[data-welcome-option]').count();
+        medido.carpeta = ((await capa.locator('[data-welcome-folder]').textContent()) ?? '').trim().length > 0;
+        await shotWelcomeInBothThemes(page, runDir, 'bienvenida-2-opciones');
+        await advanceWelcomeTo(page, 'agents');
         const claude = capa.locator('[data-welcome-agent="claude"]');
         await claude.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         medido.claude = await claude.evaluate((node) => ({ estado: node.getAttribute('data-welcome-state'), texto: (node.textContent ?? '').trim() }));
-        await shotWelcomeInBothThemes(page, runDir, 'bienvenida-2-tus-ias');
-        await capa.locator('[data-welcome-action="next"]').click();
+        await shotWelcomeInBothThemes(page, runDir, 'bienvenida-3-tus-ias');
+        await advanceWelcomeTo(page, 'preparing');
+        medido.nadaQuePreparar = ((await capa.locator('[data-welcome-nothing]').textContent()) ?? '').trim();
+        await shotWelcomeInBothThemes(page, runDir, 'bienvenida-4-preparando');
+        await advanceWelcomeTo(page, 'done');
         await capa.locator('[data-welcome-action="open"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        medido.listas = ((await capa.locator('[data-welcome-ready-agents]').textContent()) ?? '').trim();
-        await shotWelcomeInBothThemes(page, runDir, 'bienvenida-3-listo');
+        medido.listas = ((await capa.locator('[data-welcome-summary="ready-agents"]').textContent()) ?? '').trim();
+        medido.terminal = await capa.locator('[data-welcome-summary="terminal"]').count();
+        await shotWelcomeInBothThemes(page, runDir, 'bienvenida-5-listo');
         await capa.locator('[data-welcome-action="open"]').click();
         await page.locator('[data-welcome]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
         medido.despues = (await waitForWelcomeModeLog(userDataDir, entradas, 'exit'))?.bounds ?? null;
@@ -2525,8 +2536,10 @@ const CHECKS = [
         await page.evaluate(() => window.__mageDev.store.getState().setOnboardingCompleted(true));
         await page.locator('[data-welcome]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
       }
+      medido.pathIntacto = readUserPathValue() === pathAntes;
       const mide = (bounds, size) => bounds !== null && bounds !== undefined && bounds.width === size.width && bounds.height === size.height;
-      const ok = mide(medido.enBienvenida, WELCOME_WINDOW_SIZE) && mide(medido.despues, medido.antes ?? {}) && medido.claude.estado === 'ok'
+      const pasos = medido.opciones === 0 && medido.carpeta && medido.nadaQuePreparar === ui('welcome.preparing.nothing') && medido.terminal === 0 && medido.pathIntacto;
+      const ok = pasos && mide(medido.enBienvenida, WELCOME_WINDOW_SIZE) && mide(medido.despues, medido.antes ?? {}) && medido.claude.estado === 'ok'
         && /\d+\.\d+\.\d+/.test(medido.claude.texto) && medido.listas.includes('Claude Code') && medido.completado === 1 && medido.vuelve === 0;
       return { ok, detail: JSON.stringify(medido) };
     },
@@ -2541,9 +2554,7 @@ const CHECKS = [
       try {
         await page.evaluate(() => window.__mageDev.store.getState().setOnboardingCompleted(false));
         await capa.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        await capa.locator('[data-welcome-action="next"]').click();
-        await page.locator('[data-welcome-step="agents"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        await capa.locator('[data-welcome-action="next"]').click();
+        await advanceWelcomeTo(page, 'done');
         await capa.locator('[data-welcome-action="open"]').click();
         await page.locator('[data-welcome]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
 
@@ -22268,6 +22279,8 @@ const EXTERNAL_LINK_WAIT_MS = 1500;
 // Tamaño fijo de la ventana principal en modo bienvenida (`src/main/windows/welcomeWindowMode.ts`).
 const WELCOME_WINDOW_SIZE = { width: 760, height: 480 };
 const WELCOME_MODE_LOG = /Ventana principal (en|fuera del) modo bienvenida (\{.*\})\s*$/;
+// Bienvenida, Opciones, Tus IAs, Preparando y Listo (`welcomeSteps('full')`).
+const WELCOME_FULL_STEPS = 5;
 
 // Cuánto tiempo tras cargar los ajustes se sigue anotando cualquier diálogo montado al recargar.
 const WELCOME_FLASH_DIALOG_WINDOW_MS = 3000;
@@ -22302,6 +22315,25 @@ async function waitForWelcomeModeLog(userDataDir, skip, kind) {
   const find = () => readWelcomeModeLog(userDataDir).slice(skip).find((entry) => entry.kind === kind) ?? null;
   await waitForCondition(() => find() !== null, CONFIG.actionTimeoutMs);
   return find();
+}
+
+// «Siguiente» hasta que la bienvenida esté en `step`.
+async function advanceWelcomeTo(page, step) {
+  const capa = page.locator('[data-welcome="full"]');
+  const destino = page.locator(`[data-welcome-step="${step}"]`);
+  for (let paso = 0; paso < WELCOME_FULL_STEPS && (await destino.count()) === 0; paso++) {
+    await capa.locator('[data-welcome-action="next"]:not([aria-disabled="true"])').click();
+    await page.waitForTimeout(CONFIG.settleMs);
+  }
+  await destino.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+}
+
+// El PATH del usuario tal como está en el registro (sin expandir), o null fuera de Windows: la bienvenida sin empaquetar
+// no debe tocarlo nunca.
+function readUserPathValue() {
+  if (process.platform !== 'win32') return null;
+  const salida = spawnSync('reg', ['query', 'HKCU\\Environment', '/v', 'Path'], { encoding: 'utf8', windowsHide: true });
+  return `${salida.status}:${salida.stdout}`;
 }
 
 // Captura del paso de la bienvenida en oscuro y en claro; deja el tema como estaba.

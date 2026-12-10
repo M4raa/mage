@@ -2,12 +2,13 @@ import { useEffect, useState } from 'react';
 import symbolUrl from '../../../../../resources/brand/symbol.svg';
 import { useWorkbenchStore } from '../workbenchStore';
 import { useDialogA11y } from '../a11y/useDialogA11y';
-import { readyAgentNames, stepAfter, stepBefore, welcomeMode, welcomeSteps, type WelcomeMode, type WelcomeStep } from '../onboarding';
+import { pathWasAdded, readyAgentNames, stepAfter, stepBefore, welcomeMode, welcomeSteps, type WelcomeMode, type WelcomeStep } from '../onboarding';
 import { useT, useUiLanguageStore } from '../../i18n/uiLanguage';
 import { settingsRoute } from './settings/settingsSections';
 import { describeError } from '../describeError';
 import { Icon } from './Icon';
 import { AgentsStep } from './welcome/AgentsStep';
+import { OptionsStep, PreparingStep, useInstallOptions } from './welcome/InstallSteps';
 import { ActionBar, PRIMARY_BUTTON_CLASS, QUIET_BUTTON_CLASS, StepBody } from './welcome/welcomeLayout';
 import type { MessageKey } from '@shared/i18n/messageKeys.generated';
 import type { UiLanguage } from '@shared/i18n/language';
@@ -18,7 +19,9 @@ import type { UiLanguage } from '@shared/i18n/language';
 
 const STEP_LABELS = {
   welcome: 'welcome.steps.welcome',
+  options: 'welcome.steps.options',
   agents: 'welcome.steps.agents',
+  preparing: 'welcome.steps.preparing',
   done: 'welcome.steps.done',
 } as const satisfies Readonly<Record<WelcomeStep, MessageKey>>;
 
@@ -59,10 +62,17 @@ function useWelcomeWindowMode(ready: boolean, showing: boolean): void {
 function WelcomeLayer({ mode }: { readonly mode: Exclude<WelcomeMode, 'hidden'> }): React.JSX.Element {
   const steps = welcomeSteps(mode);
   const [step, setStep] = useState<WelcomeStep>(steps[0] ?? 'agents');
+  const install = useInstallOptions(mode === 'full');
   // Sin Escape ni clic fuera: se sale por los botones. `useDialogA11y` da la trampa de foco y el foco inicial.
   const dialogRef = useDialogA11y({ onClose: () => undefined });
   const goTo = (target: WelcomeStep | null): void => {
     if (target !== null) setStep(target);
+  };
+  const position = (target: WelcomeStep): { current: number; total: number } => ({ current: steps.indexOf(target) + 1, total: steps.length });
+  // Las tareas se fijan al entrar en «Preparando»: de ahí no se vuelve a «Opciones».
+  const leaveAgents = (): void => {
+    install.freezeTasks();
+    goTo(stepAfter(steps, 'agents'));
   };
 
   return (
@@ -80,14 +90,19 @@ function WelcomeLayer({ mode }: { readonly mode: Exclude<WelcomeMode, 'hidden'> 
         {/* Franja arrastrable; a su derecha pinta el SO sus botones (`titleBarOverlay`). */}
         <div aria-hidden="true" className="h-[30px] flex-none" style={DRAG} />
         {step === 'welcome' && <IntroStep onNext={() => goTo(stepAfter(steps, 'welcome'))} />}
-        {step === 'agents' && (
-          <AgentsStep
-            position={{ current: steps.indexOf('agents') + 1, total: steps.length }}
-            onBack={mode === 'full' ? () => goTo(stepBefore(steps, 'agents')) : null}
-            onNext={() => goTo(stepAfter(steps, 'agents'))}
+        {step === 'options' && (
+          <OptionsStep
+            position={position('options')}
+            info={install.info}
+            choices={install.choices}
+            onToggle={install.toggle}
+            onBack={() => goTo(stepBefore(steps, 'options'))}
+            onNext={() => goTo(stepAfter(steps, 'options'))}
           />
         )}
-        {step === 'done' && <DoneStep onBack={() => goTo(stepBefore(steps, 'done'))} />}
+        {step === 'agents' && <AgentsStep position={position('agents')} onBack={mode === 'full' ? () => goTo(stepBefore(steps, 'agents')) : null} onNext={leaveAgents} />}
+        {step === 'preparing' && <PreparingStep position={position('preparing')} tasks={install.tasks} results={install.results} onResult={install.addResult} onNext={() => goTo(stepAfter(steps, 'preparing'))} />}
+        {step === 'done' && <DoneStep pathAdded={pathWasAdded(install.results)} onBack={() => goTo(stepBefore(steps, 'done'))} />}
       </section>
     </div>
   );
@@ -204,7 +219,7 @@ function CheckItem({ text }: { readonly text: string }): React.JSX.Element {
   );
 }
 
-function DoneStep({ onBack }: { readonly onBack: () => void }): React.JSX.Element {
+function DoneStep({ pathAdded, onBack }: { readonly pathAdded: boolean; readonly onBack: () => void }): React.JSX.Element {
   const t = useT();
   const ready = useWorkbenchStore((s) => readyAgentNames(s.agentDetection, s.settings.customProviders).join(' · '));
   const setOnboardingCompleted = useWorkbenchStore((s) => s.setOnboardingCompleted);
@@ -212,11 +227,9 @@ function DoneStep({ onBack }: { readonly onBack: () => void }): React.JSX.Elemen
     <>
       <StepBody title={t('welcome.done.title')}>
         <p className="text-ui-lg leading-[1.55] text-mg-body2">{t('welcome.done.text')}</p>
-        <div className="flex items-baseline justify-between gap-[12px] rounded-mg-card border border-mg-border-subtle bg-mg-block p-[10px_14px] text-ui-lg">
-          <span className="text-mg-ter">{t('welcome.done.readyAis')}</span>
-          <span data-welcome-ready-agents="" className="text-right text-mg-text">
-            {ready}
-          </span>
+        <div className="flex flex-col gap-[6px] rounded-mg-card border border-mg-border-subtle bg-mg-block p-[10px_14px] text-ui-lg">
+          <SummaryRow label={t('welcome.done.readyAis')} value={ready} data="ready-agents" />
+          {pathAdded && <SummaryRow label={t('welcome.done.terminal')} value="mage chat" data="terminal" mono />}
         </div>
       </StepBody>
       <ActionBar>
@@ -229,5 +242,16 @@ function DoneStep({ onBack }: { readonly onBack: () => void }): React.JSX.Elemen
         </button>
       </ActionBar>
     </>
+  );
+}
+
+function SummaryRow({ label, value, data, mono = false }: { readonly label: string; readonly value: string; readonly data: string; readonly mono?: boolean }): React.JSX.Element {
+  return (
+    <div className="flex items-baseline justify-between gap-[12px]">
+      <span className="text-mg-ter">{label}</span>
+      <span data-welcome-summary={data} className={`text-right text-mg-text ${mono ? 'font-mono' : ''}`}>
+        {value}
+      </span>
+    </div>
   );
 }

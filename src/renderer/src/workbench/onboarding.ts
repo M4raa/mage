@@ -2,6 +2,7 @@ import type { AgentCliStatus, AgentDetection, ClaudeCliSource, ClaudeCliStatus, 
 import type { CustomProvider } from '@shared/providers';
 import { ONBOARDING_VERSION } from '@shared/settings';
 import type { AppSettings } from '@shared/settings';
+import type { InstallTask, InstallTaskResult } from '@shared/installOptions';
 import { installCommand, installGuide, localAiGuides, type CliAgentId, type LocalAiGuide } from './agentInstall';
 
 // Lógica PURA de la bienvenida de Mage. Sin DOM y sin IPC: se prueba en Vitest; la pantalla (WelcomeFlow.tsx) solo
@@ -10,7 +11,7 @@ import { installCommand, installGuide, localAiGuides, type CliAgentId, type Loca
 // 'full' = la bienvenida entera (primer arranque o «Volver a verlo»); 'agents' = solo «Tus IAs», porque no queda
 // ninguna IA utilizable.
 export type WelcomeMode = 'hidden' | 'full' | 'agents';
-export type WelcomeStep = 'welcome' | 'agents' | 'done';
+export type WelcomeStep = 'welcome' | 'options' | 'agents' | 'preparing' | 'done';
 
 export interface WelcomeModeInput {
   readonly settings: AppSettings;
@@ -37,7 +38,7 @@ export function hasUsableAgent(detection: AgentDetection | null, customProviders
 }
 
 export function welcomeSteps(mode: WelcomeMode): readonly WelcomeStep[] {
-  if (mode === 'full') return ['welcome', 'agents', 'done'];
+  if (mode === 'full') return ['welcome', 'options', 'agents', 'preparing', 'done'];
   if (mode === 'agents') return ['agents'];
   return [];
 }
@@ -107,6 +108,39 @@ function cliRow(id: CliAgentId, status: AgentCliStatus | ClaudeCliStatus, platfo
 function readyCliAgents(detection: AgentDetection | null): readonly CliAgentId[] {
   if (detection === null) return [];
   return CLI_AGENT_ORDER.filter((id) => detection[id].state === 'ok');
+}
+
+export type PreparingRowState = 'pending' | 'running' | 'ok' | 'failed';
+
+export interface PreparingRow extends InstallTask {
+  readonly state: PreparingRowState;
+  readonly ms: number | null;
+  readonly error: string | null;
+}
+
+export interface PreparingView {
+  readonly rows: readonly PreparingRow[];
+  readonly done: number;
+  readonly total: number;
+  // Todas contestadas, salieran o no: un fallo se enseña en su fila y no impide seguir.
+  readonly finished: boolean;
+  readonly nothingToPrepare: boolean;
+}
+
+// «Preparando»: las tareas en orden con lo que ha contestado main hasta ahora; la primera sin contestar está en marcha.
+export function preparingRows(tasks: readonly InstallTask[], results: readonly InstallTaskResult[]): PreparingView {
+  const rows = tasks.map((task, index): PreparingRow => {
+    const result = results[index];
+    if (result === undefined) return { ...task, state: index === results.length ? 'running' : 'pending', ms: null, error: null };
+    return { ...task, state: result.ok ? 'ok' : 'failed', ms: result.ms, error: result.error ?? null };
+  });
+  const done = Math.min(results.length, tasks.length);
+  return { rows, done, total: tasks.length, finished: done === tasks.length, nothingToPrepare: tasks.length === 0 };
+}
+
+// «Terminal: mage chat» en el paso final solo si el PATH se puso de verdad.
+export function pathWasAdded(results: readonly InstallTaskResult[]): boolean {
+  return results.some((result) => result.id === 'path' && result.enable && result.ok);
 }
 
 // Las IAs con las que se puede trabajar ya, para el paso final: los CLI en `ok` y los proveedores propios.
