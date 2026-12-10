@@ -3120,7 +3120,9 @@ export interface MessageValues {
   readonly "welcome.agents.titleNone": never;
   readonly "welcome.agents.useServer": never;
   readonly "welcome.back": never;
+  readonly "welcome.done.goToAccounts": never;
   readonly "welcome.done.moreAis": { readonly "route": string | number };
+  readonly "welcome.done.noAccount": { readonly "route": string | number };
   readonly "welcome.done.readyAis": never;
   readonly "welcome.done.terminal": never;
   readonly "welcome.done.text": never;

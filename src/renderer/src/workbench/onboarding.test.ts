@@ -3,7 +3,7 @@ import type { AgentDetection } from '@shared/ipc';
 import type { CustomProvider } from '@shared/providers';
 import { DEFAULT_APP_SETTINGS, ONBOARDING_VERSION, clampUiScale, UI_SCALE_MAX, UI_SCALE_MIN } from '@shared/settings';
 import type { AppSettings } from '@shared/settings';
-import { agentRows, hasUsableAgent, pathWasAdded, preparingRows, readyAgentNames, stepAfter, stepBefore, welcomeMode, welcomeSteps, type WelcomeModeInput } from './onboarding';
+import { agentRows, hasUsableAgent, needsClaudeAccount, pathWasAdded, preparingRows, readyAgentNames, stepAfter, stepBefore, welcomeMode, welcomeSteps, type WelcomeModeInput } from './onboarding';
 
 const NONE: AgentDetection = { claude: { state: 'missing' }, agy: { state: 'missing' }, codex: { state: 'missing' }, localServers: [] };
 const CLAUDE_OK: AgentDetection = { ...NONE, claude: { state: 'ok', path: 'C:\\Users\\ana\\.local\\bin\\claude.exe', source: 'native', version: '2.1.335' }, localServers: null };
@@ -158,6 +158,27 @@ describe('pathWasAdded', () => {
     expect(pathWasAdded([{ id: 'path', enable: true, ok: false, ms: 1, error: 'x' }])).toBe(false);
     expect(pathWasAdded([{ id: 'path', enable: false, ok: true, ms: 1 }])).toBe(false);
     expect(pathWasAdded([])).toBe(false);
+  });
+});
+
+describe('needsClaudeAccount', () => {
+  const claude = (loginStatus: 'logged_in' | 'expired' | 'logged_out', apiBilled = false) => ({ providerId: 'claude', loginStatus, apiBilled });
+
+  it('needsClaudeAccount_claudePorDefectoSinCuentas_true', () => {
+    expect(needsClaudeAccount('claude', [])).toBe(true);
+  });
+
+  it('needsClaudeAccount_soloCuentasSinSesionOdeOtros_true', () => {
+    expect(needsClaudeAccount('claude', [claude('logged_out'), claude('expired'), { providerId: 'codex', loginStatus: 'logged_in', apiBilled: false }])).toBe(true);
+  });
+
+  it('needsClaudeAccount_unaConSesionOConClave_false', () => {
+    expect(needsClaudeAccount('claude', [claude('logged_out'), claude('logged_in')])).toBe(false);
+    expect(needsClaudeAccount('claude', [claude('logged_out', true)])).toBe(false);
+  });
+
+  it('needsClaudeAccount_otroProveedorPorDefecto_false', () => {
+    expect(needsClaudeAccount('codex', [])).toBe(false);
   });
 });
 

@@ -3,6 +3,7 @@ import type { CustomProvider } from '@shared/providers';
 import { ONBOARDING_VERSION } from '@shared/settings';
 import type { AppSettings } from '@shared/settings';
 import type { InstallTask, InstallTaskResult } from '@shared/installOptions';
+import type { Account } from './types';
 import { installCommand, installGuide, localAiGuides, type CliAgentId, type LocalAiGuide } from './agentInstall';
 
 // Lógica PURA de la bienvenida de Mage. Sin DOM y sin IPC: se prueba en Vitest; la pantalla (WelcomeFlow.tsx) solo
@@ -141,6 +142,12 @@ export function preparingRows(tasks: readonly InstallTask[], results: readonly I
 // «Terminal: mage chat» en el paso final solo si el PATH se puso de verdad.
 export function pathWasAdded(results: readonly InstallTaskResult[]): boolean {
   return results.some((result) => result.id === 'path' && result.enable && result.ok);
+}
+
+// Con Claude por defecto hace falta una cuenta suya con sesión (o con clave de API) para la primera conversación.
+export function needsClaudeAccount(defaultProvider: string, accounts: readonly Pick<Account, 'providerId' | 'loginStatus' | 'apiBilled'>[]): boolean {
+  if (defaultProvider !== 'claude') return false;
+  return !accounts.some((account) => account.providerId === 'claude' && (account.loginStatus === 'logged_in' || account.apiBilled));
 }
 
 // Las IAs con las que se puede trabajar ya, para el paso final: los CLI en `ok` y los proveedores propios.

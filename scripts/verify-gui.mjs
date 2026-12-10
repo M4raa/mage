@@ -2575,6 +2575,50 @@ const CHECKS = [
     },
   },
   {
+    // «Listo» con Claude por defecto: con las cuentas del perfil (Claude con sesión) no avisa; sin ninguna, avisa de que
+    // falta una y su botón cierra la bienvenida y abre Ajustes › Cuentas. Deja las cuentas, la bienvenida completada y
+    // Ajustes cerrado.
+    name: 'Bienvenida: sin ninguna cuenta de Claude, «Listo» lo avisa y lleva a Cuentas',
+    async run(page, { runDir }) {
+      const capa = page.locator('[data-welcome="full"]');
+      const aviso = capa.locator('[data-welcome-no-account]');
+      const medido = {};
+      await page.evaluate(() => {
+        window.__vgWelcomeAccounts = window.__mageDev.store.getState().accounts;
+      });
+      try {
+        medido.proveedor = await page.evaluate(() => window.__mageDev.store.getState().settings.defaultProvider);
+        await page.evaluate(() => window.__mageDev.store.getState().setOnboardingCompleted(false));
+        await capa.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await advanceWelcomeTo(page, 'done');
+        medido.conCuentas = await aviso.count();
+        await page.evaluate(() => window.__mageDev.store.setState({ accounts: [] }));
+        await aviso.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        medido.texto = ((await aviso.textContent()) ?? '').trim();
+        await page.screenshot({ path: path.join(runDir, 'bienvenida-listo-sin-cuentas.png') });
+        await aviso.locator('[data-welcome-action="accounts"]').click();
+        await page.locator('[data-welcome]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        medido.ajustes = await page.evaluate(() => {
+          const s = window.__mageDev.store.getState();
+          return { abierto: s.settingsOpen, seccion: s.settingsSection, completada: s.settings.onboardingCompletedVersion };
+        });
+      } finally {
+        await page.evaluate(() => {
+          const store = window.__mageDev.store;
+          store.setState({ accounts: window.__vgWelcomeAccounts });
+          delete window.__vgWelcomeAccounts;
+          store.getState().closeSettings();
+          store.getState().setOnboardingCompleted(true);
+        });
+        await page.locator('[data-welcome]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+      }
+      const inicioAviso = uiPrefix('welcome.done.noAccount');
+      const ok = medido.proveedor === 'claude' && medido.conCuentas === 0 && medido.texto.startsWith(inicioAviso)
+        && medido.ajustes.abierto === true && medido.ajustes.seccion === 'accounts' && medido.ajustes.completada === 1;
+      return { ok, detail: JSON.stringify({ ...medido, inicioAviso }) };
+    },
+  },
+  {
     // Con la bienvenida ya hecha, volver a abrir la ventana no la enseña NI UN INSTANTE: los ajustes reales llegan por IPC
     // después del primer pintado, y con los de serie se pintaba hasta que llegaban. Un observador instalado antes de que
     // cargue la página anota si en algún momento se montó (y cualquier diálogo en los primeros 3 s, por si asomara otra

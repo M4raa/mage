@@ -2,14 +2,14 @@ import { useEffect, useState } from 'react';
 import symbolUrl from '../../../../../resources/brand/symbol.svg';
 import { useWorkbenchStore } from '../workbenchStore';
 import { useDialogA11y } from '../a11y/useDialogA11y';
-import { pathWasAdded, readyAgentNames, stepAfter, stepBefore, welcomeMode, welcomeSteps, type WelcomeMode, type WelcomeStep } from '../onboarding';
+import { needsClaudeAccount, pathWasAdded, readyAgentNames, stepAfter, stepBefore, welcomeMode, welcomeSteps, type WelcomeMode, type WelcomeStep } from '../onboarding';
 import { useT, useUiLanguageStore } from '../../i18n/uiLanguage';
 import { settingsRoute } from './settings/settingsSections';
 import { describeError } from '../describeError';
 import { Icon } from './Icon';
 import { AgentsStep } from './welcome/AgentsStep';
 import { OptionsStep, PreparingStep, useInstallOptions } from './welcome/InstallSteps';
-import { ActionBar, PRIMARY_BUTTON_CLASS, QUIET_BUTTON_CLASS, StepBody } from './welcome/welcomeLayout';
+import { ActionBar, PRIMARY_BUTTON_CLASS, QUIET_BUTTON_CLASS, SECONDARY_BUTTON_CLASS, StepBody } from './welcome/welcomeLayout';
 import type { MessageKey } from '@shared/i18n/messageKeys.generated';
 import type { UiLanguage } from '@shared/i18n/language';
 
@@ -231,6 +231,7 @@ function DoneStep({ pathAdded, onBack }: { readonly pathAdded: boolean; readonly
           <SummaryRow label={t('welcome.done.readyAis')} value={ready} data="ready-agents" />
           {pathAdded && <SummaryRow label={t('welcome.done.terminal')} value="mage chat" data="terminal" mono />}
         </div>
+        <NoClaudeAccountNotice />
       </StepBody>
       <ActionBar>
         <button type="button" onClick={onBack} className={QUIET_BUTTON_CLASS}>
@@ -252,6 +253,29 @@ function SummaryRow({ label, value, data, mono = false }: { readonly label: stri
       <span data-welcome-summary={data} className={`text-right text-mg-text ${mono ? 'font-mono' : ''}`}>
         {value}
       </span>
+    </div>
+  );
+}
+
+// Con Claude por defecto y sin ninguna cuenta suya con sesión, la primera conversación no arrancaría: se dice aquí y se
+// lleva a Cuentas (eso cierra la bienvenida, que ya está en su último paso).
+function NoClaudeAccountNotice(): React.JSX.Element | null {
+  const t = useT();
+  const missing = useWorkbenchStore((s) => needsClaudeAccount(s.settings.defaultProvider, s.accounts));
+  const setOnboardingCompleted = useWorkbenchStore((s) => s.setOnboardingCompleted);
+  const openSettings = useWorkbenchStore((s) => s.openSettings);
+  if (!missing) return null;
+  const goToAccounts = (): void => {
+    setOnboardingCompleted(true);
+    openSettings('accounts');
+  };
+  return (
+    <div data-welcome-no-account="" role="alert" className="flex items-center gap-[10px] rounded-mg-card border border-mg-warn-border bg-mg-warn-bg p-[8px_12px] text-ui-lg leading-[1.45] text-mg-warn-text">
+      <Icon name="warning" size={13} className="flex-none" />
+      <span className="flex-1">{t('welcome.done.noAccount', { route: settingsRoute(t, 'accounts') })}</span>
+      <button type="button" data-welcome-action="accounts" onClick={goToAccounts} className={SECONDARY_BUTTON_CLASS}>
+        {t('welcome.done.goToAccounts')}
+      </button>
     </div>
   );
 }
