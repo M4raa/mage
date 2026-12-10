@@ -22,12 +22,21 @@ public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint Msg, UIntPtr wP
   [void][MagePath.Native]::SendMessageTimeout($HWND_BROADCAST, $WM_SETTINGCHANGE, [UIntPtr]::Zero, 'Environment', $SMTO_ABORTIFHUNG, 5000, [ref]$result)
 }
 
-# Puro: el PATH nuevo a partir del actual. Quita las entradas vacias y cualquier copia previa de la carpeta.
+# Puro: el PATH nuevo a partir del actual. Solo toca la carpeta (quita cualquier copia previa y, al añadir, la pone al
+# final, antes de un `;` final si lo hay); el resto, entradas vacias incluidas, queda tal cual: añadir y quitar deja el
+# valor del usuario identico.
 function Update-PathValue([string]$Current, [string]$Target, [string]$Mode) {
   $normalized = $Target.TrimEnd('\')
-  $others = @(($Current -split ';') | Where-Object { $_ -ne '' -and $_.TrimEnd('\') -ine $normalized })
-  if ($Mode -eq 'add') { $others = @($others + $normalized) }
-  return ($others -join ';')
+  $others = @(($Current -split ';') | Where-Object { $_ -eq '' -or $_.TrimEnd('\') -ine $normalized })
+  if ($Current -eq '') { $others = @() }
+  if ($Mode -ne 'add') { return ($others -join ';') }
+  $prefix = $others
+  $suffix = @()
+  if ($others.Count -gt 0 -and $others[-1] -eq '') {
+    $prefix = if ($others.Count -gt 1) { @($others[0..($others.Count - 2)]) } else { @() }
+    $suffix = @('')
+  }
+  return ((@($prefix) + $normalized + $suffix) -join ';')
 }
 
 if ($Action -eq '') { return }
