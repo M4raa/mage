@@ -5,7 +5,8 @@ import { useWorkbenchStore } from '../workbenchStore';
 import { probeErrorText, providerOptions } from '../models';
 import { isMacPlatform } from '../keybindings/platform';
 import { useDialogA11y } from '../a11y/useDialogA11y';
-import { essentialShortcuts, installCommandFor, ONBOARDING_STEPS, shouldShowOnboarding, stepAfter, stepBefore, type OnboardingStep } from '../onboarding';
+import { installCommand, type CliAgentId } from '../agentInstall';
+import { essentialShortcuts, ONBOARDING_STEPS, shouldShowOnboarding, stepAfter, stepBefore, type OnboardingStep } from '../onboarding';
 import { Dropdown } from './Dropdown';
 import { Icon } from './Icon';
 import { useT } from '../../i18n/uiLanguage';
@@ -124,7 +125,7 @@ function EngineStep(): React.JSX.Element {
   const setDefaultProvider = useWorkbenchStore((s) => s.setDefaultProvider);
   const accounts = useWorkbenchStore((s) => s.accounts);
   const { probe, recheck } = useProviderProbe(defaultProvider);
-  const installCommand = installCommandFor(defaultProvider);
+  const command = (['claude', 'agy', 'codex'] as const).includes(defaultProvider as CliAgentId) ? installCommand(defaultProvider as CliAgentId, navigator.platform) : null;
   const options = providerOptions(customProviders).map((option) => ({ value: option.id, label: option.label }));
 
   return (
@@ -150,9 +151,9 @@ function EngineStep(): React.JSX.Element {
             <div className="text-ui-lg font-semibold text-mg-warn-text">{t('dialogs.onboarding.notInstalled')}</div>
             <div className="text-ui-md leading-[1.5] text-mg-sec">
               {probeErrorText(probe.error) ?? t('dialogs.onboarding.binaryNotFound')}
-              {installCommand !== null && ` ${t('dialogs.onboarding.installHint')}`}
+              {command !== null && ` ${t('dialogs.onboarding.installHint')}`}
             </div>
-            {installCommand !== null && <CommandToCopy command={installCommand} />}
+            {command !== null && <CommandToCopy command={command} />}
             <button
               onClick={recheck}
               data-onboarding="recheck"

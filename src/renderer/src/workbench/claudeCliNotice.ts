@@ -1,15 +1,7 @@
 import { create } from 'zustand';
 import type { ClaudeCliSource, ClaudeCliStatus } from '@shared/ipc';
 import type { Translate } from '@shared/i18n/translator';
-
-// Comandos oficiales de instalación de Claude Code. Mage los enseña para copiarlos; nunca los ejecuta.
-const INSTALL_COMMAND_WINDOWS = 'irm https://claude.ai/install.ps1 | iex';
-const INSTALL_COMMAND_POSIX = 'curl -fsSL https://claude.ai/install.sh | bash';
-
-// `platform` es `navigator.platform` ('Win32', 'MacIntel', 'Linux x86_64').
-export function installCommandFor(platform: string): string {
-  return platform.toLowerCase().startsWith('win') ? INSTALL_COMMAND_WINDOWS : INSTALL_COMMAND_POSIX;
-}
+import { installCommand } from './agentInstall';
 
 export interface CliNoticeModel {
   readonly title: string;
@@ -17,10 +9,11 @@ export interface CliNoticeModel {
   readonly command: string;
 }
 
-// Aviso encima del prompt de una pestaña de Claude; null = nada que avisar (instalado o aún sin medir).
+// Aviso encima del prompt de una pestaña de Claude; null = nada que avisar (instalado o aún sin medir). `platform` es
+// `navigator.platform`.
 export function cliNoticeModel(status: ClaudeCliStatus | null, platform: string, t: Translate): CliNoticeModel | null {
   if (status === null || status.state === 'ok') return null;
-  const command = installCommandFor(platform);
+  const command = installCommand('claude', platform);
   if (status.state === 'missing') return { title: t('chat.claudeCli.missingTitle'), text: t('chat.claudeCli.missingText'), command };
   return { title: t('chat.claudeCli.brokenTitle'), text: t('chat.claudeCli.brokenText', { path: status.path, detail: status.detail }), command };
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_APP_SETTINGS, ONBOARDING_VERSION, clampUiScale, UI_SCALE_MAX, UI_SCALE_MIN } from '@shared/settings';
 import type { AppSettings } from '@shared/settings';
-import { essentialShortcuts, installCommandFor, shouldShowOnboarding, stepAfter, stepBefore } from './onboarding';
+import { essentialShortcuts, shouldShowOnboarding, stepAfter, stepBefore } from './onboarding';
 
 function settings(overrides: Partial<AppSettings> = {}): AppSettings {
   return { ...DEFAULT_APP_SETTINGS, ...overrides };
@@ -82,11 +82,6 @@ describe('onboarding', () => {
     const hints = essentialShortcuts([], true);
 
     expect(hints.find((hint) => hint.actionId === 'conversation.new')?.keys).toBe('⌘N');
-  });
-
-  it('installCommandFor_proveedorSinComando_devuelveNull', () => {
-    expect(installCommandFor('claude')).toContain('@anthropic-ai/claude-code');
-    expect(installCommandFor('custom:ollama')).toBeNull();
   });
 
   it('clampUiScale_fueraDeRangoOBasura_seAcotaAlRangoUtil', () => {

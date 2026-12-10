@@ -63,16 +63,3 @@ export function essentialShortcuts(overrides: readonly KeybindingOverride[], isM
   }
   return hints;
 }
-
-// Comando de instalacion del CLI de cada motor, para el paso 1 cuando no esta instalado. Mage NO lo
-// ejecuta por su cuenta: instalar un paquete global en la maquina del usuario es cosa del usuario, y
-// un `npm install -g` lanzado desde la app falla de formas (permisos, PATH, gestor de paquetes
-// distinto) que la app no sabe explicar. Se enseña el comando, se copia, y se vuelve a comprobar.
-export const ENGINE_INSTALL_COMMANDS: Readonly<Record<string, string>> = {
-  claude: 'npm install -g @anthropic-ai/claude-code',
-  codex: 'npm install -g @openai/codex',
-};
-
-export function installCommandFor(providerId: string): string | null {
-  return ENGINE_INSTALL_COMMANDS[providerId] ?? null;
-}
