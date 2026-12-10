@@ -3280,13 +3280,19 @@ function showWindowForPairing(): boolean {
   else focusMainWindow();
   return true;
 }
+// El navegador de una sesión abre además los .html de las carpetas en las que confía su cuenta (ver `fileAccess.ts`).
+function createSessionBrowser(instanceId: string, sessionId: string): IsolatedBrowser {
+  const { cwd, accountDir } = sessionCoordinator.rewindContext(sessionId);
+  const deps = { ...electronBrowserDeps, isTrustedFolder: (dir: string) => isFolderTrusted(dir, accountDir) };
+  return new IsolatedBrowser(instanceId, deps, { fileRoot: cwd });
+}
 // Navegador de Mage: uno por sesión viva, en la ventana de su panel o, sin panel, en la de aparcamiento.
 const viewPlacement = new ViewPlacement<PopoutWindow>(createParkingHost(createParkingWindow));
 // El visor de artifacts es una entrada más del registro, con su id reservado (ver `artifactViewer.ts`).
 const browserRegistry: BrowserRegistry = new BrowserRegistry({
   createBrowser: (instanceId, sessionId) => sessionId === ARTIFACT_VIEWER_SESSION_ID
     ? artifactViewer.createBrowser(instanceId)
-    : new IsolatedBrowser(instanceId, electronBrowserDeps, { fileRoot: sessionCoordinator.rewindContext(sessionId).cwd }),
+    : createSessionBrowser(instanceId, sessionId),
   newId: randomUUID,
   isLive: (sessionId) => sessionId === ARTIFACT_VIEWER_SESSION_ID ? artifactViewer.isOpen() : sessionCoordinator.ownerOf(sessionId) !== undefined,
   onChange: broadcastBrowserStates,

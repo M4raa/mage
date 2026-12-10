@@ -27,7 +27,7 @@ export const SESSIONS_INSTRUCTIONS = [
   'Para activar o quitar «Continuar al restablecerse» en tu propia sesión usa mage_set_resume_on_reset (solo Claude por suscripción).',
 ].join('\n');
 
-export const BROWSER_INSTRUCTIONS = 'Cuando el usuario hable del navegador de Mage (el navegador integrado o el panel Navegador), usa las herramientas mage_browser_* (navigate, read_dom, click, type, screenshot, back, close): la página se ve en el panel Navegador de esta conversación. No uses otros navegadores (Playwright, Chrome) para eso. Un .html de la carpeta de trabajo de la conversación se abre directamente con su ruta absoluta: no hace falta servirlo.';
+export const BROWSER_INSTRUCTIONS = 'Cuando el usuario hable del navegador de Mage (el navegador integrado o el panel Navegador), usa las herramientas mage_browser_* (navigate, read_dom, click, type, screenshot, back, close): la página se ve en el panel Navegador de esta conversación. No uses otros navegadores (Playwright, Chrome) para eso. Un .html de la carpeta de trabajo de la conversación, del scratchpad o de una carpeta de confianza de Mage se abre directamente con su ruta absoluta: no hace falta servirlo.';
 
 export const LIST_SESSIONS_DESCRIPTION = 'Lista las sesiones de Mage que puedes ver (por defecto, las que siguen activas; includeFinished: true añade las terminadas) con su conversationId, título, proveedor y estado.';
 export const GET_STATUS_DESCRIPTION = 'Estado de una sesión creada con mage_create_session: awaiting_launch (espera a que el usuario la lance desde su tarjeta), working, waiting_answer (te ha preguntado algo con mage_ask_creator), permission_pending (espera un permiso del usuario), done o interrupted.';
