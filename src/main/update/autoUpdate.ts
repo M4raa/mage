@@ -86,12 +86,12 @@ export function flushPendingUpdatePrompt(): void {
   if (ui.promptFocused(pendingPromptVersion)) pendingPromptVersion = null;
 }
 
-// «Reiniciar ahora»: solo con una actualizacion descargada; si no, lanza con el estado recibido. isSilent=false
-// (el instalador NSIS muestra su progreso) e isForceRunAfter=true (relanza Mage). Pasa por `before-quit`.
+// «Reiniciar ahora»: solo con una actualizacion descargada; si no, lanza con el estado recibido. isSilent=true (el
+// instalador de un clic corre con /S, sin ninguna ventana) e isForceRunAfter=true (relanza Mage). Pasa por `before-quit`.
 export function installUpdate(): void {
   assertInstallable(updateState);
   log('info', 'El usuario acepto reiniciar para actualizar');
-  void updater().then((u) => u.quitAndInstall(false, true));
+  void updater().then((u) => u.quitAndInstall(true, true));
 }
 
 async function wireUpdater(): Promise<void> {
