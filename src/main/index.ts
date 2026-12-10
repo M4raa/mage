@@ -39,7 +39,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { glob, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { glob, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { testFakesFrom } from './os/testFakes';
 import { accountsFetchFor, accountsHomeFrom, decideTestHome } from './os/testHome';
@@ -381,6 +381,17 @@ import { isTrusted, readCliTrustedFolders } from './os/workspaceTrust';
 import { findGitBinary, gitResolverDeps } from './os/gitBinaryResolver';
 import { resolveShell } from './os/shellResolver';
 import { execCapturingStdout } from './os/execCapture';
+import {
+  applyInstallOptions,
+  assertOffered,
+  desktopShortcutPath,
+  installOptionsAvailability,
+  loginItemSettings,
+  startHidden,
+  type InstallApplyDeps,
+  type InstallContext,
+} from './os/installOptions';
+import { parseInstallTask, type InstallOptionsInfo, type InstallTaskResult } from '@shared/installOptions';
 import { createGitService, findRepoRootWith, type GitRunner, type GitService } from './git/gitService';
 import { createGitActions, parseGitAction, type GitActions } from './git/gitActions';
 import { parseFileDiffMode, parseOrigPath } from './git/gitParse';
@@ -460,6 +471,8 @@ const claudeBinaryPath = (): string => resolveClaudeBinary(claudeResolverDeps(ap
 const findClaudeBinaryPath = (): string | null => findClaudeBinary(claudeResolverDeps(app.isPackaged))?.path ?? null;
 // `--version` contesta al momento (27-39 ms medidos); el plazo solo separa «roto» de «lento».
 const CLAUDE_VERSION_TIMEOUT_MS = 5_000;
+// Escribir el PATH tarda menos de un segundo (medido); el plazo cubre un arranque lento de PowerShell.
+const MAGE_PATH_SCRIPT_TIMEOUT_MS = 30_000;
 // Salud de Claude Code: se mide al arrancar y con «Volver a comprobar»; crear una sesión de Claude la consulta.
 const claudeCli = new ClaudeCliMonitor({
   find: () => findClaudeBinary(claudeResolverDeps(app.isPackaged)),
@@ -558,6 +571,14 @@ const notificationCenter = new NotificationCenter({
 const WINDOWS_APP_USER_MODEL_ID = 'com.m4raa.mage';
 
 let tray: Tray | null = null;
+
+// Solo la primera vez que se enseña la principal: si se recrea después (desde la bandeja), sale normal.
+let hiddenStartPending = true;
+function consumeHiddenStart(): boolean {
+  if (!hiddenStartPending) return false;
+  hiddenStartPending = false;
+  return startHidden({ platform: process.platform, argv: process.argv, trayAvailable: tray !== null });
+}
 // Controlador del widget flotante: perezoso (necesita app.whenReady para userData y preload).
 let widgetWindow: WidgetWindowController | null = null;
 // Seguimiento de las sesiones vivas para el widget acompañante y sus preferencias: también perezosos.
@@ -2907,6 +2928,10 @@ function createWorkbenchWindow(windowId: string, placement?: WindowPlacement): B
       placeOffscreenInactive(window, screen.getAllDisplays().map((display) => display.bounds));
       return;
     }
+    if (windowId === MAIN_WINDOW_ID && consumeHiddenStart()) {
+      mainLog('info', 'Arranque en la bandeja, sin ventana (inicio con sesión)');
+      return;
+    }
     if (saved?.maximized === true && !isInWelcomeMode(window)) window.maximize();
     window.show();
   });
@@ -3828,6 +3853,51 @@ function registerRuntimeIpc1(): void {
     if (window === null || window.isDestroyed() || window !== windowManager.get(MAIN_WINDOW_ID)) return;
     setWelcomeWindowMode(window, on);
   });
+  ipcMain.handle(IpcChannel.InstallOptionsGet, (): InstallOptionsInfo => installOptionsAvailability(installContext()));
+  ipcMain.handle(IpcChannel.InstallOptionsApply, (_e, raw: unknown): Promise<readonly InstallTaskResult[]> => {
+    if (!Array.isArray(raw)) throw new Error(`Tareas de instalación no válidas: ${JSON.stringify(raw)}`);
+    const tasks = raw.map(parseInstallTask);
+    const offered = installOptionsAvailability(installContext());
+    for (const task of tasks) assertOffered(task, offered);
+    return applyInstallOptions(tasks, installApplyDeps()).then((results) => {
+      mainLog('info', 'Opciones de instalación aplicadas', { results });
+      return results;
+    });
+  });
+}
+
+function installContext(): InstallContext {
+  return {
+    platform: process.platform,
+    isPackaged: app.isPackaged,
+    execPath: process.execPath,
+    productName: app.getName(),
+    desktopDir: app.getPath('desktop'),
+    openAtLogin: app.getLoginItemSettings(loginItemSettings(process.platform, true)).openAtLogin,
+    exists: existsSync,
+  };
+}
+
+function installApplyDeps(): InstallApplyDeps {
+  return {
+    runPathScript: runMagePathScript,
+    desktopShortcut: desktopShortcutPath({ desktopDir: app.getPath('desktop'), productName: app.getName() }),
+    exists: existsSync,
+    removeFile: (path) => rm(path, { force: true }),
+    setOpenAtLogin: (on) => app.setLoginItemSettings(loginItemSettings(process.platform, on)),
+    now: () => performance.now(),
+  };
+}
+
+// La misma orden que lanza el desinstalador NSIS, más el aviso a Windows (WM_SETTINGCHANGE), que Node no puede mandar.
+async function runMagePathScript(action: 'add' | 'remove'): Promise<void> {
+  const systemRoot = process.env['SystemRoot'];
+  if (systemRoot === undefined) throw new Error('Falta la variable SystemRoot: no se encuentra PowerShell');
+  const powershell = join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const script = join(process.resourcesPath, 'installer', 'mage-path.ps1');
+  const directory = join(process.resourcesPath, 'bin');
+  const args = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, '-Action', action, '-Directory', directory, '-Broadcast'];
+  await execCapturingStdout(powershell, args, { timeoutMs: MAGE_PATH_SCRIPT_TIMEOUT_MS, env: scrubAgentEnv(process.env) });
 }
 
 function setWelcomeWindowMode(window: BrowserWindow, on: boolean): void {

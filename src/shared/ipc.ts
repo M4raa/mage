@@ -29,6 +29,7 @@ import type { CachedProviderPlugins, ProviderAccountParams, ProviderHooksView, P
 import type { ContentSearchEvent, ContentSearchParams } from './conversationSearch';
 import type { ConversationSummary, DeleteConversationParams, MigrateConversationParams, MigrateConversationResult, MigrationEstimate, MoveConversationParams, MoveConversationResult } from './conversations';
 import type { PersistedWorkspace } from './state';
+import type { InstallOptionsInfo, InstallTask, InstallTaskResult } from './installOptions';
 import type { AppSettings } from './settings';
 import type { ElicitationAnswer } from './elicitation';
 import type { UpdateState } from './update';
@@ -187,6 +188,8 @@ export const IpcChannel = {
   OpenExternal: 'openWith:external',
   TitleBarOverlay: 'window:titleBarOverlay',
   WindowWelcomeMode: 'window:welcomeMode',
+  InstallOptionsGet: 'install:optionsGet',
+  InstallOptionsApply: 'install:optionsApply',
   AccountsList: 'accounts:list',
   AccountsRefreshLogin: 'accounts:refresh-login',
   AccountsReloadLogin: 'accounts:reload-login',
@@ -1167,6 +1170,10 @@ export interface MageApi {
   // La ventana principal pasa a 760 × 480 fija mientras se enseña la bienvenida, y vuelve a como estaba. Desde una
   // secundaria no hace nada.
   setWelcomeWindowMode(on: boolean): Promise<void>;
+  // Lo que ofrece la bienvenida de esta instalación (carpeta y opciones); vacío sin empaquetar.
+  getInstallOptions(): Promise<InstallOptionsInfo>;
+  // Aplica las tareas en orden y devuelve una por tarea, también las que fallan. Main rechaza una opción no ofrecida.
+  applyInstallOptions(tasks: readonly InstallTask[]): Promise<readonly InstallTaskResult[]>;
   // Devuelve la función que quita el oyente.
   onSessionEvent(listener: (payload: SessionEventPayload) => void): () => void;
   // Sesiones del host sin ventana que esta ventana puede adoptar.
