@@ -15,19 +15,24 @@
 //   node scripts/update-test.mjs build-from <arbol>     # solo el instalador from de OTRO arbol (p. ej. un worktree del
 //                                                       # tag v0.1.9) en release/update-test/from-<su version>
 //   node scripts/update-test.mjs serve                  # sirve release/update-test/to en http://127.0.0.1:8765/
+//   node scripts/update-test.mjs launch [--exe=<ruta>]  # abre la app de prueba instalada con un perfil de usuario
+//                                                       # temporal y espera a que se cierre para borrarlo
 //   node scripts/update-test.mjs drive <accion> [...]   # maneja por CDP (puerto 9275) la app de prueba ya arrancada
 // Pasos:
 //   1. Instalar un `from` (doble clic, o `/S` en silencio; un instalador asistido admite `/D=<carpeta>`).
-//   2. Con `serve` en marcha, abrir MageUpdateTest (con `--remote-debugging-port=9275` para `drive`). A los ~20 s
-//      descarga la siguiente: el dialogo propio sale en la ventana enfocada y la barra de estado la da por lista.
-//   3. «Reiniciar ahora» (o `drive install-update`): se instala y Mage vuelve sola en la version nueva.
-//   4. Desinstalar con «Uninstall MageUpdateTest.exe /S» de su carpeta y borrar %APPDATA%\MageUpdateTest.
+//   2. Con `serve` en marcha, `launch` (en otra consola: no vuelve hasta que la app se cierra). A los ~20 s descarga la
+//      siguiente: el dialogo propio sale en la ventana enfocada y la barra de estado la da por lista.
+//   3. «Reiniciar ahora» (o `drive install-update`): se instala y Mage vuelve sola en la version nueva, con el mismo
+//      perfil temporal (el instalador y la app que relanza heredan su entorno).
+//   4. Desinstalar con «Uninstall MageUpdateTest.exe /S» de su carpeta (cierra la app); `launch` borra entonces el perfil.
 // Nunca publica: `--publish never` y sin GH_TOKEN.
-import { spawnSync } from 'node:child_process';
-import { createReadStream, existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { pathsOutside, testProfileEnv } from './lib/updateTestProfile.mjs';
 import { nextPatchVersion } from './lib/updateTestVersion.mjs';
 
 const repoRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -137,7 +142,7 @@ function serve() {
 }
 
 // --- drive: la app de prueba instalada, por CDP ------------------------------------------------------------------
-// La app se arranca a mano (o la relanza el instalador) con `--remote-debugging-port=9275`; cada accion se conecta,
+// La app la abre `launch` (o la relanza el instalador) con `--remote-debugging-port=9275`; cada accion se conecta,
 // hace lo suyo con `window.mage` o el DOM, escribe un JSON por stdout y se desconecta sin cerrar la app.
 
 const DRIVE_WAIT_MS = 180_000;
@@ -209,7 +214,16 @@ const DRIVE_ACTIONS = {
   // Recorre la bienvenida con las opciones pedidas (`path=1 desktopShortcut=0 openAtLogin=1`) y captura cada paso.
   welcome: async (page, args) => driveWelcome(page, args),
   'login-off': async (page) => page.evaluate(() => window.mage.applyInstallOptions([{ id: 'openAtLogin', enable: false }])),
+  // Las carpetas de las cuentas que ve la app (con `launch`, todas dentro del perfil temporal).
+  accounts: async (page) => {
+    await waitForWorkbench(page);
+    return { accounts: await accountDirs(page) };
+  },
 };
+
+async function accountDirs(page) {
+  return page.evaluate(async () => (await window.mage.listAccounts()).map((account) => account.configDir));
+}
 
 async function driveWelcome(page, args) {
   const shots = args.find((arg) => arg.startsWith('--shots='))?.slice('--shots='.length) ?? null;
@@ -257,9 +271,94 @@ async function drive(action, args) {
   }
 }
 
+// --- launch: la app de prueba con un perfil de usuario temporal ---------------------------------------------------
+// La app de prueba no debe ver las cuentas reales (lanzaria sus sondeos de modelos): se abre con HOME, USERPROFILE,
+// APPDATA y LOCALAPPDATA en una carpeta temporal, creada aqui y borrada cuando ya no queda ningun proceso de la prueba.
+
+const APP_EXE = 'MageUpdateTest.exe';
+const PROFILE_QUIET_MS = 15_000;
+const PROCESS_POLL_MS = 2_000;
+
+// El de un clic instala en la carpeta del `name` del paquete y el asistido en la del `productName`.
+function installedExe(explicit) {
+  if (explicit !== undefined) return explicit;
+  const programs = path.join(process.env.LOCALAPPDATA ?? '', 'Programs');
+  const found = ['mage-update-test', 'MageUpdateTest'].map((dir) => path.join(programs, dir, APP_EXE)).find((file) => existsSync(file));
+  if (found === undefined) throw new Error(`La app de prueba no esta instalada en ${programs}: instala un «from» o pasa --exe=<ruta>`);
+  return found;
+}
+
+function createProfile() {
+  const dir = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), 'mage-update-test-profile-')));
+  const env = testProfileEnv(withoutGhToken(), dir);
+  mkdirSync(env.APPDATA, { recursive: true });
+  mkdirSync(env.LOCALAPPDATA, { recursive: true });
+  return { dir, env };
+}
+
+// Lo que da `os.homedir()` dentro del ejecutable empaquetado con ese entorno (el fuse runAsNode esta encendido).
+function packagedHomedir(exe, env) {
+  const result = spawnSync(exe, ['-e', 'process.stdout.write(require("os").homedir())'], { env: { ...env, ELECTRON_RUN_AS_NODE: '1' }, encoding: 'utf8' });
+  if (result.status !== 0) throw new Error(`${exe} como node termino con ${result.status}: ${result.stderr}`);
+  return result.stdout;
+}
+
+// Procesos vivos de la prueba: la app (desde su carpeta) y el instalador de la actualizacion (que el actualizador deja
+// dentro del perfil temporal).
+function liveTestProcesses(roots) {
+  const result = spawnSync('powershell.exe', ['-NoProfile', '-Command', 'Get-CimInstance Win32_Process | ForEach-Object { $_.ExecutablePath }'], { encoding: 'utf8' });
+  if (result.status !== 0) throw new Error(`No se pudo listar los procesos: ${result.stderr}`);
+  const paths = result.stdout.split(/\r?\n/).filter((line) => line.trim() !== '');
+  return paths.filter((file) => roots.some((root) => pathsOutside([file], root).length === 0));
+}
+
+// Hasta que pasan PROFILE_QUIET_MS seguidos sin ningun proceso: al actualizar hay un relevo entre la app, el instalador
+// y la app relanzada.
+async function waitUntilClosed(roots) {
+  let quietSince = null;
+  for (;;) {
+    const alive = liveTestProcesses(roots).length > 0;
+    if (alive) quietSince = null;
+    else quietSince ??= Date.now();
+    if (quietSince !== null && Date.now() - quietSince >= PROFILE_QUIET_MS) return;
+    await new Promise((resolve) => setTimeout(resolve, PROCESS_POLL_MS));
+  }
+}
+
+async function accountsSeenAtStart(profileDir) {
+  const { browser, page } = await connectApp();
+  try {
+    await waitForWorkbench(page);
+    const accounts = await accountDirs(page);
+    return { accounts, outside: pathsOutside(accounts, profileDir) };
+  } finally {
+    await browser.close();
+  }
+}
+
+async function launch(args) {
+  const exe = installedExe(args.find((arg) => arg.startsWith('--exe='))?.slice('--exe='.length));
+  const profile = createProfile();
+  let failure = null;
+  try {
+    const homedir = packagedHomedir(exe, profile.env);
+    if (path.resolve(homedir).toLowerCase() !== profile.dir.toLowerCase()) throw new Error(`os.homedir() de la app empaquetada no respeta USERPROFILE: ${homedir} (perfil ${profile.dir})`);
+    spawn(exe, [`--remote-debugging-port=${CDP_PORT}`], { env: profile.env, detached: true, stdio: 'ignore' }).unref();
+    const seen = await accountsSeenAtStart(profile.dir);
+    console.log(JSON.stringify({ profile: profile.dir, homedir, ...seen }));
+    if (seen.outside.length > 0) failure = new Error(`La app de prueba ve cuentas fuera del perfil temporal: ${JSON.stringify(seen.outside)}`);
+    await waitUntilClosed([path.dirname(exe), profile.dir]);
+  } finally {
+    rmSync(profile.dir, { recursive: true, force: true, maxRetries: 5 });
+    console.log(`[update-test] perfil temporal borrado: ${profile.dir}`);
+  }
+  if (failure !== null) throw failure;
+}
+
 const command = process.argv[2];
 if (command === 'build') build();
 else if (command === 'build-from') buildFrom(process.argv[3]);
 else if (command === 'serve') serve();
+else if (command === 'launch') await launch(process.argv.slice(3));
 else if (command === 'drive') await drive(process.argv[3], process.argv.slice(4));
-else throw new Error(`Uso: node scripts/update-test.mjs build|build-from <arbol>|serve|drive <accion> (recibido: ${JSON.stringify(command)})`);
+else throw new Error(`Uso: node scripts/update-test.mjs build|build-from <arbol>|serve|launch [--exe=<ruta>]|drive <accion> (recibido: ${JSON.stringify(command)})`);

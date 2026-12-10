@@ -446,9 +446,14 @@ arranque y cada 6 h; `nextUpdateState` calcula el estado que se difunde a todas 
 - **Prueba de punta a punta** (`scripts/update-test.mjs`, solo Windows, sin publicar nada): `build` construye la versión del
   paquete y la siguiente (parche + 1) como otra app (`MageUpdateTest`: otro appId, carpeta, userData y accesos, así que la Mage
   instalada no se toca), `build-from <árbol>` el instalador de otro árbol (un `git worktree` de un tag, en una ruta corta: makensis
-  no abre rutas de más de 260 caracteres), `serve` sirve la siguiente en 127.0.0.1:8765 y `drive <acción>` maneja la app instalada
-  por CDP (puerto 9275): `state`, `complete-onboarding`, `wait-ready`, `install-update`, `welcome path=1 desktopShortcut=0
-  openAtLogin=1 --shots=<carpeta>` y `login-off`.
+  no abre rutas de más de 260 caracteres), `serve` sirve la siguiente en 127.0.0.1:8765, `launch` abre la app instalada con un
+  perfil de usuario temporal y `drive <acción>` la maneja por CDP (puerto 9275): `state`, `complete-onboarding`, `wait-ready`,
+  `install-update`, `accounts`, `welcome path=1 desktopShortcut=0 openAtLogin=1 --shots=<carpeta>` y `login-off`.
+- **La prueba no ve las cuentas reales.** `launch` crea una carpeta temporal y abre la app con `USERPROFILE`, `HOME`, `APPDATA`
+  y `LOCALAPPDATA` dentro de ella (`scripts/lib/updateTestProfile.mjs`): antes comprueba que `os.homedir()` del ejecutable
+  empaquetado (como node, con `ELECTRON_RUN_AS_NODE`) da esa carpeta y, ya abierta, que todas las cuentas que lista cuelgan de
+  ella. El instalador de la actualización y la app que relanza heredan ese entorno; cuando no queda ningún proceso de la prueba
+  (ni de la carpeta de instalación ni del perfil) durante 15 s, borra la carpeta.
 - **AppUserModelID.** Las notificaciones y el inicio con sesión van a nombre del AppUserModelID, que es el `appId` con el que se
   empaquetó: el hook `afterPack` (`scripts/after-pack.mjs`) lo escribe en `resources/app-id` y main lo lee al arrancar
   (`src/main/os/appUserModelId.ts`; sin empaquetar, el ejecutable). Mage es `com.m4raa.mage` y no puede cambiar (rompería lo ya
