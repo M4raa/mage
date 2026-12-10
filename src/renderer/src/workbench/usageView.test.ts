@@ -8,6 +8,7 @@ import {
   formatApiCredits,
   formatProjection,
   formatResetTime,
+  formatWindowValue,
   perModelBars,
   projectWindowExhaustion,
   severityForPct,
@@ -224,6 +225,29 @@ describe('formatResetAbsolute', () => {
 
   it('formatResetAbsolute_noFinito_lanza', () => {
     expect(() => formatResetAbsolute(Number.NaN, MONDAY_10, false)).toThrow(/NaN/);
+  });
+});
+
+describe('formatWindowValue', () => {
+  const MONDAY_10 = new Date(2026, 8, 28, 10, 0).getTime();
+
+  it('formatWindowValue_conHoraHoy_porcentajeYHoraSinReset', () => {
+    const value = formatWindowValue(30, new Date(2026, 8, 28, 14, 32).getTime(), MONDAY_10, false);
+
+    expect(value).toBe('30 % · 14:32');
+    expect(value).not.toMatch(/reset/i);
+  });
+
+  it('formatWindowValue_sinHora_soloPorcentaje', () => {
+    expect(formatWindowValue(30, null, MONDAY_10, false)).toBe('30 %');
+  });
+
+  it('formatWindowValue_horaPasada_porcentajeYYa', () => {
+    expect(formatWindowValue(30, MONDAY_10 - 1, MONDAY_10, false)).toBe('30 % · ya');
+  });
+
+  it('formatWindowValue_semanalConDiaDeLaSemana_incluyeElDia', () => {
+    expect(formatWindowValue(40, new Date(2026, 8, 29, 14, 32).getTime(), MONDAY_10, true)).toBe('40 % · mar 14:32');
   });
 });
 

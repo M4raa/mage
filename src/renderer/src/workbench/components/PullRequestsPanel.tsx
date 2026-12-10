@@ -204,7 +204,7 @@ function PrRow({ pr, selected, onSelect }: { readonly pr: PrSnapshot; readonly s
         aria-pressed={selected}
         aria-label={t('pr.rowLabel', { number: pr.number, title: pr.title })}
         onClick={() => onSelect(pr.key)}
-        className={`flex w-full flex-col items-start gap-[2px] rounded-mg-ctl px-[8px] py-[5px] text-left ${selected ? 'bg-mg-sel text-mg-sel-ink' : 'hover:bg-mg-hover'}`}
+        className={`flex w-full flex-col items-start gap-[2px] rounded-mg-ctl px-[8px] py-[5px] text-left ${selected ? 'mg-sel-row' : 'hover:bg-mg-hover'}`}
       >
         <span className="flex w-full items-center gap-[6px]">
           <span className="shrink-0 font-mono text-mg-ter">{`#${pr.number}`}</span>

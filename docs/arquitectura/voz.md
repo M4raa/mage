@@ -17,7 +17,7 @@ sale de `main`.
 - `src/main/voice/voiceWebSocket.ts` — adaptador del `WebSocket` global de Node a la interfaz de la sesión; la única pieza que toca el socket real.
 - `src/main/voice/voiceTestKit.ts` — dobles de prueba compartidos (reloj a mano, socket en memoria).
 - `src/main/os/mediaPermissions.ts` — política de permisos de la sesión por defecto de Electron (micrófono incluido).
-- `src/main/os/microphoneAccess.ts` — permiso del micrófono a nivel de aplicación en macOS.
+- `src/main/os/microphoneAccess.ts` — permiso del micrófono a nivel de aplicación en macOS y ajuste de privacidad de Windows.
 - `scripts/fake-voice-server.mjs` — el servidor falso que usa `verify:gui`.
 
 El cableado está en `src/main/index.ts` (`voiceEndpointDecision`, `voiceService`, `registerVoiceIpc`,
@@ -133,9 +133,32 @@ VoiceSession ⇄ wss://api.anthropic.com/api/ws/speech_to_text/voice_stream  (ca
   notificaciones, la geolocalización… Si falta `isMainFrame` cuenta como subframe, y si falta `requestingUrl`, no es
   del renderer. Cada tipo denegado deja una sola línea en el log (sin origen ni rutas) para que una rotura no pase
   inadvertida. En la consulta de permisos `media` trae un solo tipo en vez de una lista (`mediaTypesOfCheck`).
-- `microphoneAccess` › `ensureMicrophoneAccess`: solo macOS pide el micrófono a nivel de aplicación; si el usuario
-  ya lo denegó, macOS no vuelve a preguntar y `askForMediaAccess` contesta `false` al momento. Windows y Linux no
-  tienen nada que preguntar: si está apagado, `getUserMedia` falla y lo cuenta quien captura.
+- En Electron no hay diálogo de permiso del navegador: el handler anterior decide en silencio. Lo que se comprueba
+  antes de abrir el micrófono (`microphoneAccess` › `ensureMicrophoneAccess`, desde `voiceService` antes de
+  conectar; un `false` es `voice.errors.micDenied`):
+  - macOS: mira el estado y, si no está concedido, lo pide a nivel de aplicación (TCC); si el usuario ya lo denegó,
+    macOS no vuelve a preguntar y `askForMediaAccess` contesta `false` al momento.
+  - Windows: solo lee el ajuste global «Permitir que las aplicaciones de escritorio accedan al micrófono»
+    (`getMediaAccessStatus`); bloquea solo con `denied`. Un estado dudoso (`unknown`, `not-determined`) no bloquea:
+    lo resuelve `getUserMedia`.
+  - Linux: nada que mirar; si falla, lo cuenta `getUserMedia`.
+- Chromium mira los dispositivos antes de pedir el permiso: sin micrófono da `NotFoundError` y el handler de Mage ni
+  se llama.
+- `micCapture` › `micErrorKeyOf` convierte el fallo de `getUserMedia` en el aviso por la causa (`name` y `message` de
+  Chromium, que también quedan en la consola del renderer):
+
+  | `name` | `message` | Aviso |
+  |---|---|---|
+  | `NotFoundError`, `DevicesNotFoundError`, `OverconstrainedError` | cualquiera | `voice.errors.micNotFound` (no hay micrófono conectado o activado) |
+  | `NotReadableError`, `TrackStartError`, `AbortError` | cualquiera | `voice.errors.micBusy` (otra aplicación lo usa en exclusiva o el sistema no deja abrirlo) |
+  | `NotAllowedError`, `PermissionDeniedError`, `SecurityError` | contiene «system» (sin distinguir mayúsculas) | `voice.errors.micDenied` (lo bloquea el sistema) |
+  | los mismos | sin «system» | `voice.errors.micDeniedByApp` (lo denegó el handler de Mage: es un fallo de Mage) |
+  | otro o vacío | — | `voice.errors.micUnavailable` (último recurso) |
+
+- La página empaquetada es una URL `file:` dentro de `app.asar/out/renderer/`; el humo del empaquetado
+  (`scripts/smoke-packaged.mjs`) la arranca con el dispositivo de audio falso de Chromium
+  (`--use-fake-device-for-media-stream`) y exige la consulta `granted` y un stream: es la prueba del handler fuera de
+  desarrollo, donde el permiso se decide con la URL del servidor de Vite.
 
 ## Cómo se prueba
 
@@ -145,5 +168,6 @@ Tests (`*.test.ts`): `voiceProtocol.test.ts`, `voiceTranscript.test.ts`, `voiceE
 
 Comprobaciones de `scripts/verify-gui.mjs` (por nombre): «Micrófono: con la voz desactivada por la organización avisa
 y no inserta nada», «Micrófono: un corte al parar inserta lo dictado y enseña el aviso de transcripción incompleta»,
-«Micrófono: Escape cancela el dictado sin insertar nada ni interrumpir el turno». Esas tandas arrancan el servidor falso
+«Micrófono: Escape cancela el dictado sin insertar nada ni interrumpir el turno», «Micrófono: el aviso dice la causa
+(sin micrófono, ocupado o bloqueado por el sistema)». Esas tandas arrancan el servidor falso
 con `MAGE_TEST_VOICE_URL` y no se ejecutan con el HOME real (el dictado iría al servicio real).

@@ -46,9 +46,9 @@ interface ContrastRule {
 
 type PanelToken = 'separatorWeak' | 'controlBorder' | 'hover' | 'selection' | 'focusRing' | 'accentText';
 
-const SELECTION_MARK_WIDTH_PX = 2;
+const SELECTION_MARK_WIDTH_PX = 3;
 // Por debajo de esta razón entre selección y hover, la fila seleccionada no se distingue de la que
-// está bajo el ratón y se pide la marca de 2 px.
+// está bajo el ratón y se pide la marca (ancho en SELECTION_MARK_WIDTH_PX).
 const MIN_SELECTION_VS_HOVER = 1.12;
 const MAX_MIX_PERCENT = 100;
 const CHANNEL_MAX = 255;

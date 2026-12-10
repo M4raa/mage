@@ -264,7 +264,7 @@ export function StripeZoneButtons({
       // `min-h` de un icono: sin hijos el div mediría 0x0 y no sería un área de suelta válida.
       // `outline-offset: -2px` no es cosmético: la columna mide justo un icono y un contorno hacia fuera se
       // recortaría (ver docs/arquitectura/interfaz.md#invariantes-y-trampas).
-      className={`flex flex-col ${minSizeClass} gap-[2px] rounded-mg-ctl outline outline-2 [outline-offset:-2px] transition-[outline-color,background-color] duration-150 ease-out ${dragOver ? 'bg-mg-sel text-mg-sel-ink relative before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark outline-mg-focus' : 'outline-transparent'}`}
+      className={`flex flex-col ${minSizeClass} gap-[2px] rounded-mg-ctl outline outline-2 [outline-offset:-2px] transition-[outline-color,background-color] duration-150 ease-out ${dragOver ? 'bg-mg-sel text-mg-sel-ink outline-mg-focus' : 'outline-transparent'}`}
     >
       {panels.map((p, i) => (
         <StripeIconButton
@@ -360,7 +360,7 @@ function StripeIconButton({
       data-tip={panel.title}
       data-stripe-attention={badged ? 'true' : undefined}
       className={`relative flex h-7 w-7 shrink-0 items-center justify-center rounded-mg-ctl text-ui-xl transition-opacity duration-150 ease-out hover:text-mg-body ${
-        active ? 'bg-mg-sel text-mg-sel-ink before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark' : 'text-mg-icon'
+        active ? 'bg-mg-sel text-mg-sel-ink' : 'text-mg-icon'
       } ${dragging ? 'opacity-40' : ''}`}
     >
       <AnimatedIcon name={panel.icon} size={PANEL_ICON_PX} animation={badged ? 'pulse' : null} />

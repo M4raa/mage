@@ -81,7 +81,7 @@ function SectionTabs({ section, onSection, badges, tablistRef }: SectionTabsProp
             tabIndex={s.key === section ? 0 : -1}
             onClick={() => onSection(s.key)}
             className={`flex items-center gap-[8px] rounded-mg-ctl px-[10px] py-[6px] text-left text-ui-lg transition-colors duration-90 ease-out ${
-              s.key === section ? 'bg-mg-sel text-mg-sel-ink relative before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark' : 'text-mg-body2 hover:bg-mg-hover'
+              s.key === section ? 'mg-sel-row' : 'text-mg-body2 hover:bg-mg-hover'
             }`}
           >
             {t(s.nav)}

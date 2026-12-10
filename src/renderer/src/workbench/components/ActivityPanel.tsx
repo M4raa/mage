@@ -32,7 +32,7 @@ const LIVE_ICON_BOX_PX = 16;
 // El paso en marcha lleva el acento de la app muy diluido, que sirve igual en tema claro y oscuro; el elegido, la selección.
 const STEP_ROW_BASE = 'flex h-[28px] w-full items-center gap-[8px] px-[10px] text-left text-ui-lg';
 const STEP_ROW_RUNNING = 'bg-mg-primary/13';
-const STEP_ROW_SELECTED = 'relative bg-mg-sel text-mg-sel-ink before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark';
+const STEP_ROW_SELECTED = 'mg-sel-row';
 const STEP_ROW_IDLE = 'hover:bg-mg-hover';
 
 function stepToneClass(running: boolean, selected: boolean): string {

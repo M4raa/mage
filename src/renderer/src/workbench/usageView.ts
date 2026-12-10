@@ -160,6 +160,13 @@ export function formatResetAbsolute(resetsAt: number | null, now: number, withWe
   return `${formatDayMonth(resetsAt)} ${time}`;
 }
 
+// Lo que se lee junto a la barra de una ventana del emergente de uso: «30 % · 14:32». Sin hora de reset (null) solo el
+// porcentaje: un «30 % · —» sobra. Una hora ya pasada sí se dice («30 % · ya»).
+export function formatWindowValue(pct: number, resetsAt: number | null, now: number, withWeekday: boolean): string {
+  if (resetsAt === null) return t('usage.popover.windowPercent', { percent: pct });
+  return t('usage.popover.windowLine', { percent: pct, reset: formatResetAbsolute(resetsAt, now, withWeekday) });
+}
+
 // Cuenta atras legible desde un epoch ms de reset. null => "—"; <=0 => "ahora"; si no, la unidad
 // mas gruesa relevante ("2 d 3 h", "1 h 24 m", "24 m").
 // La cuenta atrás en corto para la barra de estado: solo la unidad mayor y sin espacio («2 h 13 m» → «2h»).
