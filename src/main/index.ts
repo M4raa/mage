@@ -3680,6 +3680,7 @@ function registerEngineIpc(deps: IpcDependencies): void {
   registerSessionIpc1();
   registerSessionIpc2();
   registerRuntimeIpc1();
+  registerInstallOptionsIpc();
   registerAccountsIpc1();
   registerAccountsIpc2();
   registerAgyAccountIpc();
@@ -3853,6 +3854,10 @@ function registerRuntimeIpc1(): void {
     if (window === null || window.isDestroyed() || window !== windowManager.get(MAIN_WINDOW_ID)) return;
     setWelcomeWindowMode(window, on);
   });
+}
+
+// Opciones de la app instalada (pasos «Opciones» y «Preparando» de la bienvenida).
+function registerInstallOptionsIpc(): void {
   ipcMain.handle(IpcChannel.InstallOptionsGet, (): InstallOptionsInfo => installOptionsAvailability(installContext()));
   ipcMain.handle(IpcChannel.InstallOptionsApply, (_e, raw: unknown): Promise<readonly InstallTaskResult[]> => {
     if (!Array.isArray(raw)) throw new Error(`Tareas de instalación no válidas: ${JSON.stringify(raw)}`);
