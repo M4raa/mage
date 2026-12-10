@@ -448,8 +448,11 @@ arranque y cada 6 h; `nextUpdateState` calcula el estado que se difunde a todas 
   instalada no se toca), `build-from <árbol>` el instalador de otro árbol (un `git worktree` de un tag, en una ruta corta: makensis
   no abre rutas de más de 260 caracteres), `serve` sirve la siguiente en 127.0.0.1:8765 y `drive <acción>` maneja la app instalada
   por CDP (puerto 9275): `state`, `complete-onboarding`, `wait-ready`, `install-update`, `welcome path=1 desktopShortcut=0
-  openAtLogin=1 --shots=<carpeta>` y `login-off`. El inicio con sesión de la app de prueba se llama como el de Mage (el
-  AppUserModelId), así que se quita antes de desinstalar.
+  openAtLogin=1 --shots=<carpeta>` y `login-off`.
+- **AppUserModelID.** Las notificaciones y el inicio con sesión van a nombre del AppUserModelID, que es el `appId` con el que se
+  empaquetó: el hook `afterPack` (`scripts/after-pack.mjs`) lo escribe en `resources/app-id` y main lo lee al arrancar
+  (`src/main/os/appUserModelId.ts`; sin empaquetar, el ejecutable). Mage es `com.m4raa.mage` y no puede cambiar (rompería lo ya
+  registrado); la app de prueba lleva el suyo (`com.m4raa.mage.updatetest`) y no pisa el inicio con sesión de Mage.
 
 ### Idioma, notificaciones, estado y avisos
 - El instalador de Windows deja `es` o `en` en `installer-language` (userData) como preferencia inicial mientras no haya otra en

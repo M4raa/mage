@@ -7,7 +7,8 @@ copyright: © 2026 M4raa
 # Mage no usa —no reproduce video ni audio— y cuya distribucion exige licencias de patentes. El hook
 # descarga la build sin esos codecs de la MISMA version de Electron y pisa el binario del paquete.
 # Falla ruidosamente si no lo encuentra: publicarlos sin saberlo es el fallo que viene a evitar.
-afterPack: scripts/after-pack-free-ffmpeg.mjs
+# El mismo hook deja el `appId` de la build en resources/app-id: de él sale el AppUserModelID de Windows.
+afterPack: scripts/after-pack.mjs
 
 # Fuses de Electron (INFORME-051 H6, D4 del 13-11). Se graban en el ejecutable al empaquetar, después del afterPack
 # y justo antes de firmar.

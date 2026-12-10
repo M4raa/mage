@@ -392,6 +392,7 @@ import {
   type InstallApplyDeps,
   type InstallContext,
 } from './os/installOptions';
+import { resolveAppUserModelId } from './os/appUserModelId';
 import { parseInstallTask, type InstallOptionsInfo, type InstallTaskResult } from '@shared/installOptions';
 import { createGitService, findRepoRootWith, type GitRunner, type GitService } from './git/gitService';
 import { createGitActions, parseGitAction, type GitActions } from './git/gitActions';
@@ -566,10 +567,6 @@ const notificationCenter = new NotificationCenter({
   },
   sendClicked: (windowId, target) => windowManager.get(windowId)?.webContents.send(NOTIFICATION_CLICKED_CHANNEL, target),
 });
-
-// AppUserModelID de Windows (el `appId` de electron-builder.yml): sin el las notificaciones salen como
-// «electron.app.Mage». En desarrollo no hay acceso directo con ese id y se usa el del ejecutable.
-const WINDOWS_APP_USER_MODEL_ID = 'com.m4raa.mage';
 
 let tray: Tray | null = null;
 
@@ -5743,7 +5740,9 @@ app.whenReady().then(async () => {
     return;
   }
 
-  if (process.platform === 'win32') app.setAppUserModelId(app.isPackaged ? WINDOWS_APP_USER_MODEL_ID : process.execPath);
+  if (process.platform === 'win32') {
+    app.setAppUserModelId(resolveAppUserModelId({ isPackaged: app.isPackaged, execPath: process.execPath, resourcesPath: process.resourcesPath, readFile: (path) => readFileSync(path, 'utf8') }));
+  }
   applyContentSecurityPolicy();
   installMediaProtocol();
   installMediaPermissionHandlers(
