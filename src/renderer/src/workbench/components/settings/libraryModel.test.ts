@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { LibraryAccountView, LibraryBlock, LibraryEntryView, LibraryInstallView, LibraryKind, LibraryView } from '@shared/ipc';
-import { blockKey, canInstallKeyed, cardActions, entriesOfKinds, indexInstalls, installKey, installStatus, keyedFieldsFor, resultKey, selectedAccount, shortCommit } from './libraryModel';
+import { blockKey, canInstallKeyed, cardActions, entriesOfKinds, hasEntriesOfKinds, indexInstalls, installKey, installStatus, keyedFieldsFor, resultKey, selectedAccount, shortCommit } from './libraryModel';
 
 const entry = (id: string, kind: LibraryKind): LibraryEntryView =>
   ({ id, kind, title: id, summary: '', publisher: '', version: '1', engines: [], platforms: [], scopes: ['user'] }) as unknown as LibraryEntryView;
@@ -131,5 +131,21 @@ describe('entriesOfKinds', () => {
 
   it('entriesOfKinds_sinTipos_vacia', () => {
     expect(entriesOfKinds([entry('a', 'skill')], [])).toEqual([]);
+  });
+});
+
+describe('hasEntriesOfKinds', () => {
+  it('hasEntriesOfKinds_catalogoSoloMcp_falsoParaSkillsYPlugins', () => {
+    // Arrange
+    const entries = [entry('a', 'mcp'), entry('b', 'mcp')];
+    // Act / Assert
+    expect(hasEntriesOfKinds(entries, ['skill', 'agent', 'hook'])).toBe(false);
+    expect(hasEntriesOfKinds(entries, ['plugin'])).toBe(false);
+    expect(hasEntriesOfKinds(entries, ['mcp'])).toBe(true);
+  });
+
+  it('hasEntriesOfKinds_catalogoVacio_falso', () => {
+    // Arrange / Act / Assert
+    expect(hasEntriesOfKinds([], ['skill'])).toBe(false);
   });
 });

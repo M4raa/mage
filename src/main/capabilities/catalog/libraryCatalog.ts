@@ -2,7 +2,6 @@
 // catálogo inválido lanza al cargarlo y lo atrapa un test, nunca un usuario.
 import { z } from 'zod';
 import catalogJson from './catalog.json';
-import eccContentJson from './eccContent.json';
 import {
   CAPABILITY_KINDS,
   describeIssues,
@@ -17,7 +16,6 @@ export const LIBRARY_PLATFORMS = ['win32', 'darwin', 'linux'] as const;
 export const LIBRARY_SCOPES = ['user', 'project'] as const;
 export const COMPONENT_KINDS = [...CAPABILITY_KINDS, 'command'] as const;
 export const COMPONENT_ENGINES = ['claude', 'codex', 'both'] as const;
-const LICENSE_FILE = 'LICENSE';
 const RETRIEVED_AT = /^\d{4}-\d{2}-\d{2}$/;
 const GIT_COMMIT = /^[0-9a-f]{40}$/;
 const CONTENT_PREFIX = /^[A-Za-z0-9._/-]+\/$/;
@@ -134,22 +132,8 @@ export function loadBundledCatalog(): readonly LibraryCatalogEntry[] {
   return bundledCatalog;
 }
 
-export interface EccContent {
-  readonly license: { readonly text: string };
-  readonly files: Readonly<Record<string, string>>;
-}
-
-function textOf(entry: LibraryCatalogEntry, content: EccContent, relPath: string): string {
-  if (relPath === LICENSE_FILE) return content.license.text;
-  const text = content.files[`${entry.contentPrefix}${relPath}`];
-  if (text === undefined) throw new Error(`Falta el contenido de ${entry.id}: ${relPath}`);
-  return text;
-}
-
-// Los bytes que se instalarían de una entrada copiada. Su sha256 lo verifica el instalador contra el paquete.
-export function bundledContents(entry: LibraryCatalogEntry, content: EccContent = eccContentJson): ReadonlyMap<string, Buffer> {
-  if (entry.distribution !== 'copied') throw new Error(`La entrada ${entry.id} no es contenido copiado`);
-  return new Map(
-    entry.package.files.map(({ relPath }) => [relPath, Buffer.from(textOf(entry, content, relPath), 'utf8')]),
-  );
+// El catálogo incluido no trae contenido copiado (solo entradas enlazadas): si una entrada copiada llegara hasta aquí,
+// sería un catálogo mal montado y se dice con el id.
+export function noBundledContents(entry: LibraryCatalogEntry): ReadonlyMap<string, Buffer> {
+  throw new Error(`El catálogo incluido no trae contenido copiado: ${entry.id}`);
 }

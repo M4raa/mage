@@ -2,7 +2,7 @@ import { join, resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { UserFacingError } from '@shared/i18n/localizedText';
 import type { LibraryActionResult, LibraryTarget } from '@shared/ipc';
-import { bundledContents, loadBundledCatalog } from '../catalog/libraryCatalog';
+import { catalogWithFixtures, fixtureContentsOf, FIXTURE_PLUGIN_ID, FIXTURE_SKILL_ID } from '../catalog/copiedSkillFixture';
 import type { CommandResult, CommandRunner } from '../commandRunner';
 import { createMemoryCapabilityFs } from '../memoryCapabilityFs';
 import { NativeCommandError } from '../nativeRunner';
@@ -20,7 +20,7 @@ const ACCOUNTS: readonly LibraryAccount[] = [
   { configDir: CODEX_A, engine: 'codex' },
 ];
 const OK: CommandResult = { exitCode: 0, stdout: '', stderr: '' };
-const SKILL = 'ecc-tdd-workflow';
+const SKILL = FIXTURE_SKILL_ID;
 const MCP_ARGS_NEW = ['-y', '@upstash/context7-mcp@4.4.2'];
 const CODEX_LIST_WITH_CONTEXT7 = JSON.stringify([
   {
@@ -49,8 +49,8 @@ function setup(overrides: Partial<LibraryServiceDeps> = {}, handler?: (args: rea
     return args[0] === 'mcp' && args[1] === 'list' ? { ...OK, stdout: '[]' } : OK;
   });
   const deps: LibraryServiceDeps = {
-    catalog: loadBundledCatalog(),
-    contentsOf: bundledContents,
+    catalog: catalogWithFixtures(),
+    contentsOf: fixtureContentsOf,
     fs: mem.fs,
     userDataDir: USER_DATA,
     platform: 'linux',
@@ -148,7 +148,7 @@ describe('LibraryService.apply (skills copiadas)', () => {
     expect(h.mem.files.has(skillPath(CLAUDE_A, 'SKILL.md'))).toBe(true);
     expect(h.mem.files.has(skillPath(CLAUDE_A, 'LICENSE'))).toBe(true);
     expect(h.service.view().installs).toEqual([
-      expect.objectContaining({ packageId: SKILL, enabled: true, version: '2.2.3', accountDir: CLAUDE_A }),
+      expect.objectContaining({ packageId: SKILL, enabled: true, version: '1.0.0', accountDir: CLAUDE_A }),
     ]);
     expect(h.runner).not.toHaveBeenCalled();
   });
@@ -293,7 +293,7 @@ describe('LibraryService.apply (MCP y plugins)', () => {
   });
 
   it('apply_installSkillOverPluginOnlyEngine_throwsBlocked', async () => {
-    const claudeOnly = loadBundledCatalog().map((e) => (e.id === SKILL ? { ...e, package: { ...e.package, engines: ['claude' as const] } } : e));
+    const claudeOnly = catalogWithFixtures().map((e) => (e.id === SKILL ? { ...e, package: { ...e.package, engines: ['claude' as const] } } : e));
     const h = setup({ catalog: claudeOnly });
 
     const error = await rejection(h.service.apply('install', target(SKILL, CODEX_A, 'codex')));
@@ -313,7 +313,7 @@ describe('LibraryService.apply (MCP y plugins)', () => {
   it('apply_installPluginFails_keepsStateUnchanged', async () => {
     const h = setup({}, (args) => (args[1] === 'install' ? { exitCode: 1, stdout: '', stderr: 'no' } : OK));
 
-    const error = await rejection(h.service.apply('install', target('ecc', CLAUDE_A)));
+    const error = await rejection(h.service.apply('install', target(FIXTURE_PLUGIN_ID, CLAUDE_A)));
 
     expect(error).toBeInstanceOf(NativeCommandError);
     expect(h.service.view().installs).toEqual([]);

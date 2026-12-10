@@ -2562,6 +2562,7 @@
   "settings.plugins.brings.title": "Includes",
   "settings.plugins.discoverSearch": "Search the marketplaces",
   "settings.plugins.emptyText": "Install them from “Discover” (the marketplaces this account already knows) or with “Add from the catalog”.",
+  "settings.plugins.emptyTextNoCatalog": "Install them from “Discover” (the marketplaces this account already knows).",
   "settings.plugins.field.account": "Account",
   "settings.plugins.field.author": "Author",
   "settings.plugins.field.category": "Category",

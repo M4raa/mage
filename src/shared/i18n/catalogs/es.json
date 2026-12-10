@@ -2562,6 +2562,7 @@
   "settings.plugins.brings.title": "Trae",
   "settings.plugins.discoverSearch": "Buscar en los marketplaces",
   "settings.plugins.emptyText": "Instálalos desde «Descubrir» (los marketplaces que ya conoce la cuenta) o con «Añadir desde el catálogo».",
+  "settings.plugins.emptyTextNoCatalog": "Instálalos desde «Descubrir» (los marketplaces que ya conoce la cuenta).",
   "settings.plugins.field.account": "Cuenta",
   "settings.plugins.field.author": "Autor",
   "settings.plugins.field.category": "Categoría",

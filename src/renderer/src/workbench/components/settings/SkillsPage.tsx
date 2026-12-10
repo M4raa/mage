@@ -7,6 +7,7 @@ import { describeError } from '../../describeError';
 import type { Account } from '../../types';
 import { accountChoice, useClaudeAccountChoice } from './useClaudeAccountChoice';
 import { CatalogList } from './CatalogList';
+import { useCatalogOffersKinds } from './useLibraryCatalog';
 import { ProviderSkillsGroup } from './ProviderCapabilityGroups';
 import { NothingForProvider, useProviderFilter } from './ProviderFilterBar';
 import { showsProvider } from './providerFilterModel';
@@ -75,6 +76,8 @@ interface SkillListDeps {
   // La skill del catálogo editada a mano que espera la segunda confirmación (perder los cambios), si la hay.
   readonly discard: React.ReactNode;
   readonly discardFor: string | null;
+  // Si el catálogo de Mage trae skills: sin ellas no se nombra en el estado vacío.
+  readonly catalogOffered: boolean;
 }
 
 // El motivo por el que una skill no se puede quitar desde aquí (su candado), o null si se puede.
@@ -115,7 +118,7 @@ export function skillListSpec(deps: SkillListDeps): RecordListSpec<SkillEntry, n
     removeLabel: t('settings.skills.uninstall'),
     removeConfirmLabel: t('settings.skills.uninstallConfirm'),
     removeText: (entry) => t('settings.skills.uninstallText', { name: entry.name }),
-    empty: { title: t('capabilities.skills.empty'), text: t('settings.skills.emptyText') },
+    empty: { title: t('capabilities.skills.empty'), ...(deps.catalogOffered ? { text: t('settings.skills.emptyText') } : {}) },
     state: deps.state,
   };
 }
@@ -124,7 +127,8 @@ function SkillsHead({ accounts, accountDir, onAccount, onCatalog }: {
   readonly accounts: readonly Account[];
   readonly accountDir: string;
   readonly onAccount: (dir: string) => void;
-  readonly onCatalog: () => void;
+  // null: el catálogo no trae skills y no se ofrece.
+  readonly onCatalog: (() => void) | null;
 }): React.JSX.Element {
   const t = useT();
   const choice = accountChoice(t, accounts, accountDir, onAccount);
@@ -141,7 +145,7 @@ function SkillsHead({ accounts, accountDir, onAccount, onCatalog }: {
           <option key={option.id} value={option.id}>{option.label}</option>
         ))}
       </select>
-      <button type="button" data-skills-catalog="true" data-setting-label="settings.skills.addFromCatalog" onClick={onCatalog} className={BUTTON_CLASS}>{t('settings.skills.addFromCatalog')}</button>
+      {onCatalog !== null && <button type="button" data-skills-catalog="true" data-setting-label="settings.skills.addFromCatalog" onClick={onCatalog} className={BUTTON_CLASS}>{t('settings.skills.addFromCatalog')}</button>}
     </>
   );
 }
@@ -186,6 +190,7 @@ function ClaudeSkills(): React.JSX.Element {
   const { accounts, accountDir, setAccountDir } = useClaudeAccountChoice();
   const [catalog, setCatalog] = useState(false);
   const [discard, setDiscard] = useState<{ readonly name: string; readonly items: readonly string[] } | null>(null);
+  const catalogOffered = useCatalogOffersKinds(SKILL_LIBRARY_KINDS);
   const state = useSkillEntries(accountDir);
   const entries = useMemo(() => sortByName(state.entries ?? []), [state.entries]);
   if (accountDir === null) return <p className="text-ui-lg text-mg-muted">{t('capabilities.noClaudeAccounts')}</p>;
@@ -204,8 +209,8 @@ function ClaudeSkills(): React.JSX.Element {
   const discardNode = pending === null || discard === null ? null : (
     <DiscardChangesConfirm name={pending.name} items={discard.items} onConfirm={() => uninstall(pending, true)} onCancel={() => setDiscard(null)} />
   );
-  const head = <SkillsHead accounts={accounts} accountDir={accountDir} onAccount={setAccountDir} onCatalog={() => setCatalog(true)} />;
-  const spec = skillListSpec({ t, entries, state: listState(state), accountDir, head, uninstall, discard: discardNode, discardFor: discard?.name ?? null });
+  const head = <SkillsHead accounts={accounts} accountDir={accountDir} onAccount={setAccountDir} onCatalog={catalogOffered ? () => setCatalog(true) : null} />;
+  const spec = skillListSpec({ t, entries, state: listState(state), accountDir, head, uninstall, discard: discardNode, discardFor: discard?.name ?? null, catalogOffered });
   return (
     <div data-capabilities-page="skills" className="flex flex-col gap-[10px]">
       {catalog ? (

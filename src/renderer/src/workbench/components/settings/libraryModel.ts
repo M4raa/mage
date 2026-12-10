@@ -101,3 +101,8 @@ export function canInstallKeyed(fields: readonly string[], values: Readonly<Reco
 export function entriesOfKinds(entries: readonly LibraryEntryView[], kinds: readonly LibraryKind[]): readonly LibraryEntryView[] {
   return entries.filter((entry) => kinds.includes(entry.kind));
 }
+
+// ¿Trae el catálogo alguna ficha de esos tipos? Sin ellas, el botón «Añadir desde el catálogo» llevaría a una pantalla vacía.
+export function hasEntriesOfKinds(entries: readonly LibraryEntryView[], kinds: readonly LibraryKind[]): boolean {
+  return entries.some((entry) => kinds.includes(entry.kind));
+}

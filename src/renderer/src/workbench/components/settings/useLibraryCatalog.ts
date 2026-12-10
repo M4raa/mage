@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { LibraryAccountView, LibraryView } from '@shared/ipc';
+import type { LibraryAccountView, LibraryKind, LibraryView } from '@shared/ipc';
 import { describeError } from '../../describeError';
 import type { Notice } from './CatalogCard';
-import type { CardAction } from './libraryModel';
+import { hasEntriesOfKinds, type CardAction } from './libraryModel';
 
 // Lo instalado se aplica en la siguiente sesión de la cuenta. Un fallo sale en `notice`, nunca se silencia.
 
@@ -37,4 +37,21 @@ export function useLibraryCatalog(): LibraryCatalog {
     }
   }, []);
   return { view, notice, busy, apply };
+}
+
+// ¿Tiene el catálogo fichas de estos tipos? Decide si se ofrece «Añadir desde el catálogo». Mientras carga es false; si la
+// lectura falla es true: el botón lleva a la pantalla del catálogo, que sí enseña el error.
+export function useCatalogOffersKinds(kinds: readonly LibraryKind[]): boolean {
+  const [offers, setOffers] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    window.mage
+      .libraryView()
+      .then((view) => !cancelled && setOffers(hasEntriesOfKinds(view.entries, kinds)))
+      .catch(() => !cancelled && setOffers(true));
+    return () => {
+      cancelled = true;
+    };
+  }, [kinds]);
+  return offers;
 }

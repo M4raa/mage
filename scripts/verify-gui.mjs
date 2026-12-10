@@ -232,10 +232,79 @@ const VENTANAS_PEQUENAS = [{ etiqueta: 'minima', width: 900, height: 600 }];
 // Biblioteca: la cuenta de prueba vive en `library-fixture` dentro del perfil aislado.
 const LIBRARY_FIXTURE_ACCOUNT_SUFFIX = '.claude-vglib';
 const LIBRARY_CODEX_FIXTURE_ACCOUNT_SUFFIX = '.codex-vglib';
-const LIBRARY_SKILL_ID = 'ecc-tdd-workflow';
-const LIBRARY_SKILL_SHA256 = '8887afa786ef30de834e7567115d3df71934b343c3d9d849714f8ea43f979ee0';
-const LIBRARY_LICENSE_SHA256 = '326146379f01bb137c0a5d3c54770c1aa31076705c8b88a7f6b26a460f6221b2';
-const LIBRARY_MIN_ENTRIES = 13;
+// El catálogo incluido en la app solo trae MCP; la skill con la que se prueba instalar y quitar sale de un catálogo
+// SEMBRADO en el perfil de prueba (MAGE_TEST_LIBRARY_CATALOG), nunca del real. Su carpeta (`LIBRARY_SKILL_ID`) no es su
+// `name` (`LIBRARY_SKILL_NAME`).
+const LIBRARY_SKILL_ID = 'vg-sample-skill';
+const LIBRARY_SKILL_NAME = 'sample-skill';
+const LIBRARY_SKILL_VERSION = '1.0.0';
+const LIBRARY_SKILL_TEXT = `---\nname: ${LIBRARY_SKILL_NAME}\ndescription: Skill de prueba del catálogo sembrado\n---\nCuerpo de prueba\n`;
+const LIBRARY_LICENSE_TEXT = 'MIT License\n\nTexto de prueba\n';
+const sha256OfText = (text) => createHash('sha256').update(Buffer.from(text, 'utf8')).digest('hex');
+const LIBRARY_SKILL_SHA256 = sha256OfText(LIBRARY_SKILL_TEXT);
+const LIBRARY_LICENSE_SHA256 = sha256OfText(LIBRARY_LICENSE_TEXT);
+// La skill y el plugin sembrados más los tres MCP del catálogo incluido.
+const LIBRARY_MIN_ENTRIES = 5;
+
+// Escribe el catálogo de prueba (una skill copiada) que la app lee de MAGE_TEST_LIBRARY_CATALOG; devuelve su ruta.
+function writeLibraryCatalogSeed(userDataDir) {
+  const file = path.join(userDataDir, 'library-fixture', 'catalog-seed.json');
+  const seed = {
+    catalog: {
+      version: 1,
+      entries: [{
+        title: LIBRARY_SKILL_NAME,
+        summary: 'Skill de prueba del catálogo sembrado',
+        publisher: 'verify:gui',
+        provenance: { repo: 'https://example.com/verify-gui', ref: `v${LIBRARY_SKILL_VERSION}`, retrievedAt: '2026-01-01' },
+        license: { spdx: 'MIT', url: 'https://example.com/verify-gui/LICENSE' },
+        distribution: 'copied',
+        platforms: ['win32', 'darwin', 'linux'],
+        scopes: ['user', 'project'],
+        runsCode: false,
+        components: [{ engine: 'both', kind: 'skill', count: 1 }],
+        contentPrefix: 'skills/sample-skill/',
+        package: {
+          id: LIBRARY_SKILL_ID,
+          version: LIBRARY_SKILL_VERSION,
+          source: { url: 'https://example.com/verify-gui/skills/sample-skill', sha256: LIBRARY_SKILL_SHA256 },
+          license: 'MIT',
+          kind: 'skill',
+          engines: ['claude', 'codex'],
+          files: [{ relPath: 'SKILL.md', sha256: LIBRARY_SKILL_SHA256 }, { relPath: 'LICENSE', sha256: LIBRARY_LICENSE_SHA256 }],
+          requires: {},
+        },
+      }, {
+        // Un plugin enlazado: solo se mira (sin él, «Añadir desde el catálogo» de Plugins no se ofrece).
+        title: 'sample-plugin',
+        summary: 'Plugin de prueba del catálogo sembrado',
+        publisher: 'verify:gui',
+        provenance: { repo: 'https://example.com/verify-gui', ref: `v${LIBRARY_SKILL_VERSION}`, retrievedAt: '2026-01-01' },
+        license: { spdx: 'MIT', url: 'https://example.com/verify-gui/LICENSE' },
+        distribution: 'linked',
+        platforms: ['win32', 'darwin', 'linux'],
+        scopes: ['user', 'project'],
+        runsCode: true,
+        components: [{ engine: 'claude', kind: 'skill', count: 1 }],
+        package: {
+          id: 'vg-sample-plugin',
+          version: LIBRARY_SKILL_VERSION,
+          source: { url: 'https://example.com/verify-gui/tree/plugin', sha256: LIBRARY_LICENSE_SHA256 },
+          license: 'MIT',
+          kind: 'plugin',
+          engines: ['claude'],
+          files: [],
+          requires: {},
+          native: { type: 'plugin', name: 'sample-plugin', marketplace: { name: 'vg-sample-market', source: 'https://example.com/verify-gui-market.git', ref: `v${LIBRARY_SKILL_VERSION}` } },
+        },
+      }],
+    },
+    contents: { [LIBRARY_SKILL_ID]: { 'SKILL.md': LIBRARY_SKILL_TEXT, LICENSE: LIBRARY_LICENSE_TEXT } },
+  };
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(seed), 'utf8');
+  return file;
+}
 
 // Lista recursiva «ruta relativa:tamaño» de una carpeta (vacía si no existe), ordenada para poder compararla.
 function listTreeWithSizes(root) {
@@ -262,18 +331,18 @@ async function openCatalogRecord(page, id) {
 // Mide la ficha de la skill de prueba en el catálogo de Skills: su fila y su detalle (todo en una sola lectura del DOM).
 async function measureCatalogSkill(page) {
   await openCatalogRecord(page, LIBRARY_SKILL_ID);
-  return page.evaluate((skillId) => {
+  return page.evaluate(([skillId, version]) => {
     const row = document.querySelector(`[data-library-entry="${skillId}"]`);
     const detail = document.querySelector(`[data-library-detail="${skillId}"]`);
     return {
       filas: document.querySelectorAll('[data-record-list="catalog"] [data-library-entry]').length,
       tipo: (row?.textContent ?? '').includes('Skill'),
-      version: (row?.textContent ?? '').includes('2.2.3'),
+      version: (row?.textContent ?? '').includes(version),
       licencia: (detail?.textContent ?? '').includes('MIT'),
       claudeBloqueo: detail?.querySelector('[data-library-engine="claude"]')?.getAttribute('data-library-block') ?? null,
       codexBloqueo: detail?.querySelector('[data-library-engine="codex"]')?.getAttribute('data-library-block') ?? null,
     };
-  }, LIBRARY_SKILL_ID);
+  }, [LIBRARY_SKILL_ID, LIBRARY_SKILL_VERSION]);
 }
 
 // Abre la vista previa de la skill de prueba, espera al diálogo y devuelve las rutas de los ficheros que enseña.
@@ -285,9 +354,6 @@ async function openLibraryPreview(page) {
   await dialog.locator('[data-library-preview-file]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
   return dialog.locator('[data-library-preview-file]').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-library-preview-file') ?? ''));
 }
-
-// Nombre con el que sale la skill de prueba (el `name` de su frontmatter; la carpeta, `LIBRARY_SKILL_ID`, va de alias).
-const LIBRARY_SKILL_NAME = 'tdd-workflow';
 
 // Skills › «Añadir desde el catálogo» con «Para:» en la cuenta `cuenta` (ruta exacta): instala la skill de prueba y vuelve
 // a la lista de Skills. `false` si la cuenta no está en el selector.
@@ -20555,7 +20621,7 @@ const CHECKS = [
   {
     // «Añadir desde el catálogo» de Skills, contra una cuenta de Claude de PRUEBA dentro del perfil aislado
     // (MAGE_TEST_LIBRARY_CLAUDE_DIR). Mide las fichas, que la vista previa no escribe nada, y que instalar y quitar una skill
-    // deja en disco lo esperado y lo borra. Lo de las fichas de MCP y plugins (Exa con clave, ECC que ejecuta código) se
+    // deja en disco lo esperado y lo borra. Lo de las fichas de MCP (Exa con clave, Context7 que ejecuta código) se
     // lee de la vista de la biblioteca, que es la misma que pinta sus catálogos. No lanza ningún CLI ni pulsa Enter. Abre
     // Ajustes y lo cierra; autosuficiente con --only=Skills.
     name: 'Skills: «Añadir desde el catálogo» enseña la vista previa sin efectos, instala y quita en una cuenta de Claude de prueba',
@@ -20571,11 +20637,11 @@ const CHECKS = [
         const vista = await page.evaluate(() => window.mage.libraryView());
         const entrada = (id) => vista.entries.find((item) => item.id === id);
         const filasEsperadas = vista.entries.filter((item) => ['skill', 'agent', 'hook'].includes(item.kind)).length;
-        // Desde R, Exa (MCP stdio con clave) se instala: sin bloqueo para Claude y pidiendo una clave. ECC ejecuta código.
+        // Desde R, Exa (MCP stdio con clave) se instala: sin bloqueo para Claude y pidiendo una clave. Context7 (npx) ejecuta código.
         const exa = entrada('exa-mcp');
         const fichasOk = vista.entries.length >= LIBRARY_MIN_ENTRIES && fichas.filas === filasEsperadas && filasEsperadas > 0 && fichas.tipo && fichas.version && fichas.licencia
           && fichas.claudeBloqueo === '' && fichas.codexBloqueo === ''
-          && exa?.blocks.claude === null && exa.requiresSecrets.length > 0 && entrada('ecc')?.runsCode === true;
+          && exa?.blocks.claude === null && exa.requiresSecrets.length > 0 && entrada('context7')?.runsCode === true;
 
         // Sin efectos: abrir la vista previa y cancelarla no cambia ni un fichero.
         const antes = [...listTreeWithSizes(fixtureRoot), '--', ...listTreeWithSizes(capabilitiesRoot)];
@@ -20805,7 +20871,7 @@ const CHECKS = [
           return { provider: state.tabs.find((tab) => tab.id === state.activeTabId)?.provider ?? null, sesion: state.sessionIdByChat[state.activeTabId] ?? null };
         }, cuenta);
         if (pestana === null) return { ok: false, detail: 'sin la cuenta de prueba en el store' };
-        const conSkill = await slashNamesFor(page, '/tdd');
+        const conSkill = await slashNamesFor(page, `/${LIBRARY_SKILL_NAME}`);
         await openSettingsDialog(page);
         await page.locator(MODAL).first().getByRole('tab', { name: uiRegExp('settings.sections.skills.nav') }).click();
         if (!(await selectCapabilityAccount(page, cuenta))) return { ok: false, detail: 'sin la cuenta de prueba en el selector' };
@@ -20814,7 +20880,7 @@ const CHECKS = [
         // La biblioteca quita los ficheros que instaló y puede dejar la carpeta vacía: se mira el SKILL.md.
         const carpetaQuitada = !fs.existsSync(path.join(cuenta, 'skills', LIBRARY_SKILL_ID, 'SKILL.md'));
         await cerrarAjustes();
-        const sinSkill = await slashNamesFor(page, '/tdd');
+        const sinSkill = await slashNamesFor(page, `/${LIBRARY_SKILL_NAME}`);
         const cache = JSON.parse(fs.readFileSync(path.join(userDataDir, 'command-catalog.json'), 'utf8')).byAccount[cuenta]?.commands ?? [];
         const enCache = cache.some((c) => c.name === LIBRARY_SKILL_NAME);
         const ok = enAjustes === 1 && pestana.provider === 'claude' && pestana.sesion === null
@@ -29094,6 +29160,8 @@ function launchApp(userDataDir, extraEnv = {}) {
       MAGE_TEST_LIBRARY_CLAUDE_DIR: path.join(userDataDir, 'library-fixture', '.claude-vglib'),
       // Igual para Codex: instalar una skill copia ficheros bajo su CODEX_HOME de prueba; no se lanza ningún CLI.
       MAGE_TEST_LIBRARY_CODEX_DIR: path.join(userDataDir, 'library-fixture', LIBRARY_CODEX_FIXTURE_ACCOUNT_SUFFIX),
+      // El catálogo de prueba con la skill copiada (el incluido en la app ya no trae ninguna).
+      MAGE_TEST_LIBRARY_CATALOG: writeLibraryCatalogSeed(userDataDir),
       MAGE_MCP_FAKE_SOURCES: mcpFakeSourcesDir(userDataDir),
       MAGE_MCP_FAKE_CLI: '1',
       // MAGE_GH_FAKE: el PR y el CI salen de un `gh` falso en proceso; nunca se lanza el real.
