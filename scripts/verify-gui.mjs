@@ -2489,18 +2489,22 @@ const CHECKS = [
   // Estas cuatro llegan con el DOM SIN dialogos (justo despues de "Escape cierra el dialogo") y cada una
   // abre y cierra lo que necesita, para poder leerse (y reordenarse) por separado.
   {
-    // La bienvenida entera sobre la ventana principal. Se mide el CICLO: reabrirla pone la ventana a 760 × 480 (tamaño
-    // real de la ventana, no el de la capa), «Tus IAs» enseña a Claude Code listo con su versión (el CLI real de esta
-    // máquina, medido por main), «Abrir Mage» la cierra, devuelve la ventana a su tamaño de antes y no vuelve a salir.
-    // Deja capturas de cada paso en oscuro y en claro. Deja la bienvenida completada y el tema como estaba.
+    // La bienvenida entera sobre la ventana principal. Se mide el CICLO: reabrirla pone la ventana a 760 × 480, «Tus IAs»
+    // enseña a Claude Code listo con su versión (el CLI real de esta máquina, medido por main), «Abrir Mage» la cierra,
+    // devuelve la ventana a su tamaño de antes y no vuelve a salir. Los tamaños son los bounds que main anota en su log:
+    // fuera de pantalla el viewport del renderer no siempre sigue al cambio (medido). Deja capturas de cada paso en oscuro
+    // y en claro, la bienvenida completada y el tema como estaba.
     name: 'Bienvenida: recorre sus pasos, la ventana pasa a 760×480 y vuelve a su tamaño, y no vuelve a salir',
-    async run(page, { runDir }) {
+    async run(page, { runDir, userDataDir }) {
       const capa = page.locator('[data-welcome="full"]');
-      const medido = { antes: await readWindowSize(page) };
+      const medido = {};
       try {
+        const entradas = readWelcomeModeLog(userDataDir).length;
         await page.evaluate(() => window.__mageDev.store.getState().setOnboardingCompleted(false));
         await capa.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        medido.enBienvenida = await waitForWindowSize(page, WELCOME_WINDOW_SIZE);
+        const entrada = await waitForWelcomeModeLog(userDataDir, entradas, 'enter');
+        medido.antes = entrada?.previous ?? null;
+        medido.enBienvenida = entrada?.bounds ?? null;
         await shotWelcomeInBothThemes(page, runDir, 'bienvenida-1-bienvenida');
         await capa.locator('[data-welcome-action="next"]').click();
         const claude = capa.locator('[data-welcome-agent="claude"]');
@@ -2513,7 +2517,7 @@ const CHECKS = [
         await shotWelcomeInBothThemes(page, runDir, 'bienvenida-3-listo');
         await capa.locator('[data-welcome-action="open"]').click();
         await page.locator('[data-welcome]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-        medido.despues = await waitForWindowSize(page, medido.antes);
+        medido.despues = (await waitForWelcomeModeLog(userDataDir, entradas, 'exit'))?.bounds ?? null;
         medido.completado = await page.evaluate(() => window.__mageDev.store.getState().settings.onboardingCompletedVersion);
         await page.waitForTimeout(CONFIG.settleMs);
         medido.vuelve = await page.locator('[data-welcome]').count();
@@ -2521,8 +2525,9 @@ const CHECKS = [
         await page.evaluate(() => window.__mageDev.store.getState().setOnboardingCompleted(true));
         await page.locator('[data-welcome]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
       }
-      const ok = medido.enBienvenida.ok && medido.claude.estado === 'ok' && /\d+\.\d+\.\d+/.test(medido.claude.texto)
-        && medido.listas.includes('Claude Code') && medido.despues.ok && medido.completado === 1 && medido.vuelve === 0;
+      const mide = (bounds, size) => bounds !== null && bounds !== undefined && bounds.width === size.width && bounds.height === size.height;
+      const ok = mide(medido.enBienvenida, WELCOME_WINDOW_SIZE) && mide(medido.despues, medido.antes ?? {}) && medido.claude.estado === 'ok'
+        && /\d+\.\d+\.\d+/.test(medido.claude.texto) && medido.listas.includes('Claude Code') && medido.completado === 1 && medido.vuelve === 0;
       return { ok, detail: JSON.stringify(medido) };
     },
   },
@@ -22260,15 +22265,9 @@ async function closeReleaseNotesTab(page) {
 const EXTERNAL_LINK_PROBE_URL = 'http://127.0.0.1:9/vg-enlace';
 // Lo que se deja a Electron para crear la ventana del `window.open` antes de contar.
 const EXTERNAL_LINK_WAIT_MS = 1500;
-// Tamaño fijo de la ventana principal en modo bienvenida (`src/main/windows/welcomeWindowMode.ts`) y holgura del redondeo
-// de píxeles con escalado de pantalla.
+// Tamaño fijo de la ventana principal en modo bienvenida (`src/main/windows/welcomeWindowMode.ts`).
 const WELCOME_WINDOW_SIZE = { width: 760, height: 480 };
-const WINDOW_SIZE_TOLERANCE_PX = 2;
-// En Windows, redimensionar una ventana que está FUERA de todas las pantallas (la de la tanda en segundo plano) deja su
-// contenido 16 × 8 px mayor que los bounds que pide main y que `getBounds()` devuelve (el borde invisible del marco entra
-// en el contenido). Medido el 2026-12-10 con Electron solo, con `setBounds`, `setSize` y `setContentBounds`; en pantalla
-// el contenido mide exactamente lo pedido. En segundo plano se acepta también ese tamaño.
-const OFFSCREEN_RESIZE_INFLATION = { width: 16, height: 8 };
+const WELCOME_MODE_LOG = /Ventana principal (en|fuera del) modo bienvenida (\{.*\})\s*$/;
 
 // Cuánto tiempo tras cargar los ajustes se sigue anotando cualquier diálogo montado al recargar.
 const WELCOME_FLASH_DIALOG_WINDOW_MS = 3000;
@@ -22289,24 +22288,20 @@ const WELCOME_FLASH_OBSERVER = `(() => {
   new MutationObserver(anotar).observe(document, { childList: true, subtree: true });
 })();`;
 
-// Tamaño de la ventana en DIP. Con `titleBarStyle: 'hidden'` el contenido ocupa la ventana entera, así que es el del
-// viewport (a la escala del 100 % de la tanda); `outerWidth` suma el borde invisible de Windows (8 px por lado y abajo).
-function readWindowSize(page) {
-  return page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }));
+// Las entradas y salidas del modo bienvenida que main anota en el log del perfil, con sus bounds.
+function readWelcomeModeLog(userDataDir) {
+  const texto = readIfExists(path.join(userDataDir, 'logs', 'main.log')) ?? '';
+  return texto.split('\n').flatMap((linea) => {
+    const entrada = WELCOME_MODE_LOG.exec(linea);
+    return entrada === null ? [] : [{ kind: entrada[1] === 'en' ? 'enter' : 'exit', ...JSON.parse(entrada[2]) }];
+  });
 }
 
-// Espera a que la ventana tenga ese tamaño (main lo cambia de forma asíncrona) y devuelve el último medido.
-async function waitForWindowSize(page, expected) {
-  const near = (size, target) => Math.abs(size.width - target.width) <= WINDOW_SIZE_TOLERANCE_PX && Math.abs(size.height - target.height) <= WINDOW_SIZE_TOLERANCE_PX;
-  const inflated = { width: expected.width + OFFSCREEN_RESIZE_INFLATION.width, height: expected.height + OFFSCREEN_RESIZE_INFLATION.height };
-  const fits = (size) => near(size, expected) || (!FOREGROUND && near(size, inflated));
-  const deadline = Date.now() + CONFIG.actionTimeoutMs;
-  let size = await readWindowSize(page);
-  while (!fits(size) && Date.now() < deadline) {
-    await page.waitForTimeout(CONFIG.pollIntervalMs);
-    size = await readWindowSize(page);
-  }
-  return { ok: fits(size), ...size };
+// La primera entrada de ese tipo tras las `skip` primeras (el log se escribe de forma asíncrona), o null.
+async function waitForWelcomeModeLog(userDataDir, skip, kind) {
+  const find = () => readWelcomeModeLog(userDataDir).slice(skip).find((entry) => entry.kind === kind) ?? null;
+  await waitForCondition(() => find() !== null, CONFIG.actionTimeoutMs);
+  return find();
 }
 
 // Captura del paso de la bienvenida en oscuro y en claro; deja el tema como estaba.
@@ -29308,6 +29303,8 @@ async function main() {
       results.push({ name: 'Revisión de rendimiento', ok: true, detail: 'medido' });
       return;
     }
+    // `App` carga el puente de desarrollo con un `import()` dinámico: la barra del dock puede estar montada antes que él.
+    if (!PROD_BUILD) await page.waitForFunction(() => window.__mageDev !== undefined, undefined, { timeout: CONFIG.bootTimeoutMs });
     const baselinePanels =await page.evaluate(() => window.__mageDev.panelStore.getState().layout);
     if (process.argv.includes('--initial-close-prompt')) {
       await page.evaluate(() => window.mage.closeWindow());

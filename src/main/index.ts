@@ -135,7 +135,7 @@ import { ONBOARDING_VERSION, type AppSettings } from '@shared/settings';
 import type { PanelLayoutState } from '@shared/panelLayout';
 import type { MenuItemConstructorOptions } from 'electron';
 import { BACKGROUND_TEST_SWITCHES, isBackgroundTestRun, placeOffscreenInactive } from './windows/backgroundTestWindow';
-import { boundsToPersist, enterWelcomeMode, exitWelcomeMode, isInWelcomeMode } from './windows/welcomeWindowMode';
+import { boundsToPersist, enterWelcomeMode, exitWelcomeMode, isInWelcomeMode, type WelcomePlacement } from './windows/welcomeWindowMode';
 import { DebugChannel } from '@shared/debug';
 import type { LogLevel, RendererLogInput } from '@shared/debug';
 import { supportsResumeOnReset } from '@shared/resumeOnReset';
@@ -2890,7 +2890,7 @@ function createWorkbenchWindow(windowId: string, placement?: WindowPlacement): B
   workbenchContents.add(window.webContents);
   // Sin la bienvenida completada, la principal nace ya en modo bienvenida (aún oculta): sin el salto de 1200 × 800 a 760 × 480.
   if (windowId === MAIN_WINDOW_ID && placement === undefined && getSettingsStore().load().onboardingCompletedVersion < ONBOARDING_VERSION) {
-    enterWelcomeMode(window, { workArea: screen.getPrimaryDisplay().workArea, current: null, maximized: saved?.maximized === true });
+    enterWelcomeWindowMode(window, { workArea: screen.getPrimaryDisplay().workArea, current: null, maximized: saved?.maximized === true });
   }
   // La ventana solo carga el renderer de Mage: soltar un enlace o un .html no la lleva a otra página con el preload.
   installNavigationGuard(window.webContents, (url) => isRendererUrl(url, { devUrl: process.env['ELECTRON_RENDERER_URL'], rendererDir }), logBlockedNavigation);
@@ -3832,13 +3832,23 @@ function registerRuntimeIpc1(): void {
 
 function setWelcomeWindowMode(window: BrowserWindow, on: boolean): void {
   if (on) {
-    enterWelcomeMode(window, { workArea: screen.getPrimaryDisplay().workArea, current: window.getBounds(), maximized: window.isMaximized() });
+    enterWelcomeWindowMode(window, { workArea: screen.getPrimaryDisplay().workArea, current: window.getBounds(), maximized: window.isMaximized() });
     return;
   }
   if (!isInWelcomeMode(window)) return;
   exitWelcomeMode(window);
   // Una ventana creada ya en modo bienvenida vuelve a los bounds de la pantalla: en una tanda en segundo plano, fuera otra vez.
   if (backgroundTestRun) placeOffscreenInactive(window, screen.getAllDisplays().map((display) => display.bounds));
+  mainLog('info', 'Ventana principal fuera del modo bienvenida', { bounds: window.getBounds() });
+}
+
+// Al log, los bounds que deja main: fuera de pantalla (la tanda en segundo plano) el viewport del renderer no siempre
+// sigue al cambio de tamaño, así que es lo que se mide.
+function enterWelcomeWindowMode(window: BrowserWindow, placement: WelcomePlacement): void {
+  if (isInWelcomeMode(window)) return;
+  const previous = window.getBounds();
+  enterWelcomeMode(window, placement);
+  mainLog('info', 'Ventana principal en modo bienvenida', { previous, bounds: window.getBounds() });
 }
 
 // «Volver a comprobar» y fin de turno: relee del disco el login de una cuenta de Claude por suscripción (recoge lo que
