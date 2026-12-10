@@ -3100,7 +3100,7 @@
   "usage.popover.windowPercent": "{percent}%",
   "usage.view.noApiBilling": "${amount} · no API billing",
   "usage.view.projectionDepleting": "At this rate it runs out in {duration}",
-  "usage.view.projectionSafe": "At this rate it will not run out before the reset",
+  "usage.view.projectionSafe": "At this rate it will not run out",
   "usage.view.windowExhausted": "Window exhausted",
   "voice.errors.connectFailed": "Could not connect to dictation (status {status})",
   "voice.errors.connectTimeout": "Dictation took too long to connect",

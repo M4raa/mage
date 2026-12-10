@@ -3100,7 +3100,7 @@
   "usage.popover.windowPercent": "{percent} %",
   "usage.view.noApiBilling": "{amount} $ · no factura API",
   "usage.view.projectionDepleting": "A este ritmo se agota en {duration}",
-  "usage.view.projectionSafe": "A este ritmo no se agota antes del reset",
+  "usage.view.projectionSafe": "A este ritmo no se agota",
   "usage.view.windowExhausted": "Ventana agotada",
   "voice.errors.connectFailed": "No se pudo conectar con el dictado (estado {status})",
   "voice.errors.connectTimeout": "El dictado tardó demasiado en conectar",

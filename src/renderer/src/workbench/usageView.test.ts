@@ -150,7 +150,7 @@ describe('projectWindowExhaustion', () => {
     const projection = projectWindowExhaustion(10, NOW + 1 * H, FIVE_HOUR_WINDOW_MS, NOW);
 
     expect(projection).toEqual({ kind: 'safe' });
-    expect(formatProjection(projection)).toBe('A este ritmo no se agota antes del reset');
+    expect(formatProjection(projection)).toBe('A este ritmo no se agota');
   });
 
   // El limite exacto cuenta como "no se agota": agotarse justo al resetear no es agotarse.
