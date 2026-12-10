@@ -1,8 +1,10 @@
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  decideTestLibraryCatalogFile,
   decideTestLibraryClaudeDir,
   decideTestLibraryCodexDir,
+  TEST_LIBRARY_CATALOG_ENV,
   TEST_LIBRARY_CLAUDE_DIR_ENV,
   TEST_LIBRARY_CODEX_DIR_ENV,
   testLibraryAccounts,
@@ -89,5 +91,22 @@ describe('testLibraryAccounts', () => {
       { configDir: '/x', engine: 'claude' },
       { configDir: '/y', engine: 'codex' },
     ]);
+  });
+});
+
+describe('decideTestLibraryCatalogFile', () => {
+  const decideCatalog = (value: string | undefined, isPackaged = false): string | null =>
+    decideTestLibraryCatalogFile({ env: value === undefined ? {} : { [TEST_LIBRARY_CATALOG_ENV]: value }, isPackaged, userDataDir: USER_DATA });
+
+  it('decideTestLibraryCatalogFile_unpackagedInsideUserData_returnsFile', () => {
+    const file = join(USER_DATA, 'seed', 'catalog.json');
+
+    expect(decideCatalog(file)).toBe(file);
+  });
+
+  it('decideTestLibraryCatalogFile_packagedOutsideOrUnset_returnsNull', () => {
+    expect(decideCatalog(join(USER_DATA, 'seed.json'), true)).toBeNull();
+    expect(decideCatalog(join(USER_DATA, '..', 'seed.json'))).toBeNull();
+    expect(decideCatalog(undefined)).toBeNull();
   });
 });

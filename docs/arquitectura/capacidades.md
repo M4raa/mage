@@ -19,7 +19,7 @@ Biblioteca y paquetes (`src/main/capabilities/`):
 - `nativeCommands.ts` — los comandos exactos de `claude`/`codex` para instalar, quitar y listar MCP y plugins.
 - `nativeRunner.ts` y `commandRunner.ts` — ejecutan esos comandos con el entorno saneado y sin shell.
 - `ownedFilesInstaller.ts`, `ownershipRegistry.ts`, `capabilityFs.ts` — instalador transaccional de ficheros propios y su registro de propiedad.
-- `catalog/libraryCatalog.ts`, `catalog/libraryPreview.ts`, `catalog/catalog.json`, `catalog/eccContent.json` — el catálogo incluido en la app y la vista previa sin efectos.
+- `catalog/libraryCatalog.ts`, `catalog/libraryPreview.ts`, `catalog/catalog.json` — el catálogo incluido en la app y la vista previa sin efectos.
 - `library/libraryService.ts` — el ciclo instalar / activar / desactivar / actualizar / quitar, por cuenta y motor.
 - `library/libraryState.ts`, `library/librarySecrets.ts`, `library/libraryMcpSource.ts`, `library/libraryIpc.ts`, `library/testLibraryAccount.ts` — estado en disco, claves en la bóveda, fuente MCP, frontera IPC y cuentas de prueba.
 - `overview/capabilitiesOverview.ts`, `pluginFiles.ts`, `policyFiles.ts`, `skillsOnDisk.ts`, `skillFiles.ts`, `capabilitiesIpc.ts` — lectura de lo que una cuenta de Claude tiene en disco (políticas, plugins, skills) y su frontera IPC.
@@ -128,8 +128,9 @@ documento cargado por main, texto en línea o solo la ruta). El resultado de cad
 - `libraryCatalog` › `parseLibraryCatalog`: el catálogo viaja dentro de la app pero se valida como si viniera
   de fuera; uno inválido lanza al cargarlo y lo atrapa un test, nunca un usuario. Comprueba que la licencia de
   la ficha coincida con la del paquete y que lo «copiado» lleve contenido y lo «enlazado» solo `native`.
-- `libraryCatalog` › `bundledContents`: los bytes que se instalarían salen del JSON incluido; su sha256 lo
-  verifica después el instalador contra el paquete.
+- `libraryCatalog` › `noBundledContents`: el catálogo incluido solo trae entradas enlazadas (tres MCP) y no lleva
+  contenido copiado; el instalador de ficheros propios sigue ahí para entradas copiadas, que en los tests salen de
+  `catalog/copiedSkillFixture.ts`.
 - `libraryPreview` › `previewInstall`: por construcción no tiene efectos (no recibe FS ni ejecutor).
   `formatCommand` es solo para mostrar y nunca se ejecuta.
 

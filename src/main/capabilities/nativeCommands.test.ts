@@ -112,11 +112,11 @@ describe('nativeListCommand', () => {
   });
 });
 
-const eccUrl = 'https://github.com/affaan-m/ECC.git';
+const marketUrl = 'https://example.com/fixture-market.git';
 const pluginWithRef: NativeInstall = {
   type: 'plugin',
-  name: 'ecc',
-  marketplace: { name: 'ecc', source: eccUrl, ref: 'v2.2.3' },
+  name: 'fixture-plugin',
+  marketplace: { name: 'fixture-market', source: marketUrl, ref: 'v1.0.0' },
 };
 
 describe('nativeInstallCommands (marketplace con ref)', () => {
@@ -125,8 +125,8 @@ describe('nativeInstallCommands (marketplace con ref)', () => {
     const commands = nativeInstallCommands('claude', pluginWithRef);
     // Assert
     expect(commands.map((c) => c.args)).toEqual([
-      ['plugin', 'marketplace', 'add', `${eccUrl}#v2.2.3`],
-      ['plugin', 'install', 'ecc@ecc', '--scope', 'user'],
+      ['plugin', 'marketplace', 'add', `${marketUrl}#v1.0.0`],
+      ['plugin', 'install', 'fixture-plugin@fixture-market', '--scope', 'user'],
     ]);
   });
 
@@ -135,8 +135,8 @@ describe('nativeInstallCommands (marketplace con ref)', () => {
     const commands = nativeInstallCommands('codex', pluginWithRef);
     // Assert
     expect(commands.map((c) => c.args)).toEqual([
-      ['plugin', 'marketplace', 'add', eccUrl, '--ref', 'v2.2.3'],
-      ['plugin', 'add', 'ecc@ecc'],
+      ['plugin', 'marketplace', 'add', marketUrl, '--ref', 'v1.0.0'],
+      ['plugin', 'add', 'fixture-plugin@fixture-market'],
     ]);
   });
 

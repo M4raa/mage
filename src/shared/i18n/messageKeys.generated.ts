@@ -2564,6 +2564,7 @@ export interface MessageValues {
   readonly "settings.plugins.brings.title": never;
   readonly "settings.plugins.discoverSearch": never;
   readonly "settings.plugins.emptyText": never;
+  readonly "settings.plugins.emptyTextNoCatalog": never;
   readonly "settings.plugins.field.account": never;
   readonly "settings.plugins.field.author": never;
   readonly "settings.plugins.field.category": never;

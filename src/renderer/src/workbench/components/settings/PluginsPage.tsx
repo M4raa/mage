@@ -8,6 +8,7 @@ import { describeError } from '../../describeError';
 import type { Account } from '../../types';
 import { accountChoice, useClaudeAccountChoice, type CapabilityChoice } from './useClaudeAccountChoice';
 import { CatalogList } from './CatalogList';
+import { useCatalogOffersKinds } from './useLibraryCatalog';
 import { ProviderPluginsGroup } from './ProviderCapabilityGroups';
 import { NothingForProvider, useProviderFilter } from './ProviderFilterBar';
 import { showsProvider } from './providerFilterModel';
@@ -168,6 +169,8 @@ interface InstalledDeps {
   readonly toggle: (plugin: InstalledPluginView, on: boolean) => void;
   readonly uninstall: (plugin: InstalledPluginView) => Promise<void>;
   readonly onRetry: () => void;
+  // Si el catálogo de Mage trae plugins: sin ellos el estado vacío no lo nombra.
+  readonly catalogOffered: boolean;
 }
 
 function installedRow(deps: InstalledDeps, plugin: InstalledPluginView): RecordRowView {
@@ -256,7 +259,7 @@ export function installedListSpec(deps: InstalledDeps): RecordListSpec<Installed
     removeLabel: t('capabilities.plugins.action.uninstall'),
     removeConfirmLabel: t('settings.plugins.uninstallConfirm'),
     removeText: (plugin) => t('settings.plugins.uninstallText', { name: plugin.name }),
-    empty: { title: t('capabilities.plugins.empty'), text: t('settings.plugins.emptyText') },
+    empty: { title: t('capabilities.plugins.empty'), text: t(deps.catalogOffered ? 'settings.plugins.emptyText' : 'settings.plugins.emptyTextNoCatalog') },
     state: deps.state,
     onRetry: deps.onRetry,
   };
@@ -273,6 +276,7 @@ interface TabProps {
 function InstalledTab({ accounts, accountDir, onAccount, data, action }: TabProps): React.JSX.Element {
   const t = useT();
   const [catalog, setCatalog] = useState(false);
+  const catalogOffered = useCatalogOffersKinds(PLUGIN_LIBRARY_KINDS);
   if (catalog) {
     const back = (): void => {
       setCatalog(false);
@@ -283,7 +287,7 @@ function InstalledTab({ accounts, accountDir, onAccount, data, action }: TabProp
   const head = (
     <>
       <HeadSelect choice={accountChoice(t, accounts, accountDir, onAccount)} />
-      <button type="button" data-plugins-catalog="true" data-setting-label="settings.plugins.addFromCatalog" onClick={() => setCatalog(true)} className={BUTTON_CLASS}>{t('settings.plugins.addFromCatalog')}</button>
+      {catalogOffered && <button type="button" data-plugins-catalog="true" data-setting-label="settings.plugins.addFromCatalog" onClick={() => setCatalog(true)} className={BUTTON_CLASS}>{t('settings.plugins.addFromCatalog')}</button>}
     </>
   );
   const spec = installedListSpec({
@@ -295,6 +299,7 @@ function InstalledTab({ accounts, accountDir, onAccount, data, action }: TabProp
     toggle: (plugin, on) => action.run(on ? 'enable' : 'disable', plugin.name, plugin.marketplace),
     uninstall: (plugin) => action.runStrict('uninstall', plugin.name, plugin.marketplace),
     onRetry: data.reload,
+    catalogOffered,
   });
   return <RecordList spec={spec} />;
 }

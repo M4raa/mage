@@ -1,12 +1,13 @@
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { bundledContents, loadBundledCatalog, type LibraryCatalogEntry } from './libraryCatalog';
+import { catalogWithFixtures, fixtureContentsOf, FIXTURE_MARKETPLACE_SOURCE, FIXTURE_PLUGIN_ID, FIXTURE_SKILL_ID } from './copiedSkillFixture';
+import { type LibraryCatalogEntry } from './libraryCatalog';
 import { formatCommand, installBlockFor, previewInstall } from './libraryPreview';
 
 const accountDir = join(tmpdir(), 'mage-p01', '.claude-x');
 const byId = (id: string): LibraryCatalogEntry => {
-  const entry = loadBundledCatalog().find((e) => e.id === id);
+  const entry = catalogWithFixtures().find((e) => e.id === id);
   if (entry === undefined) throw new Error(`Falta ${id} en el catálogo de prueba`);
   return entry;
 };
@@ -14,11 +15,11 @@ const byId = (id: string): LibraryCatalogEntry => {
 describe('previewInstall', () => {
   it('previewInstall_claudeSkill_listsFilesUnderAccountSkillsDir', () => {
     // Arrange
-    const entry = byId('ecc-tdd-workflow');
+    const entry = byId(FIXTURE_SKILL_ID);
     // Act
-    const preview = previewInstall({ entry, engine: 'claude', accountDir, platform: 'linux' }, bundledContents(entry));
+    const preview = previewInstall({ entry, engine: 'claude', accountDir, platform: 'linux' }, fixtureContentsOf(entry));
     // Assert
-    const root = join(accountDir, 'skills', 'ecc-tdd-workflow');
+    const root = join(accountDir, 'skills', FIXTURE_SKILL_ID);
     expect(preview.route).toBe('ownedFiles');
     expect(preview.files.map((f) => f.absPath)).toEqual([join(root, 'SKILL.md'), join(root, 'LICENSE')]);
     expect(preview.files.every((f) => f.bytes > 0)).toBe(true);
@@ -29,11 +30,11 @@ describe('previewInstall', () => {
 
   it('previewInstall_codexSkill_listsFilesUnderCodexHomeSkills', () => {
     // Arrange
-    const entry = byId('ecc-tdd-workflow');
+    const entry = byId(FIXTURE_SKILL_ID);
     // Act
-    const preview = previewInstall({ entry, engine: 'codex', accountDir, platform: 'linux' }, bundledContents(entry));
+    const preview = previewInstall({ entry, engine: 'codex', accountDir, platform: 'linux' }, fixtureContentsOf(entry));
     // Assert
-    const root = join(accountDir, 'skills', 'ecc-tdd-workflow');
+    const root = join(accountDir, 'skills', FIXTURE_SKILL_ID);
     expect(preview).toMatchObject({ block: null, route: 'ownedFiles', commands: [], envVar: 'CODEX_HOME' });
     expect(preview.files.map((f) => f.absPath)).toEqual([join(root, 'SKILL.md'), join(root, 'LICENSE')]);
   });
@@ -73,29 +74,29 @@ describe('previewInstall', () => {
     expect(preview.commands).toEqual(['codex mcp add context7 -- npx -y @upstash/context7-mcp@4.4.2']);
   });
 
-  it('previewInstall_eccPluginClaude_pinsMarketplaceRef', () => {
+  it('previewInstall_fixturePluginClaude_pinsMarketplaceRef', () => {
     // Arrange
-    const entry = byId('ecc');
+    const entry = byId(FIXTURE_PLUGIN_ID);
     // Act
     const preview = previewInstall({ entry, engine: 'claude', accountDir, platform: 'darwin' }, null);
     // Assert
     expect(preview.commands).toEqual([
-      'claude plugin marketplace add https://github.com/affaan-m/ECC.git#v2.2.3',
-      'claude plugin install ecc@ecc --scope user',
+      `claude plugin marketplace add ${FIXTURE_MARKETPLACE_SOURCE}#v1.0.0`,
+      'claude plugin install fixture-plugin@fixture-market --scope user',
     ]);
     expect(preview.components).toHaveLength(4);
     expect(preview.components.some((c) => c.engine === 'codex')).toBe(false);
   });
 
-  it('previewInstall_eccPluginCodex_pinsMarketplaceRefFlag', () => {
+  it('previewInstall_fixturePluginCodex_pinsMarketplaceRefFlag', () => {
     // Arrange
-    const entry = byId('ecc');
+    const entry = byId(FIXTURE_PLUGIN_ID);
     // Act
     const preview = previewInstall({ entry, engine: 'codex', accountDir, platform: 'linux' }, null);
     // Assert
     expect(preview.commands).toEqual([
-      'codex plugin marketplace add https://github.com/affaan-m/ECC.git --ref v2.2.3',
-      'codex plugin add ecc@ecc',
+      `codex plugin marketplace add ${FIXTURE_MARKETPLACE_SOURCE} --ref v1.0.0`,
+      'codex plugin add fixture-plugin@fixture-market',
     ]);
     expect(preview.components).toHaveLength(3);
     expect(preview.components).toContainEqual({ engine: 'codex', kind: 'mcp', names: ['chrome-devtools'] });
@@ -112,10 +113,10 @@ describe('previewInstall', () => {
 
   it('previewInstall_ownedFilesWithoutContents_throws', () => {
     // Arrange
-    const entry = byId('ecc-tdd-workflow');
+    const entry = byId(FIXTURE_SKILL_ID);
     // Act / Assert
     expect(() => previewInstall({ entry, engine: 'claude', accountDir, platform: 'linux' }, null)).toThrow(
-      /ecc-tdd-workflow/,
+      /fixture-skill/,
     );
   });
 });
@@ -153,7 +154,7 @@ describe('installBlockFor', () => {
 
   it('installBlockFor_codexSkill_returnsNull', () => {
     // Arrange / Act / Assert
-    expect(installBlockFor(byId('ecc-tdd-workflow'), 'codex', 'linux')).toBeNull();
+    expect(installBlockFor(byId(FIXTURE_SKILL_ID), 'codex', 'linux')).toBeNull();
   });
 
   it('installBlockFor_context7Claude_returnsNull', () => {

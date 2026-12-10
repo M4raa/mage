@@ -5,6 +5,7 @@ import type { LibraryAccount } from './libraryService';
 
 export const TEST_LIBRARY_CLAUDE_DIR_ENV = 'MAGE_TEST_LIBRARY_CLAUDE_DIR';
 export const TEST_LIBRARY_CODEX_DIR_ENV = 'MAGE_TEST_LIBRARY_CODEX_DIR';
+export const TEST_LIBRARY_CATALOG_ENV = 'MAGE_TEST_LIBRARY_CATALOG';
 
 export interface TestLibraryDirInput {
   readonly env: NodeJS.ProcessEnv;
@@ -25,6 +26,7 @@ function decideTestDir(envName: string, input: TestLibraryDirInput): string | nu
 }
 
 export const decideTestLibraryClaudeDir = (input: TestLibraryDirInput): string | null => decideTestDir(TEST_LIBRARY_CLAUDE_DIR_ENV, input);
+export const decideTestLibraryCatalogFile = (input: TestLibraryDirInput): string | null => decideTestDir(TEST_LIBRARY_CATALOG_ENV, input);
 export const decideTestLibraryCodexDir = (input: TestLibraryDirInput): string | null => decideTestDir(TEST_LIBRARY_CODEX_DIR_ENV, input);
 
 export interface TestLibraryDirs {

@@ -146,7 +146,7 @@ import { migrateMcpCommonFile } from './config/mcpCommonSecrets';
 import { execFileRunner } from './capabilities/commandRunner';
 import { nodeCapabilityFs, nodeSkillDiskFs, nodeSkillRemoveFs } from './capabilities/capabilityFs';
 import type { CapabilityEngine } from './capabilities/capabilityPackage';
-import { bundledContents, loadBundledCatalog } from './capabilities/catalog/libraryCatalog';
+import { loadBundledCatalog, noBundledContents } from './capabilities/catalog/libraryCatalog';
 import { registerLibraryIpc } from './capabilities/library/libraryIpc';
 import { registerCapabilitiesIpc } from './capabilities/overview/capabilitiesIpc';
 import { managedSettingsDir, readCapabilitiesOverview, readPluginCatalog } from './capabilities/overview/capabilitiesOverview';
@@ -168,7 +168,8 @@ import { createParkingHost, ViewPlacement } from './browser/viewPlacement';
 import { BrowserPopouts, type PopoutWindow } from './browser/browserPopout';
 import { libraryStatePath, loadLibraryState, sameAccountDir } from './capabilities/library/libraryState';
 import { LibraryService, type LibraryAccount } from './capabilities/library/libraryService';
-import { decideTestLibraryClaudeDir, decideTestLibraryCodexDir, testLibraryAccounts } from './capabilities/library/testLibraryAccount';
+import { decideTestLibraryCatalogFile, decideTestLibraryClaudeDir, decideTestLibraryCodexDir, testLibraryAccounts } from './capabilities/library/testLibraryAccount';
+import { parseTestLibraryCatalog, type TestLibraryCatalog } from './capabilities/library/testLibraryCatalog';
 import { registerTaskIpc } from './tasks/taskIpc';
 import { buildTaskInstructions } from './tasks/taskInstructions';
 import { nodeDeliverableFs, nodeDesktopTaskFs, nodeIsDirectory, nodeIsFile, nodeTaskStoreFs } from './tasks/taskNodeFs';
@@ -4788,10 +4789,17 @@ function startTaskScheduler(): void {
   setInterval(tick, TASK_SCHEDULER_TICK_MS).unref();
 }
 
+// El catálogo sembrado por verify:gui (solo sin empaquetar, dentro del userData); null en una app real.
+function loadTestLibraryCatalog(): TestLibraryCatalog | null {
+  const file = decideTestLibraryCatalogFile({ env: process.env, isPackaged: app.isPackaged, userDataDir: app.getPath('userData') });
+  return file === null ? null : parseTestLibraryCatalog(readFileSync(file, 'utf8'), file);
+}
+
 function getLibraryService(): LibraryService {
+  const seeded = loadTestLibraryCatalog();
   librarySingleton ??= new LibraryService({
-    catalog: loadBundledCatalog(),
-    contentsOf: bundledContents,
+    catalog: seeded === null ? loadBundledCatalog() : [...seeded.entries, ...loadBundledCatalog()],
+    contentsOf: seeded === null ? noBundledContents : seeded.contentsOf,
     fs: nodeCapabilityFs(),
     userDataDir: app.getPath('userData'),
     platform: process.platform,
