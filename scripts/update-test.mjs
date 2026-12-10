@@ -22,9 +22,11 @@
 //   1. Instalar un `from` (doble clic, o `/S` en silencio; un instalador asistido admite `/D=<carpeta>`).
 //   2. Con `serve` en marcha, `launch` (en otra consola: no vuelve hasta que la app se cierra). A los ~20 s descarga la
 //      siguiente: el dialogo propio sale en la ventana enfocada y la barra de estado la da por lista.
-//   3. «Reiniciar ahora» (o `drive install-update`): se instala y Mage vuelve sola en la version nueva, con el mismo
-//      perfil temporal (el instalador y la app que relanza heredan su entorno).
+//   3. «Reiniciar ahora» (o `drive install-update`): se instala y Mage vuelve sola en la version nueva. OJO: el instalador
+//      hereda el perfil temporal, pero la app que relanza la arranca explorer.exe con el entorno REAL (medido): vuelve
+//      con las cuentas reales. Desinstalarla en cuanto vuelve.
 //   4. Desinstalar con «Uninstall MageUpdateTest.exe /S» de su carpeta (cierra la app); `launch` borra entonces el perfil.
+//      Borrar %APPDATA%\MageUpdateTest y %LOCALAPPDATA%\mage-update-test-updater, que deja la app relanzada.
 // Nunca publica: `--publish never` y sin GH_TOKEN.
 import { spawn, spawnSync } from 'node:child_process';
 import { createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';

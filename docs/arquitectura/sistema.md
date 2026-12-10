@@ -449,11 +449,14 @@ arranque y cada 6 h; `nextUpdateState` calcula el estado que se difunde a todas 
   no abre rutas de más de 260 caracteres), `serve` sirve la siguiente en 127.0.0.1:8765, `launch` abre la app instalada con un
   perfil de usuario temporal y `drive <acción>` la maneja por CDP (puerto 9275): `state`, `complete-onboarding`, `wait-ready`,
   `install-update`, `accounts`, `welcome path=1 desktopShortcut=0 openAtLogin=1 --shots=<carpeta>` y `login-off`.
-- **La prueba no ve las cuentas reales.** `launch` crea una carpeta temporal y abre la app con `USERPROFILE`, `HOME`, `APPDATA`
+- **La app de prueba arranca con un perfil temporal.** `launch` crea una carpeta temporal y abre la app con `USERPROFILE`, `HOME`, `APPDATA`
   y `LOCALAPPDATA` dentro de ella (`scripts/lib/updateTestProfile.mjs`): antes comprueba que `os.homedir()` del ejecutable
   empaquetado (como node, con `ELECTRON_RUN_AS_NODE`) da esa carpeta y, ya abierta, que todas las cuentas que lista cuelgan de
-  ella. El instalador de la actualización y la app que relanza heredan ese entorno; cuando no queda ningún proceso de la prueba
-  (ni de la carpeta de instalación ni del perfil) durante 15 s, borra la carpeta.
+  ella. Cuando no queda ningún proceso de la prueba (ni de la carpeta de instalación ni del perfil) durante 15 s, borra la carpeta.
+- **Límite medido:** el instalador de la actualización hereda ese entorno (descarga y se ejecuta dentro del perfil temporal), pero
+  la app que relanza al acabar NO: la arranca `explorer.exe` (la plantilla NSIS la ejecuta como el usuario) con el entorno real, así
+  que la versión nueva vuelve con el `userData` y las cuentas reales. Tras `install-update` hay que desinstalarla en cuanto
+  vuelve (lo que la cierra) y borrar `%APPDATA%\MageUpdateTest` y `%LOCALAPPDATA%\mage-update-test-updater`.
 - **AppUserModelID.** Las notificaciones y el inicio con sesión van a nombre del AppUserModelID, que es el `appId` con el que se
   empaquetó: el hook `afterPack` (`scripts/after-pack.mjs`) lo escribe en `resources/app-id` y main lo lee al arrancar
   (`src/main/os/appUserModelId.ts`; sin empaquetar, el ejecutable). Mage es `com.m4raa.mage` y no puede cambiar (rompería lo ya
