@@ -139,6 +139,8 @@ const api: MageApi = {
   existsDirs: (paths: readonly string[]) => ipcRenderer.invoke(IpcChannel.FsExistsDirs, paths),
   isAgyInstalled: () => ipcRenderer.invoke(IpcChannel.AgyInstalled),
   probeProvider: (params: ProviderProbeParams) => ipcRenderer.invoke(IpcChannel.ProviderProbe, params),
+  getClaudeCliStatus: () => ipcRenderer.invoke(IpcChannel.ClaudeCliStatusGet),
+  recheckClaudeCli: () => ipcRenderer.invoke(IpcChannel.ClaudeCliStatusRecheck),
   probeRuntime: (params: RuntimeProbeParams) => ipcRenderer.invoke(IpcChannel.RuntimeProbe, params),
   openMcpLogin: (loginId: string) => ipcRenderer.invoke(IpcChannel.McpLoginOpen, loginId),
   setProviderApiKey: (params: ProviderApiKeySetParams) => ipcRenderer.invoke(IpcChannel.ProviderApiKeySet, params),
@@ -211,6 +213,7 @@ const api: MageApi = {
     return () => ipcRenderer.removeListener(UI_LANGUAGE_CHANGED_CHANNEL, handler);
   },
   getAbout: () => ipcRenderer.invoke(IpcChannel.AboutGet),
+  openLogsFolder: () => ipcRenderer.invoke(IpcChannel.LogsFolderOpen),
   getStartupWarnings: () => ipcRenderer.invoke(IpcChannel.StartupWarningsGet),
   acquireConversationLock: (params: ConversationLockParams) => ipcRenderer.invoke(IpcChannel.ConversationLockAcquire, params),
   releaseConversationLock: (params: ConversationLockParams) => ipcRenderer.invoke(IpcChannel.ConversationLockRelease, params),

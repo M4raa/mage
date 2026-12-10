@@ -1,7 +1,8 @@
 import { join, resolve, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { InstalledPluginView } from '@shared/capabilities';
-import { skillsOnDisk, userSkillCommand, type SkillDiskFs } from './skillsOnDisk';
+import type { SlashCommandInfo } from '@shared/events';
+import { reconcileUserSkills, skillsOnDisk, userSkillCommand, type SkillDiskFs } from './skillsOnDisk';
 
 // FS en memoria: `listDirs` devuelve las carpetas DIRECTAS que contienen algún fichero.
 function memoryFs(files: ReadonlyMap<string, string>): SkillDiskFs {
@@ -102,5 +103,40 @@ describe('userSkillCommand', () => {
     const command = userSkillCommand({ name: 'n', folder: 'f', description: 'd', origin: 'user', plugin: null, marketplace: null });
 
     expect(command).toEqual({ name: 'n', description: 'd (user)', argumentHint: null, aliases: ['f'] });
+  });
+});
+
+describe('reconcileUserSkills', () => {
+  const command = (name: string, description: string): SlashCommandInfo => ({ name, description, argumentHint: null, aliases: [] });
+  const skill = (name: string, origin: 'user' | 'project' = 'user') => ({ name, folder: name, description: 'd', origin, plugin: null, marketplace: null });
+  const builtIn = command('compact', 'Compacta la conversación');
+
+  it('reconcileUserSkills_skillNuevaEnDisco_laAnade', () => {
+    const result = reconcileUserSkills([builtIn], [skill('nueva')]);
+
+    expect(result).toEqual({ add: [command('nueva', 'd (user)')], remove: [] });
+  });
+
+  it('reconcileUserSkills_skillPropiaBorrada_laQuita', () => {
+    const result = reconcileUserSkills([builtIn, command('vieja', 'd (user)')], []);
+
+    expect(result).toEqual({ add: [], remove: ['vieja'] });
+  });
+
+  it('reconcileUserSkills_comandoNoPropio_noLoToca', () => {
+    // Ni un comando del CLI ni una skill de proyecto: aunque no estén en la carpeta de la cuenta, no se quitan ni se añaden.
+    const result = reconcileUserSkills([builtIn, command('del-repo', 'd (project)')], [skill('otra-de-repo', 'project')]);
+
+    expect(result).toEqual({ add: [], remove: [] });
+  });
+
+  it('reconcileUserSkills_sinCambios_listasVacias', () => {
+    const result = reconcileUserSkills([builtIn, command('mia', 'd (user)')], [skill('mia')]);
+
+    expect(result).toEqual({ add: [], remove: [] });
+  });
+
+  it('reconcileUserSkills_cuentaSinCache_noAnadeNada', () => {
+    expect(reconcileUserSkills([], [skill('nueva')])).toEqual({ add: [], remove: [] });
   });
 });

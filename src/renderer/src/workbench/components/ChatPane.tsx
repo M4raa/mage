@@ -13,6 +13,7 @@ import { TaskStrip } from '../tasks/TaskStrip';
 import { QuestionDock } from './QuestionDock';
 import { ElicitationDock } from './ElicitationDock';
 import { QueuedMessagesDock } from './QueuedMessagesDock';
+import { ClaudeCliNotice } from './ClaudeCliNotice';
 
 // Resalta la zona bajo el puntero al arrastrar una pestaña: la mitad del panel hacia ese borde o un recuadro
 // central («mover aquí sin dividir»). `zoneFromPoint` decide cuál.
@@ -149,6 +150,7 @@ export function ChatPane({
         <ElicitationDock />
         {/* Lo enviado con el turno en marcha espera aquí, no en el hilo. */}
         <QueuedMessagesDock />
+        <ClaudeCliNotice />
         <PromptBar fileDropRef={fileDropRef} />
         {dropZone !== null && (
           <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-10">

@@ -98,6 +98,9 @@ export interface SessionCoordinatorDeps {
   readonly onSessionEvent?: (sessionId: string, event: MageEvent) => void;
   // Un envio aceptado (de quien sea: el usuario, la creadora de una delegada o el propio main) a la sesion, con su texto.
   readonly onSend?: (sessionId: string, text: string) => void;
+  // La sesion queda ligada a su conversacion (al crearla con su id nativo o con su `session_init`): esa conversacion
+  // vuelve a tener proceso. Se llama aplazado (`defer`), fuera de la creacion y del reparto del evento.
+  readonly onConversationBound?: (sessionId: string, conversationId: ConversationId) => void;
 }
 
 export interface ConversationHold {
@@ -129,7 +132,10 @@ const KEEP_ALIVE_TOOL_DENIED = 'El mantenimiento de la caché no usa herramienta
 const REWIND_RESULT_SCHEMA = z.object({ rewound: z.boolean().optional() }).passthrough();
 
 // Eventos tras los que puede cambiar el plazo o la elegibilidad del keep-alive.
-const KEEP_ALIVE_RESCHEDULE_EVENTS: ReadonlySet<MageEvent['kind']> = new Set(['result', 'context_usage', 'queue_changed']);
+const KEEP_ALIVE_RESCHEDULE_EVENTS: ReadonlySet<MageEvent['kind']> = new Set(['result', 'context_usage', 'queue_changed', 'permission_mode', 'background_tasks']);
+
+// Modo «Omitir permisos» de Claude: el keep-alive no se manda con él.
+const BYPASS_PERMISSIONS_MODE = 'bypassPermissions';
 
 // Tipo de turno que rechaza directos cuando el motor no lo dice.
 const UNKNOWN_TURN_KIND = 'unknown';
@@ -175,6 +181,10 @@ interface Tracked {
   lastRealRequestStartMs: number | null;
   cacheTtlMs: number | null;
   contextTokens: number | null;
+  // Modo de permiso vigente (el del arranque y luego el que diga el CLI) y tareas en segundo plano vivas: con permisos
+  // omitidos o con tareas vivas no se manda keep-alive.
+  permissionMode: string | null;
+  backgroundTaskCount: number;
   // Último coste ACUMULADO (el CLI suma desde que arrancó el proceso) que dio un `result`. Con él sale lo que costó un keep-alive.
   lastCumulativeCostMicroUsd: number | null;
   // «Continuar al restablecerse»: el único sitio donde vive el booleano de la sesión (lo programado vive en `ResumeOnReset`).
@@ -207,6 +217,7 @@ export class SessionCoordinator {
       queue: [], receipts: new Map(), pending: new Map(), steering: new Map(), notSteerable: null, cancelExpiry: null, ownerId: ownerId ?? null,
       listeners: new Set([{ sink, onClosed: () => undefined }]), historyMode: null, engineWaiters: new Map(), idleWaiters: new Set(), emit: () => undefined,
       keepAlive: null, keepAliveDisabled: false, cancelKeepAlive: null, lastRequestStartMs: null, lastRealRequestStartMs: null, cacheTtlMs: null, contextTokens: null, lastCumulativeCostMicroUsd: null, resumeOnReset: false,
+      permissionMode: params.permissionMode ?? null, backgroundTaskCount: 0,
     };
     tracked.emit = (event) => this.relay(tracked, { sessionId: tracked.sessionId, event });
     const sessionId = this.deps.sessions.create(params, (payload) => this.relay(tracked, payload), ownerId);
@@ -460,6 +471,12 @@ export class SessionCoordinator {
     return this.tracked.get(sessionId)?.conversationId ?? null;
   }
 
+  // Sesion viva de una conversacion (la inversa de `conversationIdOf`), o undefined si ahora no tiene proceso.
+  liveSessionOfConversation(conversationId: ConversationId): string | undefined {
+    for (const tracked of this.tracked.values()) if (tracked.conversationId === conversationId) return tracked.sessionId;
+    return undefined;
+  }
+
   stop(sessionId: string): void {
     this.deps.sessions.stop(sessionId);
     this.release(sessionId);
@@ -534,6 +551,8 @@ export class SessionCoordinator {
       tracked.cacheTtlMs = ttlSeconds === null ? null : ttlSeconds * MS_PER_SECOND;
     }
     if (event.kind === 'context_usage') tracked.contextTokens = event.usage.totalTokens;
+    if (event.kind === 'permission_mode') tracked.permissionMode = event.mode;
+    if (event.kind === 'background_tasks') tracked.backgroundTaskCount = event.tasks.length;
     if (event.kind === 'result' && event.result.costMicroUsd !== undefined) tracked.lastCumulativeCostMicroUsd = event.result.costMicroUsd;
     if (event.kind === 'session_restarting') tracked.lastCumulativeCostMicroUsd = null;
   }
@@ -600,13 +619,21 @@ export class SessionCoordinator {
     this.scheduleKeepAlive(tracked);
   }
 
+  // Cualquier fallo deja su motivo en el log: el código de rechazo del CLI, lo que contestó si no rebobinó, o la
+  // excepción; con los ms desde el `result` del keep-alive (un rechazo justo al acabar el turno apunta a `turn_running`).
   private async rewindKeepAlive(tracked: Tracked, uuid: string): Promise<boolean> {
+    const resultAtMs = this.deps.now();
+    const logFailure = (reason: Record<string, unknown>): false => {
+      this.deps.log('error', 'No se pudo retirar el mensaje del keep-alive', { sessionId: tracked.sessionId, ...reason, msSinceResult: this.deps.now() - resultAtMs });
+      return false;
+    };
     try {
       const response = await this.engineRequest(tracked.sessionId, { kind: 'rewind_conversation', targetUuid: uuid, lastSeenUuid: uuid }, ENGINE_REQUEST_TIMEOUT_MS);
-      return response.ok && REWIND_RESULT_SCHEMA.parse(response.result).rewound === true;
+      if (!response.ok) return logFailure({ error: response.error });
+      if (REWIND_RESULT_SCHEMA.parse(response.result).rewound !== true) return logFailure({ result: response.result });
+      return true;
     } catch (err) {
-      this.deps.log('error', 'No se pudo retirar el mensaje del keep-alive', { sessionId: tracked.sessionId, error: describe(err) });
-      return false;
+      return logFailure({ error: describe(err) });
     }
   }
 
@@ -640,7 +667,8 @@ export class SessionCoordinator {
     return decideKeepAlive({
       settings, provider: tracked.provider, isApiKeyAccount: this.deps.isApiKeyAccount?.(tracked.accountDir) ?? false,
       hasClient: tracked.cancelExpiry === null, busy: tracked.state !== 'idle', queueLength: tracked.queue.length, pendingCount: tracked.pending.size,
-      steeringCount: tracked.steering.size, running: tracked.keepAlive !== null, disabled: tracked.keepAliveDisabled, contextTokens: tracked.contextTokens,
+      steeringCount: tracked.steering.size, bypassPermissions: tracked.permissionMode === BYPASS_PERMISSIONS_MODE, backgroundTaskCount: tracked.backgroundTaskCount,
+      running: tracked.keepAlive !== null, disabled: tracked.keepAliveDisabled, contextTokens: tracked.contextTokens,
       lastRequestStartMs: tracked.lastRequestStartMs, lastRealRequestStartMs: tracked.lastRealRequestStartMs, cacheTtlMs: tracked.cacheTtlMs, nowMs: this.deps.now(),
     });
   }
@@ -883,7 +911,19 @@ export class SessionCoordinator {
       tracked.lastSeq = Math.max(tracked.lastSeq, lastSeq);
     } catch (err) {
       this.deps.log('warn', 'No se pudo ligar la sesion a su conversacion', { sessionId: tracked.sessionId, nativeId, error: describe(err) });
+      return;
     }
+    this.notifyBound(tracked);
+  }
+
+  private notifyBound(tracked: Tracked): void {
+    const onBound = this.deps.onConversationBound;
+    const conversationId = tracked.conversationId;
+    if (onBound === undefined || conversationId === null) return;
+    this.deps.defer(() => {
+      if (this.tracked.get(tracked.sessionId) !== tracked) return;
+      this.observe(tracked, 'onConversationBound', () => onBound(tracked.sessionId, conversationId));
+    });
   }
 
   private expire(tracked: Tracked): void {

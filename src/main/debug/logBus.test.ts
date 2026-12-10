@@ -93,4 +93,26 @@ describe('LogBus', () => {
     expect(captured!.source).toBe('engine');
     expect(captured!.level).toBe('warn');
   });
+
+  it('publish_debugConSoloSumideroPersistente_noRetiene', () => {
+    // El sumidero en disco no es un suscriptor: cada `stream_delta` del motor seguiría clonándose y reteniéndose.
+    const persisted: LogEntry[] = [];
+    const bus = new LogBus(FIXED_CLOCK, (entry) => persisted.push(entry));
+
+    const entry = bus.publish('engine', 'debug', 'Evento stream_delta', { text: 'x'.repeat(1_000) });
+
+    expect(entry).not.toHaveProperty('data');
+    expect(bus.history()).toEqual([]);
+    expect(persisted).toEqual([]);
+  });
+
+  it('publish_warn_llegaAlSumideroPersistente', () => {
+    const persisted: LogEntry[] = [];
+    const bus = new LogBus(FIXED_CLOCK, (entry) => persisted.push(entry));
+
+    bus.publish('engine', 'warn', 'stderr del CLI', { accessToken: 'secreto', chunk: 'boom' });
+
+    expect(persisted).toHaveLength(1);
+    expect(persisted[0]).toMatchObject({ source: 'engine', level: 'warn', message: 'stderr del CLI', data: { accessToken: '[REDACTED]', chunk: 'boom' } });
+  });
 });

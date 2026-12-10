@@ -66,7 +66,7 @@ function setup(options: {
     log: {
       watch: vi.fn(), reopen: vi.fn(), recordInstruction: vi.fn(), messagesAfter: vi.fn(() => []), readMessages: vi.fn(() => []),
       get: (id: string) => views.find((v) => v.child.conversationId === id) ?? null, list: () => views,
-      recordQuestion: vi.fn((): 'recorded' | 'creator_closed' => 'recorded'), settleQuestion: vi.fn(() => false),
+      recordQuestion: vi.fn((): 'recorded' | 'to_user' => 'recorded'), settleQuestion: vi.fn(() => false),
       ...options.log,
     },
     index: options.index ?? fakeIndex(),
@@ -623,9 +623,9 @@ describe('HostSessionsPort.askCreator', () => {
     await expect(port.askCreator(ask)).rejects.toThrow('not_delegated: caller-c');
     expect(deps.log.recordQuestion).not.toHaveBeenCalled();
   });
-  it('askCreator_creatorClosed_creatorClosedWithValue', async () => {
-    const { port } = setup({ views: asDelegate(), log: { recordQuestion: vi.fn((): 'recorded' | 'creator_closed' => 'creator_closed') } });
-    await expect(port.askCreator(ask)).rejects.toThrow('creator_closed: root-c');
+  it('askCreator_creatorClosed_toUser', async () => {
+    const { port } = setup({ views: asDelegate(), log: { recordQuestion: vi.fn((): 'recorded' | 'to_user' => 'to_user') } });
+    await expect(port.askCreator(ask)).resolves.toEqual({ receipt: 'to_user' });
   });
   it('askCreator_externalCaller_mageExternalCaller', async () => {
     await expect(new ExternalSessionsPort().askCreator()).rejects.toThrow(/^mage_external_caller:/);

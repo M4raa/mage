@@ -252,6 +252,11 @@ export class ConversationIndexStore {
     return index.conversations[this.keyFor(index, id)]?.createdByTaskId;
   }
 
+  // ConversationId de un id que puede ser el nativo o el propio ConversationId; sin entrada, el mismo id.
+  conversationIdFor(id: string): ConversationId {
+    return this.keyFor(this.read(), id);
+  }
+
   // Olvida una conversacion (la borra `ConversationsDelete`). No-op si no estaba.
   forgetConversation(id: string): void {
     const index = this.read();

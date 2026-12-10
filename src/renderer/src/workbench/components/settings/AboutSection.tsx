@@ -79,8 +79,17 @@ function ThisCopyGroup({ about }: { readonly about: AboutInfo | null }): React.J
           {t('settings.about.reopenOnboarding')}
         </button>
       </SettingsField>
+      <SettingsField labelKey="settings.about.logs" hint={t('settings.about.logsHint')}>
+        <button type="button" onClick={() => openLogsFolder(t)} data-about="open-logs" className={BUTTON_CLASS}>
+          {t('settings.about.openLogs')}
+        </button>
+      </SettingsField>
     </SettingsGroup>
   );
+}
+
+function openLogsFolder(t: ReturnType<typeof useT>): void {
+  void window.mage.openLogsFolder().catch((err: unknown) => reportActionError(t('settings.about.openLogsFailed'), err, 'about-logs'));
 }
 
 // Un enlace que abre los avisos de terceros de esta versión en el navegador del sistema.

@@ -10,6 +10,7 @@ const files: FileAccess = {
   root: path.resolve('/proyecto'),
   resolve: (url) => (url === pathToFileURL(PAGE).href ? PAGE : null),
   allowsPage: (url) => url === pathToFileURL(PAGE).href,
+  admitPage: (url) => url === pathToFileURL(PAGE).href,
 };
 
 describe('normalizeNavigationUrl', () => {
@@ -53,6 +54,14 @@ describe('normalizeNavigationUrl con ficheros', () => {
     ['file:// ', pathToFileURL(PAGE).href],
   ])('normalizeNavigationUrl_allowedFile_returnsFileHref (%s)', (_case, input) => {
     expect(normalizeNavigationUrl(input, files)).toBe(pathToFileURL(PAGE).href);
+  });
+
+  it('normalizeNavigationUrl_htmlFueraSinConfianza_mensajeConLasTresVias', () => {
+    const outside = path.resolve('/fuera/informe.html');
+
+    expect(() => normalizeNavigationUrl(outside, files)).toThrow(
+      /carpeta de la conversación \(.+\), en el scratchpad del CLI o en una carpeta de confianza de Mage: «.+informe\.html»/,
+    );
   });
 
   it('normalizeNavigationUrl_fileWithoutAccess_throwsNoFolder', () => {

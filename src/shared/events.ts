@@ -125,9 +125,13 @@ export interface BackgroundTaskInfo {
 
 export interface ContextUsage {
   readonly totalTokens: number;
+  // En Claude, la ventana de COMPACTADO (puede ser menor que la del modelo); en el resto, la del modelo.
   readonly maxTokens: number;
   readonly percentage: number;
   readonly categories: readonly ContextCategory[];
+  // Solo Claude: de dónde sale `maxTokens` (`model-default` = es la del modelo) y el modelo que la midió.
+  readonly autocompactSource?: string;
+  readonly model?: string;
 }
 
 // Comando "/" descubierto en el arranque, con su descripcion real cuando el CLI la da.

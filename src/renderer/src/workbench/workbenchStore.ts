@@ -10,6 +10,7 @@ import { divergeTitle, rewindPointOf } from './rewindActions';
 import { discardedBranchOf } from './discardedBranch';
 import { TRANSCRIPT_BLOCK_ID_PREFIX, transcriptToBlocks } from './transcriptToBlocks';
 import { stoppedTurnExpired, stoppedTurnVerdict } from './stoppedTurn';
+import { EarlyEventBuffer } from './earlySessionEvents';
 import { defaultModeOf, hasPermissionModes, permissionCycleForProvider } from './stepSliderModel';
 import { IDLE_UPDATE_STATE, type UpdateState } from '@shared/update';
 import { isPermissionMode, MAIN_WINDOW_ID, PERMISSION_MODES } from '@shared/ipc';
@@ -111,6 +112,7 @@ import {
   nextBackgroundState,
   tabCloseDecision,
   tabMoveBlockedReason,
+  endsBackgroundEntry,
   type BackgroundSession,
 } from './backgroundWork';
 import type { DropZone, SplitPath, TabDropSide } from './splitLayout';
@@ -860,17 +862,18 @@ function applyBackgroundEvent(
     set((s) => ({ backgroundSessions: { ...s.backgroundSessions, [sessionId]: patched } }));
     return;
   }
-  // Caducada en main: main la para; su fila desaparece y el historial se refresca.
-  if (event.kind === 'background_expired') {
+  // Caducada o cerrada por main, que la para: su fila desaparece y el historial se refresca.
+  if (endsBackgroundEntry(event)) {
     set((s) => ({ backgroundSessions: without(s.backgroundSessions, sessionId) }));
     void get().loadConversationHistory();
     return;
   }
   // La notificación va ANTES del corte por «estado sin cambio»: las reglas del usuario se disparan con eventos que no
   // cambian el estado de segundo plano. Main solo la enseña con la ventana sin foco; el título es el que tenía la pestaña al cerrar.
-  const content = notificationForEvent(event, { tabTitle: displayTitle(entry.title), rules: get().settings.notificationRules });
+  const isSubsession = (entry.hostSession?.createdBy ?? null) !== null;
+  const content = notificationForEvent(event, { tabTitle: displayTitle(entry.title), rules: get().settings.notificationRules, isSubsession });
   if (content !== null) void mage.notify(toNotifyParams(content, { sessionId })).catch(() => undefined);
-  toastIfHidden(get, event, { tabId: null, tabTitle: displayTitle(entry.title), target: { sessionId } });
+  toastIfHidden(get, event, { tabId: null, tabTitle: displayTitle(entry.title), target: { sessionId }, isSubsession });
   const state = nextBackgroundState(entry.state, event);
   if (state === entry.state) return;
   set((s) => ({ backgroundSessions: { ...s.backgroundSessions, [sessionId]: { ...entry, state } } }));
@@ -1121,6 +1124,15 @@ const sessionCreationInFlight = new Map<string, Promise<string>>();
 // con la pestaña ya ligada y el turno en marcha, y lo apagarían. Se descartan los de `seq <= startSeq`; en cuanto llega
 // uno posterior no puede venir ninguno más (los eventos van en orden) y la entrada se retira.
 const startSeqBySession = new Map<string, number>();
+
+// Eventos de sesiones sin pestaña ni entrada de segundo plano mientras hay alguna creación en vuelo: pueden ser de la
+// que se está creando, que se liga al volver `createSession` (ver `earlySessionEvents.ts`).
+const earlyEvents = new EarlyEventBuffer();
+
+// Reproduce, ya ligada la pestaña, lo que llegó de su sesión antes; `handleEvent` sigue descartando lo de arranque.
+function replayEarlyEvents(get: () => WorkbenchState, sessionId: string): void {
+  for (const { event, seq } of earlyEvents.take(sessionId, Date.now())) get().handleEvent(sessionId, event, seq);
+}
 
 function isStartupEvent(sessionId: string, seq: number | undefined): boolean {
   const startSeq = startSeqBySession.get(sessionId);
@@ -1410,6 +1422,7 @@ async function createSessionFor(
   // La pestaña puede haberse CERRADO mientras iba la creación de la sesión: sin esta guarda se resucitaba
   // `sessionIdByChat` de una pestaña que ya no existe y el CLI se quedaba sin nadie que lo parase.
   if (get().tabs.find((t) => t.id === tabId) === undefined) {
+    earlyEvents.take(sessionId, Date.now());
     await mage.stop(sessionId).catch(() => undefined);
     throw new Error(`La pestana se cerro mientras arrancaba su sesion: ${tabId}`);
   }
@@ -1419,6 +1432,7 @@ async function createSessionFor(
       sessionIdByChat: { ...s.sessionIdByChat, [tabId]: sessionId },
       tabs: s.tabs.map((t) => (t.id === tabId ? launchedTab(t, configDir, launchTitle) : t)),
     }));
+    replayEarlyEvents(get, sessionId);
     if (workspaceWarning !== undefined) patchBlocks(set, tabId, blocks => [...blocks, { kind: 'system', id: nextBlockId(), text: renderLocalized(t, workspaceWarning) }]);
     // Runtime propio: el nombre puesto antes de que hubiera sesion se manda ahora por el control (Claude lo llevó en `-n`).
     const pendingTitle = get().tabs.find((t) => t.id === tabId)?.pendingCliTitle;
@@ -3276,10 +3290,11 @@ export function createWorkbenchStore(mage: MageClient) {
         return;
       }
       const tabId = tabIdForSession(get(), sessionId);
-      // Sin pestaña: o es una sesión en SEGUNDO PLANO (se cerró con trabajo en vuelo y sigue viva) o es un evento
-      // rezagado de una sesión ya parada, que se ignora.
+      // Sin pestaña: una sesión en SEGUNDO PLANO (se cerró con trabajo en vuelo y sigue viva), la que se está creando
+      // y aún no volvió de `createSession`, o un evento rezagado de una sesión ya parada, que se ignora.
       if (tabId === null) {
-        applyBackgroundEvent(mage, get, set, sessionId, event);
+        if (get().backgroundSessions[sessionId] === undefined && sessionCreationInFlight.size > 0) earlyEvents.hold(sessionId, { event, seq, atMs: Date.now() });
+        else applyBackgroundEvent(mage, get, set, sessionId, event);
         return;
       }
       if (consumedByStoppedTurn(get, set, tabId, event)) return;
@@ -3363,9 +3378,10 @@ export function createWorkbenchStore(mage: MageClient) {
       // cuerpo; los eventos de ruido devuelven null (no se notifica). Un permiso que main contestó solo (una regla) no
       // llega aquí como petición: no avisa.
       if (tab !== undefined) {
-        const content = notificationForEvent(event, { tabTitle: displayTitle(tab.title), rules: get().settings.notificationRules });
+        const isSubsession = tab.createdBy !== undefined;
+        const content = notificationForEvent(event, { tabTitle: displayTitle(tab.title), rules: get().settings.notificationRules, isSubsession });
         if (content !== null) void mage.notify(toNotifyParams(content, { tabId, sessionId })).catch(() => undefined);
-        toastIfHidden(get, event, { tabId, tabTitle: displayTitle(tab.title), target: { tabId, sessionId } });
+        toastIfHidden(get, event, { tabId, tabTitle: displayTitle(tab.title), target: { tabId, sessionId }, isSubsession });
       }
     },
   }));
@@ -4112,12 +4128,13 @@ interface HiddenConversationContext {
   readonly tabId: string | null;
   readonly tabTitle: string;
   readonly target: NotificationTarget;
+  readonly isSubsession: boolean;
 }
 
 function toastIfHidden(get: () => WorkbenchState, event: MageEvent, context: HiddenConversationContext): void {
   if (typeof document === 'undefined' || !document.hasFocus()) return;
   if (context.tabId !== null && visibleTabIds(get().splitLayout).includes(context.tabId)) return;
-  const notice = inAppNoticeForEvent(event, { tabTitle: context.tabTitle, rules: get().settings.notificationRules });
+  const notice = inAppNoticeForEvent(event, { tabTitle: context.tabTitle, rules: get().settings.notificationRules, isSubsession: context.isSubsession });
   if (notice === null) return;
   const target: NotificationTarget = notice.content.opensActivity === true ? { ...context.target, opensActivity: true } : context.target;
   notify({

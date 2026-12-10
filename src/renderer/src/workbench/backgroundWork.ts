@@ -90,6 +90,12 @@ export function nextBackgroundState(current: BackgroundState, event: MageEvent):
   return current;
 }
 
+// Eventos tras los que ya no hay sesión viva detrás de la entrada: main la caducó o la cerró él mismo (subsesión
+// terminada). La fila pasa a ser la del historial, que se abre con `--resume`.
+export function endsBackgroundEntry(event: MageEvent): boolean {
+  return event.kind === 'background_expired' || event.kind === 'closed_by_mage';
+}
+
 // Cambio de una entrada que no es de estado: el hilo que dan Codex y agy al arrancar, o la espera de una subsesión a
 // su creadora. null = el evento no la toca.
 export function backgroundMetaPatch(entry: BackgroundSession, event: MageEvent): BackgroundSession | null {

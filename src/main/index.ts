@@ -149,7 +149,7 @@ import { registerLibraryIpc } from './capabilities/library/libraryIpc';
 import { registerCapabilitiesIpc } from './capabilities/overview/capabilitiesIpc';
 import { managedSettingsDir, readCapabilitiesOverview, readPluginCatalog } from './capabilities/overview/capabilitiesOverview';
 import { readSkillFile, uninstallSkill } from './capabilities/overview/skillFiles';
-import { userSkillCommand, userSkillInFolder } from './capabilities/overview/skillsOnDisk';
+import { reconcileUserSkills, skillsOnDisk, userSkillCommand, userSkillInFolder } from './capabilities/overview/skillsOnDisk';
 import { NATIVE_COMMAND_TIMEOUT_MS, runNativeCommand } from './capabilities/nativeRunner';
 import { registerProviderCapabilitiesIpc } from './capabilities/provider/providerCapabilitiesIpc';
 import { ProviderCapabilitiesService } from './capabilities/provider/providerCapabilitiesService';
@@ -270,7 +270,8 @@ import { writeCredentials } from './accounts/credentialsStore';
 import { TokenRefreshService } from './accounts/tokenRefreshService';
 import { parseStoredOauth } from './accounts/oauthFlow';
 import { defaultLinkDeps, LinkService } from './os/linkService';
-import { claudeResolverDeps, resolveClaudeBinary } from './os/claudeBinaryResolver';
+import { claudeResolverDeps, findClaudeBinary, resolveClaudeBinary } from './os/claudeBinaryResolver';
+import { ClaudeCliMonitor } from './os/claudeCliStatus';
 import { scrubAgentEnv, TEST_ANTHROPIC_BASE_URL_ENV, TEST_VOICE_URL_ENV } from './os/agentEnv';
 import { OpenWithService } from './os/openWithService';
 import { buildJumpListCategories, parseJumpListArgs } from './os/jumpList';
@@ -280,9 +281,10 @@ import { UsageHistoryService, type TranscriptRoot } from './usage/usageHistorySe
 import { listTranscriptsOf, parseUsageHistoryCache, readRange } from './usage/usageHistoryFs';
 import type { UsageInfo } from '@shared/usage';
 import { StatusService } from './status/statusService';
-import { claudeUserAgent, resolveClaudeVersion } from './os/claudeVersion';
+import { buildVersionEnv, claudeUserAgent, resetClaudeVersionCache, resolveClaudeVersion } from './os/claudeVersion';
 import { LogBus } from './debug/logBus';
 import { AUTH_LOG_FILE, AuthLog, describeErrorForAuthLog } from './debug/authLog';
+import { formatMainLogLine, MAIN_LOG_FILE } from './debug/mainLog';
 import { LoginStatusTracker } from './accounts/loginStatusTracker';
 import { LoginRenewal } from './accounts/loginRenewal';
 import { DebugWindowController } from './debug/debugWindow';
@@ -450,6 +452,23 @@ const testFakes = testFakesFrom(app.isPackaged, process.env);
 const developmentBrand = isDev && !testFakes.productionBrand;
 // Binarios de los CLI que lanza main: las variables MAGE_<CLI>_BIN solo valen sin empaquetar (`testOnlyEnv`).
 const claudeBinaryPath = (): string => resolveClaudeBinary(claudeResolverDeps(app.isPackaged));
+const findClaudeBinaryPath = (): string | null => findClaudeBinary(claudeResolverDeps(app.isPackaged))?.path ?? null;
+// `--version` contesta al momento (27-39 ms medidos); el plazo solo separa «roto» de «lento».
+const CLAUDE_VERSION_TIMEOUT_MS = 5_000;
+// Salud de Claude Code: se mide al arrancar y con «Volver a comprobar»; crear una sesión de Claude la consulta.
+const claudeCli = new ClaudeCliMonitor({
+  find: () => findClaudeBinary(claudeResolverDeps(app.isPackaged)),
+  runVersion: (path) => execCapturingStdout(path, ['--version'], { timeoutMs: CLAUDE_VERSION_TIMEOUT_MS, env: buildVersionEnv(process.env, homedir()) }),
+  onRecheck: resetClaudeVersionCache,
+});
+
+// En segundo plano: la ventana no espera. El resultado queda en el log (rutas, nunca credenciales).
+function measureClaudeCliInBackground(): void {
+  claudeCli.status().then(
+    (status) => mainLog(status.state === 'ok' ? 'info' : 'warn', 'Claude Code comprobado', status),
+    (err: unknown) => mainLog('warn', 'No se pudo comprobar Claude Code', { error: err instanceof Error ? err.message : String(err) }),
+  );
+}
 const codexBinaryPath = (): string | null => findCodexBinary(codexResolverDeps(app.isPackaged));
 const gitBinaryPath = (): string | null => findGitBinary(gitResolverDeps(app.isPackaged));
 const ghBinaryPath = (): string | null => findGhBinary(ghResolverDeps(app.isPackaged));
@@ -509,32 +528,54 @@ let widgetPrefsSingleton: WidgetPrefsStore | null = null;
 
 const killTreeDeps = defaultKillTreeDeps();
 
-// Bus central de logs: por el pasan main, motor y renderer, con redaccion de credenciales antes de emitir.
-const logBus = new LogBus();
+// Bus central de logs: por el pasan main, motor y renderer, con redaccion de credenciales antes de emitir. Lo que no
+// es `debug` va ademas a `<userData>/logs/main.log` (ver debug/mainLog.ts): sin el, un fallo en la maquina de otro no
+// deja nada que mandar.
+const logBus = new LogBus(undefined, (entry) => getMainLogFile().write(entry.level, formatMainLogLine(entry)));
 const mainLog = logBus.loggerFor('main');
 let debugWindow: DebugWindowController | null = null;
 
-// Eventos de sesión de las cuentas, también en disco (`<userData>/logs/auth.log`): el LogBus muere con el proceso, y
-// para medir por qué «se perdió» un login hace falta lo que pasó antes. Perezoso: `userData` se fija al arrancar.
-let authLogSingleton: AuthLog | null = null;
-let authLogWarned = false;
+// Carpeta de los logs en disco (`auth.log` y `main.log`). Depende de `userData`, que se fija antes de crear el LogBus.
+function logsDir(): string {
+  return join(app.getPath('userData'), 'logs');
+}
+
 // El fichero se crea solo para su dueño (en Windows el modo no se aplica): aunque no lleve secretos, cita carpetas y horas.
-const AUTH_LOG_FILE_MODE = 0o600;
-function getAuthLog(): AuthLog {
-  authLogSingleton ??= new AuthLog({
-    appendFile: (path, text) => appendFileSync(path, text, { encoding: 'utf-8', mode: AUTH_LOG_FILE_MODE }),
+const DISK_LOG_FILE_MODE = 0o600;
+// Un log en disco con su rotación y su limpieza de credenciales. Un fallo al escribir se avisa una vez por proceso: un
+// disco lleno no debe inundar el LogBus con un aviso por línea.
+function createDiskLog(fileName: string, onFirstWriteError: (err: unknown) => void): AuthLog {
+  let warned = false;
+  return new AuthLog({
+    appendFile: (path, text) => appendFileSync(path, text, { encoding: 'utf-8', mode: DISK_LOG_FILE_MODE }),
     fileSize: (path) => statSync(path, { throwIfNoEntry: false })?.size ?? null,
     rename: (from, to) => renameSync(from, to),
     mkdir: (dir) => mkdirSync(dir, { recursive: true }),
     now: () => new Date(),
     homeDir: homedir(),
-    filePath: join(app.getPath('userData'), 'logs', AUTH_LOG_FILE),
-    // Una vez por proceso: un disco lleno no debe inundar el LogBus con un aviso por línea.
+    filePath: join(logsDir(), fileName),
     onWriteError: (err) => {
-      if (authLogWarned) return;
-      authLogWarned = true;
-      mainLog('warn', 'No se pudo escribir en auth.log; los eventos de sesión siguen solo en memoria', { error: err instanceof Error ? err.message : String(err) });
+      if (warned) return;
+      warned = true;
+      onFirstWriteError(err);
     },
+  });
+}
+
+// Perezoso: `userData` se fija al arrancar.
+let mainLogFile: AuthLog | null = null;
+function getMainLogFile(): AuthLog {
+  // El aviso va solo a la consola: por el LogBus volveria a este mismo fichero.
+  mainLogFile ??= createDiskLog(MAIN_LOG_FILE, (err) => console.warn('[mage] No se pudo escribir en main.log:', err instanceof Error ? err.message : String(err)));
+  return mainLogFile;
+}
+
+// Eventos de sesión de las cuentas, también en disco (`<userData>/logs/auth.log`): el LogBus muere con el proceso, y
+// para medir por qué «se perdió» un login hace falta lo que pasó antes. Perezoso: `userData` se fija al arrancar.
+let authLogSingleton: AuthLog | null = null;
+function getAuthLog(): AuthLog {
+  authLogSingleton ??= createDiskLog(AUTH_LOG_FILE, (err) => {
+    mainLog('warn', 'No se pudo escribir en auth.log; los eventos de sesión siguen solo en memoria', { error: err instanceof Error ? err.message : String(err) });
   });
   return authLogSingleton;
 }
@@ -811,6 +852,8 @@ const sessionCoordinator = new SessionCoordinator({
   },
   // El navegador de Mage vive lo que su sesión: se cierra con ella (y su ventana propia), sin esperar al barrido.
   onReleased: (sessionId) => { resumeOnReset.forget(sessionId); delegatedCloser.forget(sessionId); sessionTitles.forget(sessionId); void browserRegistry.close(sessionId); },
+  // Una creadora que vuelve a tener proceso recibe los resultados de sus subsesiones que llegaron sin ella.
+  onConversationBound: (sessionId, conversationId) => delegationLog.deliverPending(conversationId, sessionId),
   // «Continuar al restablecerse» reacciona a los `rate_limit` y a cualquier envío que se adelante; el título de una
   // conversación nueva de Claude se pide tras su primer turno.
   onSessionEvent: (sessionId, event) => { resumeOnReset.onEvent(sessionId, event); sessionTitles.onEvent(sessionId, event); },
@@ -1302,7 +1345,10 @@ function loadPermissionModes(): Promise<PermissionModesByProvider> {
   if (testFakes.skipModelProbe) return Promise.resolve({ claude: null, codex: null });
   permissionModesPromise ??= probePermissionModes({
     runClaudeOracle: async () => {
-      const result = await runCliCapture(claudeBinaryPath(), ['-p', '--permission-mode', PERMISSION_MODE_ORACLE_VALUE], scrubAgentEnv(process.env));
+      // Sin Claude Code no hay oráculo: manda la lista fija, como cuando el CLI no contesta.
+      const binary = findClaudeBinaryPath();
+      if (binary === null) return null;
+      const result = await runCliCapture(binary, ['-p', '--permission-mode', PERMISSION_MODE_ORACLE_VALUE], scrubAgentEnv(process.env));
       return result?.output ?? null;
     },
     readCodexProfiles: () => readCodexPermissionProfiles(),
@@ -1639,8 +1685,11 @@ function spawnCliLogin(configDir: string, email: string | null): CliLoginProcess
 // `auth status --json` contra un config dir concreto: responde sin TTY y trae {loggedIn, email, orgName} (medido).
 // Nunca lanza hacia fuera: una salida vacia significa «no se sabe» y el servicio la trata como fallo explicito.
 function readCliAuthStatus(configDir: string): Promise<string> {
+  // Sin Claude Code el estado de login no se sabe: salida vacía, como si el CLI no contestara.
+  const binary = findClaudeBinaryPath();
+  if (binary === null) return Promise.resolve('');
   return new Promise((resolve) => {
-    const child = spawn(claudeBinaryPath(), ['auth', 'status', '--json'], {
+    const child = spawn(binary, ['auth', 'status', '--json'], {
       env: cliLoginEnv(configDir),
       stdio: ['ignore', 'pipe', 'ignore'],
       windowsHide: true,
@@ -2591,13 +2640,13 @@ function spawnModelProbe(configDir: string, extraArgs: readonly string[] = [], e
 const MODEL_PROBE_DEPS = { spawnProbe: spawnModelProbe, timeoutMs: MODEL_PROBE_TIMEOUT_MS, exitGraceMs: MODEL_PROBE_EXIT_GRACE_MS };
 
 function probeModelsInBackground(configDirs: readonly string[]): void {
-  void probeModelCatalogs(MODEL_PROBE_DEPS, configDirs, (configDir, models) => {
+  probeModelCatalogs(MODEL_PROBE_DEPS, configDirs, (configDir, models) => {
     if (models === null || models.length === 0) {
       mainLog('debug', 'Sondeo de modelos sin resultado: se queda la cache anterior', { configDir });
       return;
     }
     cacheModelCatalog(configDir, models);
-  });
+  }).catch((err: unknown) => mainLog('warn', 'Sondeo de modelos interrumpido: se queda la cache anterior', { error: err instanceof Error ? err.message : String(err) }));
 }
 
 // Solo las que tienen sesión: el CLI del sondeo renovaría una caducada a la vez que la detección de Mage, y son dos
@@ -3195,6 +3244,8 @@ function launchSession(params: CreateSessionParams, sender: Electron.WebContents
     // correria un CLI contra un config dir ajeno, con sus credenciales y hooks.
     const recreated = ensureWorkingDirectory(params.cwd, scratchRoots(), { exists: path => existsSync(path) && statSync(path).isDirectory(), mkdir: path => { mkdirSync(path, { recursive: true }); } });
     assertLaunchable(params);
+    // Sin Claude Code (o roto) no se lanza nada: la pestaña lo explica con el comando de instalación.
+    if (params.provider === 'claude') claudeCli.assertLaunchable();
     assertConversationNotLockedElsewhere(params);
     prepareAgyResume(params);
     // El config dir vuelve al renderer para localizar transcripciones/memoria de la conversacion.
@@ -3277,13 +3328,19 @@ function showWindowForPairing(): boolean {
   else focusMainWindow();
   return true;
 }
+// El navegador de una sesión abre además los .html de las carpetas en las que confía su cuenta (ver `fileAccess.ts`).
+function createSessionBrowser(instanceId: string, sessionId: string): IsolatedBrowser {
+  const { cwd, accountDir } = sessionCoordinator.rewindContext(sessionId);
+  const deps = { ...electronBrowserDeps, isTrustedFolder: (dir: string) => isFolderTrusted(dir, accountDir) };
+  return new IsolatedBrowser(instanceId, deps, { fileRoot: cwd });
+}
 // Navegador de Mage: uno por sesión viva, en la ventana de su panel o, sin panel, en la de aparcamiento.
 const viewPlacement = new ViewPlacement<PopoutWindow>(createParkingHost(createParkingWindow));
 // El visor de artifacts es una entrada más del registro, con su id reservado (ver `artifactViewer.ts`).
 const browserRegistry: BrowserRegistry = new BrowserRegistry({
   createBrowser: (instanceId, sessionId) => sessionId === ARTIFACT_VIEWER_SESSION_ID
     ? artifactViewer.createBrowser(instanceId)
-    : new IsolatedBrowser(instanceId, electronBrowserDeps, { fileRoot: sessionCoordinator.rewindContext(sessionId).cwd }),
+    : createSessionBrowser(instanceId, sessionId),
   newId: randomUUID,
   isLive: (sessionId) => sessionId === ARTIFACT_VIEWER_SESSION_ID ? artifactViewer.isOpen() : sessionCoordinator.ownerOf(sessionId) !== undefined,
   onChange: broadcastBrowserStates,
@@ -3350,7 +3407,7 @@ const browserPopouts = new BrowserPopouts({ registry: browserRegistry, placement
 const penSessions = new PenSessions({ registry: browserRegistry, imageDeps: electronImageDeps, newId: randomUUID });
 const windowAttachments = new WindowAttachments({ coordinator: sessionCoordinator, eventChannel: EVENT_CHANNEL });
 // Registro de main de las delegadas del MCP (uno para todas las conexiones).
-const delegationLog = new DelegationLog({ coordinator: sessionCoordinator, now: Date.now, onTurnDone: (child, resultDelivered) => delegatedCloser.turnDone(child.sessionId, resultDelivered) });
+const delegationLog = new DelegationLog({ coordinator: sessionCoordinator, now: Date.now, log: mainLog, onTurnDone: (child, resultDelivered) => delegatedCloser.turnDone(child.sessionId, resultDelivered) });
 // Cierra las delegadas al acabar (o a petición) según su `onDone`; una cerrada deja de ser adoptable hasta que un envío la reabra.
 const delegatedCloser = new DelegatedCloser({
   now: Date.now,
@@ -3670,6 +3727,8 @@ function registerSessionIpc2(): void {
       defaultProbeDeps(() => getCommandCatalogStore().loadModels(join(accountsHome(), cliLogin.accounts.mainDirName)), readCustomProviderApiKey, app.isPackaged),
     ),
   );
+  ipcMain.handle(IpcChannel.ClaudeCliStatusGet, () => claudeCli.status());
+  ipcMain.handle(IpcChannel.ClaudeCliStatusRecheck, () => claudeCli.recheck());
   // «Iniciar sesión» del aviso de un MCP del runtime propio.
   ipcMain.handle(IpcChannel.McpLoginOpen, (_e, loginId: unknown): Promise<void> => {
     if (typeof loginId !== 'string' || loginId.length === 0) throw new Error(`Id de inicio de sesión MCP inválido: ${JSON.stringify(loginId)}`);
@@ -3943,6 +4002,11 @@ function registerAboutIpc1(): void {
       app.isPackaged,
     ),
   );
+  // La carpeta existe aunque aún no se haya escrito nada (abrir una ruta inexistente es un error del SO).
+  ipcMain.handle(IpcChannel.LogsFolderOpen, () => {
+    mkdirSync(logsDir(), { recursive: true });
+    return openWithService.openPath(logsDir());
+  });
 }
 
 function registerWindowIpc1(): void {
@@ -4219,6 +4283,7 @@ function registerTranscriptIpc2(deps: IpcDependencies): void {
       await deleteAgyConversation(agyDeletionDeps(), agyProfileFor(params.accountDir), agyExternalProfileOf(params.accountDir), params.sessionId);
       removeAgyBridgeOfConversation(params.sessionId);
     } else conversationAdminService.deleteConversation(params);
+    delegationLog.discardPending(getConversationIndexStore().conversationIdFor(params.sessionId));
     removeLightCopyTranscript({ lightCopyOf: (id) => getConversationIndexStore().lightCopyOf(id), lightCopiesDir: lightCopiesDir(), removeFile: (path) => rmSync(path, { force: true }), log: (level, message) => mainLog(level, message) }, params.sessionId);
     forgetDeletedConversation({ index: getConversationIndexStore(), prCatalog: getPrCatalogStore(), thinking: getThinkingStore(), rewindState: getRewindState() }, params.sessionId);
   });
@@ -4508,10 +4573,12 @@ function registerThinkingIpc1(): void {
   registerGitHandlers();
   registerGhHandlers();
   registerWorktreeHandlers();
-  // Cache del catalogo «/»: solo se lee por IPC; la escribe main en el sink de la sesion, que ve el catalogo real.
-  ipcMain.handle(IpcChannel.CommandCatalogLoad, (_e, accountDir: string): readonly SlashCommandInfo[] =>
-    getCommandCatalogStore().load(accountDir),
-  );
+  // Cache del catalogo «/»: solo se lee por IPC; la escribe main en el sink de la sesion, que ve el catalogo real. Antes
+  // de devolverla se pone al día con las skills propias que hay en disco.
+  ipcMain.handle(IpcChannel.CommandCatalogLoad, (_e, accountDir: string): readonly SlashCommandInfo[] => {
+    reconcileCachedUserSkillsLogged(accountDir);
+    return getCommandCatalogStore().load(accountDir);
+  });
   registerConversationPrefsIpc({
     handle: (channel, listener) => ipcMain.handle(channel, listener), index: getConversationIndexStore, coordinator: sessionCoordinator,
     accountExists: (accountId) => listAllAccounts().some((account) => account.configDir === accountId),
@@ -4873,6 +4940,31 @@ function refreshCachedLibrarySkill(target: LibraryTarget): void {
   }
   store.addSkill(target.accountDir, userSkillCommand(skill));
   announceSkillChange({ configDir: target.accountDir, skill: skill.name, change: 'added' });
+}
+
+// Una skill copiada o borrada a mano en `<cuenta>/skills/` (terminal, otro agente) no pasa por Mage: se detecta al leer la
+// caché del «/» y se avisa como si la hubiera instalado o quitado Mage. Las de proyecto y de plugins quedan fuera.
+function reconcileCachedUserSkills(accountDir: string): void {
+  const store = getCommandCatalogStore();
+  const onDisk = skillsOnDisk({ fs: nodeSkillDiskFs(), projectDir: null }, accountDir, []);
+  const changes = reconcileUserSkills(store.load(accountDir), onDisk);
+  for (const command of changes.add) {
+    store.addSkill(accountDir, command);
+    announceSkillChange({ configDir: accountDir, skill: command.name, change: 'added' });
+  }
+  for (const name of changes.remove) {
+    store.removeCommand(accountDir, name);
+    announceSkillChange({ configDir: accountDir, skill: name, change: 'removed' });
+  }
+}
+
+// Leer la caché no puede fallar por no poder mirar el disco: se registra y se devuelve la caché como esté.
+function reconcileCachedUserSkillsLogged(accountDir: string): void {
+  try {
+    reconcileCachedUserSkills(accountDir);
+  } catch (err) {
+    mainLog('warn', `No se pudo poner al día el catálogo de comandos con las skills de ${accountDir}: ${err instanceof Error ? err.message : String(err)}`);
+  }
 }
 
 // Navegador de Mage: su IPC va aparte para no engordar el registro de arriba.
@@ -5507,6 +5599,7 @@ app.whenReady().then(async () => {
     mainLog('info', 'Mage arrancado sin pantalla', { platform: process.platform });
     await assessVaultOnce();
     prepareSessionServices();
+    measureClaudeCliInBackground();
     await startHost('headless').catch((err: unknown) => {
       mainLog('error', 'No se pudo arrancar el host local; se cierra el proceso sin pantalla', { error: renderForLog(localizedFromError(err)) });
       app.exit(1);
@@ -5534,6 +5627,7 @@ app.whenReady().then(async () => {
   registerIpcHandlers();
 
   const mainWindow = windowManager.ensureMain();
+  measureClaudeCliInBackground();
   tray = createTray();
   startTaskScheduler();
   // Catalogo de modelos real de cada cuenta con sesion, con la ventana ya abierta. `pnpm verify:gui` lo apaga: su

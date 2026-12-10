@@ -19,6 +19,10 @@ export interface KeepAliveInput {
   readonly queueLength: number;
   readonly pendingCount: number;
   readonly steeringCount: number;
+  // Con permisos omitidos o con tareas en segundo plano vivas, el modelo suele contestar al keep-alive siguiendo con su
+  // trabajo (una herramienta que se llega a ejecutar) en vez de con «ok»: no se manda.
+  readonly bypassPermissions: boolean;
+  readonly backgroundTaskCount: number;
   readonly running: boolean; // ya hay un keep-alive en vuelo
   readonly disabled: boolean; // la sesion lo desactivo (rewind de un KA fallido)
   readonly contextTokens: number | null;
@@ -30,7 +34,7 @@ export interface KeepAliveInput {
 
 export type KeepAliveSkipReason =
   | 'not_claude' | 'disabled_setting' | 'disabled_session' | 'no_client' | 'busy' | 'queue' | 'pending' | 'steering'
-  | 'running' | 'no_request' | 'small_context' | 'pause_exceeded';
+  | 'bypass_permissions' | 'background_tasks' | 'running' | 'no_request' | 'small_context' | 'pause_exceeded';
 
 export type KeepAliveDecision =
   | { readonly kind: 'skip'; readonly reason: KeepAliveSkipReason }
@@ -55,6 +59,8 @@ function skipReason(input: KeepAliveInput): KeepAliveSkipReason | null {
   if (input.queueLength > 0) return 'queue';
   if (input.pendingCount > 0) return 'pending';
   if (input.steeringCount > 0) return 'steering';
+  if (input.bypassPermissions) return 'bypass_permissions';
+  if (input.backgroundTaskCount > 0) return 'background_tasks';
   if (input.lastRequestStartMs === null || input.lastRealRequestStartMs === null) return 'no_request';
   if (input.contextTokens === null || input.contextTokens < input.settings.minContextTokens) return 'small_context';
   return null;

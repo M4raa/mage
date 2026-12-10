@@ -100,8 +100,12 @@ export const ToolResultUserSchema = z.object({
 // `memoryFiles`, `mcpTools`) se ignora. `passthrough` en las categorias: un campo nuevo no debe invalidar la respuesta.
 export const ContextUsageSchema = z.object({
   totalTokens: z.number(),
+  // La ventana de COMPACTADO, no la del modelo: con `CLAUDE_CODE_AUTO_COMPACT_WINDOW=400000` baja a 400k (medido, 2.1.337).
   maxTokens: z.number(),
   percentage: z.number(),
+  // De dónde sale `maxTokens`: `model-default`, `env`, `settings`, `server`… (medido, 2.1.337; no documentado).
+  autocompactSource: z.string().optional().catch(undefined),
+  model: z.string().optional().catch(undefined),
   categories: z.array(
     z
       .object({

@@ -138,9 +138,9 @@ export const DEFAULT_CONTEXT_WINDOW_TOKENS = 200_000;
 export const MILLION_CONTEXT_WINDOW_TOKENS = 1_000_000;
 
 // Ventana de contexto del modelo, solo de RESPALDO: con sesion viva manda el desglose del CLI, que da la
-// efectiva. Desde 2026-09-26 los modelos grandes de Claude traen 1M sin sufijo (el `[1m]` dejo de
-// distinguir nada); Haiku y lo desconocido se quedan en 200k.
-const MILLION_CONTEXT_MODEL = /\[1m\]|opus|sonnet|fable/i;
+// efectiva. Los modelos grandes de Claude traen 1M sin sufijo (el `[1m]` dejo de distinguir nada) y Haiku 5 o
+// posterior tambien (medido con el CLI 2.1.337); Haiku anterior y lo desconocido se quedan en 200k.
+const MILLION_CONTEXT_MODEL = /\[1m\]|opus|sonnet|fable|haiku-[5-9]/i;
 
 export function contextWindowForModel(model: string): number {
   return MILLION_CONTEXT_MODEL.test(model) ? MILLION_CONTEXT_WINDOW_TOKENS : DEFAULT_CONTEXT_WINDOW_TOKENS;
@@ -173,21 +173,43 @@ export function toContextInfo(contextTokens: number, tokensOut: number, model: s
     tokensOut: formatTokensShort(tokensOut),
   };
 }
+
+// Con esta fuente el `maxTokens` del CLI ya es la ventana del modelo.
+const MODEL_DEFAULT_COMPACT_SOURCE = 'model-default';
+
+export interface ContextWindows {
+  readonly modelTokens: number;
+  readonly compactTokens: number | null; // null = compacta al llenar la del modelo
+}
+
+// El `maxTokens` de Claude es la ventana de COMPACTADO: con `CLAUDE_CODE_AUTO_COMPACT_WINDOW` (o la de la cuenta o el
+// servidor) es menor que la del modelo. Sin fuente (Codex, agy, el runtime propio) o con `model-default` es la del modelo;
+// con otra, la del modelo es la mayor de las dos. `tabModel` solo cuenta si el CLI no dijo con qué modelo midió.
+export function contextWindowsOf(usage: ContextUsage, tabModel: string): ContextWindows {
+  if (usage.autocompactSource === undefined || usage.autocompactSource === MODEL_DEFAULT_COMPACT_SOURCE) {
+    return { modelTokens: usage.maxTokens, compactTokens: null };
+  }
+  const modelTokens = Math.max(usage.maxTokens, contextWindowForModel(usage.model ?? tabModel));
+  return { modelTokens, compactTokens: modelTokens > usage.maxTokens ? usage.maxTokens : null };
+}
+
 // Construye la ContextInfo a partir del desglose REAL que reporta el CLI, en vez de derivarla de
 // la transcripcion. Diferencias medidas contra una sesion real: el CLI cuenta ademas el system prompt,
 // las tools, las skills y la memoria (~39k tokens antes del primer mensaje, que el calculo derivado no
-// ve) y da la ventana EFECTIVA del modelo (967k medidos, ni los 200k ni el 1M redondo que se adivinan
-// por el nombre). Se respeta el `percentage` del CLI: es quien sabe como cuenta su propio buffer de
-// autocompactacion. `tokensOut` no viene en el desglose, asi que sigue viniendo de la transcripcion.
-export function contextInfoFromUsage(usage: ContextUsage, tokensOut: number): ContextInfo {
+// ve). La ventana que se enseña es la del modelo y, si compacta antes, se dice a cuánto. Se respeta el
+// `percentage` del CLI (relativo a su ventana de compactado): avisa antes de que compacte. `tokensOut` no
+// viene en el desglose, asi que sigue viniendo de la transcripcion.
+export function contextInfoFromUsage(usage: ContextUsage, tokensOut: number, tabModel: string): ContextInfo {
   if (usage.maxTokens <= 0) {
     throw new Error(`Ventana de contexto invalida en el desglose del CLI: ${usage.maxTokens}`);
   }
+  const windows = contextWindowsOf(usage, tabModel);
   return {
     usedTokens: formatTokensShort(usage.totalTokens),
-    maxTokens: formatContextWindow(usage.maxTokens),
+    maxTokens: formatContextWindow(windows.modelTokens),
     usedPct: Math.min(100, Math.max(0, Math.round(usage.percentage))),
     tokensOut: formatTokensShort(tokensOut),
+    ...(windows.compactTokens === null ? {} : { compactWindow: formatContextWindow(windows.compactTokens) }),
   };
 }
 
@@ -249,7 +271,7 @@ export interface ResolvedContext {
 
 export function resolveContext(usage: ContextUsage | undefined, estimate: ContextEstimate): ResolvedContext {
   if (usage !== undefined && usage.maxTokens > 0) {
-    return { info: contextInfoFromUsage(usage, estimate.tokensOut), estimated: false, advice: adviceFromPct(usage.percentage) };
+    return { info: contextInfoFromUsage(usage, estimate.tokensOut, estimate.model), estimated: false, advice: adviceFromPct(usage.percentage) };
   }
   return {
     info: toContextInfo(estimate.contextTokens, estimate.tokensOut, estimate.model),

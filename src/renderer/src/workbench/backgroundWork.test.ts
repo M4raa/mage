@@ -8,6 +8,7 @@ import {
   backgroundOfConversation,
   countBackgroundWork,
   countWorkingConversations,
+  endsBackgroundEntry,
   nextBackgroundState,
   shouldBackgroundOnClose,
   tabCloseDecision,
@@ -127,6 +128,20 @@ describe('backgroundMetaPatch', () => {
 
   it('backgroundMetaPatch_textoNormal_null', () => {
     expect(backgroundMetaPatch(entry, { kind: 'stream_delta', text: 'x' })).toBeNull();
+  });
+});
+
+describe('endsBackgroundEntry', () => {
+  it('endsBackgroundEntry_closedByMage_true', () => {
+    expect(endsBackgroundEntry({ kind: 'closed_by_mage' })).toBe(true);
+  });
+
+  it('endsBackgroundEntry_backgroundExpired_true', () => {
+    expect(endsBackgroundEntry({ kind: 'background_expired' })).toBe(true);
+  });
+
+  it('endsBackgroundEntry_result_false', () => {
+    expect(endsBackgroundEntry(event('result'))).toBe(false);
   });
 });
 

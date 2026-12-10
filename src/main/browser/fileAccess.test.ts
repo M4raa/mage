@@ -106,3 +106,71 @@ describe('createFileAccess', () => {
     expect(createFileAccess(SHORT_ROOT, deps)!.resolve(url(PAGE))).toBe(PAGE);
   });
 });
+
+describe('createFileAccess con carpetas de confianza', () => {
+  const TRUSTED = path.resolve('/confianza');
+  const TRUSTED_PAGE = path.join(TRUSTED, 'informe', 'INFORME.html');
+  const TRUSTED_CSS = path.join(TRUSTED, 'informe', 'css', 'estilo.css');
+  const TRUSTED_OTHER = path.join(TRUSTED, 'secretos', 'claves.txt');
+  const UNTRUSTED_PAGE = path.resolve('/otra/informe.html');
+  const existing = new Set([ROOT, PAGE, STYLE, TRUSTED_PAGE, TRUSTED_CSS, TRUSTED_OTHER, UNTRUSTED_PAGE]);
+  const trustedDeps: FileAccessDeps = {
+    realpath: (target) => {
+      if (!existing.has(target)) throw new Error(`ENOENT: ${target}`);
+      return target;
+    },
+    // Como `isFolderTrusted`: la confianza vale para la carpeta y todas las de debajo.
+    isTrustedFolder: (dir) => dir === TRUSTED || dir.startsWith(TRUSTED + path.sep),
+  };
+
+  it('allowsPage_htmlFueraEnCarpetaDeConfianza_true', () => {
+    expect(createFileAccess(ROOT, trustedDeps)!.allowsPage(url(TRUSTED_PAGE))).toBe(true);
+  });
+
+  it('allowsPage_htmlFueraSinConfianza_false', () => {
+    const access = createFileAccess(ROOT, trustedDeps)!;
+
+    expect(access.allowsPage(url(UNTRUSTED_PAGE))).toBe(false);
+    expect(access.admitPage(url(UNTRUSTED_PAGE))).toBe(false);
+  });
+
+  it('resolve_subrecursoJuntoALaPaginaAdmitida_true', () => {
+    const access = createFileAccess(ROOT, trustedDeps)!;
+
+    expect(access.admitPage(url(TRUSTED_PAGE))).toBe(true);
+
+    expect(access.resolve(url(TRUSTED_PAGE))).toBe(TRUSTED_PAGE);
+    expect(access.resolve(url(TRUSTED_CSS))).toBe(TRUSTED_CSS);
+  });
+
+  it('resolve_subrecursoEnOtraCarpetaDeLaConfianza_false', () => {
+    const access = createFileAccess(ROOT, trustedDeps)!;
+    access.admitPage(url(TRUSTED_PAGE));
+
+    expect(access.resolve(url(TRUSTED_OTHER))).toBeNull();
+  });
+
+  it('resolve_subrecursoAntesDeAdmitirLaPagina_false', () => {
+    const access = createFileAccess(ROOT, trustedDeps)!;
+
+    expect(access.allowsPage(url(TRUSTED_PAGE))).toBe(true);
+    expect(access.resolve(url(TRUSTED_CSS))).toBeNull();
+    expect(access.resolve(url(TRUSTED_PAGE))).toBeNull();
+  });
+
+  it('allowsPage_sinDependenciaDeConfianza_comoAntes', () => {
+    const { isTrustedFolder: _ignored, ...withoutTrust } = trustedDeps;
+    const access = createFileAccess(ROOT, withoutTrust)!;
+
+    expect(access.allowsPage(url(PAGE))).toBe(true);
+    expect(access.allowsPage(url(TRUSTED_PAGE))).toBe(false);
+    expect(access.admitPage(url(TRUSTED_PAGE))).toBe(false);
+  });
+
+  it('admitPage_paginaDeLaCarpeta_noAmpliaNada', () => {
+    const access = createFileAccess(ROOT, trustedDeps)!;
+
+    expect(access.admitPage(url(PAGE))).toBe(true);
+    expect(access.resolve(url(TRUSTED_CSS))).toBeNull();
+  });
+});

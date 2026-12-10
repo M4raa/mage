@@ -1,5 +1,5 @@
-// Filtro de URLs del navegador aislado: http, https, localhost y los .html/.htm de la carpeta de la
-// conversación. Todo lo demás (otros file:, chrome:, devtools:, javascript:, data:, about:…) se deniega.
+// Filtro de URLs del navegador aislado: http, https, localhost y los .html/.htm que admite `FileAccess` (carpeta de la
+// conversación, scratchpad, carpetas de confianza). Todo lo demás (otros file:, chrome:, devtools:, javascript:, data:, about:…) se deniega.
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { FileAccess } from './fileAccess';
@@ -22,8 +22,8 @@ function assertFileAllowed(href: string, raw: string, files: FileAccess | null):
   if (files === null) {
     throw new Error(`Esta conversación no tiene carpeta de trabajo: no se abren ficheros locales (${raw})`);
   }
-  if (!files.allowsPage(href)) {
-    throw new Error(`Solo se abren ficheros .html o .htm que existan dentro de la carpeta de la conversación (${files.root}) o en el scratchpad del CLI: «${raw}»`);
+  if (!files.admitPage(href)) {
+    throw new Error(`Solo se abren ficheros .html o .htm que existan dentro de la carpeta de la conversación (${files.root}), en el scratchpad del CLI o en una carpeta de confianza de Mage: «${raw}»`);
   }
 }
 
@@ -58,6 +58,6 @@ export function normalizeNavigationUrl(raw: string, files: FileAccess | null): s
 export function isAllowedNavigationUrl(url: string, files: FileAccess | null): boolean {
   if (!URL.canParse(url)) return false;
   const { protocol } = new URL(url);
-  if (protocol === 'file:') return files?.allowsPage(url) === true;
+  if (protocol === 'file:') return files?.admitPage(url) === true;
   return ALLOWED_PROTOCOLS.has(protocol);
 }

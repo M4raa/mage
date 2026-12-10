@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { useWorkbenchStore } from '../workbenchStore';
@@ -10,6 +10,8 @@ import { usePointMenuPlacement } from '../menuPlacement';
 import { reportActionError } from '../notificationStore';
 import type { BackgroundTaskRow } from '../backgroundTasks';
 import { composerTabKey, composerTabs, fitComposerTabs, liveSubsessionsOf, runningSubagents, type ComposerTab, type ComposerTabKind, type ComposerTabSources, type SubsessionRef } from '../composerTabs';
+import { liveSubsessionStatus, SUBSESSION_STATUS_LABEL, type SubsessionStatus } from '../sessionResultView';
+import { notifySubsessionMissing, openSubsessionByConversation } from '../useOpenSubsession';
 import { useSubagentDrillStore } from '../subagentDrillStore';
 import type { Block } from '../types';
 import { Icon } from './Icon';
@@ -58,10 +60,12 @@ export function ComposerTabs(): React.JSX.Element {
   const tabs = useWorkbenchStore((s) => s.tabs);
   const sessionIdByChat = useWorkbenchStore((s) => s.sessionIdByChat);
   const backgroundSessions = useWorkbenchStore((s) => s.backgroundSessions);
+  const statusByChat = useWorkbenchStore((s) => s.statusByChat);
+  const statusOf = useCallback((ref: SubsessionRef) => liveSubsessionStatus(ref, { statusByChat, backgroundSessions }), [statusByChat, backgroundSessions]);
   const subagents = useMemo(() => runningSubagents(blocks), [blocks]);
   const subsessions = useMemo(() => liveSubsessionsOf({ tabs, sessionIdByChat, backgroundSessions }, tabId), [tabs, sessionIdByChat, backgroundSessions, tabId]);
   const sources = useMemo(() => ({ subagents, subsessions, tasks }), [subagents, subsessions, tasks]);
-  const items = useArrivalOrderedTabs(tabId, sources, t('chat.activity.subagentFallback'));
+  const items = useArrivalOrderedTabs(tabId, sources, t('chat.activity.subagentFallback'), statusOf);
   return (
     // Por encima de la caja (z-[1]): las pestañas, que bajan 1 px, tapan su borde superior.
     <div data-composer-tabs-strip="true" className="relative z-[1] h-[18px] min-w-0">
@@ -71,12 +75,12 @@ export function ComposerTabs(): React.JSX.Element {
 }
 
 // Recuerda cuándo vio cada pestaña por primera vez (por conversación) para que el orden de llegada no cambie al repintar.
-function useArrivalOrderedTabs(tabId: string, sources: ComposerTabSources, subagentFallback: string): readonly ComposerTab[] {
+function useArrivalOrderedTabs(tabId: string, sources: ComposerTabSources, subagentFallback: string, statusOf: (ref: SubsessionRef) => SubsessionStatus): readonly ComposerTab[] {
   const seenByChat = useRef(new Map<string, Map<string, number>>());
   const items = useMemo(() => {
     const firstSeen = seenByChat.current.get(tabId) ?? new Map<string, number>();
-    return composerTabs(sources, { firstSeen, nowMs: Date.now(), subagentFallback });
-  }, [tabId, sources, subagentFallback]);
+    return composerTabs(sources, { firstSeen, nowMs: Date.now(), subagentFallback, statusOf });
+  }, [tabId, sources, subagentFallback, statusOf]);
   useEffect(() => {
     const seen = new Map(items.map((item) => [composerTabKey(item), item.arrivedAtMs] as const));
     seenByChat.current.set(tabId, seen);
@@ -192,9 +196,30 @@ function TabFace({ item }: { readonly item: ComposerTab }): React.JSX.Element {
   return (
     <>
       <Icon name={TAB_ICON[item.kind]} size={11} className="flex-none text-mg-sec" />
+      {item.status !== null && <StatusMark status={item.status} />}
       <span className="min-w-0 truncate">{item.name}</span>
     </>
   );
+}
+
+// Testigo de una subsesión: los colores del lateral (trabajando, esperando) y el de error; terminada, un visto.
+const STATUS_DOT_CLASS = {
+  working: 'bg-mg-wait motion-safe:animate-pulse',
+  needs_action: 'bg-mg-warn',
+  error: 'bg-mg-danger',
+} as const satisfies Readonly<Partial<Record<SubsessionStatus, string>>>;
+
+function StatusMark({ status }: { readonly status: SubsessionStatus }): React.JSX.Element {
+  if (status === 'done' || status === 'closed') {
+    return <span data-composer-tab-status={status} className="flex flex-none"><Icon name="check" size={10} className="text-mg-ok" /></span>;
+  }
+  return <span data-composer-tab-status={status} className={`h-[6px] w-[6px] flex-none rounded-full ${STATUS_DOT_CLASS[status]}`} />;
+}
+
+// Nombre accesible: el de su tipo y, en una subsesión, también su estado.
+function tabLabel(item: ComposerTab, t: ReturnType<typeof useT>): string {
+  if (item.status === null) return t(TAB_LABEL_KEY[item.kind], { name: item.name });
+  return t('chat.composerTabs.subsessionWithStatus', { name: item.name, status: t(SUBSESSION_STATUS_LABEL[item.status]) });
 }
 
 function MoreFace({ count }: { readonly count: number }): React.JSX.Element {
@@ -208,7 +233,7 @@ function TabButton({ item, expanded, onActivate }: { readonly item: ComposerTab;
       type="button"
       data-composer-tab={item.kind}
       data-composer-tab-id={item.id}
-      aria-label={t(TAB_LABEL_KEY[item.kind], { name: item.name })}
+      aria-label={tabLabel(item, t)}
       aria-expanded={expanded}
       aria-haspopup={item.kind === 'task' ? 'dialog' : undefined}
       data-tip={item.name}
@@ -229,7 +254,7 @@ function activateTab(tabId: string, item: ComposerTab, sources: ComposerTabSourc
   }
   const target = sources.subsessions.find((ref) => ref.sessionId === item.id);
   if (target === undefined) return;
-  goToSubsession(target).catch((err: unknown) => reportActionError(t('errors.workbench.openDelegatedFailed'), err, 'chat'));
+  goToSubsession(target, () => notifySubsessionMissing(t)).catch((err: unknown) => reportActionError(t('errors.workbench.openDelegatedFailed'), err, 'chat'));
 }
 
 function revealAgentsPanel(): void {
@@ -290,8 +315,9 @@ function TabsPopover({ tabId, popover, items, sources, label, onClose }: TabsPop
             <div key={kind} role="group" aria-label={t(GROUP_LABEL_KEY[kind])} data-composer-tabs-group={kind}>
               <div className="px-[10px] pt-[5px] text-ui-2xs font-medium text-mg-ter">{t(GROUP_LABEL_KEY[kind])}</div>
               {group.map((item, index) => (kind === 'task' ? <PopoverTask key={item.id} tabId={tabId} item={item} sources={sources} first={index === 0} /> : (
-                <button key={item.id} type="button" data-composer-tabs-menu-item={composerTabKey(item)} aria-label={t(TAB_LABEL_KEY[kind], { name: item.name })} onClick={() => pick(item)} className={MENU_ITEM_CLASS}>
+                <button key={item.id} type="button" data-composer-tabs-menu-item={composerTabKey(item)} aria-label={tabLabel(item, t)} onClick={() => pick(item)} className={MENU_ITEM_CLASS}>
                   <Icon name={TAB_ICON[kind]} size={12} className="flex-none text-mg-sec" />
+                  {item.status !== null && <StatusMark status={item.status} />}
                   <span className="min-w-0 truncate">{item.name}</span>
                 </button>
               )))}
@@ -315,16 +341,36 @@ function PopoverTask({ tabId, item, sources, first }: { readonly tabId: string; 
   );
 }
 
-// Lleva a la subsesión: su pestaña (sin ella, se abre desde su sesión viva) y su fila en Conversaciones.
-async function goToSubsession(target: SubsessionRef): Promise<void> {
-  const before = useWorkbenchStore.getState();
-  if (target.tabId === null && !(await before.openDelegatedSession(target.sessionId))) return;
+// Lleva a la subsesión: su pestaña (sin ella, se abre) y su fila en Conversaciones. Nunca se queda sin hacer nada:
+// lo que no se encuentra en ninguna parte lo avisa `notifyMissing`.
+async function goToSubsession(target: SubsessionRef, notifyMissing: () => void): Promise<void> {
+  const tabId = target.tabId ?? (await openWithoutTab(target, notifyMissing));
+  if (tabId === null) return;
   const state = useWorkbenchStore.getState();
-  const tabId = target.tabId ?? Object.keys(state.sessionIdByChat).find((id) => state.sessionIdByChat[id] === target.sessionId);
   const tab = state.tabs.find((candidate) => candidate.id === tabId);
   if (tab === undefined) return;
   state.setActiveAccount(tab.accountId);
   state.setActiveTab(tab.id);
   state.focusPrompt();
   state.locateConversation(tab.id);
+}
+
+// Sin pestaña: su sesión viva; si se cerró entretanto, la pestaña o el historial por su conversación (Codex y agy sin
+// hilo todavía no la tienen). La pestaña que queda abierta, o null si no se abrió nada.
+async function openWithoutTab(target: SubsessionRef, notifyMissing: () => void): Promise<string | null> {
+  const getState = useWorkbenchStore.getState;
+  if (target.conversationId === undefined) {
+    if (await getState().openDelegatedSession(target.sessionId)) return tabOfSession(target.sessionId);
+    notifyMissing();
+    return null;
+  }
+  const result = await openSubsessionByConversation(target.conversationId, { getState, notifyMissing });
+  if (result === 'missing') return null;
+  if (result === 'live') return tabOfSession(target.sessionId);
+  return getState().activeTabId;
+}
+
+function tabOfSession(sessionId: string): string | null {
+  const { sessionIdByChat } = useWorkbenchStore.getState();
+  return Object.keys(sessionIdByChat).find((id) => sessionIdByChat[id] === sessionId) ?? null;
 }

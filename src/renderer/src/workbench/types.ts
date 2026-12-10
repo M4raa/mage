@@ -307,6 +307,8 @@ export interface ContextInfo {
   readonly maxTokens: string; // "200k"
   readonly usedPct: number; // 64
   readonly tokensOut: string; // "22,1k"
+  // Ventana a la que compacta el CLI cuando es menor que la del modelo ("400k"); ausente si compacta al llenarla.
+  readonly compactWindow?: string;
 }
 
 // Límite de uso alcanzado en una conversación. `summary` es el texto TAL CUAL del CLI («You've hit your session limit ·

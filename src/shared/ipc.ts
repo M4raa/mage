@@ -97,6 +97,16 @@ export interface ProviderProbeResult {
   readonly version?: string;
 }
 
+// De dónde sale el Claude Code que usa Mage: el instalador oficial, npm, el PATH o la variable de desarrollo.
+export type ClaudeCliSource = 'override' | 'native' | 'npm' | 'path';
+
+// Salud de Claude Code: `missing` = no hay binario; `broken` = lo hay pero `--version` falla, se pasa de plazo o no
+// imprime una versión (`detail`, el motivo en crudo).
+export type ClaudeCliStatus =
+  | { readonly state: 'ok'; readonly path: string; readonly source: ClaudeCliSource; readonly version: string }
+  | { readonly state: 'missing' }
+  | { readonly state: 'broken'; readonly path: string; readonly source: ClaudeCliSource; readonly detail: string };
+
 // --- Canales renderer -> main (request/response via ipcRenderer.invoke) -----------------------
 
 export const IpcChannel = {
@@ -134,6 +144,8 @@ export const IpcChannel = {
   FsExistsDirs: 'fs:existsDirs',
   AgyInstalled: 'engine:agyInstalled',
   ProviderProbe: 'engine:providerProbe',
+  ClaudeCliStatusGet: 'engine:claudeCliStatus',
+  ClaudeCliStatusRecheck: 'engine:claudeCliRecheck',
   RuntimeProbe: 'runtime:probe',
   McpLoginOpen: 'runtime:mcpLoginOpen',
   // No hay canal para LEER la clave de un proveedor: el renderer solo sabe si existe (`CustomProvider.hasApiKey`).
@@ -175,6 +187,7 @@ export const IpcChannel = {
   UiLanguageGet: 'i18n:language',
   // Bajo demanda: el texto de los avisos de terceros son ~124 kB que no pinta nadie hasta abrir la sección.
   AboutGet: 'app:about',
+  LogsFolderOpen: 'app:logs-folder-open',
   StartupWarningsGet: 'app:startup-warnings',
   ConversationLockAcquire: 'conversation-lock:acquire',
   ConversationLockRelease: 'conversation-lock:release',
@@ -1070,6 +1083,9 @@ export interface MageApi {
   isAgyInstalled(): Promise<boolean>;
   // Nunca rechaza por un fallo DEL PROVEEDOR: eso viaja en `error` para que la UI lo diga en vez de inventarse una lista.
   probeProvider(params: ProviderProbeParams): Promise<ProviderProbeResult>;
+  // Salud de Claude Code, cacheada en main; `recheckClaudeCli` la vuelve a medir (tras instalarlo con Mage abierto).
+  getClaudeCliStatus(): Promise<ClaudeCliStatus>;
+  recheckClaudeCli(): Promise<ClaudeCliStatus>;
   probeRuntime(params: RuntimeProbeParams): Promise<RuntimeProbeResult>;
   // Abre en el navegador el login OAuth pendiente de un servidor MCP del runtime propio.
   openMcpLogin(loginId: string): Promise<void>;
@@ -1080,6 +1096,8 @@ export interface MageApi {
   setUiScale(percent: number): void;
   // Se pide al abrir la sección, no al arrancar.
   getAbout(): Promise<AboutInfo>;
+  // La carpeta de los registros en disco (`main.log`, `auth.log`), con la aplicación del SO. Main decide la ruta.
+  openLogsFolder(): Promise<void>;
   getStartupWarnings(): Promise<readonly StartupWarning[]>;
   // `tabId` identifica a la pestaña que sujeta la conversación.
   acquireConversationLock(params: ConversationLockParams): Promise<ConversationLockStatus>;

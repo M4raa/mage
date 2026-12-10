@@ -7,7 +7,9 @@
 //   silencio con la petición ya recibida (el modelo «aún no ha dicho nada»); «ECO <texto>» → «ECO: <texto>»;
 //   tras un tool_result → «HECHO». Registra cada petición (roles y textos) en `requests`.
 // `cacheTtl` ('1h' | '5m' | null) decide en qué cubeta de `cache_creation` caen los 10 tokens de caché;
-// con null el campo no se envía.
+// con null el campo no se envía. `toolReplies` contesta con un tool_use a un texto de usuario EXACTO que no sigue el
+// guion (`{ 'Responde solo: ok': { name: 'Bash', input: {...} } }`): así se mide un mensaje que el modelo no contesta
+// con texto, como un keep-alive que sigue con trabajo pendiente.
 import http from 'node:http';
 import path from 'node:path';
 import { listenLoopback } from './lib/loopbackListen.mjs';
@@ -18,7 +20,7 @@ const HOLD_SILENCE_MS = 3000;
 // `captureBodies` guarda en cada registro el cuerpo entero de la petición (`body`): el system prompt y los
 // mensajes tal como los manda el CLI. Apagado por defecto, porque `requests` crece con cada turno; `setCaptureBodies`
 // lo enciende o apaga a mitad (una comprobación de verify:gui que necesita leer lo que llegó, sin cargar a las demás).
-export function startFakeAnthropic({ cwd, cacheTtl = '1h', captureBodies = false }) {
+export function startFakeAnthropic({ cwd, cacheTtl = '1h', captureBodies = false, toolReplies = {} }) {
   const requests = [];
   const capture = { on: captureBodies };
   const usage = usageOf(cacheTtl);
@@ -32,7 +34,7 @@ export function startFakeAnthropic({ cwd, cacheTtl = '1h', captureBodies = false
     const msgs = json.messages ?? [];
     const record = { i: ++n, at: Date.now(), stream: json.stream === true, messages: msgs.map(summ), rawTail: JSON.stringify(msgs.slice(-3)).slice(0, 4000), ...(capture.on ? { body: json } : {}) };
     requests.push(record);
-    const plan = decide(msgs, cwd);
+    const plan = decide(msgs, cwd, toolReplies);
     record.reply = plan.kind === 'text' ? `text:${plan.text}` : `tool:${plan.name}`;
     if (json.stream !== true) { res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(nonStream(plan, usage))); return; }
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
@@ -67,12 +69,13 @@ function userTexts(m) {
   return blocks.filter((b) => b.type === 'text' && !b.text.startsWith('<system-reminder>')).map((b) => b.text);
 }
 
-function decide(msgs, cwd) {
+function decide(msgs, cwd, toolReplies) {
   const last = [...msgs].reverse().find((m) => m.role === "user");
   const blocks = typeof last.content === 'string' ? [] : last.content;
   const texts = userTexts(last).map((t) => t.trim());
   const cmd = texts.find((t) => /^(WRITE|SHELLWRITE|SLEEP|SLOW|HOLD|ECO)\b/.test(t)) ?? texts.at(-1) ?? '';
   if (blocks.some((b) => b.type === 'tool_result') && !/^(WRITE|SHELLWRITE|SLEEP|SLOW|HOLD)\b/.test(cmd)) return { kind: 'text', text: `HECHO${texts.length ? ' + ' + texts.join(' / ').slice(0, 60) : ''}` };
+  if (Object.hasOwn(toolReplies, cmd)) return { kind: 'tool', ...toolReplies[cmd] };
   const sw = /^SHELLWRITE (\S+) (\S+)/.exec(cmd);
   if (sw) return { kind: 'tool', name: 'Bash', input: { command: `printf ${sw[2]} > ${sw[1]}`, description: 'escribe' } };
   const w = /^WRITE (\S+) (\S+)/.exec(cmd);

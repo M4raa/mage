@@ -54,7 +54,8 @@ function createFakes() {
     detach: vi.fn(() => {
       debuggerFake.attached = false;
     }),
-    sendCommand: vi.fn(async (_method: string, _params: unknown) => ({})),
+    sendCommand: vi.fn(async (method: string, _params: unknown): Promise<unknown> =>
+      (method === 'Page.captureScreenshot' ? { data: Buffer.from('png').toString('base64') } : {})),
   };
   const history = { canGoBack: vi.fn(() => true), goBack: vi.fn(), canGoForward: vi.fn(() => true), goForward: vi.fn() };
   const zoom = { factor: 1 };
@@ -102,6 +103,7 @@ function createFakes() {
       return target;
     },
     serveFile: vi.fn(async (realPath: string) => new Response(`contenido de ${realPath}`)),
+    imageFromPng: vi.fn((_png: Buffer) => image as never),
   };
   return { handlers, fakeSession, debuggerFake, history, image, contents, view, deps };
 }
@@ -649,12 +651,13 @@ describe('IsolatedBrowser close', () => {
 });
 
 describe('IsolatedBrowser captureRaw', () => {
-  it('captureRaw_capturesWithStayHidden', async () => {
-    const { browser, contents, image } = createBrowser();
+  it('captureRaw_capturaPorCdp_devuelveLaImagenYElTamanoEnDip', async () => {
+    const { browser, contents, deps, image } = createBrowser();
 
     const raw = await browser.captureRaw();
 
-    expect(contents.capturePage).toHaveBeenCalledWith(undefined, { stayHidden: true });
+    expect(contents.capturePage).not.toHaveBeenCalled();
+    expect(deps.imageFromPng).toHaveBeenCalledWith(Buffer.from('png'));
     expect(raw).toEqual({
       image,
       widthDip: 900,
@@ -662,6 +665,84 @@ describe('IsolatedBrowser captureRaw', () => {
       url: 'http://localhost:5173/',
       capturedAt: '2026-10-31T12:00:00.000Z',
     });
+  });
+
+  it('captureRaw_sinCdpAdjunto_arrancaElScreencastAntesDeCapturar', async () => {
+    const { browser, debuggerFake } = createBrowser();
+
+    await browser.captureRaw();
+
+    expect(debuggerFake.attach).toHaveBeenCalledWith('1.3');
+    expect(debuggerFake.sendCommand).toHaveBeenNthCalledWith(1, 'Page.startScreencast', SCREENCAST_PARAMS);
+    expect(debuggerFake.sendCommand).toHaveBeenNthCalledWith(2, 'Page.captureScreenshot', { format: 'png' });
+  });
+
+  it('captureRaw_cdpYaAdjunto_noRepiteElScreencast', async () => {
+    const { browser, debuggerFake } = createBrowser();
+    await browser.click({ x: 1, y: 1 });
+
+    await browser.captureRaw();
+    await browser.captureRaw();
+
+    expect(debuggerFake.attach).toHaveBeenCalledTimes(1);
+    expect(screencastCalls(debuggerFake.sendCommand)).toHaveLength(1);
+  });
+
+  it('captureRaw_dosALaVez_laSegundaEsperaAlScreencastYCapturanEnOrden', async () => {
+    const { browser, debuggerFake } = createBrowser();
+    let startScreencast: () => void = () => undefined;
+    const order: string[] = [];
+    let shots = 0;
+    debuggerFake.sendCommand.mockImplementation(async (method: string): Promise<unknown> => {
+      if (method === 'Page.startScreencast') return new Promise<void>((resolve) => { startScreencast = resolve; });
+      shots += 1;
+      return { data: Buffer.from(`png${shots}`).toString('base64') };
+    });
+
+    const first = browser.captureRaw().then(() => order.push('primera'));
+    const second = browser.captureRaw().then(() => order.push('segunda'));
+    await Promise.resolve();
+    const shotsBeforeScreencast = shots;
+    startScreencast();
+    await Promise.all([first, second]);
+
+    expect(shotsBeforeScreencast).toBe(0);
+    expect(screencastCalls(debuggerFake.sendCommand)).toHaveLength(1);
+    expect(order).toEqual(['primera', 'segunda']);
+  });
+
+  it('captureRaw_screencastFalla_laSiguienteLoReintenta', async () => {
+    const { browser, debuggerFake } = createBrowser();
+    debuggerFake.sendCommand.mockRejectedValueOnce(new Error('sin destino'));
+
+    await expect(browser.captureRaw()).rejects.toThrow('sin destino');
+    await browser.captureRaw();
+
+    expect(debuggerFake.attach).toHaveBeenCalledTimes(1);
+    expect(screencastCalls(debuggerFake.sendCommand)).toHaveLength(2);
+  });
+
+  it('captureRaw_cdpNoContesta_lanzaConLaUrlTrasElTope', async () => {
+    vi.useFakeTimers();
+    try {
+      const { browser, debuggerFake } = createBrowser();
+      debuggerFake.sendCommand.mockImplementation(async (method: string) =>
+        (method === 'Page.captureScreenshot' ? new Promise(() => undefined) : {}));
+
+      const capture = expect(browser.captureRaw()).rejects.toThrow(/localhost:5173.*no está pintando.*minimizada/);
+      await vi.advanceTimersByTimeAsync(5000);
+
+      await capture;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('captureRaw_respuestaSinImagen_lanzaConLaUrl', async () => {
+    const { browser, debuggerFake } = createBrowser();
+    debuggerFake.sendCommand.mockResolvedValue({});
+
+    await expect(browser.captureRaw()).rejects.toThrow(/no trajo imagen \(http:\/\/localhost:5173\/\)/);
   });
 
   it('captureRaw_emptyImage_throws', async () => {

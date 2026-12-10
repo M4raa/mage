@@ -2743,6 +2743,31 @@ const CHECKS = [
     },
   },
   {
+    // El log de main va a disco (`<userData>/logs/main.log`) desde el arranque, y «Acerca de» tiene el botón que abre
+    // su carpeta. El botón abre el explorador del sistema: no se pulsa; se mide que existe y que el fichero ya tiene
+    // líneas en el perfil de prueba.
+    name: 'Registros: Ajustes › Acerca de abre la carpeta de registros y main.log existe tras arrancar',
+    async run(page, { userDataDir, runDir }) {
+      await openSettingsDialog(page);
+      await openSection(page, uiRegExp('settings.sections.about.nav'));
+      const panel = page.locator('[role="tabpanel"]');
+      const boton = panel.locator('[data-about="open-logs"]');
+      await boton.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      const fichero = path.join(userDataDir, 'logs', 'main.log');
+      const texto = readIfExists(fichero) ?? '';
+      const medido = {
+        botones: await boton.count(),
+        rotulo: (await boton.first().textContent())?.trim() ?? null,
+        lineas: texto.split('\n').filter((linea) => linea.length > 0).length,
+        bytes: Buffer.byteLength(texto, 'utf8'),
+      };
+      await page.screenshot({ path: path.join(runDir, 'acerca-de-registros.png') });
+      const closed = await closeDialog(page);
+      const ok = medido.botones === 1 && medido.rotulo === ui('settings.about.openLogs') && medido.lineas > 0 && closed === 0;
+      return { ok, detail: JSON.stringify({ ...medido, dialogosAlCerrar: closed }) };
+    },
+  },
+  {
     // Mage no asume que el usuario tenga ninguna IA local: de serie no hay endpoints propios y Ollama/LM
     // Studio son solo plantillas del registro nuevo. Se mide el numero de endpoints guardados (0) y que las dos
     // plantillas existen al abrir el alta; "hay algo en la seccion" no distinguiria una lista vacia de una precargada.
@@ -3731,6 +3756,28 @@ const CHECKS = [
       } finally {
         if (instance !== null) await stopRestartInstance(instance);
         fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+      }
+    },
+  },
+  {
+    // Claude Code ausente: otra instancia con perfil propio y MAGE_CLAUDE_BIN apuntando a una ruta que no existe (solo
+    // sin empaquetar). Main lo mide como `missing`, la pestaña de Claude enseña el aviso con el comando oficial de este
+    // SO, «Copiar» y «Volver a comprobar», y crear la sesión se rechaza sin lanzar nada. Nunca se pulsa Enter.
+    name: 'Claude Code: sin el CLI, la pestaña avisa con el comando oficial y «Volver a comprobar»',
+    async run(page, { runDir }) {
+      if (!fs.existsSync(path.join(repoRoot, 'out', 'main', 'index.js'))) return { ok: false, detail: 'falta out/main: la otra instancia arranca del main construido' };
+      const rendererUrl = page.url().split('#')[0];
+      const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'mage-verify-sin-claude-'));
+      seedOnboardingDone(profile);
+      seedMcpCommon(profile);
+      const missingBin = path.join(profile, 'no-existe', process.platform === 'win32' ? 'claude.exe' : 'claude');
+      let instance = null;
+      try {
+        instance = await startRestartInstance(profile, rendererUrl, { MAGE_CLAUDE_BIN: missingBin });
+        return await measureMissingClaudeCli(instance.page, runDir);
+      } finally {
+        if (instance !== null) await stopRestartInstance(instance);
+        fs.rmSync(profile, { recursive: true, force: true, maxRetries: PROFILE_RM_MAX_RETRIES, retryDelay: PROFILE_RM_RETRY_DELAY_MS });
       }
     },
   },
@@ -5475,6 +5522,69 @@ const CHECKS = [
         await page.evaluate((guardado) => window.mage.saveSettings(guardado), previo.settings);
         await page.evaluate(() => { delete window.__vg92Abiertas; });
         fs.rmSync(carpeta, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+      }
+    },
+  },
+  {
+    // Misma siembra que la anterior, con la hija ya terminada ('done') y su fila en el historial. Se le entrega el
+    // `closed_by_mage` que manda main al cerrarla (por `handleEvent`, el camino real del evento) y se mide que deja de
+    // contar como abierta y de pedir «Tu turno», que su glifo es el de cerrada y que la tarjeta de la creadora la pinta
+    // cerrada. Sin CLI, sin Enter y sin llegar nada a main.
+    name: 'Subsesiones: una subsesión sin pestaña que Mage cierra deja de contar como abierta y de pedir «Tu turno»',
+    state: { tabs: 1 },
+    async run(page) {
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return {
+          tabs: s.tabs, blocksByChat: s.blocksByChat, allConversationHistory: s.allConversationHistory, conversationHistory: s.conversationHistory,
+          loadConversationHistory: s.loadConversationHistory, backgroundSessions: s.backgroundSessions,
+        };
+      });
+      try {
+        await page.evaluate(() => {
+          const store = window.__mageDev.store;
+          const s = store.getState();
+          const herramienta = {
+            kind: 'tool', id: 'vg93-t0', toolUseId: 'u-vg93-0', tool: 'mcp__mage__mage_create_session', toolClass: 'command', command: '', meta: 'ok',
+            isError: false, output: [], filePath: null, diff: null, writtenContent: null, artifact: null, artifactDraft: null,
+            delegation: { title: 'VG hija cerrada', conversationId: 'vg93-hija' }, delegationDraft: { title: 'VG hija cerrada' }, parentToolUseId: null,
+          };
+          const hostSession = {
+            sessionId: 'vg93-hija', conversationId: 'vg93-hija', nativeId: null, provider: 'claude', accountId: s.activeAccountId, configDir: s.activeAccountId,
+            cwd: '', model: 'haiku', title: 'VG hija cerrada', origin: 'mcp', createdBy: { conversationId: 'vg93-madre', sessionId: 'vg93-madre-viva' },
+          };
+          const item = { configDir: '', title: 'VG hija cerrada', sizeBytes: 1, isScheduled: false, sessionId: 'vg93-hija', cwd: '', updatedAtMs: Date.now(), providerId: 'claude' };
+          store.setState({
+            loadConversationHistory: async () => undefined,
+            conversationHistory: [item],
+            allConversationHistory: [{ accountId: s.activeAccountId, item }],
+            tabs: s.tabs.map((t) => (t.id === s.activeTabId ? { ...t, resumeSessionId: 'vg93-madre' } : t)),
+            blocksByChat: { ...s.blocksByChat, [s.activeTabId]: [herramienta] },
+            backgroundSessions: {
+              ...s.backgroundSessions,
+              'vg93-hija': { sessionId: 'vg93-hija', conversationId: 'vg93-hija', title: 'VG hija cerrada', accountId: s.activeAccountId, state: 'done', sinceMs: Date.now(), hostSession },
+            },
+          });
+        });
+        const fila = page.locator('[data-sidebar-row]', { has: page.locator('[data-history-session="vg93-hija"]') }).first();
+        await fila.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const tarjeta = page.locator('[data-delegation-card="vg93-hija"]');
+        const medir = async () => ({
+          glifo: await fila.locator('[data-row-glyph]').first().getAttribute('data-row-glyph'),
+          abiertas: await page.locator('[data-sidebar-scope="open"] [data-scope-count]').getAttribute('data-scope-count'),
+          necesitan: await page.locator('[data-sidebar-scope="need"] [data-scope-count]').getAttribute('data-scope-count'),
+          tarjetaCerrada: await tarjeta.getAttribute('data-delegation-closed'),
+        });
+        const antes = await medir();
+        await page.evaluate(() => window.__mageDev.store.getState().handleEvent('vg93-hija', { kind: 'closed_by_mage' }));
+        await fila.locator('[data-row-glyph="closed"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const despues = await medir();
+        const entrada = await page.evaluate(() => window.__mageDev.store.getState().backgroundSessions['vg93-hija'] !== undefined);
+        const ok = antes.glifo === 'turn' && despues.glifo === 'closed' && Number(despues.abiertas) === Number(antes.abiertas) - 1
+          && Number(despues.necesitan) === Number(antes.necesitan) - 1 && antes.tarjetaCerrada === null && despues.tarjetaCerrada === 'true' && !entrada;
+        return { ok, detail: JSON.stringify({ antes, despues, entrada }) };
+      } finally {
+        await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
       }
     },
   },
@@ -9036,7 +9146,10 @@ const CHECKS = [
       const layout = await page.evaluate(() => window.__mageDev.panelStore.getState().layout);
       const previo = await page.evaluate(() => {
         const s = window.__mageDev.store.getState();
-        return { tabs: s.tabs, activeTabId: s.activeTabId, sessionIdByChat: s.sessionIdByChat, locatedTabId: s.locatedTabId, blocksByChat: s.blocksByChat, statusByChat: s.statusByChat };
+        return {
+          tabs: s.tabs, activeTabId: s.activeTabId, sessionIdByChat: s.sessionIdByChat, locatedTabId: s.locatedTabId, blocksByChat: s.blocksByChat, statusByChat: s.statusByChat,
+          backgroundSessions: s.backgroundSessions,
+        };
       });
       const creator = previo.activeTabId;
       const addChild = (id) => page.evaluate(({ creatorId, childId }) => {
@@ -9078,6 +9191,7 @@ const CHECKS = [
         const opciones = await page.locator('[data-composer-tab="subsession"]').count();
         await page.locator('[data-composer-tab-id="vg-chips-k2-s"]').click();
         await page.waitForFunction((id) => window.__mageDev.store.getState().activeTabId === id, 'vg-chips-k2', { timeout: CONFIG.actionTimeoutMs });
+        const testigo = await measureSubsessionChipLifecycle(page, creator);
         const ok =
           // El orden es el de llegada, que depende de cuándo pinta cada cambio: aquí solo cuenta qué pestañas hay.
           JSON.stringify([...chips.chips].sort()) === JSON.stringify(['subagent:buscar el bug', 'subsession:Hija vg-chips-k1']) &&
@@ -9085,11 +9199,49 @@ const CHECKS = [
           chips.encimaDelInput && chips.docksViejos === 0 &&
           alPanel &&
           trasUna.activa === 'vg-chips-k1' && trasUna.localizada === 'vg-chips-k1' && trasUna.filaMarcada !== false &&
-          opciones === 2;
-        return { ok, detail: `chips=${JSON.stringify(chips)} alPanel=${alPanel} trasUna=${JSON.stringify(trasUna)} opciones=${opciones}` };
+          opciones === 2 &&
+          testigo.antes === 'working' && testigo.despues === 'done' && testigo.seFueSola &&
+          (testigo.huerfana.aviso || testigo.huerfana.abierta);
+        return { ok, detail: `chips=${JSON.stringify(chips)} alPanel=${alPanel} trasUna=${JSON.stringify(trasUna)} opciones=${opciones} testigo=${JSON.stringify(testigo)}` };
       } finally {
         await page.evaluate((l) => window.__mageDev.panelStore.setState({ layout: l }), layout);
         await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
+        await page.waitForTimeout(CONFIG.settleMs);
+      }
+    },
+  },
+  {
+    // Una subsesión sin pestaña que acaba bien no saca aviso dentro de Mage (ni historial ni toast); si falla, sí.
+    // Sin Enter ni CLI: la entrada de segundo plano es de mentira y los eventos entran por `handleEvent`.
+    name: 'Subsesiones: al acabar bien no avisan y al fallar sí',
+    async run(page) {
+      const previo = await page.evaluate(() => window.__mageDev.store.getState().backgroundSessions);
+      const avisos = () => page.evaluate(() => {
+        const n = window.__mageDev.notifications.getState();
+        const mine = (x) => (x.body ?? '').startsWith('VG42 hija');
+        return { historial: n.history.filter(mine).length, toasts: n.toasts.filter(mine).length };
+      });
+      try {
+        await page.evaluate(() => {
+          const host = { sessionId: 'vg42-sub', conversationId: 'vg42-sub', nativeId: null, provider: 'claude', accountId: 'vg42', configDir: '/vg42', cwd: '/vg42', model: 'm', origin: 'mcp', createdBy: { conversationId: 'vg42-madre', sessionId: 'vg42-madre-s' } };
+          window.__mageDev.store.setState((s) => ({ backgroundSessions: { ...s.backgroundSessions, 'vg42-sub': { sessionId: 'vg42-sub', conversationId: 'vg42-sub', title: 'VG42 hija', accountId: 'vg42', state: 'working', sinceMs: Date.now(), hostSession: host } } }));
+        });
+        const antes = await avisos();
+        await page.evaluate(() => window.__mageDev.store.getState().handleEvent('vg42-sub', { kind: 'result', result: { isError: false, subtype: 'success', numTurns: 1 } }));
+        await page.waitForTimeout(CONFIG.settleMs);
+        const trasBien = await avisos();
+        await page.evaluate(() => window.__mageDev.store.getState().handleEvent('vg42-sub', { kind: 'error', localized: { key: 'events.detailOnly', values: { detail: 'fallo de prueba' } } }));
+        await page.waitForFunction(() => window.__mageDev.notifications.getState().history.some((x) => (x.body ?? '').startsWith('VG42 hija')), undefined, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        const trasFallo = await avisos();
+        const ok = trasBien.historial === antes.historial && trasBien.toasts === antes.toasts && trasFallo.historial === antes.historial + 1;
+        return { ok, detail: `antes=${JSON.stringify(antes)} trasBien=${JSON.stringify(trasBien)} trasFallo=${JSON.stringify(trasFallo)}` };
+      } finally {
+        await page.evaluate((bg) => {
+          const notes = window.__mageDev.notifications;
+          const other = (x) => !(x.body ?? '').startsWith('VG42 hija');
+          notes.setState((s) => ({ toasts: s.toasts.filter(other), history: s.history.filter(other) }));
+          window.__mageDev.store.setState({ backgroundSessions: bg });
+        }, previo);
         await page.waitForTimeout(CONFIG.settleMs);
       }
     },
@@ -11866,6 +12018,22 @@ const CHECKS = [
             };
           }),
         );
+        // Ventana de compactado de 400k en un modelo de 1M (`CLAUDE_CODE_AUTO_COMPACT_WINDOW=400000`, medido con 2.1.337):
+        // la ventana que se enseña es la del modelo y se dice a cuánto compacta.
+        await page.evaluate(() => {
+          const dev = window.__mageDev;
+          const tabId = dev.store.getState().activeTabId;
+          dev.store.setState((s) => ({
+            contextUsageByChat: { ...s.contextUsageByChat, [tabId]: { ...s.contextUsageByChat[tabId], maxTokens: 400_000, percentage: 10, autocompactSource: 'env', model: 'claude-opus-5-5' } },
+          }));
+        });
+        const compacta = page.locator('[data-active-panel="context"] [data-context-window="true"] [data-context-compact]');
+        await compacta.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        medido.compactado = await page.evaluate(() => {
+          const ventana = document.querySelector('[data-active-panel="context"] [data-context-window="true"]');
+          const cifra = ventana?.querySelector('[data-context-breakdown] [data-context-figure]')?.parentElement?.textContent ?? '';
+          return { cifra, compacta: ventana?.querySelector('[data-context-compact]')?.getAttribute('data-context-compact') ?? null };
+        });
         await boton.click();
         await page.waitForTimeout(CONFIG.settleMs);
       } else {
@@ -11884,7 +12052,10 @@ const CHECKS = [
         medido.categorias?.includes('Free space') === false &&
         medido.pctPanel === '4' &&
         medido.pctStore === medido.pctPanel &&
-        medido.acumulado === true;
+        medido.acumulado === true &&
+        medido.compactado?.compacta === '400k' &&
+        medido.compactado.cifra.includes('/ 1M') &&
+        medido.compactado.cifra.includes('400k');
       return { ok, detail: JSON.stringify(medido) };
     },
   },
@@ -21279,6 +21450,50 @@ const CHECKS = [
     },
   },
   {
+    // Una skill copiada a mano en la carpeta de la cuenta (como haría `npx skills add` o la terminal), sin pasar por Mage.
+    // Se escribe su SKILL.md en la cuenta de la pestaña activa (la del HOME de prueba), se devuelve el foco a la ventana
+    // y se teclea `/<nombre>` SIN Enter: la sugerencia sale de la caché del «/», que main pone al día con el disco al
+    // leerla. Al acabar se borra la carpeta y otro foco la quita de la caché. Sin CLI ni sesión.
+    name: 'Comandos: una skill creada en la carpeta de la cuenta aparece en el «/» sin reiniciar',
+    state: { tabs: 1 },
+    async run(page, { userDataDir }) {
+      if (HARNESS_HOME === os.homedir()) return { ok: false, notRunnable: true, detail: 'HOME real: no se escribe en él' };
+      const nombre = 'vg-skill-externa';
+      const cuenta = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        const tab = s.tabs.find((t) => t.id === s.activeTabId);
+        return tab === undefined ? s.activeAccountId : (tab.resolvedConfigDir ?? tab.accountId);
+      });
+      if (!path.resolve(cuenta).startsWith(path.resolve(HARNESS_HOME) + path.sep)) return { ok: false, detail: `la cuenta activa no es del HOME de prueba: ${cuenta}` };
+      const carpeta = path.join(cuenta, 'skills', nombre);
+      const enCache = () => (JSON.parse(fs.readFileSync(path.join(userDataDir, 'command-catalog.json'), 'utf8')).byAccount[cuenta]?.commands ?? []).some((c) => c.name === nombre);
+      const enfocar = () => page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      const listbox = page.getByRole('listbox', { name: ui('prompt.slash.listLabel') });
+      fs.mkdirSync(carpeta, { recursive: true });
+      fs.writeFileSync(path.join(carpeta, 'SKILL.md'), `---\nname: ${nombre}\ndescription: Skill copiada a mano por verify:gui\n---\n\nCuerpo.\n`, 'utf-8');
+      const medido = {};
+      try {
+        await clearPrompt(page);
+        await enfocar();
+        await typeInPrompt(page, `/${nombre.slice(0, -3)}`);
+        const opcion = listbox.getByRole('option').filter({ hasText: `/${nombre}` });
+        medido.sugerida = await opcion.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
+        medido.opciones = await slashOptionNames(page).catch(() => []);
+        medido.enCache = enCache();
+        await page.keyboard.press('Escape');
+      } finally {
+        await clearPrompt(page);
+        fs.rmSync(carpeta, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+        await enfocar();
+      }
+      const limite = Date.now() + CONFIG.actionTimeoutMs;
+      while (enCache() && Date.now() < limite) await page.waitForTimeout(CONFIG.settleMs);
+      medido.quitadaTrasBorrar = !enCache();
+      const ok = medido.sugerida && medido.enCache && medido.quitadaTrasBorrar;
+      return { ok, detail: JSON.stringify(medido) };
+    },
+  },
+  {
     // El botón «Adjuntar archivo» y soltar ficheros en el chat reutilizan `addFiles` del pegado: mismas
     // validaciones y mismo error. Sin abrir el diálogo nativo (`setInputFiles`) y sin pulsar Enter.
     // Un .exe sintético no tiene ruta en el disco: da error por eso.
@@ -28433,6 +28648,46 @@ async function stopRestartInstance(instance) {
   await new Promise((resolve) => setTimeout(resolve, 3000));
 }
 
+// Comando oficial de instalación de Claude Code que el aviso tiene que enseñar en ESTE SO.
+const CLAUDE_INSTALL_COMMAND = process.platform === 'win32' ? 'irm https://claude.ai/install.ps1 | iex' : 'curl -fsSL https://claude.ai/install.sh | bash';
+
+// Sobre una instancia sin Claude Code: estado de main, aviso de una pestaña de Claude nueva (sin sesión), «Volver a
+// comprobar» y crear la sesión, que se rechaza con el error propio en vez de lanzar el CLI.
+async function measureMissingClaudeCli(page, runDir) {
+  const estado = await page.evaluate(() => window.mage.getClaudeCliStatus());
+  const pestana = await page.evaluate(async () => {
+    const store = window.__mageDev.store;
+    const account = store.getState().accounts.find((a) => a.providerId === 'claude');
+    if (account === undefined) return null;
+    const cwd = await window.mage.getScratchDir();
+    await store.getState().newTab({ accountId: account.id, cwd, model: 'haiku', provider: 'claude' });
+    const state = store.getState();
+    return { tabId: state.activeTabId, accountDir: account.id, cwd, sesion: state.sessionIdByChat[state.activeTabId] ?? null };
+  });
+  if (pestana === null) return { ok: false, detail: 'sin cuenta de Claude en la otra instancia' };
+  const aviso = page.locator(`[data-pane-tab-id="${pestana.tabId}"] [data-claude-cli-notice]`);
+  await aviso.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const visto = await aviso.evaluate((node) => ({
+    estado: node.getAttribute('data-claude-cli-notice'),
+    comando: node.querySelector('[data-claude-cli-command]')?.textContent?.trim() ?? null,
+    copiar: node.querySelectorAll('[data-copy-button]').length,
+    comprobar: node.querySelectorAll('[data-claude-cli-recheck]').length,
+    texto: node.textContent ?? '',
+  }));
+  await page.screenshot({ path: path.join(runDir, 'claude-code-ausente.png') });
+  await aviso.locator('[data-claude-cli-recheck]').click();
+  await page.waitForFunction(() => document.querySelector('[data-claude-cli-recheck]:not([disabled])') !== null, undefined, { timeout: CONFIG.actionTimeoutMs });
+  const trasComprobar = await page.evaluate(() => window.mage.getClaudeCliStatus());
+  const crear = await page.evaluate(({ accountDir, cwd }) => window.mage.createSession({ accountDir, cwd, model: 'haiku', provider: 'claude' }).then(() => 'creada', (err) => String(err?.message ?? err)), pestana);
+  const medido = {
+    estado: estado.state, trasComprobar: trasComprobar.state, sesion: pestana.sesion, aviso: visto.estado, comando: visto.comando,
+    copiar: visto.copiar, comprobar: visto.comprobar, titulo: visto.texto.includes(ui('chat.claudeCli.missingTitle')), crear: crear.slice(0, 160),
+  };
+  const ok = estado.state === 'missing' && trasComprobar.state === 'missing' && pestana.sesion === null && visto.estado === 'missing'
+    && visto.comando === CLAUDE_INSTALL_COMMAND && visto.copiar === 1 && visto.comprobar === 1 && medido.titulo && crear.includes('errors.os.claudeNotFound');
+  return { ok, detail: JSON.stringify(medido) };
+}
+
 // Bajo carga, el app-server falso de Codex puede seguir vivo tras cerrar la instancia y tener abierto algo del perfil: el
 // borrado fallaba con EPERM. Se espera a que salgan los procesos que apuntó (por su PID) y el borrado reintenta con tope.
 const FAKE_CODEX_EXIT_TIMEOUT_MS = 15_000;
@@ -29016,6 +29271,65 @@ async function settleGuiState(page) {
 // Espera el estado terminal de la altura, no una relacion geometrica que podria ocultar un bug.
 // Las pestañas de encima del input no se despliegan (su franja mide siempre lo mismo): basta con que haya una y el
 // editor esté quieto.
+// Testigo de la pestaña de una subsesión (con la creadora activa): pasa de trabajando a terminada con su `result` y se va
+// sola con `closed_by_mage`, sin pulsarla. Y una subsesión sin pestaña cuya sesión ya no se puede abrir
+// (`openDelegatedSession` sustituida por una que devuelve false) abre su conversación o deja el aviso, y su pestaña no
+// desaparece sin más. Todo por `handleEvent`, sin Enter ni CLI.
+async function measureSubsessionChipLifecycle(page, creator) {
+  const statusOf = (id) => page.evaluate((sel) => document.querySelector(sel)?.getAttribute('data-composer-tab-status') ?? null, `[data-composer-tab-id="${id}"] [data-composer-tab-status]`);
+  const handle = (sessionId, event) => page.evaluate(({ sessionId: id, event: e }) => window.__mageDev.store.getState().handleEvent(id, e), { sessionId, event });
+  await page.evaluate((id) => window.__mageDev.store.getState().setActiveTab(id), creator);
+  await page.evaluate(() => window.__mageDev.store.setState((s) => ({ statusByChat: { ...s.statusByChat, 'vg-chips-k1': 'streaming' } })));
+  await page.locator('[data-composer-tab-id="vg-chips-k1-s"] [data-composer-tab-status="working"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const antes = await statusOf('vg-chips-k1-s');
+  await handle('vg-chips-k1-s', { kind: 'result', result: { isError: false, subtype: 'success', numTurns: 1 } });
+  await page.locator('[data-composer-tab-id="vg-chips-k1-s"] [data-composer-tab-status="done"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+  const despues = await statusOf('vg-chips-k1-s');
+  await handle('vg-chips-k1-s', { kind: 'closed_by_mage' });
+  const seFueSola = await page.locator('[data-composer-tab-id="vg-chips-k1-s"]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
+  const huerfana = await measureUnopenableSubsessionChip(page);
+  return { antes, despues, seFueSola, huerfana };
+}
+
+async function measureUnopenableSubsessionChip(page) {
+  const avisos = () => page.evaluate((title) => window.__mageDev.notifications.getState().history.filter((n) => n.title === title).length, ui('chat.delegation.cardMissing'));
+  await page.evaluate(() => {
+    const store = window.__mageDev.store;
+    const s = store.getState();
+    window.__vgChipsOpenDelegated = s.openDelegatedSession;
+    const hostSession = {
+      sessionId: 'vg-chips-bg-s', conversationId: 'vg-chips-bg-c', nativeId: null, provider: 'claude', accountId: s.activeAccountId, configDir: s.activeAccountId,
+      cwd: '/vg-chips', model: 'm', origin: 'mcp', createdBy: { conversationId: 'vg-chips-creator-c', sessionId: 'vg-chips-creator-s' },
+    };
+    store.setState({
+      openDelegatedSession: async () => false,
+      backgroundSessions: { ...s.backgroundSessions, 'vg-chips-bg-s': { sessionId: 'vg-chips-bg-s', conversationId: 'vg-chips-bg-c', title: 'Hija sin pestaña', accountId: s.activeAccountId, state: 'done', sinceMs: Date.now(), hostSession } },
+    });
+  });
+  try {
+    const chip = page.locator('[data-composer-tab-id="vg-chips-bg-s"]');
+    await chip.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+    // El aviso lleva `dedupeKey`: sin quitar antes uno igual, repetirlo no sumaría una entrada.
+    await page.evaluate(() => window.__mageDev.notifications.setState((s) => ({ toasts: s.toasts.filter((n) => n.source !== 'delegation'), history: s.history.filter((n) => n.source !== 'delegation') })));
+    const activaAntes = await page.evaluate(() => window.__mageDev.store.getState().activeTabId);
+    await chip.click();
+    await page.waitForFunction((title) => window.__mageDev.notifications.getState().history.some((n) => n.title === title), ui('chat.delegation.cardMissing'), { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+    await page.waitForTimeout(CONFIG.settleMs);
+    return {
+      aviso: (await avisos()) > 0,
+      abierta: (await page.evaluate(() => window.__mageDev.store.getState().activeTabId)) !== activaAntes,
+      chipTrasPulsar: await chip.count(),
+    };
+  } finally {
+    await page.evaluate(() => {
+      const notes = window.__mageDev.notifications;
+      notes.setState((s) => ({ toasts: s.toasts.filter((n) => n.source !== 'delegation'), history: s.history.filter((n) => n.source !== 'delegation') }));
+      window.__mageDev.store.setState({ openDelegatedSession: window.__vgChipsOpenDelegated });
+      delete window.__vgChipsOpenDelegated;
+    });
+  }
+}
+
 async function waitForComposerTabs(page) {
   await page.locator('[data-composer-tabs] [data-composer-tab]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
   await waitForStillBox(page, '[data-prompt-editor]');

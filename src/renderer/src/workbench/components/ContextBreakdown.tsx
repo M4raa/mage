@@ -28,7 +28,8 @@ export function ContextBreakdown({
         </span>
         <span className="text-mg-ter" style={{ fontVariantNumeric: 'tabular-nums' }}>
           <span data-context-figure className="text-ui-hero font-semibold leading-none tracking-[-.02em] text-mg-text">{context.usedTokens}</span>
-          {` / ${context.maxTokens} · ${context.usedPct}%`}
+          {` / ${context.maxTokens} · `}
+          {context.compactWindow === undefined ? `${context.usedPct}%` : <span data-context-compact={context.compactWindow}>{t('chat.context.untilCompact', { pct: context.usedPct, window: context.compactWindow })}</span>}
         </span>
       </div>
       <div className="h-[3px] rounded-[2px] bg-mg-track">

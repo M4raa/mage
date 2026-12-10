@@ -14,6 +14,8 @@ import type { ConversationRow } from './conversationList';
 import { useNotificationStore } from './notificationStore';
 import { EMPTY_NOTIFICATIONS } from './notifications';
 import type { Account, Block, Tab } from './types';
+import type { BackgroundSession } from './backgroundWork';
+import { liveSubsessionsOf } from './composerTabs';
 import type { AccountInfo, AccountLoginChange } from '@shared/accounts';
 import { CODEX_PROVIDER_ID } from '@shared/providers';
 import { sessionResultMessage } from '@shared/systemWrappers';
@@ -2134,6 +2136,33 @@ describe('permiso auto-permitido', () => {
 
     expect(notify).toHaveBeenCalledTimes(1);
     expect(store.getState().backgroundSessions['s-bg']?.state).toBe('needs_action');
+  });
+
+  const subsessionInBackground = (): BackgroundSession => ({
+    sessionId: 's-sub', conversationId: 's-sub', title: 'hija', accountId: 'acc', state: 'working', sinceMs: 1,
+    hostSession: { sessionId: 's-sub', conversationId: 's-sub', nativeId: null, provider: 'claude', accountId: 'acc', configDir: '/acc', cwd: '/p', model: 'm', origin: 'mcp', createdBy: { conversationId: 'madre', sessionId: 's-madre' } },
+  });
+
+  it('handleEvent_resultCorrectoDeSubsesionSinPestana_noLlamaANotify', () => {
+    // Arrange
+    const notify = vi.fn().mockResolvedValue(undefined);
+    const store = createWorkbenchStore(fakeMage({ notify }));
+    store.setState({ backgroundSessions: { 's-sub': subsessionInBackground() } });
+    // Act
+    store.getState().handleEvent('s-sub', { kind: 'result', result: { isError: false, subtype: 'success', numTurns: 1 } });
+    // Assert
+    expect(notify).not.toHaveBeenCalled();
+    expect(store.getState().backgroundSessions['s-sub']?.state).toBe('done');
+  });
+
+  it('handleEvent_errorDeSubsesionSinPestana_avisa', () => {
+    const notify = vi.fn().mockResolvedValue(undefined);
+    const store = createWorkbenchStore(fakeMage({ notify }));
+    store.setState({ backgroundSessions: { 's-sub': subsessionInBackground() } });
+
+    store.getState().handleEvent('s-sub', { kind: 'error', localized: foreignText('boom') } as MageEvent);
+
+    expect(notify).toHaveBeenCalledWith(expect.objectContaining({ title: 'Error en la conversación', body: 'hija: boom' }));
   });
 });
 
@@ -4575,6 +4604,48 @@ describe('adoptLiveSession', () => {
       expect(store.getState().backgroundSessions['s-host']?.hostSession?.origin).toBe('mcp');
     });
 
+    it('applyBackgroundEvent_subsesionCerradaPorMage_quitaLaEntradaYRecargaHistorial', async () => {
+      const listConversations = vi.fn().mockResolvedValue([]);
+      const store = mountedHost(vi.fn().mockResolvedValue(snapshotOf({ state: 'running' })), { listConversations, notify: vi.fn().mockResolvedValue(undefined) });
+      await store.getState().adoptLiveSession(mcpSession());
+      store.getState().handleEvent('s-host', { kind: 'result', result: { isError: false, subtype: 'success', numTurns: 1 } });
+      expect(store.getState().backgroundSessions['s-host']?.state).toBe('done');
+      listConversations.mockClear();
+
+      store.getState().handleEvent('s-host', { kind: 'closed_by_mage' });
+
+      expect(store.getState().backgroundSessions).toEqual({});
+      expect(listConversations).toHaveBeenCalled();
+    });
+
+    it('liveSubsessionsOf_trasClosedByMageSinPestana_noLaIncluye', async () => {
+      // Arrange
+      const store = mountedHost(vi.fn().mockResolvedValue(snapshotOf({ state: 'running' })), { listConversations: vi.fn().mockResolvedValue([]), notify: vi.fn().mockResolvedValue(undefined) });
+      await store.getState().adoptLiveSession(mcpSession());
+      store.setState((s) => ({ sessionIdByChat: { ...s.sessionIdByChat, tab1: 's-madre' } }));
+      const before = liveSubsessionsOf(store.getState(), 'tab1').map((ref) => ref.sessionId);
+      // Act
+      store.getState().handleEvent('s-host', { kind: 'closed_by_mage' });
+      // Assert
+      expect(before).toEqual(['s-host']);
+      expect(liveSubsessionsOf(store.getState(), 'tab1')).toEqual([]);
+    });
+
+    it('liveSubsessionsOf_trasClosedByMageConPestana_noLaIncluye', () => {
+      // Arrange
+      const store = createWorkbenchStore(fakeMage({ notify: vi.fn().mockResolvedValue(undefined), listConversations: vi.fn().mockResolvedValue([]) }));
+      store.setState({
+        tabs: [tab('madre'), tab('hija', { createdBy: { conversationId: 'c-madre', sessionId: 's-madre' } })],
+        sessionIdByChat: { madre: 's-madre', hija: 's-hija' },
+      });
+      const before = liveSubsessionsOf(store.getState(), 'madre').map((ref) => ref.sessionId);
+      // Act
+      store.getState().handleEvent('s-hija', { kind: 'closed_by_mage' });
+      // Assert
+      expect(before).toEqual(['s-hija']);
+      expect(liveSubsessionsOf(store.getState(), 'madre')).toEqual([]);
+    });
+
     it('adoptLiveSession_mcpConPestanaRestaurada_laReutiliza', async () => {
       const store = mountedHost(vi.fn().mockResolvedValue(snapshotOf({ state: 'running' })));
       store.setState({ tabs: [tab('tab1'), tab('tab2', { resumeSessionId: 'n1' })] });
@@ -5356,6 +5427,53 @@ describe('eventos del arranque de la sesión que llegan tras la respuesta de cre
 
 // La pertenencia a un proyecto se guarda con el id que el historial usa para la conversación: en Codex y agy es el del
 // hilo que da `session_init`, no el UUID de la sesión de Mage. Con la pestaña cerrada solo queda ese id.
+describe('eventos de una sesión que llegan antes de ligarla a su pestaña', () => {
+  const SPAWN_FAILED = { kind: 'error', localized: foreignText('No se pudo arrancar el agente: spawn claude ENOENT') } as const;
+
+  function creatingTab() {
+    let finish: (created: { sessionId: string; configDir: string; startSeq: number }) => void = () => undefined;
+    const createSession = vi.fn().mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    const store = createWorkbenchStore(fakeMage({
+      createSession, isFolderTrusted: vi.fn().mockResolvedValue(true), notify: vi.fn().mockResolvedValue(undefined),
+      saveWorkspace: vi.fn().mockResolvedValue(undefined), saveConversationPrefs: vi.fn().mockResolvedValue(undefined),
+    }));
+    store.setState({ tabs: [tab('a', { worktreeOff: true })], activeTabId: 'a', splitLayout: singleLeaf('a') });
+    const created = store.getState().ensureSession('a');
+    return { store, createSession, created, finish: (sessionId: string) => finish({ sessionId, configDir: '/cfg', startSeq: 0 }) };
+  }
+
+  const errorTexts = (blocks: readonly Block[] | undefined): string[] =>
+    (blocks ?? []).flatMap((block) => (block.kind === 'error' ? [block.message] : []));
+
+  it('handleEvent_errorAntesDeLigarLaPestana_seMuestraAlLigar', async () => {
+    const h = creatingTab();
+    await vi.waitFor(() => expect(h.createSession).toHaveBeenCalled());
+
+    h.store.getState().handleEvent('s-temprana', SPAWN_FAILED, 1);
+    h.finish('s-temprana');
+    await h.created;
+
+    expect(errorTexts(h.store.getState().blocksByChat.a)).toEqual(['No se pudo arrancar el agente: spawn claude ENOENT']);
+  });
+
+  it('handleEvent_eventoRezagadoDeSesionParada_noSeAcumulaTrasCaducar', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const h = creatingTab();
+      await vi.waitFor(() => expect(h.createSession).toHaveBeenCalled());
+      h.store.getState().handleEvent('s-caducada', SPAWN_FAILED, 1);
+
+      vi.setSystemTime(Date.now() + 60_000);
+      h.finish('s-caducada');
+      await h.created;
+
+      expect(errorTexts(h.store.getState().blocksByChat.a)).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe('pertenencia al proyecto de una conversación creada dentro de él', () => {
   const PROJECT = { id: 'p1', name: 'P', instructions: '', cwd: null, sessionIds: [] as string[] };
   const INIT = { model: 'm', tools: [], mcpServers: [], slashCommands: [], skills: [], plugins: [], pluginErrors: [] };

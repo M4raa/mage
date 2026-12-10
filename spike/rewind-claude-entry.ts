@@ -164,7 +164,7 @@ export class Rig {
   readonly rewind: RewindCoordinator;
   private readonly transcripts: TranscriptService;
   readonly timers: VirtualTimer[] = [];
-  readonly logs: { readonly level: string; readonly message: string }[] = [];
+  readonly logs: { readonly level: string; readonly message: string; readonly data?: Rec }[] = [];
   readonly lives: Live[] = [];
   offsetMs = 0;
   // URL del servidor falso de la prueba en curso; null = Claude contra su API de verdad (cuenta real, sin clave de API).
@@ -181,7 +181,7 @@ export class Rig {
       tempSuffix: () => randomUUID(),
       log: (level, message) => { this.logs.push({ level, message }); },
     });
-    const log = (level: string, message: string): void => { this.logs.push({ level, message }); };
+    const log = (level: string, message: string, data?: Rec): void => { this.logs.push({ level, message, ...(data === undefined ? {} : { data }) }); };
     const sessions = new SessionManager(
       (provider, base) => createSessionFor(provider, base, {
         buildAdapter: () => options.adapter(this),
@@ -329,9 +329,9 @@ const readText = (path: string): string | null => (existsSync(path) ? readFileSy
 interface CaseEnv { readonly cwd: string; readonly fake: Fake }
 
 // Una carpeta de trabajo y un servidor falso propios de cada caso (el falso escribe en SU cwd).
-async function withCase<T>(rig: Rig, run: (env: CaseEnv) => Promise<T>): Promise<T> {
+async function withCase<T>(rig: Rig, run: (env: CaseEnv) => Promise<T>, toolReplies: Rec = {}): Promise<T> {
   const cwd = realTemp('mage-k-claude-cwd-');
-  const fake = (await startFakeAnthropic({ cwd })) as Fake;
+  const fake = (await startFakeAnthropic({ cwd, toolReplies })) as Fake;
   rig.fakeUrl = fake.url;
   try {
     return await run({ cwd, fake });
@@ -533,29 +533,173 @@ async function c8KeepAliveFalso(accountDir: string, stateDir: string): Promise<R
   }
 }
 
+// ---------------------------------------------------------------- Keep-alive que no se retira (c9-c12)
+
+const KA_PROMPT = 'Responde solo: ok';
+const KA_REWIND_FAILED_LOG = 'No se pudo retirar el mensaje del keep-alive';
+const KA_REPEATS = 5;
+const HOOK_STOP_DELAY_MS = 1_500;
+
+// Config dir de una cuenta de prueba (como el de `run`), con un `settings.json` opcional.
+function newAccountDir(settings: Rec | null): string {
+  const cfg = realTemp('mage-k-claude-cfg-');
+  mkdirSync(join(cfg, 'projects'), { recursive: true });
+  writeFileSync(join(cfg, '.claude.json'), JSON.stringify({ hasCompletedOnboarding: true }));
+  if (settings !== null) writeFileSync(join(cfg, 'settings.json'), JSON.stringify(settings));
+  return cfg;
+}
+
+interface KaCase { readonly permissionMode?: string; readonly toolReplies?: Rec; readonly settings?: Rec }
+interface KaEnv extends CaseEnv { readonly rig: Rig }
+
+// Cada caso de keep-alive con su cuenta, su estado (los totales del keep-alive) y su falso: nada se cruza entre casos.
+async function withKeepAliveCase(options: KaCase, run: (env: KaEnv) => Promise<Rec>): Promise<Rec> {
+  const cfg = newAccountDir(options.settings ?? null);
+  const stateDir = realTemp('mage-k-claude-state-');
+  const mount = { ...CLAUDE_MOUNT, ...(options.permissionMode === undefined ? {} : { permissionMode: options.permissionMode }) };
+  const rig = new Rig({ ...mount, accountDir: cfg, stateDir, keepAlive: { ...DEFAULT_KEEP_ALIVE, minContextTokens: 0 }, virtualTimers: true });
+  try {
+    return await withCase(rig, (env) => run({ ...env, rig }), options.toolReplies ?? {});
+  } finally {
+    await rig.stopAll();
+    rm(cfg);
+    rm(stateDir);
+  }
+}
+
+// Vence el temporizador del keep-alive y espera a que se registre: si se retiró, el motivo del fallo si no, y si se apagó.
+async function oneKeepAlive(rig: Rig, live: Live): Promise<Rec> {
+  const timer = await attempt(() => rig.until(() => rig.pendingVirtualTimers() > 0, 'temporizador del keep-alive', KA_TIMER_WAIT_MS));
+  if (!timer.ok) return { timerRegistered: false };
+  const count = rig.state.keepAliveTotals().count;
+  const logsBefore = rig.logs.length;
+  const eventsBefore = live.events.length;
+  rig.advance(KA_OFFSET_MS);
+  const done = await attempt(() => rig.until(() => rig.state.keepAliveTotals().count === count + 1, 'registro del keep-alive', KA_DONE_WAIT_MS));
+  await sleep(POLL_MS * 5);
+  const failure = rig.logs.slice(logsBefore).find((entry) => entry.message === KA_REWIND_FAILED_LOG)?.data ?? null;
+  return {
+    timerRegistered: true,
+    recorded: done.ok,
+    rewound: rig.state.pendingCut(live.sessionId) !== null,
+    rejection: failure === null ? null : (failure.error ?? failure.result ?? null),
+    msSinceResult: failure?.msSinceResult ?? null,
+    disabled: live.events.slice(eventsBefore).some((e) => e.event.kind === 'notice'),
+  };
+}
+
+// Forma de las entradas que el CLI escribió en la transcripción DESPUÉS del mensaje del keep-alive: tipo y bloques.
+function entriesAfterKeepAlive(path: string): readonly string[] {
+  const lines = (readText(path) ?? '').split('\n').filter((line) => line.trim().length > 0).map((line) => JSON.parse(line) as Rec);
+  const at = lines.findIndex((entry) => JSON.stringify((entry.message as Rec | undefined)?.content ?? '').includes(KA_PROMPT));
+  if (at === -1) return [];
+  return lines.slice(at + 1).map((entry) => {
+    const content = (entry.message as Rec | undefined)?.content;
+    const blocks = Array.isArray(content) ? content.map((block) => String((block as Rec).type)).join('+') : typeof content;
+    return `${String(entry.type)}${entry.subtype === undefined ? '' : `/${String(entry.subtype)}`}:${blocks}`;
+  });
+}
+
+const KA_TOOL_ECHO = { name: 'Bash', input: { command: 'echo mage-ka', description: 'eco' } };
+// Escribe un fichero: con permisos normales pide permiso (el keep-alive lo deniega).
+const KA_TOOL_WRITES = { name: 'Bash', input: { command: 'printf ka > ka.txt', description: 'escribe' } };
+// Tarda: el interrupt llega con la herramienta en marcha.
+const KA_TOOL_SLOW = { name: 'Bash', input: { command: 'sleep 3', description: 'espera' } };
+
+// c9: el «modelo» contesta al keep-alive con un tool_use (sigue con su trabajo); Mage interrumpe y rebobina.
+async function c9KeepAliveConHerramienta(permissionMode: string, tool: Rec = KA_TOOL_ECHO): Promise<Rec> {
+  const toolReplies = { [KA_PROMPT]: tool };
+  return withKeepAliveCase({ permissionMode, toolReplies }, async ({ rig, cwd, fake }) => {
+    const live = rig.open(cwd);
+    await live.turn('ECO base');
+    const ka = await oneKeepAlive(rig, live);
+    const tail = entriesAfterKeepAlive(live.transcriptPath());
+    await live.turn('ECO despues');
+    return { ...ka, permissionMode, tail, afterRequestHasKa: textOf(lastFor(fake, 'ECO despues')).includes(KA_PROMPT) };
+  });
+}
+
+// c10: keep-alive limpio con un hook Stop lento en el settings.json de la cuenta: ¿el rewind llega con el turno sin cerrar?
+async function c10KeepAliveConHookStop(): Promise<Rec> {
+  const command = `node -e "setTimeout(() => {}, ${HOOK_STOP_DELAY_MS})"`;
+  const settings = { hooks: { Stop: [{ hooks: [{ type: 'command', command }] }] } };
+  return withKeepAliveCase({ settings }, async ({ rig, cwd, fake }) => {
+    const live = rig.open(cwd);
+    await live.turn('ECO base');
+    const ka = await oneKeepAlive(rig, live);
+    await live.turn('ECO despues');
+    return { ...ka, afterRequestHasKa: textOf(lastFor(fake, 'ECO despues')).includes(KA_PROMPT) };
+  });
+}
+
+// c11: varios keep-alive limpios seguidos, con el rewind lanzado en cuanto llega el `result` (lo que hace Mage).
+async function c11KeepAliveSinEspera(): Promise<Rec> {
+  return withKeepAliveCase({}, async ({ rig, cwd }) => {
+    const live = rig.open(cwd);
+    const runs: Rec[] = [];
+    for (let i = 0; i < KA_REPEATS; i += 1) {
+      await live.turn(`ECO base ${i}`);
+      runs.push(await oneKeepAlive(rig, live));
+    }
+    return {
+      repeats: KA_REPEATS,
+      recorded: runs.filter((run) => run.recorded === true).length,
+      rewound: runs.filter((run) => run.rewound === true).length,
+      rejections: runs.flatMap((run) => (run.rejection === null || run.rejection === undefined ? [] : [run.rejection])),
+    };
+  });
+}
+
+// c12: keep-alive retirado, proceso relanzado con `--resume` y mensaje siguiente: ¿el «modelo» vuelve a ver el keep-alive?
+async function c12ReabrirTrasKeepAlive(): Promise<Rec> {
+  return withKeepAliveCase({}, async ({ rig, cwd, fake }) => {
+    const live = rig.open(cwd);
+    await live.turn('ECO base');
+    const ka = await oneKeepAlive(rig, live);
+    const cut = rig.state.pendingCut(live.sessionId);
+    rig.stop(live);
+    await sleep(AFTER_STOP_MS);
+    const reopened = rig.open(cwd, { resumeSessionId: live.sessionId });
+    await reopened.turn('ECO reabierta');
+    const request = textOf(lastFor(fake, 'ECO reabierta'));
+    return { ...ka, pendingCutSaved: cut !== null, resumeHasBase: request.includes('ECO base'), resumeHasKa: request.includes(KA_PROMPT) };
+  });
+}
+
 // ---------------------------------------------------------------- Entrada
 
 export function claudeBinary(): string {
   return resolveClaudeBinary();
 }
 
-export async function run(): Promise<Rec> {
-  const cfg = realTemp('mage-k-claude-cfg-');
+// `only`: ids de caso a medir (`['c9', 'c9b', 'c12']`); null = todos.
+export async function run(only: readonly string[] | null = null): Promise<Rec> {
+  const cfg = newAccountDir(null);
   const stateDir = realTemp('mage-k-claude-state-');
-  mkdirSync(join(cfg, 'projects'), { recursive: true });
-  writeFileSync(join(cfg, '.claude.json'), JSON.stringify({ hasCompletedOnboarding: true }));
   const rig = new Rig({ ...CLAUDE_MOUNT, accountDir: cfg, stateDir, keepAlive: null, virtualTimers: false });
+  const cases: readonly (readonly [string, () => Promise<Rec>])[] = [
+    ['c1Conversacion', () => c1Conversacion(rig)],
+    ['c2Ficheros', () => c2Ficheros(rig)],
+    ['c3Bash', () => c3Bash(rig)],
+    ['c4TurnoEnMarcha', () => c4TurnoEnMarcha(rig)],
+    ['c5Reintentar', () => c5Reintentar(rig)],
+    ['c6Divergir', () => c6Divergir(rig)],
+    ['c7ReabrirTrasRewind', () => c7ReabrirTrasRewind(rig)],
+    ['t1Disco', async () => dirBytes(join(cfg, 'file-history'))],
+    ['c8KeepAliveFalso', () => c8KeepAliveFalso(cfg, stateDir)],
+    ['c9KeepAliveConHerramienta', () => c9KeepAliveConHerramienta(PERMISSION_MODE)],
+    ['c9bKeepAliveConHerramientaOmitiendoPermisos', () => c9KeepAliveConHerramienta('bypassPermissions')],
+    ['c9cKeepAliveConPermisoDenegado', () => c9KeepAliveConHerramienta('default', KA_TOOL_WRITES)],
+    ['c9dKeepAliveConHerramientaLenta', () => c9KeepAliveConHerramienta('bypassPermissions', KA_TOOL_SLOW)],
+    ['c10KeepAliveConHookStop', () => c10KeepAliveConHookStop()],
+    ['c11KeepAliveSinEspera', () => c11KeepAliveSinEspera()],
+    ['c12ReabrirTrasKeepAlive', () => c12ReabrirTrasKeepAlive()],
+  ];
   try {
     const casos: Rec = {};
-    casos.c1Conversacion = await c1Conversacion(rig);
-    casos.c2Ficheros = await c2Ficheros(rig);
-    casos.c3Bash = await c3Bash(rig);
-    casos.c4TurnoEnMarcha = await c4TurnoEnMarcha(rig);
-    casos.c5Reintentar = await c5Reintentar(rig);
-    casos.c6Divergir = await c6Divergir(rig);
-    casos.c7ReabrirTrasRewind = await c7ReabrirTrasRewind(rig);
-    casos.t1Disco = dirBytes(join(cfg, 'file-history'));
-    casos.c8KeepAliveFalso = await c8KeepAliveFalso(cfg, stateDir);
+    for (const [name, measure] of cases) {
+      if (only === null || only.includes(/^[a-z]\d+[a-d]?/.exec(name)?.[0] ?? name)) casos[name] = await measure();
+    }
     return { casos };
   } finally {
     await rig.stopAll();
