@@ -688,6 +688,40 @@ describe('IsolatedBrowser captureRaw', () => {
     expect(screencastCalls(debuggerFake.sendCommand)).toHaveLength(1);
   });
 
+  it('captureRaw_dosALaVez_laSegundaEsperaAlScreencastYCapturanEnOrden', async () => {
+    const { browser, debuggerFake } = createBrowser();
+    let startScreencast: () => void = () => undefined;
+    const order: string[] = [];
+    let shots = 0;
+    debuggerFake.sendCommand.mockImplementation(async (method: string): Promise<unknown> => {
+      if (method === 'Page.startScreencast') return new Promise<void>((resolve) => { startScreencast = resolve; });
+      shots += 1;
+      return { data: Buffer.from(`png${shots}`).toString('base64') };
+    });
+
+    const first = browser.captureRaw().then(() => order.push('primera'));
+    const second = browser.captureRaw().then(() => order.push('segunda'));
+    await Promise.resolve();
+    const shotsBeforeScreencast = shots;
+    startScreencast();
+    await Promise.all([first, second]);
+
+    expect(shotsBeforeScreencast).toBe(0);
+    expect(screencastCalls(debuggerFake.sendCommand)).toHaveLength(1);
+    expect(order).toEqual(['primera', 'segunda']);
+  });
+
+  it('captureRaw_screencastFalla_laSiguienteLoReintenta', async () => {
+    const { browser, debuggerFake } = createBrowser();
+    debuggerFake.sendCommand.mockRejectedValueOnce(new Error('sin destino'));
+
+    await expect(browser.captureRaw()).rejects.toThrow('sin destino');
+    await browser.captureRaw();
+
+    expect(debuggerFake.attach).toHaveBeenCalledTimes(1);
+    expect(screencastCalls(debuggerFake.sendCommand)).toHaveLength(2);
+  });
+
   it('captureRaw_cdpNoContesta_lanzaConLaUrlTrasElTope', async () => {
     vi.useFakeTimers();
     try {

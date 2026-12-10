@@ -104,6 +104,8 @@ export class IsolatedBrowser {
   private readonly elements = new ElementRegistry();
   private readonly stateListeners = new Set<() => void>();
   private closed = false;
+  // Arranque del screencast del CDP adjunto ahora; null si no hay o falló.
+  private keepPainting: Promise<void> | null = null;
 
   private readonly claudeWeb: boolean;
 
@@ -351,12 +353,19 @@ export class IsolatedBrowser {
     return this.contents.debugger.sendCommand(method, params);
   }
 
-  // El CDP lo usa SOLO main; ni la página ni el renderer lo ven.
-  private async ensureKeepPainting(): Promise<void> {
+  // El CDP lo usa SOLO main; ni la página ni el renderer lo ven. Quien llega mientras arranca el screencast espera al
+  // mismo arranque: si no, adelantaba a la primera y dos capturas seguidas (la pluma) acababan en orden inverso.
+  private ensureKeepPainting(): Promise<void> {
     const debuggerApi = this.contents.debugger;
-    if (debuggerApi.isAttached()) return;
-    debuggerApi.attach(CDP_PROTOCOL_VERSION);
-    await debuggerApi.sendCommand('Page.startScreencast', KEEP_PAINTING_SCREENCAST);
+    if (debuggerApi.isAttached() && this.keepPainting !== null) return this.keepPainting;
+    if (!debuggerApi.isAttached()) debuggerApi.attach(CDP_PROTOCOL_VERSION);
+    const started = debuggerApi.sendCommand('Page.startScreencast', KEEP_PAINTING_SCREENCAST).then(() => undefined, (error: unknown) => {
+      // Sin screencast no se da por adjunto: la siguiente acción lo vuelve a intentar.
+      if (this.keepPainting === started) this.keepPainting = null;
+      throw error;
+    });
+    this.keepPainting = started;
+    return started;
   }
 }
 
