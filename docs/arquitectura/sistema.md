@@ -428,6 +428,28 @@ arranque y cada 6 h; `nextUpdateState` calcula el estado que se difunde a todas 
   pasa por `before-quit` (por eso el cierre no pregunta).
 - Techo asumido: sin opt-out del usuario, sin canal beta ni barra de progreso. Si una descarga se cuelga sin emitir nada,
   `checkInFlight` queda en `true` hasta reiniciar (mejora: plazo máximo al «en vuelo»).
+- Contrato con las versiones instaladas, que no se puede romper: el updater lee `latest.yml` del canal (`publish: github`),
+  descarga el `.exe` NSIS que nombra (`mage-${version}.exe`) y lo lanza con `--updated` (más `--force-run`, y `/S` si la
+  instalación es silenciosa). Lo decide el código de la versión INSTALADA: hasta la 0.1.9, `quitAndInstall(false, true)` (se ve la
+  ventanita del instalador); desde la 0.1.10, `quitAndInstall(true, true)` (ninguna ventana, Mage vuelve sola).
+
+### Instalador de Windows
+- El `.exe` es un NSIS **de un clic y por usuario** (`electron-builder.yml` › `nsis`): sin páginas ni cuadro de idioma, solo la
+  ventanita de extracción, y al acabar abre Mage, que enseña su bienvenida y aplica él las opciones (ver
+  [interfaz.md › Bienvenida](interfaz.md#bienvenida)). El `.msi` sigue asistido, para `msiexec /qn` y directivas.
+- `resources/brand/installer.nsh` solo hace lo que no puede hacer Mage: escribe el idioma del instalador (el del sistema, `es` o
+  `en`) en `installer-language` en una instalación nueva, y al desinstalar de verdad (no en `--updated`) saca del PATH la carpeta
+  del lanzador, la pusiera Mage o un instalador asistido anterior.
+- Pasar de asistido a un clic sobre instalaciones existentes: la plantilla lee `InstallLocation` de `HKCU\Software\<GUID del
+  appId>` y reinstala AHÍ, también una carpeta no estándar elegida con el asistido. El asistido usa el `productName` para la
+  carpeta por defecto y el de un clic el `name` del paquete; en Mage son `Mage` y `mage`, la misma carpeta en Windows.
+- **Prueba de punta a punta** (`scripts/update-test.mjs`, solo Windows, sin publicar nada): `build` construye la versión del
+  paquete y la siguiente (parche + 1) como otra app (`MageUpdateTest`: otro appId, carpeta, userData y accesos, así que la Mage
+  instalada no se toca), `build-from <árbol>` el instalador de otro árbol (un `git worktree` de un tag, en una ruta corta: makensis
+  no abre rutas de más de 260 caracteres), `serve` sirve la siguiente en 127.0.0.1:8765 y `drive <acción>` maneja la app instalada
+  por CDP (puerto 9275): `state`, `complete-onboarding`, `wait-ready`, `install-update`, `welcome path=1 desktopShortcut=0
+  openAtLogin=1 --shots=<carpeta>` y `login-off`. El inicio con sesión de la app de prueba se llama como el de Mage (el
+  AppUserModelId), así que se quita antes de desinstalar.
 
 ### Idioma, notificaciones, estado y avisos
 - El instalador de Windows deja `es` o `en` en `installer-language` (userData) como preferencia inicial mientras no haya otra en
