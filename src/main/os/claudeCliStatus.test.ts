@@ -1,37 +1,68 @@
 import { describe, expect, it, vi } from 'vitest';
 import { UserFacingError } from '@shared/i18n/localizedText';
 import type { ClaudeBinary } from './claudeBinaryResolver';
-import { checkClaudeCli, ClaudeCliMonitor } from './claudeCliStatus';
+import { checkCliHealth, ClaudeCliMonitor } from './claudeCliStatus';
 
 const BINARY: ClaudeBinary = { path: 'C:\\Users\\ana\\.local\\bin\\claude.exe', source: 'native' };
 
-describe('checkClaudeCli', () => {
+describe('checkCliHealth', () => {
   it('claudeCliStatus_sinBinario_missing', async () => {
     const runVersion = vi.fn();
 
-    const status = await checkClaudeCli({ find: () => null, runVersion });
+    const status = await checkCliHealth({ find: () => null, runVersion });
 
     expect(status).toEqual({ state: 'missing' });
     expect(runVersion).not.toHaveBeenCalled();
   });
 
   it('claudeCliStatus_versionNoResponde_broken', async () => {
-    const status = await checkClaudeCli({ find: () => BINARY, runVersion: () => Promise.reject(new Error('spawnSync claude.exe ETIMEDOUT')) });
+    const status = await checkCliHealth({ find: () => BINARY, runVersion: () => Promise.reject(new Error('spawnSync claude.exe ETIMEDOUT')) });
 
     expect(status).toEqual({ state: 'broken', ...BINARY, detail: 'spawnSync claude.exe ETIMEDOUT' });
   });
 
   it('claudeCliStatus_salidaSinVersion_brokenConLaSalida', async () => {
-    const status = await checkClaudeCli({ find: () => BINARY, runVersion: () => Promise.resolve('Error: platform package missing\n') });
+    const status = await checkCliHealth({ find: () => BINARY, runVersion: () => Promise.resolve('Error: platform package missing\n') });
 
     expect(status.state).toBe('broken');
     expect(status.state === 'broken' && status.detail).toContain('platform package missing');
   });
 
   it('claudeCliStatus_versionContesta_ok', async () => {
-    const status = await checkClaudeCli({ find: () => BINARY, runVersion: () => Promise.resolve('2.1.335 (Claude Code)\n') });
+    const status = await checkCliHealth({ find: () => BINARY, runVersion: () => Promise.resolve('2.1.335 (Claude Code)\n') });
 
     expect(status).toEqual({ state: 'ok', ...BINARY, version: '2.1.335' });
+  });
+});
+
+describe('checkCliHealth con un binario sin origen', () => {
+  const AGY = { path: 'C:\\Users\\ana\\AppData\\Local\\agy\\bin\\agy.exe' };
+
+  it('checkCliHealth_sinBinario_missing', async () => {
+    const runVersion = vi.fn();
+
+    const status = await checkCliHealth({ find: () => null, runVersion });
+
+    expect(status).toEqual({ state: 'missing' });
+    expect(runVersion).not.toHaveBeenCalled();
+  });
+
+  it('checkCliHealth_versionValida_ok', async () => {
+    const status = await checkCliHealth({ find: () => AGY, runVersion: () => Promise.resolve('1.0.3\n') });
+
+    expect(status).toEqual({ state: 'ok', ...AGY, version: '1.0.3' });
+  });
+
+  it('checkCliHealth_salidaSinVersion_brokenConLaSalida', async () => {
+    const status = await checkCliHealth({ find: () => AGY, runVersion: () => Promise.resolve('usage: agy [flags]\n') });
+
+    expect(status).toEqual({ state: 'broken', ...AGY, detail: '--version: "usage: agy [flags]"' });
+  });
+
+  it('checkCliHealth_procesoFalla_brokenConElMotivo', async () => {
+    const status = await checkCliHealth({ find: () => AGY, runVersion: () => Promise.reject(new Error('spawn agy.exe ENOENT')) });
+
+    expect(status).toEqual({ state: 'broken', ...AGY, detail: 'spawn agy.exe ENOENT' });
   });
 });
 

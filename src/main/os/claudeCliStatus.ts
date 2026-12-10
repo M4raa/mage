@@ -3,21 +3,32 @@ import type { ClaudeCliStatus } from '@shared/ipc';
 import type { ClaudeBinary } from './claudeBinaryResolver';
 import { parseClaudeVersion } from './claudeVersion';
 
-// Salud de Claude Code: hay binario y su `--version` contesta con una versión. Se mide al arrancar Mage y cuando el
-// usuario pulsa «Volver a comprobar»; crear una sesión de Claude consulta lo medido en vez de lanzar a ciegas.
+// Salud de un CLI de agente: hay binario y su `--version` contesta con una versión. La de Claude Code se mide al
+// arrancar Mage y cuando el usuario pulsa «Volver a comprobar»; crear una sesión de Claude consulta lo medido en vez de
+// lanzar a ciegas. agy y Codex pasan por la misma regla (`agentDetection.ts`).
 
 // Cuánto de una salida sin versión se cita en el motivo.
 const OUTPUT_IN_DETAIL_MAX = 200;
 
-const MISSING: ClaudeCliStatus = { state: 'missing' };
+const MISSING = { state: 'missing' } as const;
 
-export interface ClaudeCliCheckDeps {
-  readonly find: () => ClaudeBinary | null;
+// El binario encontrado: su ruta y lo que cada CLI quiera llevar con ella (Claude, de dónde sale).
+export interface CliBinary {
+  readonly path: string;
+}
+
+export type CliHealth<B extends CliBinary> =
+  | (B & { readonly state: 'ok'; readonly version: string })
+  | { readonly state: 'missing' }
+  | (B & { readonly state: 'broken'; readonly detail: string });
+
+export interface CliHealthDeps<B extends CliBinary> {
+  readonly find: () => B | null;
   // stdout de `<binario> --version`; rechaza si el proceso falla o se pasa de plazo.
   readonly runVersion: (path: string) => Promise<string>;
 }
 
-export async function checkClaudeCli(deps: ClaudeCliCheckDeps): Promise<ClaudeCliStatus> {
+export async function checkCliHealth<B extends CliBinary>(deps: CliHealthDeps<B>): Promise<CliHealth<B>> {
   const binary = deps.find();
   if (binary === null) return MISSING;
   let stdout: string;
@@ -39,7 +50,7 @@ export function claudeCliLaunchError(status: ClaudeCliStatus): UserFacingError |
   return new UserFacingError(localized('errors.os.claudeBroken', { path: status.path, detail: status.detail }));
 }
 
-export interface ClaudeCliMonitorDeps extends ClaudeCliCheckDeps {
+export interface ClaudeCliMonitorDeps extends CliHealthDeps<ClaudeBinary> {
   // Olvida lo que se cacheó del binario anterior (la versión del User-Agent).
   readonly onRecheck: () => void;
 }
@@ -76,7 +87,7 @@ export class ClaudeCliMonitor {
   // cacheada como respuesta para siempre.
   private measure(): Promise<ClaudeCliStatus> {
     const generation = ++this.generation;
-    const measuring = checkClaudeCli(this.deps).then((status) => {
+    const measuring = checkCliHealth(this.deps).then((status: ClaudeCliStatus) => {
       if (generation === this.generation) this.last = status;
       return status;
     });

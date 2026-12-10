@@ -107,6 +107,28 @@ export type ClaudeCliStatus =
   | { readonly state: 'missing' }
   | { readonly state: 'broken'; readonly path: string; readonly source: ClaudeCliSource; readonly detail: string };
 
+// Salud de agy o Codex, con la misma regla que Claude: binario + `--version` con versión.
+export type AgentCliStatus =
+  | { readonly state: 'ok'; readonly path: string; readonly version: string }
+  | { readonly state: 'missing' }
+  | { readonly state: 'broken'; readonly path: string; readonly detail: string };
+
+// Un servidor OpenAI-compatible que contesta en un puerto conocido sin estar dado de alta como proveedor.
+export interface LocalServer {
+  readonly label: string;
+  readonly baseUrl: string;
+  readonly models: readonly string[];
+}
+
+// Las IAs que Mage encuentra en el equipo. `localServers` es null si no se sondeó: solo se sondea cuando no hay ningún
+// CLI utilizable ni ningún proveedor propio dado de alta.
+export interface AgentDetection {
+  readonly claude: ClaudeCliStatus;
+  readonly agy: AgentCliStatus;
+  readonly codex: AgentCliStatus;
+  readonly localServers: readonly LocalServer[] | null;
+}
+
 // --- Canales renderer -> main (request/response via ipcRenderer.invoke) -----------------------
 
 // Cuantas rutas acepta `FsExistsDirs` de una vez: el tope impide que un mensaje IPC ponga a main a hacer stat de miles de
@@ -150,6 +172,8 @@ export const IpcChannel = {
   ProviderProbe: 'engine:providerProbe',
   ClaudeCliStatusGet: 'engine:claudeCliStatus',
   ClaudeCliStatusRecheck: 'engine:claudeCliRecheck',
+  AgentsDetect: 'agents:detect',
+  AgentsRecheck: 'agents:recheck',
   RuntimeProbe: 'runtime:probe',
   McpLoginOpen: 'runtime:mcpLoginOpen',
   // No hay canal para LEER la clave de un proveedor: el renderer solo sabe si existe (`CustomProvider.hasApiKey`).
@@ -1109,6 +1133,9 @@ export interface MageApi {
   // Salud de Claude Code, cacheada en main; `recheckClaudeCli` la vuelve a medir (tras instalarlo con Mage abierto).
   getClaudeCliStatus(): Promise<ClaudeCliStatus>;
   recheckClaudeCli(): Promise<ClaudeCliStatus>;
+  // Las IAs del equipo, cacheadas en main; `recheckAgents` vuelve a medir las cuatro.
+  detectAgents(): Promise<AgentDetection>;
+  recheckAgents(): Promise<AgentDetection>;
   probeRuntime(params: RuntimeProbeParams): Promise<RuntimeProbeResult>;
   // Abre en el navegador el login OAuth pendiente de un servidor MCP del runtime propio.
   openMcpLogin(loginId: string): Promise<void>;

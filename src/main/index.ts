@@ -274,6 +274,8 @@ import { parseStoredOauth } from './accounts/oauthFlow';
 import { defaultLinkDeps, LinkService } from './os/linkService';
 import { claudeResolverDeps, findClaudeBinary, resolveClaudeBinary } from './os/claudeBinaryResolver';
 import { ClaudeCliMonitor } from './os/claudeCliStatus';
+import { AgentDetector, checkAgentCli, LOCAL_SERVER_PROBE_TIMEOUT_MS, localProbeUrls } from './os/agentDetection';
+import type { AgentSpawnCommand } from './os/agentBinaryResolver';
 import { scrubAgentEnv, TEST_ANTHROPIC_BASE_URL_ENV, TEST_VOICE_URL_ENV } from './os/agentEnv';
 import { OpenWithService } from './os/openWithService';
 import { buildJumpListCategories, parseJumpListArgs } from './os/jumpList';
@@ -284,7 +286,7 @@ import { listTranscriptsOf, parseUsageHistoryCache, readRange } from './usage/us
 import type { UsageInfo } from '@shared/usage';
 import { StatusService } from './status/statusService';
 import { buildVersionEnv, claudeUserAgent, resetClaudeVersionCache, resolveClaudeVersion } from './os/claudeVersion';
-import { LogBus } from './debug/logBus';
+import { LogBus, type LogFn } from './debug/logBus';
 import { AUTH_LOG_FILE, AuthLog, describeErrorForAuthLog } from './debug/authLog';
 import { formatMainLogLine, MAIN_LOG_FILE } from './debug/mainLog';
 import { LoginStatusTracker } from './accounts/loginStatusTracker';
@@ -469,6 +471,39 @@ function measureClaudeCliInBackground(): void {
   claudeCli.status().then(
     (status) => mainLog(status.state === 'ok' ? 'info' : 'warn', 'Claude Code comprobado', status),
     (err: unknown) => mainLog('warn', 'No se pudo comprobar Claude Code', { error: err instanceof Error ? err.message : String(err) }),
+  );
+}
+
+// `<cli> --version` de agy o Codex con el entorno saneado; el plazo, el mismo que el de Claude.
+function runAgentVersion(command: AgentSpawnCommand): Promise<string> {
+  return execCapturingStdout(command.command, command.args, { timeoutMs: CLAUDE_VERSION_TIMEOUT_MS, env: { ...scrubAgentEnv(process.env), ...command.env } });
+}
+const agentSpawnDeps = { isPackaged: app.isPackaged, execPath: process.execPath, log: (...args: Parameters<LogFn>) => mainLog(...args) };
+// El sondeo de servidores locales solo lista modelos (GET), nunca pide un chat: no carga ningún modelo en memoria.
+const localServerCatalog = new ModelCatalog({ fetch: (url, init) => globalThis.fetch(url, { ...init, signal: AbortSignal.timeout(LOCAL_SERVER_PROBE_TIMEOUT_MS) }), now: Date.now });
+// Las IAs del equipo, para la bienvenida: Claude reutiliza la medida de `claudeCli`.
+const agentDetector = new AgentDetector({
+  claude: claudeCli,
+  checkAgy: () => checkAgentCli({ find: () => findAgyBinary(agyResolverDeps(app.isPackaged)), spawnCommand: (args) => agySpawnCommand(args, agentSpawnDeps), run: runAgentVersion }),
+  checkCodex: () => checkAgentCli({ find: () => findCodexBinary(codexResolverDeps(app.isPackaged)), spawnCommand: (args) => codexSpawnCommand(args, agentSpawnDeps), run: runAgentVersion }),
+  hasCustomProviders: () => getSettingsStore().load().customProviders.length > 0,
+  localProbeTargets: localProbeUrls(app.isPackaged, process.env['MAGE_LOCAL_AI_PROBE_URLS']),
+  listModels: (baseUrl) => localServerCatalog.listModels({ id: 'local-probe', baseUrl, apiKey: null }),
+});
+
+// En segundo plano, junto a la de Claude: la ventana no espera. Al log, estados y rutas (nunca credenciales).
+function detectAgentsInBackground(): void {
+  const startedAt = Date.now();
+  agentDetector.detect().then(
+    (detection) =>
+      mainLog('info', 'IAs del equipo comprobadas', {
+        ms: Date.now() - startedAt,
+        claude: detection.claude.state,
+        agy: detection.agy,
+        codex: detection.codex,
+        localServers: detection.localServers?.map((server) => ({ baseUrl: server.baseUrl, models: server.models.length })) ?? null,
+      }),
+    (err: unknown) => mainLog('warn', 'No se pudieron comprobar las IAs del equipo', { error: err instanceof Error ? err.message : String(err) }),
   );
 }
 const codexBinaryPath = (): string | null => findCodexBinary(codexResolverDeps(app.isPackaged));
@@ -3741,6 +3776,8 @@ function registerSessionIpc2(): void {
   );
   ipcMain.handle(IpcChannel.ClaudeCliStatusGet, () => claudeCli.status());
   ipcMain.handle(IpcChannel.ClaudeCliStatusRecheck, () => claudeCli.recheck());
+  ipcMain.handle(IpcChannel.AgentsDetect, () => agentDetector.detect());
+  ipcMain.handle(IpcChannel.AgentsRecheck, () => agentDetector.recheck());
   // «Iniciar sesión» del aviso de un MCP del runtime propio.
   ipcMain.handle(IpcChannel.McpLoginOpen, (_e, loginId: unknown): Promise<void> => {
     if (typeof loginId !== 'string' || loginId.length === 0) throw new Error(`Id de inicio de sesión MCP inválido: ${JSON.stringify(loginId)}`);
@@ -5640,6 +5677,7 @@ app.whenReady().then(async () => {
 
   const mainWindow = windowManager.ensureMain();
   measureClaudeCliInBackground();
+  detectAgentsInBackground();
   tray = createTray();
   startTaskScheduler();
   // Catalogo de modelos real de cada cuenta con sesion, con la ventana ya abierta. `pnpm verify:gui` lo apaga: su
