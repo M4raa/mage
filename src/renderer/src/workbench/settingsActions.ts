@@ -43,6 +43,7 @@ export type SettingsActionName =
   | 'setWeeklyWarnPct'
   | 'setAdminMode'
   | 'setAccountHidden'
+  | 'setAccountLayout'
   | 'setAgyCommandVerdict'
   | 'setCodexAlwaysVerdict'
   | 'setDefaultProvider'
@@ -244,6 +245,11 @@ export function createSettingsActions(deps: SettingsDeps): SettingsActions {
         const rest = s.settings.hiddenAccounts.filter((id) => id !== accountId);
         return { settings: { ...s.settings, hiddenAccounts: hidden ? [...rest, accountId] : rest } };
       });
+      deps.persistSettings();
+    },
+
+    setAccountLayout: (layout) => {
+      set((s) => ({ settings: { ...s.settings, accountLayout: layout } }));
       deps.persistSettings();
     },
 

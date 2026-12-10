@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AccountInfo } from '@shared/accounts';
-import { aliasFromConfigDir, aliasFromName, applyAccentOverrides, applyAccountOverrides, assignMissingAccents, providerBadge, providerLabel, toAccountView, visibleAccounts } from './accountView';
+import { aliasFromConfigDir, aliasFromName, applyAccentOverrides, applyAccountOverrides, assignMissingAccents, providerBadge, providerLabel, toAccountView } from './accountView';
 
 function info(overrides: Partial<AccountInfo>): AccountInfo {
   return {
@@ -204,7 +204,7 @@ describe('aliasFromConfigDir', () => {
   });
 });
 
-describe('applyAccountOverrides y visibleAccounts', () => {
+describe('applyAccountOverrides', () => {
   const info = (configDir: string, name: string) => ({ configDir, name, isMain: false, providerId: 'claude', authKind: 'subscription', email: null, org: null, loginStatus: 'ok' }) as unknown as Parameters<typeof toAccountView>[0];
 
   it('applyAccountOverrides_conAliasYSinEl_ponYVuelveAlDeLaCarpeta', () => {
@@ -215,12 +215,5 @@ describe('applyAccountOverrides y visibleAccounts', () => {
 
     expect(renamed.map((a) => a.alias)).toEqual(['Trabajo', 'b']);
     expect(restored.map((a) => a.alias)).toEqual(['a', 'b']);
-  });
-
-  it('visibleAccounts_ocultas_fueraSalvoLaActiva', () => {
-    const accounts = [toAccountView(info('A', '.a')), toAccountView(info('B', '.b')), toAccountView(info('C', '.c'))];
-
-    expect(visibleAccounts(accounts, ['B', 'C'], 'C').map((a) => a.id)).toEqual(['A', 'C']);
-    expect(visibleAccounts(accounts, [], 'A')).toBe(accounts);
   });
 });

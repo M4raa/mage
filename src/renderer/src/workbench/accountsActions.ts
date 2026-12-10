@@ -11,7 +11,7 @@ import { describeError } from './describeError';
 // `workbenchStore.ts`, que las mezcla tal cual. Este módulo es el ÚNICO que escribe `accounts`, `usageByAccount`,
 // `modelCatalogByAccount` y `status` (borrar una cuenta, que cierra sus pestañas, sigue en el store).
 
-export type AccountsActions = Pick<WorkbenchState, 'loadModelCatalog' | 'refreshAccounts' | 'refreshLogin' | 'reloadLogin' | 'assignAccountAccents' | 'refreshUsage' | 'refreshActiveUsage' | 'refreshStatus'>;
+export type AccountsActions = Pick<WorkbenchState, 'loadModelCatalog' | 'refreshAccounts' | 'refreshLogin' | 'reloadLogin' | 'applyAccountLoginChange' | 'assignAccountAccents' | 'refreshUsage' | 'refreshActiveUsage' | 'refreshStatus'>;
 
 export interface AccountsDeps {
   readonly mage: MageApi;
@@ -34,11 +34,12 @@ export function createAccountsActions(deps: AccountsDeps): AccountsActions {
       set((s) => ({ modelCatalogByAccount: { ...s.modelCatalogByAccount, [configDir]: models } }));
     },
 
-    // «Refrescar sesión»: el CLI de la cuenta renueva su token y se relee su estado y su uso.
+    // «Refrescar sesión»: main renueva su token y se relee su estado y su uso. Devuelve cómo fue, para decirlo.
     refreshLogin: async (accountId) => {
-      await mage.refreshLogin(accountId);
+      const outcome = await mage.refreshLogin(accountId);
       await get().refreshAccounts();
       if (get().accounts.some((account) => account.id === accountId && account.loginStatus === 'logged_in')) await get().refreshUsage(accountId);
+      return outcome;
     },
 
     // Relee el login de UNA cuenta de Claude por suscripción: recoge una sesión que otra instalación escribió después de
@@ -48,6 +49,12 @@ export function createAccountsActions(deps: AccountsDeps): AccountsActions {
       if (account === undefined || account.providerId !== 'claude' || account.apiBilled) return;
       const { loginStatus } = await mage.reloadLogin(accountId);
       set((s) => ({ accounts: s.accounts.map((a) => (a.id === accountId ? { ...a, loginStatus } : a)) }));
+    },
+
+    // Main renovó (o intentó renovar) la sesión de una cuenta: la ficha lo recoge sin esperar a la siguiente lectura.
+    applyAccountLoginChange: ({ configDir, loginStatus }) => {
+      if (!get().accounts.some((a) => a.id === configDir && a.loginStatus !== loginStatus)) return;
+      set((s) => ({ accounts: s.accounts.map((a) => (a.id === configDir ? { ...a, loginStatus } : a)) }));
     },
 
     refreshAccounts: async () => {

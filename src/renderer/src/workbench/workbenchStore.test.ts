@@ -14,7 +14,7 @@ import type { ConversationRow } from './conversationList';
 import { useNotificationStore } from './notificationStore';
 import { EMPTY_NOTIFICATIONS } from './notifications';
 import type { Account, Block, Tab } from './types';
-import type { AccountInfo } from '@shared/accounts';
+import type { AccountInfo, AccountLoginChange } from '@shared/accounts';
 import { CODEX_PROVIDER_ID } from '@shared/providers';
 import { sessionResultMessage } from '@shared/systemWrappers';
 import { makeEntry } from '@testing/transcriptEntry';
@@ -48,6 +48,27 @@ function fakeMage(over: Partial<MageApi> = {}): MageApi {
   });
 }
 
+// Store tras `init` con un cliente permisivo que guarda el oyente de `onAccountLoginChanged` para emitir a mano.
+function storeListeningToLoginChanges(): { store: ReturnType<typeof createWorkbenchStore>; emit: (change: AccountLoginChange) => void } {
+  let listener: (change: AccountLoginChange) => void = () => {
+    throw new Error('init no se suscribió a onAccountLoginChanged');
+  };
+  const onAccountLoginChanged = (next: typeof listener): (() => void) => {
+    listener = next;
+    return () => undefined;
+  };
+  const api = new Proxy({ loadSettings: () => Promise.reject(new Error('sin ajustes')), loadWorkspace: async () => null, onAccountLoginChanged } as unknown as MageApi, {
+    get: (target, prop: string) => {
+      if (prop in target) return (target as unknown as Record<string, unknown>)[prop];
+      if (prop.startsWith('on')) return () => () => {};
+      return async () => [];
+    },
+  });
+  const store = createWorkbenchStore(api);
+  store.getState().init();
+  return { store, emit: (change) => listener(change) };
+}
+
 // Borradores por pestaña: si vivieran como estado local del `PromptBar`, que no se remonta al cambiar de pestaña, el
 // texto de A se enviaría a B.
 describe('setDraft', () => {
@@ -64,11 +85,11 @@ describe('setDraft', () => {
 
     expect(store.getState().accounts[0]?.loginStatus).toBe('logged_out');
   });
-  it('refreshLogin_cuentaExpirada_laRenuevaSuCliYSeRelee', async () => {
+  it('refreshLogin_cuentaExpirada_laRenuevaMainYSeRelee', async () => {
     const info: AccountInfo = { configDir: '/claude-p', name: '.claude-p', providerId: 'claude', authKind: 'subscription',
       isMain: false, email: null, org: null, loginStatus: 'expired', expiresAt: 1, defaultModel: null };
     let renewed = false;
-    const refreshLogin = vi.fn(async () => { renewed = true; });
+    const refreshLogin = vi.fn(async () => { renewed = true; return 'renewed' as const; });
     const store = createWorkbenchStore(fakeMage({
       listAccounts: async () => [renewed ? { ...info, loginStatus: 'logged_in' } : info],
       loadModelCatalog: async () => [],
@@ -82,6 +103,37 @@ describe('setDraft', () => {
 
     expect(refreshLogin).toHaveBeenCalledWith('/claude-p');
     expect(store.getState().accounts[0]?.loginStatus).toBe('logged_in');
+  });
+  it('refreshLogin_devuelveElResultadoDeMain', async () => {
+    const store = createWorkbenchStore(fakeMage({
+      refreshLogin: async () => 'unavailable',
+      listAccounts: async () => [],
+      confirmCodexAccounts: async () => [],
+    }));
+
+    const outcome = await store.getState().refreshLogin('/claude-p');
+
+    expect(outcome).toBe('unavailable');
+  });
+  it('onAccountLoginChanged_cuentaConocida_parcheaElLogin', async () => {
+    const { store, emit } = storeListeningToLoginChanges();
+    store.setState({ accounts: [
+      { id: '/claude-p', providerId: 'claude', apiBilled: false, loginStatus: 'expired' } as Account,
+      { id: '/claude', providerId: 'claude', apiBilled: false, loginStatus: 'expired' } as Account,
+    ] });
+
+    emit({ configDir: '/claude-p', loginStatus: 'logged_in', expiresAt: 9_000 });
+
+    expect(store.getState().accounts.map((a) => a.loginStatus)).toEqual(['logged_in', 'expired']);
+  });
+  it('onAccountLoginChanged_cuentaDesconocida_noCambiaNada', async () => {
+    const { store, emit } = storeListeningToLoginChanges();
+    const accounts = [{ id: '/claude', providerId: 'claude', apiBilled: false, loginStatus: 'expired' } as Account];
+    store.setState({ accounts });
+
+    emit({ configDir: '/otra', loginStatus: 'logged_out', expiresAt: null });
+
+    expect(store.getState().accounts).toBe(accounts);
   });
   it('handleEvent_finDeTurnoDeCuentaClaudeSinSesion_releeSuLoginYLaFichaLoRecoge', async () => {
     // Arrange: la ficha leyó el fichero vacío; durante el turno el CLI escribió un login válido.

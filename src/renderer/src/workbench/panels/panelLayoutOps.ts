@@ -113,8 +113,8 @@ function insertBefore(ids: readonly PanelId[], panelId: PanelId, beforeId: Panel
 
 // A que icono se suelta: `beforeId` para `movePanelToZone`/`reorderPanelInZone` dado el icono sobre el que
 // esta el puntero (`targetId`) y si cae en su mitad de arriba (`placeBefore`). null = al final (mitad de
-// abajo del ultimo, o `targetId` que no esta en la lista).
-export function resolveDropBeforeId(ids: readonly PanelId[], targetId: PanelId, placeBefore: boolean): PanelId | null {
+// abajo del ultimo, o `targetId` que no esta en la lista). La misma regla vale para las claves de la barra de cuentas.
+export function resolveDropBeforeId<T extends string>(ids: readonly T[], targetId: T, placeBefore: boolean): T | null {
   const at = ids.indexOf(targetId);
   if (at === -1) return null;
   return placeBefore ? targetId : (ids[at + 1] ?? null);

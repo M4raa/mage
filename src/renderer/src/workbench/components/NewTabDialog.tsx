@@ -12,6 +12,7 @@ import type { ProviderModel } from '@shared/providers';
 import { resolveDefaultModel } from '../modelDefaults';
 import { MODAL_PANEL_VARIANTS, MODAL_SCRIM_VARIANTS } from '../motionPresets';
 import type { Account } from '../types';
+import { accountNeedsLogin } from '../accountRecovery';
 import { CliLoginPanel, useCliLogin } from './CliLoginPanel';
 import { t as translate, useT } from '../../i18n/uiLanguage';
 import { describeError } from '../describeError';
@@ -223,12 +224,12 @@ function DialogBody({
             >
               {accounts.filter((a) => a.providerId === provider).map((a) => (
                 <option key={a.id} value={a.id}>
-                  {a.alias} {a.email !== null ? `· ${a.email}` : ''} {a.apiBilled ? `· ${apiBilledLabel()}` : ''} {a.loginStatus !== 'logged_in' ? t('dialogs.newTab.noLoginSuffix') : ''}
+                  {a.alias} {a.email !== null ? `· ${a.email}` : ''} {a.apiBilled ? `· ${apiBilledLabel()}` : ''} {accountNeedsLogin(a) ? t('dialogs.newTab.noLoginSuffix') : ''}
                 </option>
               ))}
             </select>
             {!matchingAccount && <span role="status" className="text-mg-warn-text">{t('dialogs.newTab.noMatchingAccount')}</span>}
-            {selectedAccount !== undefined && selectedAccount.loginStatus !== 'logged_in' && provider === 'claude' && (
+            {selectedAccount !== undefined && accountNeedsLogin(selectedAccount) && provider === 'claude' && (
               <div className="flex items-center gap-[8px]">
                 <span className="text-ui-sm text-mg-danger">{t('dialogs.newTab.invalidLogin')}</span>
                 <button

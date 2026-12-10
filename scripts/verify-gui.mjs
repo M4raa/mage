@@ -4050,12 +4050,13 @@ const CHECKS = [
     },
   },
   {
-    // «Volver a comprobar» relee del disco el login de una cuenta de Claude sin sesión o caducada (no renueva nada). Se
-    // escribe en el HOME de prueba el fichero que deja el CLI al fallar un refresh (bloque vacío) y luego uno válido con
-    // tokens falsos, como si otra instalación lo hubiera renovado; después, uno caducado y de nuevo uno vigente. No pulsa
-    // «Iniciar sesión» ni «Refrescar sesión» ni spawnea ningún CLI. Con la cuenta caducada, «Volver a comprobar» sin nada
-    // nuevo en el disco dice que sigue caducada. Restaura el fichero. Al final mira el auth.log del perfil aislado: recoge
-    // los cambios de estado y no lleva el token sembrado. La sesión se gestiona en el detalle de Ajustes › Cuentas.
+    // «Volver a comprobar» relee del disco el login de una cuenta de Claude sin sesión o caducada. Se escribe en el HOME
+    // de prueba el fichero que deja el CLI al fallar un refresh (bloque vacío) y luego uno válido con tokens falsos, como
+    // si otra instalación lo hubiera renovado; después, uno caducado y de nuevo uno vigente. Con la cuenta caducada,
+    // «Volver a comprobar» sin nada nuevo en el disco dice que sigue caducada, y «Refrescar sesión» (pulsado: el HOME de
+    // prueba cierra la red, ningún token sale) dice que no pudo renovar. No pulsa «Iniciar sesión» ni spawnea ningún
+    // CLI. Restaura el fichero. Al final mira el auth.log del perfil aislado: recoge los cambios de estado y los intentos
+    // de renovar (botón y detección) y no lleva el token sembrado. La sesión se gestiona en el detalle de Ajustes › Cuentas.
     name: 'Cuentas: una cuenta sin sesión o caducada ofrece Volver a comprobar y recoge una sesión escrita después',
     state: { settingsSection: ui('settings.sections.accounts.nav') },
     async run(page, { userDataDir }) {
@@ -4098,9 +4099,10 @@ const CHECKS = [
         && medido.despues === 'logged_in' && medido.botonesDespues === 0
         && medido.caducada === 'expired' && medido.comprobarCaducada === 1 && medido.refrescarCaducada === 1
         && medido.lineaAntesDePulsar === 0 && medido.lineaSigueCaducada === true && medido.loginTrasPulsarCaducada === 'expired'
+        && medido.refrescarSinRed === true && medido.loginTrasRefrescar === 'expired'
         && medido.trasComprobar === 'logged_in' && medido.refrescarDespues === 0
         && medido.authLog.existe && medido.authLog.lineasLogin > 0 && !medido.authLog.conToken && !medido.authLog.conAccessToken
-        && !medido.authLog.conRefrescar;
+        && medido.authLog.renovarBoton >= 1 && medido.authLog.renovarDetectada >= 1;
       return { ok, detail: JSON.stringify(medido) };
     },
   },
@@ -7845,7 +7847,7 @@ const CHECKS = [
         JSON.stringify(grupos) === JSON.stringify(esperados.map((g) => ({ nombre: g.nombre, filas: g.filas }))) &&
         medido.trasCancelar.alias === cuenta.alias && medido.trasCancelar.campo === cuenta.alias &&
         medido.enDisco && medido.fila &&
-        medido.opcionesMenu === 1 && medido.gruposDeColor === 0 && medido.seccionAbierta && medido.cuentaElegida === 1;
+        medido.opcionesMenu && medido.gruposDeColor === 0 && medido.seccionAbierta && medido.cuentaElegida === 1;
       return { ok, detail: JSON.stringify({ grupos, esperados, ...medido }) };
     },
   },
@@ -14017,36 +14019,46 @@ const CHECKS = [
     },
   },
   {
-    // Una cuenta de Claude sin login válido, la principal incluida, ofrece iniciar sesión
-    // otra vez desde el sidebar. NO se pulsa: lanzaria el login real del CLI y abriria el navegador.
-    name: 'Cuentas: una cuenta de Claude caducada ofrece iniciar sesión sin recrearla',
+    // En Chats, una cuenta caducada (solo el token de acceso) no da aviso: main la renueva al leerla. Una sin sesión, la
+    // principal y una secundaria, da un aviso con un único botón, «Ir a Cuentas», que abre Ajustes › Cuentas con esa
+    // cuenta desplegada. Todo sobre el store: no lanza ningún login ni CLI. Restaura las cuentas y cierra Ajustes.
+    name: 'Cuentas: en Chats, una cuenta sin sesión lleva a Cuentas y una caducada no da aviso',
     async run(page) {
       const previo = await page.evaluate(() => window.__mageDev.store.getState().accounts);
+      const id = await page.evaluate(() => window.__mageDev.store.getState().activeAccountId);
+      const marcar = (cambios) => page.evaluate((c) => {
+        const store = window.__mageDev.store;
+        const activa = store.getState().activeAccountId;
+        store.setState((s) => ({ accounts: s.accounts.map((a) => (a.id === activa ? { ...a, ...c } : a)) }));
+      }, cambios);
       const medir = () => page.evaluate(() => {
         const banner = document.querySelector('[data-account-recovery="true"]');
         const botones = banner === null ? [] : [...banner.querySelectorAll('button')].map((b) => b.textContent?.trim());
         return { visible: banner !== null, botones };
       });
+      const medido = {};
       try {
-        await page.evaluate(() => {
-          const store = window.__mageDev.store;
-          const id = store.getState().activeAccountId;
-          store.setState((s) => ({ accounts: s.accounts.map((a) => (a.id === id ? { ...a, isMain: true, loginStatus: 'expired', providerId: 'claude', apiBilled: false } : a)) }));
-        });
+        await marcar({ isMain: true, loginStatus: 'expired', providerId: 'claude', apiBilled: false });
         await page.waitForTimeout(CONFIG.settleMs);
-        const principal = await medir();
-        await page.evaluate(() => {
-          const store = window.__mageDev.store;
-          const id = store.getState().activeAccountId;
-          store.setState((s) => ({ accounts: s.accounts.map((a) => (a.id === id ? { ...a, isMain: false } : a)) }));
-        });
+        medido.caducada = await medir();
+        await marcar({ loginStatus: 'logged_out' });
         await page.waitForTimeout(CONFIG.settleMs);
-        const secundaria = await medir();
-        const ok = principal.visible && principal.botones.join('|') === ui('dialogs.newTab.relogin') && secundaria.botones.join('|') === `${ui('sidebar.orphan.login')}|${ui('sidebar.orphan.delete')}`;
-        return { ok, detail: JSON.stringify({ principal, secundaria }) };
+        medido.principal = await medir();
+        await marcar({ isMain: false });
+        await page.waitForTimeout(CONFIG.settleMs);
+        medido.secundaria = await medir();
+        await page.locator(`[data-account-recovery-open="${cssAttr(id)}"]`).click();
+        const fila = page.locator(`[data-record-list="accounts"] [data-settings-account="${cssAttr(id)}"]`);
+        await fila.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        medido.desplegada = await fila.locator('button[aria-expanded="true"]').count();
+        medido.ajustesCerrados = await closeDialog(page);
       } finally {
         await page.evaluate((accounts) => window.__mageDev.store.setState({ accounts }), previo);
       }
+      const boton = ui('sidebar.orphan.openAccounts');
+      const ok = medido.caducada.visible === false && medido.principal.botones.join('|') === boton && medido.secundaria.botones.join('|') === boton
+        && medido.desplegada === 1 && medido.ajustesCerrados === 0;
+      return { ok, detail: JSON.stringify(medido) };
     },
   },
   {
@@ -17822,6 +17834,329 @@ const CHECKS = [
         await page.evaluate((v) => window.__mageDev.store.getState().setAccountAvatarsPlacement(v), previo);
         await page.waitForTimeout(CONFIG.settleMs);
       }
+    },
+  },
+  {
+    // Los avatares de la barra de cuentas se reordenan con el gesto de los iconos laterales: el arrastrado al 40 %, una
+    // línea de inserción en el avatar destino, el contorno del grupo y el orden guardado en `accountLayout` (store y
+    // disco). Arrastra con el ratón de Playwright (`dragTo`) en la cabecera, que es región de arrastre de ventana, y en el
+    // raíl; la línea se mide con un `dragstart` sintético, como en las barras. El menú del avatar mueve con el teclado.
+    // Restaura el orden y el sitio de los avatares.
+    name: 'Cuentas: los avatares se reordenan arrastrando como los iconos laterales, con línea de inserción, y el orden se guarda',
+    async run(page, { userDataDir }) {
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState().settings;
+        return { placement: s.accountAvatarsPlacement, layout: s.accountLayout };
+      });
+      const avatares = page.locator('[data-account-switcher] [data-account-key]');
+      const orden = () => page.evaluate(() => [...document.querySelectorAll('[data-account-switcher] [data-account-key]')].map((b) => b.getAttribute('data-account-key')));
+      const guardado = () => page.evaluate(() => window.__mageDev.store.getState().settings.accountLayout.map((i) => (i.kind === 'account' ? `a:${i.accountId}` : `f:${i.folderId}`)));
+      const pulsadas = () => page.evaluate(() => document.querySelectorAll('[data-account-switcher] button[aria-pressed]').length);
+      const lineaDuranteArrastre = async (eje) => {
+        await page.evaluate(() => {
+          const [, segundo] = document.querySelectorAll('[data-account-switcher] [data-account-key]');
+          const dt = new DataTransfer();
+          dt.setData('application/x-mage-account-key', segundo.getAttribute('data-account-key'));
+          window.__vgAccountDrag = dt;
+          segundo.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: dt }));
+        });
+        // El estado se publica en el tick siguiente y la opacidad va con transición: se espera a que acabe.
+        await page.waitForTimeout(CONFIG.settleMs * 2);
+        const durante = await page.evaluate(async (axis) => {
+          const [primero, segundo] = document.querySelectorAll('[data-account-switcher] [data-account-key]');
+          const r = primero.getBoundingClientRect();
+          const punto = axis === 'horizontal' ? { clientX: r.left + 2, clientY: r.top + r.height / 2 } : { clientX: r.left + r.width / 2, clientY: r.top + 2 };
+          primero.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: window.__vgAccountDrag, ...punto }));
+          await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          return {
+            opacidad: getComputedStyle(segundo).opacity,
+            linea: primero.querySelector('[data-drop-line]')?.getAttribute('data-drop-line') ?? null,
+            contorno: primero.closest('[data-account-switcher]').className.includes('outline-mg-focus'),
+          };
+        }, eje);
+        await page.evaluate(() => {
+          const [primero, segundo] = document.querySelectorAll('[data-account-switcher] [data-account-key]');
+          primero.closest('[data-account-switcher]').dispatchEvent(new DragEvent('dragleave', { bubbles: true, dataTransfer: window.__vgAccountDrag }));
+          segundo.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: window.__vgAccountDrag }));
+          delete window.__vgAccountDrag;
+        });
+        await page.waitForTimeout(CONFIG.settleMs);
+        return durante;
+      };
+      const arrastrar = async (eje) => {
+        const antes = await orden();
+        const pulsadasAntes = await pulsadas();
+        const durante = await lineaDuranteArrastre(eje);
+        const caja = await avatares.nth(0).boundingBox();
+        const destino = eje === 'horizontal' ? { x: 3, y: Math.round(caja.height / 2) } : { x: Math.round(caja.width / 2), y: 3 };
+        await avatares.nth(1).dragTo(avatares.nth(0), { targetPosition: destino });
+        await page.waitForTimeout(CONFIG.settleMs);
+        const despues = await orden();
+        const esperado = [antes[1], antes[0], ...antes.slice(2)];
+        const enStore = (await guardado()).filter((k) => despues.includes(k));
+        return { antes, despues, durante, pulsadasAntes, pulsadasDespues: await pulsadas(), movido: JSON.stringify(despues) === JSON.stringify(esperado), guardadoIgual: JSON.stringify(enStore) === JSON.stringify(despues) };
+      };
+      const moverConMenu = async () => {
+        const antes = await orden();
+        await avatares.nth(0).click({ button: 'right' });
+        const menu = page.locator('[data-account-menu="true"]');
+        await menu.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const izquierdaApagada = await menu.getByRole('menuitem', { name: ui('accounts.menu.moveLeft'), exact: true }).isDisabled();
+        await menu.getByRole('menuitem', { name: ui('accounts.menu.moveRight'), exact: true }).click();
+        await menu.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        const despues = await orden();
+        return { izquierdaApagada, movido: JSON.stringify(despues) === JSON.stringify([antes[1], antes[0], ...antes.slice(2)]), despues };
+      };
+      const medido = {};
+      try {
+        await page.mouse.move(1, 1);
+        for (const [placement, eje] of [['top', 'horizontal'], ['rail', 'vertical']]) {
+          await page.evaluate((p) => window.__mageDev.store.getState().setAccountAvatarsPlacement(p), placement);
+          await page.waitForTimeout(CONFIG.settleMs);
+          if ((await avatares.count()) < 2) return { ok: false, detail: `${placement}: hacen falta dos cuentas en la barra y hay ${await avatares.count()}: falló la siembra` };
+          medido[placement] = await arrastrar(eje);
+        }
+        await page.evaluate(() => window.__mageDev.store.getState().setAccountAvatarsPlacement('top'));
+        await page.waitForTimeout(CONFIG.settleMs);
+        medido.menu = await moverConMenu();
+        const esperadoEnDisco = JSON.stringify(medido.menu.despues);
+        const enDisco = await waitForFile(path.join(userDataDir, 'app-settings.json'), (texto) =>
+          JSON.stringify((JSON.parse(texto).accountLayout ?? []).map((i) => `a:${i.accountId}`).filter((k) => medido.menu.despues.includes(k))) === esperadoEnDisco);
+        medido.enDisco = enDisco !== null;
+      } finally {
+        if ((await page.locator('[data-account-menu="true"]').count()) > 0) await page.keyboard.press('Escape');
+        await page.evaluate((estado) => {
+          const store = window.__mageDev.store.getState();
+          store.setAccountLayout(estado.layout);
+          store.setAccountAvatarsPlacement(estado.placement);
+        }, previo);
+        await page.waitForTimeout(CONFIG.settleMs);
+      }
+      const bien = (m, linea) => m.movido && m.guardadoIgual && m.durante.opacidad === '0.4' && m.durante.linea === linea && m.durante.contorno && m.pulsadasDespues === m.pulsadasAntes;
+      const ok = bien(medido.top, 'left') && bien(medido.rail, 'top') && medido.menu.izquierdaApagada && medido.menu.movido && medido.enDisco;
+      return { ok, detail: JSON.stringify(medido) };
+    },
+  },
+  {
+    // «Visible en el inicio» (el ajuste `hiddenAccounts`): desmarcado en la cuenta que no está en uso y guardado, la quita
+    // de la barra de cuentas y de «Cambiar a» del menú del avatar, y la cuenta sigue en Mage; el de la cuenta en uso está
+    // deshabilitado con su aviso. Abre Ajustes y lo cierra; restaura la visibilidad y el sitio de los avatares.
+    name: 'Ajustes › Cuentas: «Visible en el inicio» quita la cuenta de la barra y de "Cambiar a"; la activa no se puede ocultar',
+    async run(page) {
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        const otra = s.accounts.find((a) => a.id !== s.activeAccountId && !a.apiBilled)?.id ?? null;
+        return { activa: s.activeAccountId, otra, oculta: otra !== null && s.settings.hiddenAccounts.includes(otra), placement: s.settings.accountAvatarsPlacement };
+      });
+      if (previo.otra === null) return { ok: false, detail: 'el perfil de prueba no tiene una segunda cuenta de suscripción: falló la siembra' };
+      const lista = page.locator('[data-record-list="accounts"]');
+      const interruptor = lista.getByRole('switch', { name: ui('settings.accounts.field.visibleOnHomeAria'), exact: true });
+      const ajustes = page.locator(`${MODAL}[aria-labelledby="settings-title"]`);
+      const enBarra = () => page.evaluate((id) => [...document.querySelectorAll('[data-account-switcher] [data-account-key]')].filter((b) => b.getAttribute('data-account-key') === `a:${id}`).length, previo.otra);
+      const enCambiarA = async () => {
+        const menu = page.locator('[data-account-quick-menu="true"]');
+        await page.locator('[data-account-switcher="horizontal"] button[aria-haspopup="menu"]').click();
+        await menu.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const filas = await menu.locator(`[data-quick-account="${cssAttr(previo.otra)}"]`).count();
+        await page.keyboard.press('Escape');
+        await menu.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        return filas;
+      };
+      const abrirDetalle = async (id) => {
+        await lista.locator(`[data-settings-account="${cssAttr(id)}"] button[aria-expanded]`).click();
+        await lista.locator(`[data-settings-account="${cssAttr(id)}"] button[aria-expanded="true"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      };
+      const medido = {};
+      try {
+        await page.evaluate((id) => window.__mageDev.store.getState().setAccountHidden(id, false), previo.otra);
+        await page.evaluate(() => window.__mageDev.store.getState().setAccountAvatarsPlacement('top'));
+        await page.waitForTimeout(CONFIG.settleMs);
+        medido.antes = { barra: await enBarra(), cambiarA: await enCambiarA() };
+        await page.evaluate(() => window.__mageDev.store.getState().openSettings('accounts'));
+        await ajustes.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await abrirDetalle(previo.otra);
+        medido.marcadoAntes = await interruptor.getAttribute('aria-checked');
+        await interruptor.click();
+        await lista.getByRole('button', { name: ui('settings.records.save'), exact: true }).click();
+        await page.waitForFunction((id) => window.__mageDev.store.getState().settings.hiddenAccounts.includes(id), previo.otra, { timeout: CONFIG.actionTimeoutMs });
+        await abrirDetalle(previo.activa);
+        medido.activa = { deshabilitado: await interruptor.isDisabled(), aviso: (await lista.innerText()).includes(ui('accountsUsage.hideActiveTip')) };
+        await page.evaluate(() => window.__mageDev.store.getState().closeSettings());
+        await ajustes.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        await page.waitForTimeout(CONFIG.settleMs);
+        medido.despues = { barra: await enBarra(), cambiarA: await enCambiarA() };
+        medido.sigueEnMage = await page.evaluate((id) => window.__mageDev.store.getState().accounts.some((a) => a.id === id), previo.otra);
+      } finally {
+        if ((await ajustes.count()) > 0) {
+          await page.evaluate(() => window.__mageDev.store.getState().closeSettings());
+          await ajustes.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        }
+        await page.evaluate((estado) => {
+          const store = window.__mageDev.store.getState();
+          store.setAccountHidden(estado.otra, estado.oculta);
+          store.setAccountAvatarsPlacement(estado.placement);
+        }, previo);
+        await page.waitForTimeout(CONFIG.settleMs);
+      }
+      const ok = medido.antes.barra === 1 && medido.antes.cambiarA === 1 && medido.marcadoAntes === 'true'
+        && medido.activa.deshabilitado && medido.activa.aviso
+        && medido.despues.barra === 0 && medido.despues.cambiarA === 0 && medido.sigueEnMage;
+      return { ok, detail: JSON.stringify(medido) };
+    },
+  },
+  {
+    // Carpetas de la barra de cuentas con el aspecto de las de iOS, con cinco cuentas (tres sintéticas). Soltar una cuenta
+    // en el centro de otra (ratón del navegador) crea la carpeta: sin `aria-pressed`, translúcida, redondeada y con como
+    // mucho cuatro miniaturas. Abierta enseña todas las cuentas con su nombre; Escape la cierra y devuelve el foco; se
+    // renombra con Enter; sacar todas sus cuentas por el menú la deshace. Deja capturas de la carpeta cerrada y abierta.
+    name: 'Cuentas: soltar una cuenta sobre otra crea una carpeta de iOS con sus miniaturas, que se abre, se renombra y se deshace al vaciarse',
+    async run(page, { runDir }) {
+      const sembrado = await seedFolderAccounts(page);
+      if (sembrado === null) return { ok: false, detail: 'el perfil de prueba no tiene una segunda cuenta visible: falló la siembra' };
+      const { activa, otra, sinteticas } = sembrado;
+      const [s1, s2, s3] = sinteticas;
+      const nombreNuevo = 'vg Renombrada';
+      const carpeta = '[data-account-switcher] [data-account-folder]';
+      const panel = page.locator('[data-account-folder-panel]');
+      const pulsadas = () => page.locator('[data-account-switcher] button[aria-pressed]').count();
+      const abrir = async () => {
+        await page.locator(carpeta).click();
+        await panel.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await page.waitForTimeout(CONFIG.settleMs);
+      };
+      const cerrar = async () => {
+        await page.keyboard.press('Escape');
+        await panel.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        await page.waitForTimeout(CONFIG.settleMs);
+      };
+      const medido = {};
+      try {
+        await page.mouse.move(1, 1);
+        await page.evaluate(() => {
+          const store = window.__mageDev.store.getState();
+          store.setAccountLayout([]);
+          store.setAccountAvatarsPlacement('top');
+        });
+        await page.waitForTimeout(CONFIG.settleMs);
+        medido.pulsadasAntes = await pulsadas();
+        await dragToCenter(page, `a:${s2}`, `[data-account-switcher] [data-account-key="a:${s1}"]`);
+        medido.conDos = await measureClosedFolder(page);
+        for (const id of [s3, otra, activa]) await dragToCenter(page, `a:${id}`, carpeta);
+        medido.conCinco = await measureClosedFolder(page);
+        await page.locator('[data-titlebar]').screenshot({ path: path.join(runDir, 'cuentas-carpeta-cerrada.png') });
+        await abrir();
+        const alias = await page.evaluate((ids) => ids.map((id) => window.__mageDev.store.getState().accounts.find((a) => a.id === id)?.alias ?? id), [activa, otra, ...sinteticas]);
+        medido.abierta = await panel.evaluate((p, nombres) => {
+          const mosaicos = [...p.querySelectorAll('[data-folder-tile]')];
+          return { rol: p.getAttribute('role'), mosaicos: mosaicos.length, conNombre: nombres.every((n) => mosaicos.some((m) => (m.textContent ?? '').includes(n))) };
+        }, alias);
+        await page.screenshot({ path: path.join(runDir, 'cuentas-carpeta-abierta.png') });
+        await cerrar();
+        medido.focoDevuelto = await page.evaluate(() => document.activeElement?.hasAttribute('data-account-folder') === true);
+        await abrir();
+        await panel.locator('h2 button').click();
+        const campo = panel.locator('[data-account-folder-name]');
+        await campo.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await campo.fill(nombreNuevo);
+        await campo.press('Enter');
+        await page.waitForTimeout(CONFIG.settleMs);
+        await cerrar();
+        const renombrada = await measureClosedFolder(page);
+        medido.renombrada = {
+          tip: renombrada?.tip ?? null,
+          enLayout: await page.evaluate((id) => window.__mageDev.store.getState().settings.accountLayout.find((i) => i.kind === 'folder' && i.folderId === id)?.name ?? null, renombrada?.id ?? ''),
+        };
+        await abrir();
+        medido.sacadas = await removeAllFromOpenFolder(page);
+        medido.despues = { carpetas: await page.locator(carpeta).count(), pulsadas: await pulsadas(), layout: await savedLayoutKeys(page) };
+      } finally {
+        await restoreFolderAccounts(page, sembrado.previo);
+      }
+      const { conDos, conCinco, abierta, renombrada, despues } = medido;
+      const ok = conDos?.miniaturas === 2 && conDos.ariaPressed === false
+        && conCinco?.miniaturas === 4 && conCinco.alfa < 1 && conCinco.radio > 0
+        && abierta.rol === 'dialog' && abierta.mosaicos === 5 && abierta.conNombre && medido.focoDevuelto
+        && renombrada.tip === uiPlural('accounts.folder.aria', { name: nombreNuevo, count: 5 }) && renombrada.enLayout === nombreNuevo
+        && medido.sacadas === 5 && despues.carpetas === 0 && despues.pulsadas === medido.pulsadasAntes && despues.layout.every((k) => k.startsWith('a:'));
+      return { ok, detail: JSON.stringify(medido) };
+    },
+  },
+  {
+    // Las carpetas también se crean y se deshacen con el menú contextual. En el raíl, «Crear carpeta» sobre una cuenta
+    // abre la carpeta a su derecha con el nombre en edición. En la cabecera, con la cuenta activa dentro de una carpeta, su
+    // píldora (la que abre el menú del avatar) sigue a la vista justo delante y la carpeta lleva el aro de la activa.
+    // «Deshacer carpeta» deja las cuentas en su sitio y en su orden, y la barra cuenta las mismas cuentas que antes.
+    name: 'Cuentas: clic derecho › Crear carpeta y Deshacer carpeta, también en el raíl, con la cuenta activa siempre a la vista',
+    async run(page) {
+      const sembrado = await seedFolderAccounts(page);
+      if (sembrado === null) return { ok: false, detail: 'el perfil de prueba no tiene una segunda cuenta visible: falló la siembra' };
+      const { activa, sinteticas } = sembrado;
+      const [s1] = sinteticas;
+      const carpeta = '[data-account-switcher] [data-account-folder]';
+      const panel = page.locator('[data-account-folder-panel]');
+      const pulsadas = () => page.locator('[data-account-switcher] button[aria-pressed]').count();
+      const medido = {};
+      try {
+        await page.mouse.move(1, 1);
+        await page.evaluate(() => {
+          const store = window.__mageDev.store.getState();
+          store.setAccountLayout([]);
+          store.setAccountAvatarsPlacement('rail');
+        });
+        await page.waitForTimeout(CONFIG.settleMs);
+        medido.pulsadasAntes = await pulsadas();
+        await page.locator(`[data-account-switcher="vertical"] [data-account-key="a:${cssAttr(s1)}"]`).click({ button: 'right' });
+        const menu = page.locator('[data-account-menu="true"]');
+        await menu.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await menu.getByRole('menuitem', { name: ui('accounts.folder.create'), exact: true }).click();
+        await panel.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await page.waitForTimeout(CONFIG.settleMs);
+        medido.rail = await page.evaluate(() => {
+          const boton = document.querySelector('[data-account-switcher="vertical"] [data-account-folder]');
+          const capa = document.querySelector('[data-account-folder-panel]');
+          return {
+            carpetas: document.querySelectorAll('[data-account-switcher="vertical"] [data-account-folder]').length,
+            enEdicion: document.activeElement?.hasAttribute('data-account-folder-name') === true,
+            aLaDerecha: boton !== null && capa !== null && capa.getBoundingClientRect().left >= boton.getBoundingClientRect().right,
+          };
+        });
+        await page.keyboard.press('Escape'); // deja el nombre de antes
+        await page.keyboard.press('Escape'); // cierra la carpeta
+        await panel.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        await page.evaluate(() => window.__mageDev.store.getState().setAccountAvatarsPlacement('top'));
+        await page.waitForTimeout(CONFIG.settleMs);
+        await dragToCenter(page, `a:${activa}`, carpeta);
+        medido.cabecera = await page.evaluate(() => {
+          const pildora = document.querySelector('[data-account-switcher="horizontal"] button[aria-haspopup="menu"]');
+          const boton = document.querySelector('[data-account-switcher="horizontal"] [data-account-folder]');
+          const estilo = boton === null ? null : getComputedStyle(boton);
+          return {
+            pildoraVisible: pildora !== null && pildora.getBoundingClientRect().width > 0,
+            delante: pildora !== null && pildora.nextElementSibling === boton,
+            aro: estilo !== null && estilo.outlineStyle === 'solid' && estilo.outlineWidth === '2px',
+          };
+        });
+        medido.layoutAntes = await savedLayoutKeys(page);
+        await page.locator(carpeta).click({ button: 'right' });
+        const menuCarpeta = page.locator('[data-account-folder-menu="true"]');
+        await menuCarpeta.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await menuCarpeta.getByRole('menuitem', { name: ui('accounts.folder.dissolve'), exact: true }).click();
+        await menuCarpeta.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        await page.waitForTimeout(CONFIG.settleMs);
+        medido.layoutDespues = await savedLayoutKeys(page);
+        medido.carpetasDespues = await page.locator(carpeta).count();
+        medido.pulsadasDespues = await pulsadas();
+      } finally {
+        await restoreFolderAccounts(page, sembrado.previo);
+      }
+      const at = (medido.layoutAntes ?? []).findIndex((k) => k.startsWith('f:'));
+      const esperado = at === -1 ? null : [...medido.layoutAntes.slice(0, at), `a:${s1}`, `a:${activa}`, ...medido.layoutAntes.slice(at + 1)];
+      const ok = medido.rail?.carpetas === 1 && medido.rail.enEdicion && medido.rail.aLaDerecha
+        && medido.cabecera?.pildoraVisible && medido.cabecera.delante && medido.cabecera.aro
+        && at !== -1 && medido.layoutAntes[at].endsWith(`[${s1},${activa}]`)
+        && JSON.stringify(medido.layoutDespues) === JSON.stringify(esperado)
+        && medido.carpetasDespues === 0 && medido.pulsadasDespues === medido.pulsadasAntes;
+      return { ok, detail: JSON.stringify(medido) };
     },
   },
   {
@@ -22501,7 +22836,9 @@ async function manageFromAvatar(page, lista) {
   await avatares.nth(visibles.indexOf(destino)).click({ button: 'right' });
   const menu = page.locator('[data-account-menu="true"]');
   await menu.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  const opcionesMenu = await menu.getByRole('menuitem').count();
+  // Mover, crear carpeta, ocultar del inicio (si no es la activa) y gestionar; ni color ni eliminar, que viven en Ajustes.
+  const esperadas = ['accounts.menu.moveLeft', 'accounts.menu.moveRight', 'accounts.folder.create', ...(destino.activa ? [] : ['accounts.menu.hideFromHome']), 'accounts.menu.manage'].map((key) => ui(key));
+  const opcionesMenu = JSON.stringify(await menu.getByRole('menuitem').allTextContents()) === JSON.stringify(esperadas);
   const gruposDeColor = await menu.getByRole('group').count();
   await menu.getByRole('menuitem', { name: ui('accounts.menu.manage'), exact: true }).click();
   await page.locator(`${MODAL}[aria-labelledby="settings-title"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
@@ -22509,6 +22846,95 @@ async function manageFromAvatar(page, lista) {
   await elegida.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
   const seccionAbierta = (await page.locator('#settings-tab-accounts').getAttribute('aria-selected')) === 'true';
   return { opcionesMenu, gruposDeColor, seccionAbierta, cuentaElegida: await elegida.count() };
+}
+
+// Prefijo de las cuentas sintéticas de las comprobaciones de carpetas. Solo existen en el store del renderer: nunca se
+// pulsan (cambiar a una cuenta que main no conoce falla), solo se arrastran y se meten en carpetas.
+const VG_FOLDER_ACCOUNT_PREFIX = 'vg-carpeta-';
+
+// Guarda lo que tocan las comprobaciones de carpetas y añade tres cuentas sintéticas, copias de una de prueba que no
+// está en uso con otro id, alias y acento. Devuelve lo guardado y los ids: la activa, otra real visible y las tres.
+async function seedFolderAccounts(page) {
+  return page.evaluate((prefix) => {
+    const store = window.__mageDev.store;
+    const s = store.getState();
+    const base = s.accounts.find((a) => a.id !== s.activeAccountId && !s.settings.hiddenAccounts.includes(a.id));
+    if (base === undefined) return null;
+    const colores = ['#3f7fd8', '#3fae6a', '#b85ad6'];
+    const sinteticas = colores.map((color, i) => ({ ...base, id: `${prefix}${i + 1}`, alias: `${prefix}${i + 1}`, monogram: String(i + 1), isMain: false, accent: { ...base.accent, base: color, solid: color } }));
+    store.setState({ accounts: [...s.accounts, ...sinteticas] });
+    return {
+      previo: { layout: s.settings.accountLayout, placement: s.settings.accountAvatarsPlacement },
+      activa: s.activeAccountId,
+      otra: base.id,
+      sinteticas: sinteticas.map((a) => a.id),
+    };
+  }, VG_FOLDER_ACCOUNT_PREFIX);
+}
+
+// Cierra lo que haya abierto, quita las cuentas sintéticas y deja el orden y el sitio de la barra como estaban.
+async function restoreFolderAccounts(page, previo) {
+  for (const abierto of ['[data-account-menu="true"]', '[data-account-folder-menu="true"]', '[data-account-folder-panel]']) {
+    if ((await page.locator(abierto).count()) > 0) await page.keyboard.press('Escape');
+    if ((await page.locator(abierto).count()) > 0) await page.keyboard.press('Escape');
+  }
+  await page.evaluate(({ estado, prefix }) => {
+    const store = window.__mageDev.store;
+    store.setState({ accounts: store.getState().accounts.filter((a) => !a.id.startsWith(prefix)) });
+    store.getState().setAccountLayout(estado.layout);
+    store.getState().setAccountAvatarsPlacement(estado.placement);
+  }, { estado: previo, prefix: VG_FOLDER_ACCOUNT_PREFIX });
+  await page.waitForTimeout(CONFIG.settleMs);
+}
+
+// Las claves del `accountLayout` guardado, con las cuentas de cada carpeta: `f:<id>[a,b]`.
+function savedLayoutKeys(page) {
+  return page.evaluate(() => window.__mageDev.store.getState().settings.accountLayout.map((i) => (i.kind === 'account' ? `a:${i.accountId}` : `f:${i.folderId}[${i.accountIds.join(',')}]`)));
+}
+
+// Arrastra con el ratón del navegador el elemento `fromKey` de la barra al centro de `toSelector` (meter en carpeta).
+async function dragToCenter(page, fromKey, toSelector) {
+  const destino = page.locator(toSelector).first();
+  const caja = await destino.boundingBox();
+  await page.locator(`[data-account-switcher] [data-account-key="${cssAttr(fromKey)}"]`).dragTo(destino, { targetPosition: { x: Math.round(caja.width / 2), y: Math.round(caja.height / 2) } });
+  await page.waitForTimeout(CONFIG.settleMs);
+}
+
+// Lo que se ve de la carpeta cerrada: miniaturas, `aria-pressed`, alfa de su fondo, radio de sus esquinas, tooltip y aro.
+function measureClosedFolder(page) {
+  return page.evaluate(() => {
+    const carpeta = document.querySelector('[data-account-switcher] [data-account-folder]');
+    if (carpeta === null) return null;
+    const estilo = getComputedStyle(carpeta);
+    const fondo = estilo.backgroundColor;
+    const alfa = fondo.match(/\/\s*([\d.]+)\s*\)$/) ?? fondo.match(/rgba\([^,]+,[^,]+,[^,]+,\s*([\d.]+)\)/);
+    return {
+      id: carpeta.getAttribute('data-account-folder'),
+      miniaturas: carpeta.querySelectorAll('[data-folder-preview]').length,
+      ariaPressed: carpeta.hasAttribute('aria-pressed'),
+      fondo,
+      alfa: alfa === null ? 1 : Number(alfa[1]),
+      radio: parseFloat(estilo.borderTopLeftRadius),
+      tip: carpeta.getAttribute('data-tip'),
+      aro: estilo.outlineStyle === 'solid' && estilo.outlineWidth === '2px',
+    };
+  });
+}
+
+// Saca una a una, por el menú contextual de su mosaico, todas las cuentas de la carpeta abierta. Devuelve cuántas sacó.
+async function removeAllFromOpenFolder(page) {
+  const panel = page.locator('[data-account-folder-panel]');
+  const menu = page.locator('[data-account-menu="true"]');
+  let sacadas = 0;
+  while ((await panel.count()) > 0 && sacadas < 10) {
+    await panel.locator('[data-folder-tile]').first().click({ button: 'right' });
+    await menu.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+    await menu.getByRole('menuitem', { name: ui('accounts.folder.removeAccount'), exact: true }).click();
+    await menu.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+    await page.waitForTimeout(CONFIG.settleMs);
+    sacadas += 1;
+  }
+  return sacadas;
 }
 
 // Abre el menú del avatar desde la píldora de la cabecera y mide: la cuenta en uso con sus dos ventanas y la raya del tope, las
@@ -22808,8 +23234,8 @@ async function medirCabeceraDeCuenta(page, vista, cuenta) {
   return medido;
 }
 
-// Sesión caducada en el disco → la ficha ofrece «Volver a comprobar» junto a «Refrescar sesión»; otra instalación deja
-// una vigente → pulsar la recoge sin lanzar el CLI (el auth.log no debe tener ninguna línea de «Refrescar sesión»).
+// Sesión caducada en el disco → la ficha ofrece «Volver a comprobar» junto a «Refrescar sesión», que con la red cerrada
+// dice que no pudo renovar; otra instalación deja una vigente → «Volver a comprobar» la recoge sin lanzar el CLI.
 async function recheckExpiredLogin({ page, ficha, cuenta, escribir, loginDe, tokenSembrado }) {
   const hora = 60 * 60 * 1000;
   const comprobar = ficha.locator(`[data-retry-login="${cssAttr(cuenta)}"]`);
@@ -22826,23 +23252,33 @@ async function recheckExpiredLogin({ page, ficha, cuenta, escribir, loginDe, tok
   await linea.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
   medido.lineaSigueCaducada = (await linea.textContent())?.trim() === ui('accountsUsage.retryLoginStillExpired');
   medido.loginTrasPulsarCaducada = await loginDe();
+  // «Refrescar sesión» contra la red cerrada del HOME de prueba: dice que no pudo y la cuenta sigue caducada.
+  await refrescar.click();
+  const resultado = ficha.locator(`[data-refresh-login-result="${cssAttr(cuenta)}"]`);
+  await resultado.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  medido.refrescarSinRed = (await resultado.textContent())?.trim() === ui('accountsUsage.refreshLoginResult.unavailable');
+  medido.loginTrasRefrescar = await loginDe();
   escribir({ accessToken: tokenSembrado, refreshToken: tokenSembrado, expiresAt: Date.now() + hora });
   await comprobar.click();
   await comprobar.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
   return { ...medido, trasComprobar: await loginDe(), refrescarDespues: await refrescar.count() };
 }
 
-// Lo que el auth.log del perfil aislado deja ver: que existe, que anota los cambios de login y que no lleva secretos.
+// Lo que el auth.log del perfil aislado deja ver: que existe, que anota los cambios de login y los intentos de renovar
+// (del botón y de la detección), y que no lleva secretos.
 function readAuthLogEvidence(userDataDir, tokenSembrado) {
   const fichero = path.join(userDataDir, 'logs', 'auth.log');
   if (!fs.existsSync(fichero)) return { existe: false };
   const texto = fs.readFileSync(fichero, 'utf-8');
+  const lineas = texto.split('\n');
+  const renovar = lineas.filter((linea) => linea.includes('Renovar sesión de '));
   return {
     existe: true,
-    lineasLogin: texto.split('\n').filter((linea) => linea.includes(' Login de ')).length,
+    lineasLogin: lineas.filter((linea) => linea.includes(' Login de ')).length,
+    renovarBoton: renovar.filter((linea) => linea.includes('botón Refrescar sesión')).length,
+    renovarDetectada: renovar.filter((linea) => linea.includes('caducada al leerla')).length,
     conToken: texto.includes(tokenSembrado),
     conAccessToken: texto.includes('accessToken'),
-    conRefrescar: texto.includes('Refrescar sesión de'),
   };
 }
 
