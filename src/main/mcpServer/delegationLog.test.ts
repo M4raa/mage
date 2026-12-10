@@ -3,7 +3,10 @@ import type { ConversationSnapshot, CoordinatedState, PendingRequest } from '@sh
 import type { MageEvent, PermissionRequest } from '@shared/events';
 import { sessionResultMessage } from '@shared/systemWrappers';
 import type { SequencedSessionEvent, SessionListener } from '../coordination/sessionCoordinator';
-import { DelegationLog, MAX_ANNOUNCED_TEXT_CHARS, MAX_MESSAGES_PER_SESSION, MAX_PENDING_RESULTS_PER_CREATOR, mcpStateOf } from './delegationLog';
+import {
+  DelegationLog, EMPTY_TURN_TEXT, LAST_TEXT_BEFORE_ERROR, MAX_ANNOUNCED_TEXT_CHARS, MAX_MESSAGES_PER_SESSION, MAX_PENDING_RESULTS_PER_CREATOR, mcpStateOf,
+  TURN_ERROR_TEXT, turnErrorOf,
+} from './delegationLog';
 import type { DelegatedSession } from './delegationLog';
 
 const QUESTION_INPUT = { questions: [{ question: '¿Rojo o azul?', header: 'Color', options: [{ label: 'Rojo', description: '' }], multiSelect: false }] };
@@ -164,8 +167,11 @@ describe('DelegationLog: onTurnDone', () => {
   it('onTurnDone_resultadoEntregadoALaCreadora_true', () => {
     expect(run()).toEqual([true]);
   });
-  it('onTurnDone_turnoSinTexto_false', () => {
-    expect(run({ text: null })).toEqual([false]);
+  it('onTurnDone_turnoSinTexto_entregaElAvisoYTrue', () => {
+    expect(run({ text: null })).toEqual([true]);
+  });
+  it('onTurnDone_preguntoASuCreadoraSinTexto_false', () => {
+    expect(run({ text: null, question: true })).toEqual([false]);
   });
   it('onTurnDone_creadoraCerradaYSinLeer_entregadoANadie_true', () => {
     // Sin creadora no hay a quién entregar: si contara como no entregado, la subsesión no se cerraría nunca sola.
@@ -182,6 +188,123 @@ describe('DelegationLog: onTurnDone', () => {
     log.watch(CHILD);
     emit({ kind: 'assistant_text', text: 'hecho' }, snap('running'));
     expect(() => emit(result, snap('idle'))).not.toThrow();
+  });
+});
+
+describe('DelegationLog: turnos cortados por un error de la API', () => {
+  const apiError = { kind: 'error', localized: { key: 'events.cli.apiError', values: { detail: 'safeguards stopped the response' } } } as MageEvent;
+  const toolUse = { kind: 'tool_use', tool: {} } as unknown as MageEvent;
+  const resultOf = (text: string) => sessionResultMessage({ title: 't', conversationId: 'conv-child', text });
+  const cutTurn = (h: ReturnType<typeof setup>, text?: string) => {
+    if (text !== undefined) h.emit({ kind: 'assistant_text', text }, snap('running'));
+    else h.emit({ kind: 'request_started' }, snap('running'));
+    h.emit(apiError, snap('error'));
+    h.emit(result, snap('idle'));
+  };
+  it('secuencia427_tresTurnosCortados_tresResultadosConElError', () => {
+    // Arrange
+    const turns: boolean[] = [];
+    const h = setup({ onTurnDone: (_child, delivered) => { turns.push(delivered); } });
+    h.log.watch(CHILD);
+    // Act: turno 1 con texto y herramienta, cortado; luego un queue y un direct, cortados los dos.
+    h.emit({ kind: 'assistant_text', text: 'Cierre: tanda completa de tests.' }, snap('running'));
+    h.emit(toolUse, snap('running'));
+    h.emit(apiError, snap('error'));
+    h.emit(result, snap('idle'));
+    h.log.recordInstruction('child', 'sigue (queue)');
+    h.emit({ kind: 'request_started' }, snap('running'));
+    h.emit(apiError, snap('error'));
+    h.emit(result, snap('idle'));
+    h.log.recordInstruction('child', 'sigue (direct)');
+    h.emit({ kind: 'request_started' }, snap('running'));
+    h.emit(apiError, snap('error'));
+    h.emit(result, snap('idle'));
+    // Assert
+    const onlyError = `${TURN_ERROR_TEXT}safeguards stopped the response`;
+    expect(h.sent.map((s) => s.text)).toEqual([
+      resultOf(`${onlyError}${LAST_TEXT_BEFORE_ERROR}Cierre: tanda completa de tests.`),
+      resultOf(onlyError),
+      resultOf(onlyError),
+    ]);
+    expect(turns).toEqual([true, true, true]);
+    expect(h.log.get('conv-child')).toMatchObject({ state: 'interrupted', turnCount: 3 });
+  });
+  it('onResult_turnoConErrorTrasTexto_entregaElErrorYElUltimoTexto', () => {
+    const h = setup();
+    h.log.watch(CHILD);
+    cutTurn(h, 'voy por la mitad');
+    expect(h.sent.map((s) => s.text)).toEqual([resultOf(`${TURN_ERROR_TEXT}safeguards stopped the response${LAST_TEXT_BEFORE_ERROR}voy por la mitad`)]);
+    expect(h.log.messagesAfter('conv-child', 0)).toEqual([
+      { seq: 1, role: 'assistant', text: 'voy por la mitad' },
+      { seq: 2, role: 'error', text: 'safeguards stopped the response' },
+    ]);
+  });
+  it('onResult_turnoSoloConError_entregaElError', () => {
+    const h = setup();
+    h.log.watch(CHILD);
+    cutTurn(h);
+    expect(h.sent.map((s) => s.text)).toEqual([resultOf(`${TURN_ERROR_TEXT}safeguards stopped the response`)]);
+  });
+  it('onResult_turnoSinTextoNiError_entregaAvisoDeTurnoVacio', () => {
+    const h = setup();
+    h.log.watch(CHILD);
+    h.emit({ kind: 'request_started' }, snap('running'));
+    h.emit(result, snap('idle'));
+    expect(h.sent.map((s) => s.text)).toEqual([resultOf(EMPTY_TURN_TEXT)]);
+    expect(h.log.get('conv-child')).toMatchObject({ state: 'done' });
+  });
+  it('onResult_turnoConError_armaElCierre', () => {
+    const turns: boolean[] = [];
+    const h = setup({ onTurnDone: (_child, delivered) => { turns.push(delivered); } });
+    h.log.watch(CHILD);
+    cutTurn(h, 'x');
+    expect(turns).toEqual([true]);
+  });
+  it('onResult_errorYLuegoTexto_elTurnoSeRecuperoYEntregaElTexto', () => {
+    const h = setup();
+    h.log.watch(CHILD);
+    h.emit(apiError, snap('error'));
+    h.emit({ kind: 'assistant_text', text: 'reintentado' }, snap('running'));
+    h.emit(result, snap('idle'));
+    expect(h.sent.map((s) => s.text)).toEqual([resultOf('reintentado')]);
+    expect(h.log.get('conv-child')).toMatchObject({ state: 'done' });
+  });
+  it('onResult_limiteDeUso_entregaSuResumenComoError', () => {
+    const h = setup();
+    h.log.watch(CHILD);
+    h.emit({ kind: 'rate_limit', summary: 'Límite de 5 h alcanzado', resetsAtMs: null }, snap('running'));
+    h.emit(result, snap('idle'));
+    expect(h.sent.map((s) => s.text)).toEqual([resultOf(`${TURN_ERROR_TEXT}Límite de 5 h alcanzado`)]);
+  });
+  it('mcpStateOf_ultimoTurnoConError_interrupted', () => {
+    const h = setup();
+    h.log.watch(CHILD);
+    cutTurn(h, 'x');
+    expect(h.log.get('conv-child')!.state).toBe('interrupted');
+    expect(mcpStateOf({ snapshot: snap('idle'), closed: false, turnCount: 1, lastTurnFailed: true })).toBe('interrupted');
+    expect(mcpStateOf({ snapshot: null, closed: true, turnCount: 1, retired: true, lastTurnFailed: true })).toBe('interrupted');
+  });
+  it('mcpStateOf_turnoSiguienteSinError_done', () => {
+    const h = setup();
+    h.log.watch(CHILD);
+    cutTurn(h, 'x');
+    h.emit({ kind: 'request_started' }, snap('running'));
+    expect(h.log.get('conv-child')!.state).toBe('working');
+    h.emit({ kind: 'assistant_text', text: 'ya' }, snap('running'));
+    h.emit(result, snap('idle'));
+    expect(h.log.get('conv-child')!.state).toBe('done');
+  });
+});
+
+describe('turnErrorOf', () => {
+  it.each([
+    ['errorConDetalle', { kind: 'error', localized: { key: 'events.cli.apiError', values: { detail: 'corte' } } }, 'corte'],
+    ['errorSinDetalle', { kind: 'error', localized: { key: 'events.cli.processDied' } }, 'events.cli.processDied'],
+    ['errorDetalleVacio', { kind: 'error', localized: { key: 'events.cli.apiError', values: { detail: '' } } }, 'events.cli.apiError'],
+    ['limite', { kind: 'rate_limit', summary: 'tope', resetsAtMs: null }, 'tope'],
+    ['texto', { kind: 'assistant_text', text: 'hola' }, null],
+  ] as const)('turnErrorOf_%s_asSpecified', (_name, event, expected) => {
+    expect(turnErrorOf(event as unknown as MageEvent)).toBe(expected);
   });
 });
 

@@ -17,6 +17,10 @@ export const MAX_MESSAGES_PER_SESSION = 500;
 export const MAX_DELEGATIONS = 200;
 export const MAX_ANNOUNCED_TEXT_CHARS = 4000;
 export const MAX_PENDING_RESULTS_PER_CREATOR = 50;
+// Textos del resultado de un turno que no dio respuesta normal; los lee el modelo de la creadora.
+export const TURN_ERROR_TEXT = 'El turno terminó con un error: ';
+export const LAST_TEXT_BEFORE_ERROR = '\n\nÚltimo texto antes del error: ';
+export const EMPTY_TURN_TEXT = 'El turno terminó sin texto de respuesta.';
 
 export interface DelegatedSession {
   readonly sessionId: string;
@@ -71,6 +75,10 @@ interface Entry {
   closed: boolean;
   retired: boolean;
   lastAssistant: string | null;
+  // Error del turno en marcha (`turnErrorOf`); se limpia al entregar su resultado.
+  turnError: string | null;
+  // El último turno acabó con error: `interrupted` hasta que empiece otro.
+  lastTurnFailed: boolean;
   // Secuencia del último mensaje del asistente y hasta dónde lo leyó ya la creadora con mage_read_result:
   // si ya lo leyó, el aviso de fin de turno sobra (le abría un turno de más).
   lastAssistantSeq: number;
@@ -83,12 +91,30 @@ interface Entry {
 // Un evento de estos DESPUÉS del result del turno que preguntó es un turno nuevo: la pregunta queda contestada.
 const TURN_START_KINDS: ReadonlySet<MageEvent['kind']> = new Set(['request_started', 'stream_delta', 'thinking_delta', 'tool_use', 'assistant_text', 'queued_message_sent']);
 
+// Lo que la creadora ve del error de un turno: el detalle del error de Mage (la API cortó la respuesta, p. ej.) o el
+// aviso de límite. null si el evento no es un error.
+export function turnErrorOf(event: MageEvent): string | null {
+  if (event.kind === 'rate_limit') return event.summary;
+  if (event.kind !== 'error') return null;
+  const detail = event.localized.values?.detail;
+  return detail === undefined || detail === '' ? event.localized.key : String(detail);
+}
+
+// El resultado que recibe la creadora al acabar un turno. null: nada que entregar (preguntó a su creadora y no dijo más).
+export function turnResultText(turn: { readonly text: string | null; readonly error: string | null; readonly awaitingCreator: boolean }): string | null {
+  const { text, error, awaitingCreator } = turn;
+  if (error !== null) return text === null ? `${TURN_ERROR_TEXT}${error}` : `${TURN_ERROR_TEXT}${error}${LAST_TEXT_BEFORE_ERROR}${text}`;
+  if (text !== null) return text;
+  return awaitingCreator ? null : EMPTY_TURN_TEXT;
+}
+
 export function mcpStateOf(input: {
   readonly snapshot: ConversationSnapshot | null; readonly closed: boolean; readonly turnCount: number; readonly awaitingCreator?: boolean;
-  readonly retired?: boolean;
+  readonly retired?: boolean; readonly lastTurnFailed?: boolean;
 }): McpState {
-  const { snapshot, closed, turnCount, awaitingCreator, retired } = input;
-  if (closed || snapshot === null) return retired === true ? 'done' : 'interrupted';
+  const { snapshot, closed, turnCount, awaitingCreator, retired, lastTurnFailed } = input;
+  const failed = lastTurnFailed === true;
+  if (closed || snapshot === null) return retired === true && !failed ? 'done' : 'interrupted';
   if (snapshot.pending.some(isQuestionRequest)) return 'waiting_answer';
   if (snapshot.pending.length > 0) return 'permission_pending';
   if (awaitingCreator === true) return 'waiting_answer';
@@ -96,8 +122,12 @@ export function mcpStateOf(input: {
     case 'running': case 'starting': case 'restarting': return 'working';
     case 'requires_action': return 'permission_pending';
     case 'error': return 'interrupted';
-    case 'idle': return turnCount > 0 ? 'done' : 'working';
+    case 'idle': return idleState(turnCount, failed);
   }
+}
+function idleState(turnCount: number, lastTurnFailed: boolean): McpState {
+  if (turnCount === 0) return 'working';
+  return lastTurnFailed ? 'interrupted' : 'done';
 }
 function isQuestionRequest(pending: ConversationSnapshot['pending'][number]): boolean {
   // Una elicitation (Codex pide así la aprobación de cada herramienta MCP) la contesta el usuario, no la creadora: es un permiso.
@@ -145,7 +175,7 @@ export class DelegationLog {
     const entry: Entry = {
       child, ...carried, lastEventAt: new Date(this.deps.now()).toISOString(),
       state: mcpStateOf({ snapshot: subscription.snapshot, closed: false, turnCount: carried.turnCount }), closed: false, retired: false, lastAssistant: null,
-      awaiting: null, unsubscribe: subscription.unsubscribe,
+      turnError: null, lastTurnFailed: false, awaiting: null, unsubscribe: subscription.unsubscribe,
     };
     holder.entry = entry;
     return entry;
@@ -215,7 +245,12 @@ export class DelegationLog {
     entry.lastEventAt = new Date(payload.at).toISOString();
     const { event } = payload;
     if (entry.awaiting?.turnEnded === true && TURN_START_KINDS.has(event.kind)) this.setAwaiting(entry, null);
+    if (TURN_START_KINDS.has(event.kind)) entry.lastTurnFailed = false;
+    const turnError = turnErrorOf(event);
+    if (turnError !== null) entry.turnError = turnError;
     if (event.kind === 'assistant_text') {
+      // Texto DESPUÉS del error: el CLI reintentó y el turno se recuperó.
+      entry.turnError = null;
       this.push(entry, 'assistant', event.text);
       entry.lastAssistant = event.text;
       entry.lastAssistantSeq = entry.nextSeq - 1;
@@ -238,19 +273,26 @@ export class DelegationLog {
 
   private onResult(entry: Entry): void {
     entry.turnCount += 1;
+    entry.lastTurnFailed = entry.turnError !== null;
     const delivered = this.deliverResult(entry);
     // Una que espera la respuesta de su creadora (`mage_ask_creator`) no ha terminado: no se cierra.
     this.deps.onTurnDone?.(entry.child, delivered && entry.awaiting === null);
   }
 
-  // true si el turno dio un resultado: se entrega a la creadora (o ya lo había leído). Con la creadora sin proceso cuenta
-  // como entregado (queda pendiente hasta que vuelva): si no, la delegada no se cerraba nunca sola y seguía ocupando un CLI.
+  // Cada turno da un resultado (`turnResultText`): su texto, su error o el aviso de turno vacío. Se entrega a la creadora
+  // salvo que ya leyera ese texto. Con la creadora sin proceso cuenta como entregado (queda pendiente hasta que vuelva): si
+  // no, la delegada no se cerraba nunca sola y seguía ocupando un CLI. false solo si preguntó a su creadora y no dijo más.
   private deliverResult(entry: Entry): boolean {
-    if (entry.lastAssistant === null) return false;
-    const text = entry.lastAssistant.slice(0, MAX_ANNOUNCED_TEXT_CHARS);
+    const { lastAssistant, turnError } = entry;
     entry.lastAssistant = null;
+    entry.turnError = null;
+    const result = turnResultText({ text: lastAssistant, error: turnError, awaitingCreator: entry.awaiting !== null });
+    if (result === null) return false;
+    if (turnError !== null) this.push(entry, 'error', turnError);
+    const text = result.slice(0, MAX_ANNOUNCED_TEXT_CHARS);
     this.announceToCreator(entry, { kind: 'delegation_message', fromId: entry.child.conversationId, toId: entry.child.creatorConversationId, messageKind: 'result', text });
-    if (entry.readUpTo < entry.lastAssistantSeq) this.deliverToCreator(entry, text);
+    const alreadyRead = turnError === null && lastAssistant !== null && entry.readUpTo >= entry.lastAssistantSeq;
+    if (!alreadyRead) this.deliverToCreator(entry, text);
     return true;
   }
 
@@ -315,7 +357,9 @@ export class DelegationLog {
 
   private refreshState(entry: Entry, closed: boolean): void {
     const snapshot = closed ? null : this.deps.coordinator.snapshot(entry.child.sessionId);
-    const state = mcpStateOf({ snapshot, closed, turnCount: entry.turnCount, awaitingCreator: entry.awaiting !== null, retired: entry.retired });
+    const state = mcpStateOf({
+      snapshot, closed, turnCount: entry.turnCount, awaitingCreator: entry.awaiting !== null, retired: entry.retired, lastTurnFailed: entry.lastTurnFailed,
+    });
     if (state === entry.state) return;
     entry.state = state;
     this.announceToCreator(entry, { kind: 'delegation_state', childId: entry.child.conversationId, state });
