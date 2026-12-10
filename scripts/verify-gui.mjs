@@ -13377,7 +13377,7 @@ const CHECKS = [
         // esta siempre) el primero no es el que se acaba de abrir.
         medido.paneles[nombre] = await page.evaluate((id) => {
           const pane = document.querySelector(`[data-active-panel="${id}"]`);
-          return (pane?.innerText ?? '(no se monto)').replace(/\s+/g, ' ').slice(0, 140);
+          return (pane?.innerText ?? '(no se monto)').replace(/\s+/g, ' ');
         }, panelId);
         await page.evaluate((id) => window.__mageDev.panelStore.getState().togglePanelById(id), panelId);
         await page.locator(`[data-active-panel="${panelId}"]`).waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
@@ -13401,7 +13401,9 @@ const CHECKS = [
         // ...y MCP, que de verdad no puede saberlo sin sesion, tiene que decir POR QUE en vez de
         // afirmar en falso que esta conversacion no cargo ninguno.
         medido.paneles.MCP.includes(ui('mcp.inspector.noSessionYet').split('. ')[0]);
-      return { ok, detail: JSON.stringify(medido) };
+      // Se compara con el texto entero: el panel de Contexto crece con sus secciones. Solo la medida va recortada.
+      const recortados = Object.fromEntries(Object.entries(medido.paneles).map(([nombre, texto]) => [nombre, texto.slice(0, 140)]));
+      return { ok, detail: JSON.stringify({ paneles: recortados }) };
     },
   },
   {
