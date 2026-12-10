@@ -308,19 +308,16 @@ const activateTab = (key) => async (c) => { await activate(c.page, c.tabs[key]);
 
 const tIn = (page, key, params) => evalIn(page, ({ k, p }) => window.__mageDev.t(k, p), { k: key, p: params });
 
-// El asistente de bienvenida en su primer paso, con el CLI de Claude detectado (el falso del HOME de prueba).
+// La bienvenida en «Tus IAs», con el CLI de Claude detectado (el falso del HOME de prueba).
 async function shotOnboardingEngine(c) {
   await evalIn(c.page, () => window.__mageDev.store.getState().setOnboardingCompleted(false));
-  const overlay = c.page.locator('[data-onboarding="overlay"]');
-  await overlay.waitFor({ state: 'visible', timeout: WAIT_MS });
-  const checking = await tIn(c.page, 'dialogs.onboarding.checking');
-  await c.page.waitForFunction((text) => {
-    const status = document.querySelector('[data-onboarding="engine-status"]');
-    return status !== null && !status.textContent.includes(text);
-  }, checking, { timeout: WAIT_MS });
+  const welcome = c.page.locator('[data-welcome="full"]');
+  await welcome.waitFor({ state: 'visible', timeout: WAIT_MS });
+  await welcome.locator('[data-welcome-action="next"]').click();
+  await welcome.locator('[data-welcome-agent="claude"]').waitFor({ state: 'visible', timeout: WAIT_MS });
   const cleanup = async () => {
     await evalIn(c.page, () => window.__mageDev.store.getState().setOnboardingCompleted(true));
-    await overlay.waitFor({ state: 'detached', timeout: WAIT_MS });
+    await c.page.locator('[data-welcome]').waitFor({ state: 'detached', timeout: WAIT_MS });
   };
   return { cleanup };
 }

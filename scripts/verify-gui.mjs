@@ -1180,10 +1180,10 @@ const CHECKS = [
     async run(page) {
       await openSection(page, uiRegExp('settings.sections.appearance.nav'));
       const before = await page.evaluate(() => document.documentElement.dataset.theme);
-      await page.getByText(ui('dialogs.onboarding.themeLight'), { exact: true }).first().click();
+      await page.getByText(ui('settings.appearance.theme.light'), { exact: true }).first().click();
       await page.waitForTimeout(250);
       const light = await page.evaluate(() => document.documentElement.dataset.theme);
-      await page.getByText(ui('dialogs.onboarding.themeDark'), { exact: true }).first().click();
+      await page.getByText(ui('settings.appearance.theme.dark'), { exact: true }).first().click();
       await page.waitForTimeout(250);
       const dark = await page.evaluate(() => document.documentElement.dataset.theme);
       const ok = light === 'light' && dark === 'dark';
@@ -2489,193 +2489,103 @@ const CHECKS = [
   // Estas cuatro llegan con el DOM SIN dialogos (justo despues de "Escape cierra el dialogo") y cada una
   // abre y cierra lo que necesita, para poder leerse (y reordenarse) por separado.
   {
-    // Asistente de primer arranque. Se mide el CICLO COMPLETO: reabrirlo, recorrer los
-    // tres pasos, comprobar que el paso del aspecto APLICA de verdad (la escala cambia el zoom del
-    // frame, que es lo unico que demuestra que el deslizador no es decorativo) y que al terminar no
-    // vuelve a salir. Un check de "aparece el modal" pasaria con un asistente que no hace nada.
-    //
-    // Deja el perfil como lo encontro: el asistente completado y la escala al 100 %.
-    name: 'Setup: el asistente de primer arranque guia, aplica y no vuelve a salir',
-    async run(page) {
-      const zoomInicial = await page.evaluate(() => window.__mageDev?.store.getState().settings.uiScale ?? null);
-      await page.evaluate(() => window.__mageDev?.store.getState().setOnboardingCompleted(false));
-      await page.locator('[data-onboarding="overlay"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-
-      // Paso 1: el motor. El sondeo es real (mismo `probeProvider` que Ajustes), asi que se
-      // espera a que responda algo — instalado o no, las dos respuestas son validas en una maquina
-      // cualquiera; lo que no vale es quedarse en "comprobando".
-      const motor = await waitForEngineStatus(page);
-      await page.locator('[data-onboarding="next"]').click();
-
-      // Paso 2: escala. Se mueve el deslizador con el teclado y se comprueba el zoom REAL del frame.
-      const escala = page.getByLabel(ui('dialogs.onboarding.uiScale'));
-      await escala.focus();
-      await escala.press('ArrowRight');
-      await page.waitForTimeout(CONFIG.settleMs);
-      const aplicado = await page.evaluate(() => ({
-        ajuste: window.__mageDev?.store.getState().settings.uiScale ?? null,
-        // `devicePixelRatio` cambia con el zoom del frame: es la medida del navegador, no la del store.
-        zoomAplicado: Math.round(window.devicePixelRatio * 1000) / 1000,
-      }));
-      await page.locator('[data-onboarding="next"]').click();
-
-      // Paso 3: los atajos que se enseñan, resueltos del catalogo real.
-      const atajos = await page.evaluate(() => {
-        const filas = [...document.querySelectorAll('[data-onboarding="shortcuts"] kbd')];
-        return { filas: filas.length, primero: filas[0]?.textContent?.trim() ?? '' };
-      });
-      await page.locator('[data-onboarding="next"]').click();
-      await page.locator('[data-onboarding="overlay"]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-
-      // Y no vuelve: se remonta el arbol (cambiando de pestaña activa no basta) leyendo el ajuste.
-      const tras = await page.evaluate(() => ({
-        completado: window.__mageDev?.store.getState().settings.onboardingCompletedVersion ?? 0,
-        overlays: document.querySelectorAll('[data-onboarding="overlay"]').length,
-      }));
-      // Restaurar la escala para las comprobaciones siguientes (miden pixeles).
-      await page.evaluate((valor) => window.__mageDev?.store.getState().setUiScale(valor ?? 100), zoomInicial);
-      await page.waitForTimeout(CONFIG.settleMs);
-
-      const ok =
-        motor !== null &&
-        (motor.instalado || motor.conComando) && // o esta, o se dice como instalarlo: nunca un hueco
-        aplicado.ajuste === (zoomInicial ?? 100) + 10 &&
-        aplicado.zoomAplicado > 1 && // el zoom del frame se movio de verdad
-        atajos.filas === 6 &&
-        atajos.primero.length > 0 &&
-        tras.completado >= 1 &&
-        tras.overlays === 0;
-      return { ok, detail: `motor=${JSON.stringify(motor)} escala=${JSON.stringify(aplicado)} atajos=${JSON.stringify(atajos)} tras terminar=${JSON.stringify(tras)}` };
-    },
-  },
-  {
-    // El selector de motor del asistente es el desplegable propio de la app (el de Ajustes), no un <select> nativo, y se
-    // maneja con el teclado: Enter lo abre con el foco en la opción elegida, la flecha baja pasa a la siguiente, Enter la
-    // elige (cambia el proveedor por defecto) y Escape lo cierra devolviendo el foco al disparador. Deja el proveedor y el
-    // asistente como los encontró.
-    name: 'Asistente: el selector de motor es el desplegable de la app y se maneja con el teclado',
+    // La bienvenida entera sobre la ventana principal. Se mide el CICLO: reabrirla pone la ventana a 760 × 480 (tamaño
+    // real de la ventana, no el de la capa), «Tus IAs» enseña a Claude Code listo con su versión (el CLI real de esta
+    // máquina, medido por main), «Abrir Mage» la cierra, devuelve la ventana a su tamaño de antes y no vuelve a salir.
+    // Deja capturas de cada paso en oscuro y en claro. Deja la bienvenida completada y el tema como estaba.
+    name: 'Bienvenida: recorre sus pasos, la ventana pasa a 760×480 y vuelve a su tamaño, y no vuelve a salir',
     async run(page, { runDir }) {
-      const proveedor = () => page.evaluate(() => window.__mageDev.store.getState().settings.defaultProvider);
-      const inicial = await proveedor();
-      await page.evaluate(() => window.__mageDev.store.getState().setOnboardingCompleted(false));
-      const overlay = page.locator('[data-onboarding="overlay"]');
-      await overlay.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      const capa = page.locator('[data-welcome="full"]');
+      const medido = { antes: await readWindowSize(page) };
       try {
-        const disparador = overlay.getByRole('button', { name: ui('dialogs.onboarding.defaultProvider'), exact: true });
-        const medido = { nativos: await overlay.locator('select').count(), disparadores: await disparador.count() };
-        if (medido.disparadores !== 1) return { ok: false, detail: JSON.stringify(medido) };
-        medido.popup = await disparador.getAttribute('aria-haspopup');
-        await disparador.focus();
-        await page.keyboard.press('Enter');
-        const lista = page.getByRole('listbox', { name: ui('dialogs.onboarding.defaultProvider'), exact: true });
-        await lista.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        medido.opciones = await lista.getByRole('option').count();
-        medido.focoEnLaElegida = await page.evaluate((valor) => document.activeElement?.getAttribute('data-value') === valor, inicial);
-        await page.screenshot({ path: path.join(runDir, 'asistente-selector-de-motor.png') });
-        await page.keyboard.press('ArrowDown');
-        const siguiente = await page.evaluate(() => document.activeElement?.getAttribute('data-value') ?? null);
-        await page.keyboard.press('Enter');
-        await lista.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-        medido.elegida = (await proveedor()) === siguiente && siguiente !== inicial;
-        medido.etiqueta = ((await disparador.textContent()) ?? '').trim();
-        await page.keyboard.press('Enter');
-        await lista.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        await page.keyboard.press('Escape');
-        await lista.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-        medido.focoVuelve = await disparador.evaluate((node) => node === document.activeElement);
-        medido.asistenteAbierto = (await overlay.count()) === 1;
-        const ok = medido.nativos === 0 && medido.popup === 'listbox' && medido.opciones >= 2 && medido.focoEnLaElegida && medido.elegida
-          && medido.etiqueta.length > 0 && medido.focoVuelve && medido.asistenteAbierto;
-        return { ok, detail: JSON.stringify({ ...medido, inicial, siguiente }) };
+        await page.evaluate(() => window.__mageDev.store.getState().setOnboardingCompleted(false));
+        await capa.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        medido.enBienvenida = await waitForWindowSize(page, WELCOME_WINDOW_SIZE);
+        await shotWelcomeInBothThemes(page, runDir, 'bienvenida-1-bienvenida');
+        await capa.locator('[data-welcome-action="next"]').click();
+        const claude = capa.locator('[data-welcome-agent="claude"]');
+        await claude.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        medido.claude = await claude.evaluate((node) => ({ estado: node.getAttribute('data-welcome-state'), texto: (node.textContent ?? '').trim() }));
+        await shotWelcomeInBothThemes(page, runDir, 'bienvenida-2-tus-ias');
+        await capa.locator('[data-welcome-action="next"]').click();
+        await capa.locator('[data-welcome-action="open"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        medido.listas = ((await capa.locator('[data-welcome-ready-agents]').textContent()) ?? '').trim();
+        await shotWelcomeInBothThemes(page, runDir, 'bienvenida-3-listo');
+        await capa.locator('[data-welcome-action="open"]').click();
+        await page.locator('[data-welcome]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        medido.despues = await waitForWindowSize(page, medido.antes);
+        medido.completado = await page.evaluate(() => window.__mageDev.store.getState().settings.onboardingCompletedVersion);
+        await page.waitForTimeout(CONFIG.settleMs);
+        medido.vuelve = await page.locator('[data-welcome]').count();
       } finally {
-        await page.evaluate((valor) => {
-          const state = window.__mageDev.store.getState();
-          state.setDefaultProvider(valor);
-          state.setOnboardingCompleted(true);
-        }, inicial);
-        await overlay.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        await page.evaluate(() => window.__mageDev.store.getState().setOnboardingCompleted(true));
+        await page.locator('[data-welcome]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
       }
+      const ok = medido.enBienvenida.ok && medido.claude.estado === 'ok' && /\d+\.\d+\.\d+/.test(medido.claude.texto)
+        && medido.listas.includes('Claude Code') && medido.despues.ok && medido.completado === 1 && medido.vuelve === 0;
+      return { ok, detail: JSON.stringify(medido) };
     },
   },
   {
-    // El asistente se reabre SIEMPRE en su primer paso, lo hubieran dejado donde lo hubieran dejado: ni el paso en que se
-    // terminó ni el que se dejó al saltarlo se recuerdan. Se lleva al último paso, se termina, y se reabre por las dos
-    // vías que hay (el ajuste, y «Volver a verlo» de Acerca de), midiendo el título y el estado del motor, que son los del
-    // primer paso. Deja el asistente completado.
-    name: 'Asistente: se reabre en el primer paso, por el ajuste y por «Volver a verlo»',
+    // La bienvenida se reabre SIEMPRE en su primer paso: se lleva hasta el último, se termina con «Abrir Mage» y se reabre
+    // con «Volver a verlo» de Ajustes › Acerca de, que además cierra Ajustes. Deja la bienvenida completada.
+    name: 'Bienvenida: «Volver a verlo» de Acerca de la reabre en el primer paso',
     async run(page) {
-      const overlay = page.locator('[data-onboarding="overlay"]');
-      const siguiente = overlay.locator('[data-onboarding="next"]');
-      const enPrimerPaso = () => page.evaluate(() => ({
-        titulo: document.querySelector('#onboarding-title')?.textContent?.trim() ?? null,
-        motor: document.querySelectorAll('[data-onboarding="engine-status"]').length,
-        atajos: document.querySelectorAll('[data-onboarding="shortcuts"]').length,
-      }));
-      const llevarAlUltimoYTerminar = async () => {
-        // Avanza solo mientras no esté en el último: un asistente que se reabriera ya en él no debe acabar aquí sin medirse.
-        for (let pasos = 0; pasos < ONBOARDING_STEP_COUNT - 1 && (await page.locator('[data-onboarding="shortcuts"]').count()) === 0; pasos++) {
-          await siguiente.click();
-        }
-        await page.locator('[data-onboarding="shortcuts"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        await overlay.locator('[data-onboarding="skip"]').click();
-        await overlay.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-      };
+      const capa = page.locator('[data-welcome="full"]');
       const medido = {};
       try {
         await page.evaluate(() => window.__mageDev.store.getState().setOnboardingCompleted(false));
-        await overlay.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        await llevarAlUltimoYTerminar();
-
-        await page.evaluate(() => window.__mageDev.store.getState().setOnboardingCompleted(false));
-        await overlay.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        medido.porElAjuste = await enPrimerPaso();
-        await llevarAlUltimoYTerminar();
+        await capa.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await capa.locator('[data-welcome-action="next"]').click();
+        await page.locator('[data-welcome-step="agents"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await capa.locator('[data-welcome-action="next"]').click();
+        await capa.locator('[data-welcome-action="open"]').click();
+        await page.locator('[data-welcome]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
 
         await openSettingsDialog(page);
         await openSection(page, uiRegExp('settings.sections.about.nav'));
         await page.locator('[data-about="reopen-onboarding"]').click();
-        await overlay.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        medido.porAcercaDe = await enPrimerPaso();
-        await overlay.locator('[data-onboarding="skip"]').click();
-        await overlay.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-        medido.dialogosAlCerrar = await closeDialog(page);
-        const tituloEsperado = ui('dialogs.onboarding.stepEngine');
-        const esPrimero = (paso) => paso.titulo === tituloEsperado && paso.motor === 1 && paso.atajos === 0;
-        const ok = esPrimero(medido.porElAjuste) && esPrimero(medido.porAcercaDe) && medido.dialogosAlCerrar === 0;
-        return { ok, detail: JSON.stringify({ ...medido, tituloEsperado }) };
+        await capa.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        medido.paso = await capa.getAttribute('data-welcome-step');
+        medido.titulo = ((await capa.locator('#welcome-title').textContent()) ?? '').trim();
+        medido.ajustesAbiertos = await page.locator(`${MODAL}:not([data-welcome])`).count();
       } finally {
         await page.evaluate(() => window.__mageDev.store.getState().setOnboardingCompleted(true));
+        await page.locator('[data-welcome]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
       }
+      const tituloEsperado = ui('welcome.intro.title');
+      const ok = medido.paso === 'welcome' && medido.titulo === tituloEsperado && medido.ajustesAbiertos === 0;
+      return { ok, detail: JSON.stringify({ ...medido, tituloEsperado }) };
     },
   },
   {
-    // Con el asistente ya hecho, volver a abrir la ventana no lo enseña NI UN INSTANTE: los ajustes reales llegan por IPC
-    // después del primer pintado, y con los de serie el asistente se pintaba hasta que llegaban. Un observador instalado
-    // antes de que cargue la página anota si en algún momento se montó (y cualquier diálogo en los primeros 3 s, por si
-    // asomara otra cosa). Quita su script al acabar, para no afectar a otras recargas.
-    name: 'Asistente: con el asistente ya hecho, recargar la ventana no lo enseña ni un instante',
+    // Con la bienvenida ya hecha, volver a abrir la ventana no la enseña NI UN INSTANTE: los ajustes reales llegan por IPC
+    // después del primer pintado, y con los de serie se pintaba hasta que llegaban. Un observador instalado antes de que
+    // cargue la página anota si en algún momento se montó (y cualquier diálogo en los primeros 3 s, por si asomara otra
+    // cosa). Quita su script al acabar, para no afectar a otras recargas.
+    name: 'Bienvenida: ya completada, recargar la ventana no la enseña ni un instante',
     async run(page) {
-      // Precondición medida: el ajuste dice hecho y, con los ajustes ya cargados, el asistente no está montado.
+      // Precondición medida: el ajuste dice hecho y, con los ajustes ya cargados, la bienvenida no está montada.
       const previo = await page.evaluate(() => ({
         completado: window.__mageDev.store.getState().settings.onboardingCompletedVersion,
         cargados: window.__mageDev.store.getState().settingsLoaded,
-        montado: document.querySelectorAll('[data-onboarding="overlay"]').length,
+        montado: document.querySelectorAll('[data-welcome]').length,
       }));
       if (previo.completado < 1 || !previo.cargados || previo.montado !== 0) return { ok: false, detail: `precondición: ${JSON.stringify(previo)}` };
       const { completado } = previo;
       const cdp = await page.context().newCDPSession(page);
       await cdp.send('Page.enable');
-      const { identifier } = await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: ONBOARDING_FLASH_OBSERVER });
+      const { identifier } = await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: WELCOME_FLASH_OBSERVER });
       try {
         await page.reload();
         await page.waitForFunction(() => window.__mageDev?.store.getState().settingsLoaded === true, undefined, { timeout: CONFIG.bootTimeoutMs });
-        await page.waitForTimeout(ONBOARDING_FLASH_DIALOG_WINDOW_MS);
+        await page.waitForTimeout(WELCOME_FLASH_DIALOG_WINDOW_MS);
         const medido = await page.evaluate(() => ({
-          asistente: window.__mageOnboardingFlash?.overlay ?? null,
-          dialogos: window.__mageOnboardingFlash?.dialogs ?? null,
-          ahora: document.querySelectorAll('[data-onboarding="overlay"]').length,
+          bienvenida: window.__mageWelcomeFlash?.welcome ?? null,
+          dialogos: window.__mageWelcomeFlash?.dialogs ?? null,
+          ahora: document.querySelectorAll('[data-welcome]').length,
         }));
-        const ok = medido.asistente === false && Array.isArray(medido.dialogos) && medido.dialogos.length === 0 && medido.ahora === 0;
+        const ok = medido.bienvenida === false && Array.isArray(medido.dialogos) && medido.dialogos.length === 0 && medido.ahora === 0;
         return { ok, detail: JSON.stringify({ ...medido, completado }) };
       } finally {
         await cdp.send('Page.removeScriptToEvaluateOnNewDocument', { identifier }).catch(() => undefined);
@@ -2684,53 +2594,51 @@ const CHECKS = [
     },
   },
   {
-    // El aviso de «no hay ninguna cuenta» solo sale sin cuentas, y entonces el selector de cuentas no pinta nada (tampoco su
-    // «＋»): el aviso tiene que decir dónde se añade una hoy, Ajustes › Cuentas, y ese sitio ofrece el alta. Se vacían las
-    // cuentas EN EL STORE (el perfil aislado ve las del usuario) y se devuelven al terminar. No crea ninguna cuenta.
-    name: 'Asistente: sin cuentas, el aviso dice que se añaden en Ajustes › Cuentas y ahí está el alta',
+    // La compuerta: otra instancia con perfil propio, la bienvenida ya hecha y NINGUNA IA (los tres CLI apuntan a rutas
+    // que no existen y la sonda de IA local a un puerto de loopback donde aún no escucha nadie). Sale solo «Tus IAs» con
+    // el comando oficial de Claude Code para este SO y «Siguiente» desactivado. Después se arranca el servidor falso
+    // OpenAI-compatible en ese puerto, «Volver a comprobar» lo encuentra con sus modelos y «Dar de alta» lo guarda como
+    // proveedor en el `app-settings.json` de ESE perfil y quita la capa. Sin turnos: dar de alta solo sondea.
+    name: 'Bienvenida: sin ninguna IA bloquea y ofrece el comando; un servidor local se da de alta y deja pasar',
     async run(page, { runDir }) {
-      const previo = await page.evaluate(() => {
-        const state = window.__mageDev.store.getState();
-        return { accounts: state.accounts, activeAccountId: state.activeAccountId, provider: state.settings.defaultProvider };
-      });
-      const overlay = page.locator('[data-onboarding="overlay"]');
+      if (!fs.existsSync(path.join(repoRoot, 'out', 'main', 'index.js'))) return { ok: false, detail: 'falta out/main: la otra instancia arranca del main construido' };
+      const rendererUrl = page.url().split('#')[0];
+      const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'mage-verify-sin-ia-'));
+      seedOnboardingDone(profile);
+      seedMcpCommon(profile);
+      const missingBin = (name) => path.join(profile, 'no-existe', process.platform === 'win32' ? `${name}.exe` : name);
+      const port = await reserveLoopbackPort();
+      const baseUrl = `http://127.0.0.1:${port}/v1`;
+      let instance = null;
+      let server = null;
       try {
-        await page.evaluate(() => {
-          const store = window.__mageDev.store;
-          store.setState({ accounts: [], activeAccountId: '' });
-          store.getState().setDefaultProvider('claude');
-          store.getState().setOnboardingCompleted(false);
+        instance = await startRestartInstance(profile, rendererUrl, {
+          MAGE_CLAUDE_BIN: missingBin('claude'), MAGE_AGY_BIN: missingBin('agy'), MAGE_CODEX_BIN: missingBin('codex'), MAGE_LOCAL_AI_PROBE_URLS: baseUrl,
         });
-        await overlay.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        const aviso = overlay.locator('[data-onboarding="no-account"]');
-        await aviso.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        const donde = `${ui('settings.dialog.title')} › ${ui('settings.sections.accounts.nav')}`;
-        const texto = ((await aviso.textContent()) ?? '').trim();
-        const medido = {
-          texto,
-          dice: texto.includes(donde),
-          nombraElMas: texto.includes('＋'),
-          selectoresDeCuenta: await page.locator('[data-account-switcher]').count(),
-        };
-        await page.screenshot({ path: path.join(runDir, 'asistente-sin-cuentas.png') });
-        await overlay.locator('[data-onboarding="skip"]').click();
-        await overlay.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-        await openSettingsDialog(page);
-        await openSection(page, uiRegExp('settings.sections.accounts.nav'));
-        const alta = page.getByRole('button', { name: ui('accounts.add.title') });
-        await alta.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        medido.altas = await alta.count();
-        medido.dialogosAlCerrar = await closeDialog(page);
-        const ok = medido.dice && !medido.nombraElMas && medido.selectoresDeCuenta === 0 && medido.altas >= 1 && medido.dialogosAlCerrar === 0;
-        return { ok, detail: JSON.stringify({ ...medido, donde }) };
+        const capa = instance.page.locator('[data-welcome="agents"]');
+        await capa.waitFor({ state: 'visible', timeout: CONFIG.bootTimeoutMs });
+        const sinIa = await capa.evaluate((node) => ({
+          estados: Object.fromEntries([...node.querySelectorAll('[data-welcome-agent]')].map((fila) => [fila.getAttribute('data-welcome-agent'), fila.getAttribute('data-welcome-state')])),
+          comando: node.querySelector('[data-welcome-agent="claude"] [data-welcome-command]')?.textContent?.trim() ?? null,
+          siguiente: node.querySelector('[data-welcome-action="next"]')?.getAttribute('aria-disabled') ?? null,
+        }));
+        await instance.page.screenshot({ path: path.join(runDir, 'bienvenida-sin-ia.png') });
+        server = await startFakeOpenAiServer({ port });
+        await capa.locator('[data-welcome-action="recheck"]').click();
+        const fila = capa.locator(`[data-welcome-server="${baseUrl}"]`);
+        await fila.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const servidor = ((await fila.textContent()) ?? '').trim();
+        await instance.page.screenshot({ path: path.join(runDir, 'bienvenida-servidor-local.png') });
+        await fila.locator('[data-welcome-action="register-server"]').click();
+        await instance.page.locator('[data-welcome]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        const guardado = await waitForCondition(() => readSavedProviderUrls(profile).includes(baseUrl), CONFIG.actionTimeoutMs);
+        const ninguna = ['claude', 'agy', 'codex'].every((id) => sinIa.estados[id] !== undefined && sinIa.estados[id] !== 'ok');
+        const ok = ninguna && sinIa.comando === CLAUDE_INSTALL_COMMAND && sinIa.siguiente === 'true' && servidor.includes(baseUrl) && guardado;
+        return { ok, detail: JSON.stringify({ sinIa, servidor, guardado, baseUrl }) };
       } finally {
-        await page.evaluate((anterior) => {
-          const store = window.__mageDev.store;
-          store.setState({ accounts: anterior.accounts, activeAccountId: anterior.activeAccountId });
-          store.getState().setDefaultProvider(anterior.provider);
-          store.getState().setOnboardingCompleted(true);
-        }, previo);
-        await overlay.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        if (server !== null) await server.close();
+        if (instance !== null) await stopRestartInstance(instance);
+        fs.rmSync(profile, { recursive: true, force: true, maxRetries: PROFILE_RM_MAX_RETRIES, retryDelay: PROFILE_RM_RETRY_DELAY_MS });
       }
     },
   },
@@ -3879,6 +3787,8 @@ const CHECKS = [
       const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'mage-verify-sin-claude-'));
       seedOnboardingDone(profile);
       seedMcpCommon(profile);
+      // Un proveedor propio (no se sondea): sin él, en una máquina sin agy ni Codex la compuerta de la bienvenida taparía la pestaña.
+      seedGateProvider(profile);
       const missingBin = path.join(profile, 'no-existe', process.platform === 'win32' ? 'claude.exe' : 'claude');
       let instance = null;
       try {
@@ -22350,19 +22260,27 @@ async function closeReleaseNotesTab(page) {
 const EXTERNAL_LINK_PROBE_URL = 'http://127.0.0.1:9/vg-enlace';
 // Lo que se deja a Electron para crear la ventana del `window.open` antes de contar.
 const EXTERNAL_LINK_WAIT_MS = 1500;
-const ONBOARDING_STEP_COUNT = 3; // motor, aspecto y atajos
+// Tamaño fijo de la ventana principal en modo bienvenida (`src/main/windows/welcomeWindowMode.ts`) y holgura del redondeo
+// de píxeles con escalado de pantalla.
+const WELCOME_WINDOW_SIZE = { width: 760, height: 480 };
+const WINDOW_SIZE_TOLERANCE_PX = 2;
+// En Windows, redimensionar una ventana que está FUERA de todas las pantallas (la de la tanda en segundo plano) deja su
+// contenido 16 × 8 px mayor que los bounds que pide main y que `getBounds()` devuelve (el borde invisible del marco entra
+// en el contenido). Medido el 2026-12-10 con Electron solo, con `setBounds`, `setSize` y `setContentBounds`; en pantalla
+// el contenido mide exactamente lo pedido. En segundo plano se acepta también ese tamaño.
+const OFFSCREEN_RESIZE_INFLATION = { width: 16, height: 8 };
 
 // Cuánto tiempo tras cargar los ajustes se sigue anotando cualquier diálogo montado al recargar.
-const ONBOARDING_FLASH_DIALOG_WINDOW_MS = 3000;
-// Se evalúa en cada documento nuevo ANTES de los scripts de la página: anota si se montó el asistente en algún momento y
-// los diálogos montados en los primeros 3 s.
-const ONBOARDING_FLASH_OBSERVER = `(() => {
-  const marca = { overlay: false, dialogs: [] };
-  window.__mageOnboardingFlash = marca;
+const WELCOME_FLASH_DIALOG_WINDOW_MS = 3000;
+// Se evalúa en cada documento nuevo ANTES de los scripts de la página: anota si se montó la bienvenida en algún momento
+// y los diálogos montados en los primeros 3 s.
+const WELCOME_FLASH_OBSERVER = `(() => {
+  const marca = { welcome: false, dialogs: [] };
+  window.__mageWelcomeFlash = marca;
   const inicio = performance.now();
   const anotar = () => {
-    if (document.querySelector('[data-onboarding="overlay"]') !== null) marca.overlay = true;
-    if (performance.now() - inicio > ${ONBOARDING_FLASH_DIALOG_WINDOW_MS}) return;
+    if (document.querySelector('[data-welcome]') !== null) marca.welcome = true;
+    if (performance.now() - inicio > ${WELCOME_FLASH_DIALOG_WINDOW_MS}) return;
     for (const dialogo of document.querySelectorAll('[role="dialog"]')) {
       const id = dialogo.getAttribute('aria-labelledby') || dialogo.getAttribute('aria-label') || dialogo.className.toString().slice(0, 60);
       if (!marca.dialogs.includes(id)) marca.dialogs.push(id);
@@ -22370,6 +22288,55 @@ const ONBOARDING_FLASH_OBSERVER = `(() => {
   };
   new MutationObserver(anotar).observe(document, { childList: true, subtree: true });
 })();`;
+
+// Tamaño de la ventana en DIP. Con `titleBarStyle: 'hidden'` el contenido ocupa la ventana entera, así que es el del
+// viewport (a la escala del 100 % de la tanda); `outerWidth` suma el borde invisible de Windows (8 px por lado y abajo).
+function readWindowSize(page) {
+  return page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }));
+}
+
+// Espera a que la ventana tenga ese tamaño (main lo cambia de forma asíncrona) y devuelve el último medido.
+async function waitForWindowSize(page, expected) {
+  const near = (size, target) => Math.abs(size.width - target.width) <= WINDOW_SIZE_TOLERANCE_PX && Math.abs(size.height - target.height) <= WINDOW_SIZE_TOLERANCE_PX;
+  const inflated = { width: expected.width + OFFSCREEN_RESIZE_INFLATION.width, height: expected.height + OFFSCREEN_RESIZE_INFLATION.height };
+  const fits = (size) => near(size, expected) || (!FOREGROUND && near(size, inflated));
+  const deadline = Date.now() + CONFIG.actionTimeoutMs;
+  let size = await readWindowSize(page);
+  while (!fits(size) && Date.now() < deadline) {
+    await page.waitForTimeout(CONFIG.pollIntervalMs);
+    size = await readWindowSize(page);
+  }
+  return { ok: fits(size), ...size };
+}
+
+// Captura del paso de la bienvenida en oscuro y en claro; deja el tema como estaba.
+async function shotWelcomeInBothThemes(page, runDir, name) {
+  const previo = await page.evaluate(() => window.__mageDev.store.getState().settings.theme);
+  try {
+    for (const theme of ['dark', 'light']) {
+      await page.evaluate((valor) => window.__mageDev.store.getState().setTheme(valor), theme);
+      await page.waitForTimeout(CONFIG.settleMs);
+      await page.screenshot({ path: path.join(runDir, `${name}-${theme}.png`) });
+    }
+  } finally {
+    await page.evaluate((valor) => window.__mageDev.store.getState().setTheme(valor), previo);
+  }
+}
+
+// Un puerto de loopback libre que `fetch` acepta: lo abre el servidor falso y lo suelta en el acto.
+async function reserveLoopbackPort() {
+  const probe = await startFakeOpenAiServer();
+  await probe.close();
+  return probe.port;
+}
+
+// Las URL de los proveedores propios guardados en el `app-settings.json` de un perfil.
+function readSavedProviderUrls(userDataDir) {
+  const file = path.join(userDataDir, 'app-settings.json');
+  if (!fs.existsSync(file)) return [];
+  const settings = JSON.parse(fs.readFileSync(file, 'utf-8'));
+  return (settings.customProviders ?? []).map((provider) => provider.baseUrl);
+}
 
 // Todas las paginas que ve CDP ahora mismo.
 function allPages(page) {
@@ -23527,28 +23494,6 @@ async function restoreSettingsPosition(page, { ownDialog, settings }) {
   if (settings.mcpTab !== null) {
     await page.locator(`[data-mcp-tab="${settings.mcpTab}"]`).click();
   }
-}
-
-// Estado del paso "motor" del asistente, ya resuelto (el sondeo del CLI es asincrono). Devuelve si se
-// detecto instalado o si, no estandolo, se ofrece el comando de instalacion.
-async function waitForEngineStatus(page) {
-  const deadline = Date.now() + CONFIG.actionTimeoutMs;
-  let last = null;
-  while (Date.now() < deadline) {
-    last = await page.evaluate(() => {
-      const caja = document.querySelector('[data-onboarding="engine-status"]');
-      if (caja === null) return null;
-      const texto = caja.textContent ?? '';
-      return {
-        comprobando: texto.includes(window.__mageDev.t('dialogs.onboarding.checking')),
-        instalado: texto.includes(window.__mageDev.t('dialogs.onboarding.installed')),
-        conComando: caja.querySelector('code') !== null && document.querySelector('[data-onboarding="recheck"]') !== null,
-      };
-    });
-    if (last !== null && !last.comprobando) return last;
-    await page.waitForTimeout(CONFIG.pollIntervalMs);
-  }
-  return last;
 }
 
 // Servidor FALSO en loopback con la forma de un clasificador con API propia: solo `POST /v1/systemone`; lo demás, 404
@@ -28983,6 +28928,15 @@ async function stopRestartInstance(instance) {
   await new Promise((resolve) => setTimeout(resolve, 3000));
 }
 
+// Añade al `app-settings.json` sembrado un proveedor propio en un puerto de loopback cualquiera: cuenta como IA para la
+// compuerta de la bienvenida sin sondearse.
+function seedGateProvider(userDataDir) {
+  const file = path.join(userDataDir, 'app-settings.json');
+  const settings = JSON.parse(fs.readFileSync(file, 'utf-8'));
+  const provider = { id: 'custom:vg-compuerta', label: 'VG compuerta', baseUrl: 'http://127.0.0.1:9/v1', hasApiKey: false, models: [] };
+  fs.writeFileSync(file, JSON.stringify({ ...settings, customProviders: [provider] }, null, 2), 'utf-8');
+}
+
 // Comando oficial de instalación de Claude Code que el aviso tiene que enseñar en ESTE SO.
 const CLAUDE_INSTALL_COMMAND = process.platform === 'win32' ? 'irm https://claude.ai/install.ps1 | iex' : 'curl -fsSL https://claude.ai/install.sh | bash';
 
@@ -28990,6 +28944,9 @@ const CLAUDE_INSTALL_COMMAND = process.platform === 'win32' ? 'irm https://claud
 // comprobar» y crear la sesión, que se rechaza con el error propio en vez de lanzar el CLI.
 async function measureMissingClaudeCli(page, runDir) {
   const estado = await page.evaluate(() => window.mage.getClaudeCliStatus());
+  // Con el proveedor sembrado, la detección (que main mide en segundo plano) no puede sacar la compuerta.
+  await page.waitForFunction(() => window.__mageDev.store.getState().agentDetection !== null, undefined, { timeout: CONFIG.actionTimeoutMs });
+  const bienvenida = await page.locator('[data-welcome]').count();
   const pestana = await page.evaluate(async () => {
     const store = window.__mageDev.store;
     const account = store.getState().accounts.find((a) => a.providerId === 'claude');
@@ -29016,9 +28973,9 @@ async function measureMissingClaudeCli(page, runDir) {
   const crear = await page.evaluate(({ accountDir, cwd }) => window.mage.createSession({ accountDir, cwd, model: 'haiku', provider: 'claude' }).then(() => 'creada', (err) => String(err?.message ?? err)), pestana);
   const medido = {
     estado: estado.state, trasComprobar: trasComprobar.state, sesion: pestana.sesion, aviso: visto.estado, comando: visto.comando,
-    copiar: visto.copiar, comprobar: visto.comprobar, titulo: visto.texto.includes(ui('chat.claudeCli.missingTitle')), crear: crear.slice(0, 160),
+    copiar: visto.copiar, comprobar: visto.comprobar, titulo: visto.texto.includes(ui('chat.claudeCli.missingTitle')), crear: crear.slice(0, 160), bienvenida,
   };
-  const ok = estado.state === 'missing' && trasComprobar.state === 'missing' && pestana.sesion === null && visto.estado === 'missing'
+  const ok = bienvenida === 0 && estado.state === 'missing' && trasComprobar.state === 'missing' && pestana.sesion === null && visto.estado === 'missing'
     && visto.comando === CLAUDE_INSTALL_COMMAND && visto.copiar === 1 && visto.comprobar === 1 && medido.titulo && crear.includes('errors.os.claudeNotFound');
   return { ok, detail: JSON.stringify(medido) };
 }
