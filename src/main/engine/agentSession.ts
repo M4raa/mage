@@ -351,6 +351,10 @@ export class AgentSession {
     this.writeLine(encode.call(this.deps.adapter, taskId));
   }
 
+  processId(): number | null {
+    return this.child?.pid ?? null;
+  }
+
   // Detiene el proceso de forma intencionada (no es un crash). Marca `stopping` antes de matar al hijo para que su
   // `exit` no dispare el reinicio, y cancela un reinicio ya programado.
   stop(): void {

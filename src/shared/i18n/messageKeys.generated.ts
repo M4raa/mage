@@ -428,6 +428,8 @@ export interface MessageValues {
   readonly "artifactsLibrary.opening": { readonly "title": string | number };
   readonly "artifactsLibrary.openOutside": never;
   readonly "artifactsLibrary.refresh": never;
+  readonly "artifactsLibrary.search.aria": never;
+  readonly "artifactsLibrary.search.placeholder": never;
   readonly "artifactsLibrary.sharedWithYou": never;
   readonly "artifactsLibrary.title": never;
   readonly "artifactsLibrary.untitled": never;
@@ -671,6 +673,16 @@ export interface MessageValues {
   readonly "chat.context.noTurnsYet": never;
   readonly "chat.context.noTurnsYetProvider": { readonly "name": string | number };
   readonly "chat.context.noUsageData": never;
+  readonly "chat.context.processUsage.cpu": never;
+  readonly "chat.context.processUsage.cpuValue": { readonly "pct": string | number };
+  readonly "chat.context.processUsage.inApp": never;
+  readonly "chat.context.processUsage.measuring": never;
+  readonly "chat.context.processUsage.memory": never;
+  readonly "chat.context.processUsage.notRunning": never;
+  readonly "chat.context.processUsage.processCount": { readonly "count": number };
+  readonly "chat.context.processUsage.title": never;
+  readonly "chat.context.processUsage.tooltip": { readonly "seconds": string | number };
+  readonly "chat.context.processUsage.unavailable": never;
   readonly "chat.context.sinceOpened": never;
   readonly "chat.context.tokensUnit": never;
   readonly "chat.context.untilCompact": { readonly "pct": string | number; readonly "window": string | number };
@@ -1516,6 +1528,7 @@ export interface MessageValues {
   readonly "history.legacyCodex.update": never;
   readonly "history.lock.checkFailed": never;
   readonly "history.lock.releaseFailed": never;
+  readonly "history.recentProjects.folderMissing": never;
   readonly "history.recentProjects.folders": never;
   readonly "history.recentProjects.noFolders": never;
   readonly "history.recentProjects.noProjects": never;
@@ -1914,6 +1927,7 @@ export interface MessageValues {
   readonly "notifications.mcpLogin.action": never;
   readonly "notifications.mcpLogin.body": never;
   readonly "notifications.mcpLogin.title": { readonly "server": string | number };
+  readonly "notifications.newConversation.folderMissing": { readonly "folder": string | number };
   readonly "notifications.pr.ciFinished": never;
   readonly "notifications.startup.hostUnavailable.body": { readonly "reason": string | number };
   readonly "notifications.startup.hostUnavailable.title": never;
@@ -2904,10 +2918,6 @@ export interface MessageValues {
   readonly "sidebar.orphan.message": never;
   readonly "sidebar.orphan.openAccounts": never;
   readonly "sidebar.orphan.refreshFailed": never;
-  readonly "sidebar.pager.aria": never;
-  readonly "sidebar.pager.next": never;
-  readonly "sidebar.pager.position": { readonly "page": string | number; readonly "total": string | number };
-  readonly "sidebar.pager.previous": never;
   readonly "sidebar.pinned.title": never;
   readonly "sidebar.project.pinned": never;
   readonly "sidebar.project.reorderHint": never;

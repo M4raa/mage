@@ -38,7 +38,7 @@ const THEME_LABELS = {
 // primer arranque, la de una versión nueva y «Volver a verlo») parte de un estado nuevo, en el primer paso. Con el
 // estado aquí, el componente (siempre montado en `App`) recordaría el paso en que se cerró.
 export function OnboardingWizard(): React.JSX.Element | null {
-  const showing = useWorkbenchStore((s) => shouldShowOnboarding(s.settings));
+  const showing = useWorkbenchStore((s) => shouldShowOnboarding(s.settings, s.settingsLoaded));
   return showing ? <OnboardingDialog /> : null;
 }
 

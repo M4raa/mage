@@ -138,8 +138,9 @@ function placeBlock(filler: PageFiller, block: SidebarBlock): void {
   }
 }
 
-// Reparte los bloques en páginas que caben en `budgetPx` (el alto de la lista). Un bloque que no cabe entero sigue en la
-// página siguiente repitiendo su cabecera. Una sola pasada sobre las entradas ya ordenadas.
+// Reparte los bloques en tramos (páginas) que caben en `budgetPx` (el alto de la lista): la lista los carga uno a uno al
+// bajar (`mergeLoadedPages`). Un bloque que no cabe entero sigue en el tramo siguiente. Una sola pasada sobre las
+// entradas ya ordenadas.
 export function paginateBlocks(blocks: readonly SidebarBlock[], budgetPx: number): SidebarPage[] {
   if (!Number.isFinite(budgetPx) || budgetPx <= 0) throw new Error(`El alto de la lista debe ser positivo; llegó ${budgetPx}`);
   const filler = new PageFiller(budgetPx);
@@ -167,6 +168,50 @@ export function pageOfLocation(pages: readonly SidebarPage[], location: EntryLoc
   if (location === null) return -1;
   const { blockKey, index } = location;
   return pages.findIndex((page) => page.some((s) => s.blockKey === blockKey && (index === null || (index >= s.from && index < s.to))));
+}
+
+function clampLoaded(pages: readonly SidebarPage[], count: number): number {
+  return Math.max(1, Math.min(count, pages.length));
+}
+
+// Los segmentos de los `count` primeros tramos en una sola lista. Un segmento que sigue al anterior en el mismo bloque
+// (empieza donde acabó) se une a él: un bloque partido entre tramos sale una vez, sin repetir su cabecera.
+export function mergeLoadedPages(pages: readonly SidebarPage[], count: number): PageSegment[] {
+  if (!Number.isInteger(count) || count < 1) throw new Error(`Los tramos cargados deben ser un entero positivo; llegó ${count}`);
+  const merged: PageSegment[] = [];
+  for (const segment of pages.slice(0, clampLoaded(pages, count)).flat()) {
+    const prev = merged.at(-1);
+    if (prev !== undefined && prev.blockKey === segment.blockKey && prev.to === segment.from) merged[merged.length - 1] = { ...prev, to: segment.to };
+    else merged.push(segment);
+  }
+  return merged;
+}
+
+// Tramos que hay que tener cargados: lo pedido, o hasta el que contiene `target` si queda más abajo. Nunca menos de lo
+// pedido (cambiar de conversación no pliega la lista) ni fuera de [1, tramos].
+export function loadedCountFor(pages: readonly SidebarPage[], target: EntryLocation | null, requested: number): number {
+  return clampLoaded(pages, Math.max(requested, pageOfLocation(pages, target) + 1));
+}
+
+// Un bloque sin cuerpo cuenta como una entrada (su cabecera).
+function entriesOfPage(page: SidebarPage): number {
+  return page.reduce((sum, segment) => sum + Math.max(1, segment.to - segment.from), 0);
+}
+
+// Entradas que hay en los `count` primeros tramos: la medida de lo cargado que no depende del alto de la lista (un tramo
+// encoge con el panel; las entradas cargadas, no).
+export function entriesInPages(pages: readonly SidebarPage[], count: number): number {
+  return pages.slice(0, clampLoaded(pages, count)).reduce((sum, page) => sum + entriesOfPage(page), 0);
+}
+
+// Tramos que hacen falta para tener cargadas al menos `entries` entradas, en [1, tramos].
+export function pagesForEntries(pages: readonly SidebarPage[], entries: number): number {
+  let total = 0;
+  for (let index = 0; index < pages.length; index += 1) {
+    total += entriesOfPage(pages[index] as SidebarPage);
+    if (total >= entries) return index + 1;
+  }
+  return Math.max(1, pages.length);
 }
 
 export interface BlockSource {

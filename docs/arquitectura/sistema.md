@@ -195,6 +195,42 @@ arranque y cada 6 h; `nextUpdateState` calcula el estado que se difunde a todas 
   Desktop, otra aplicación cuyo ejecutable se llama igual (`claude.exe`). Un barrido de huérfanos por nombre al arrancar
   queda descartado: mataría procesos de otras aplicaciones.
 
+### Consumo de una conversación
+- **Qué se mide.** La conversación es el hijo de su sesión (`AgentSession`, el CLI) y **todos** sus descendientes
+  (servidores MCP, `Bash`, hooks). CPU = tiempo de CPU (usuario + sistema) consumido entre dos muestras ÷ reloj ÷
+  núcleos lógicos (`os.availableParallelism()`): % del equipo entero, como el Administrador de tareas, en [0, 100]. La
+  primera muestra no tiene CPU. RAM = suma del conjunto de trabajo de cada proceso (Windows `WorkingSetSize`, Linux
+  `VmRSS`, macOS `rss`): lo compartido entre procesos cuenta dos veces. Un proceso que nace y muere entre dos muestras
+  no cuenta. Los proveedores del runtime propio corren dentro de `main` (`RuntimeSession` no implementa `processId`):
+  su consumo es el de la app y el panel lo dice.
+- **Dónde.** Lógica pura en `src/main/os/processUsage.ts` (árbol por padre con un índice padre → hijos, CPU, sumas y los
+  parseadores de frontera); lectores por SO tras `ProcessSource` en `src/main/os/processSnapshot.ts`; el canal
+  `processUsage:get` pide el PID a `SessionManager.processIdOf`. Un hijo que empezó **antes** que su padre se descarta: en
+  Windows un PID se reutiliza y un huérfano conserva el PID de un padre muerto que ya es otro proceso. Un tiempo de CPU
+  que baja, o un inicio distinto para el mismo PID, es otro proceso: sin dato.
+- **Linux:** `readdir('/proc')` + `stat` de cada PID (el nombre va entre paréntesis y puede llevar paréntesis: se corta
+  en el último `)`), `status` solo de los del árbol; un PID que desaparece entre lecturas se ignora. Los tiempos van en
+  ticks de `USER_HZ` = 100, fijo en el ABI de `/proc`. **macOS:** un `ps -A -o pid=,ppid=,rss=,time=,comm=` por muestra,
+  sin shell. Ninguno de los dos se ha medido en un equipo real: los fixtures de Linux salen de una línea real de WSL y
+  los de macOS de `man ps`.
+- **Windows: un PowerShell auxiliar VIVO.** Lanzar PowerShell cuesta segundos, así que no se lanza uno por muestra: se
+  arranca con la primera petición (`-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand`, sin ventana),
+  compila una vez con `Add-Type` una clase que solo usa APIs documentadas (Toolhelp32 para pid, padre y nombre de todos;
+  `OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION)` + `GetProcessTimes` + `K32GetProcessMemoryInfo` por PID) y contesta una
+  línea JSON por petición (`snap` o `stat pid,…`). Se para tras 30 s sin peticiones y en `before-quit`
+  (`killProcessTree`); si se cae, la siguiente petición lo relanza y tras 3 fallos seguidos queda «no disponible» hasta
+  reiniciar Mage, con el motivo en el log de `main`. Toda la lógica queda en TypeScript.
+- **Coste medido** (Windows 11, 16 núcleos, ~450 procesos): `Add-Type` 0,23–0,36 s una vez; `snap` + `stat` de 5 PID
+  118–136 ms de reloj y 120–137 ms de CPU de media. Descartados: CIM/WMI (`Win32_Process`, 3–5 s por consulta),
+  `tasklist` (3,3 s y sin padre), los contadores de rendimiento (sus nombres se traducen con el idioma de Windows: 0
+  muestras en uno en castellano), `NtQuerySystemInformation` (más rápido, pero su estructura no está documentada) y un
+  ejecutable propio (otro binario que firmar y empaquetar).
+- **Cuándo.** El renderer pide una muestra cada 5 s solo mientras la sección está montada (el panel de Contexto se ve:
+  `ZonePane` solo monta el panel activo), la ventana está visible y la pestaña activa tiene sesión viva
+  (`shouldSampleProcessUsage`). La siguiente se pide al llegar la anterior. `main` reutiliza una instantánea de hace
+  menos de 1 s, así que dos ventanas a la vez cuestan como mucho una por segundo. No va en la barra de estado: eso
+  obligaría a medir siempre.
+
 ### Ficheros y rutas
 - **Antes había cuatro copias de `tmp + rename`** y ninguna comprobaba si el fichero había cambiado: «el último que escribe
   gana» pierde en silencio lo que escribió el CLI, otra instancia o el usuario a mano. `atomicFile` las unifica.

@@ -109,6 +109,10 @@ export type ClaudeCliStatus =
 
 // --- Canales renderer -> main (request/response via ipcRenderer.invoke) -----------------------
 
+// Cuantas rutas acepta `FsExistsDirs` de una vez: el tope impide que un mensaje IPC ponga a main a hacer stat de miles de
+// rutas. Quien tenga más las parte en trozos de este tamaño.
+export const EXISTS_DIRS_MAX = 64;
+
 export const IpcChannel = {
   SessionCreate: 'session:create',
   SessionSendMessage: 'session:sendMessage',
@@ -330,6 +334,7 @@ export const IpcChannel = {
   UpdateInstall: 'update:install',
   UpdateCheck: 'update:check',
   KeepAliveStats: 'keepAlive:stats',
+  ProcessUsageGet: 'processUsage:get',
   LibraryView: 'library:view',
   LibraryPreview: 'library:preview',
   LibraryApply: 'library:apply',
@@ -1028,6 +1033,22 @@ export interface KeepAliveStats {
   readonly costMicroUsd: number;
 }
 
+// Un proceso de la conversación. `cpuPct` es null sin muestra anterior suya; `memoryBytes`, si no se pudo leer.
+export interface ProcessUsageEntry {
+  readonly pid: number;
+  readonly name: string;
+  readonly cpuPct: number | null;
+  readonly memoryBytes: number | null;
+}
+
+// Consumo del proceso del agente de una conversación y de todos sus descendientes. CPU en % del equipo entero
+// (0–100), null en la primera muestra; memoria = suma del conjunto de trabajo de cada proceso. `processes` va con el
+// del agente primero y el resto por memoria. ver docs/arquitectura/sistema.md#consumo-de-una-conversación
+export type ProcessUsage =
+  | { readonly status: 'ok'; readonly cpuPct: number | null; readonly memoryBytes: number; readonly processes: readonly ProcessUsageEntry[] }
+  | { readonly status: 'no-process'; readonly reason: 'in-app' | 'not-running' }
+  | { readonly status: 'unavailable'; readonly reason: string };
+
 export interface MageApi {
   // ¿Corre este renderer en el sandbox de Chromium? (`process.sandboxed` del preload). Solo lo lee verify:gui.
   readonly sandboxed: boolean;
@@ -1049,6 +1070,8 @@ export interface MageApi {
   rewindPlan(params: RewindPlanParams): Promise<RewindPlan>;
   rewindApply(params: RewindApplyParams): Promise<RewindApplyResult>;
   keepAliveStats(): Promise<KeepAliveStats>;
+  // CPU y memoria del agente de la sesión y de sus hijos (el renderer la pide solo mientras se ve el panel de Contexto).
+  getProcessUsage(sessionId: string): Promise<ProcessUsage>;
   divergeConversation(params: DivergeParams): Promise<DivergeResult>;
   // Vacía la cola de main y devuelve sus mensajes.
   takeQueuedMessages(sessionId: string): Promise<readonly QueuedMessage[]>;

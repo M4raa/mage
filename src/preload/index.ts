@@ -115,6 +115,7 @@ const api: MageApi = {
   rewindPlan: (params: RewindPlanParams) => ipcRenderer.invoke(IpcChannel.SessionRewindPlan, params),
   rewindApply: (params: RewindApplyParams) => ipcRenderer.invoke(IpcChannel.SessionRewindApply, params),
   keepAliveStats: () => ipcRenderer.invoke(IpcChannel.KeepAliveStats),
+  getProcessUsage: (sessionId) => ipcRenderer.invoke(IpcChannel.ProcessUsageGet, sessionId),
   divergeConversation: (params: DivergeParams) => ipcRenderer.invoke(IpcChannel.SessionDiverge, params),
   takeQueuedMessages: (sessionId: string) => ipcRenderer.invoke(IpcChannel.SessionQueueTake, sessionId),
   setModel: (params: SetModelParams) => ipcRenderer.invoke(IpcChannel.SessionSetModel, params),

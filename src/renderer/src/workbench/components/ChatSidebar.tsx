@@ -23,7 +23,7 @@ import { SidebarRowItem, type RowFold } from './sidebar/SidebarRowItem';
 import { ArchivedSection, FlatGroup, LooseCard, NeedsTray, ProjectGroupView } from './sidebar/SidebarGroups';
 import { useSidebarModel, type SidebarView } from './sidebar/useSidebarModel';
 import { QuickProjects } from './sidebar/QuickProjects';
-import { SidebarPager, useSidebarPages } from './sidebar/SidebarPaging';
+import { useSidebarScrollLoad } from './sidebar/SidebarScrollLoad';
 import { buildSidebarBlocks, locateEntry, type BlockSource, type EntryLocation } from '../sidebarPages';
 
 // Estado del menu contextual abierto (posicion + conversacion objetivo).
@@ -78,7 +78,7 @@ export function ChatSidebar(): React.JSX.Element {
   const activeTabId = useWorkbenchStore((s) => s.activeTabId);
   const targetTabId = locatedTabId ?? activeTabId;
   const target = useTargetLocation(sources, targetTabId, view.groups.childrenOf, sessionIdByChat);
-  const paging = useSidebarPages(useMemo(() => sources.map((s) => s.block), [sources]), target, `${locatedTabId ?? ''}|${activeTabId ?? ''}|${filter.scope}|${filter.query}|${focusedProjectKey ?? ''}`);
+  const list = useSidebarScrollLoad(useMemo(() => sources.map((s) => s.block), [sources]), target, `${filter.scope}|${filter.query}|${focusedProjectKey ?? ''}`);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [editingProject, setEditingProject] = useState<ChatProject | 'new' | null>(null);
   // Un proyecto nuevo queda guardado arriba al aparecer; en un perfil sin `projectOrder` se guarda una vez el
@@ -89,7 +89,7 @@ export function ChatSidebar(): React.JSX.Element {
     if (projectKeys.length > 0) ensureProjectOrder(projectKeys.split('\n'));
   }, [projectKeys, ensureProjectOrder]);
   // «Localizar»: lo que esconde la conversación pedida (filtro, proyecto enfocado, tarjeta plegada, subsesiones plegadas,
-  // archivadas plegadas) se abre; la página pasa a la que la contiene y la fila se trae a la vista ella misma. Sin fila,
+  // archivadas plegadas) se abre; la lista carga hasta el tramo que la contiene y la fila se trae a la vista ella misma. Sin fila,
   // no hay nada que localizar.
   const { groups: viewGroups, archived: viewArchived, filterActive } = view;
   useEffect(() => {
@@ -171,8 +171,8 @@ export function ChatSidebar(): React.JSX.Element {
     );
   };
   const { groups } = view;
-  // El editor de proyecto (nuevo o existente) va encima de la lista, fuera de las páginas: se enfoca y se ve sea cual sea
-  // la página; la lista se encoge lo que él ocupa.
+  // El editor de proyecto (nuevo o existente) va encima de la lista, fuera de su scroll: se enfoca y se ve sin importar
+  // por dónde vaya la lista, que se encoge lo que él ocupa.
   const renderProjectEditor = (project: ChatProject | null): React.ReactNode => (
     <ProjectEditor project={project} onSave={async (saved) => { await actions.saveChatProject(saved); setEditingProject(null); }} onCancel={() => setEditingProject(null)} />
   );
@@ -209,7 +209,7 @@ export function ChatSidebar(): React.JSX.Element {
       />
     );
   };
-  // Un trozo de la página: las filas de un bloque que caen en ella, con su cabecera (repetida si viene de la anterior).
+  // Un trozo de lo cargado: las filas de un bloque que caen en él, con su cabecera.
   const renderSegment = (blockKey: string, from: number, to: number): React.ReactNode => {
     const source = sourceByKey.get(blockKey);
     if (source === undefined) return null;
@@ -260,17 +260,16 @@ export function ChatSidebar(): React.JSX.Element {
       />
       {editingProject !== null && <div className="flex-none pt-[6px]">{renderProjectEditor(editingProject === 'new' ? null : editingProject)}</div>}
 
-      {/* La lista ocupa todo el alto que queda y se reparte en páginas de ese alto; el scroll solo aparece si una
-          conversación con muchas subsesiones abiertas no cabe sola en una página. */}
-      <div ref={paging.listRef} data-sidebar-list="true" className="flex min-h-0 flex-1 flex-col gap-[6px] overflow-y-auto p-[2px_6px_8px] text-ui-base">
+      {/* La lista ocupa todo el alto que queda, con scroll, y carga más tramos al acercarse al final (el centinela). */}
+      <div ref={list.listRef} data-sidebar-list="true" className="flex min-h-0 flex-1 flex-col gap-[6px] overflow-y-auto p-[2px_6px_8px] text-ui-base">
         {sources.length === 0 && !view.contentSearching && (
           <div data-volatile-text="true" className="p-[16px] text-ui-lg text-mg-ter">{view.filterActive ? t('sidebar.search.noMatches') : t('sidebar.shared.empty')}</div>
         )}
-        {paging.page.map((segment) => (
+        {list.segments.map((segment) => (
           <Fragment key={`${segment.blockKey}:${segment.from}`}>{renderSegment(segment.blockKey, segment.from, segment.to)}</Fragment>
         ))}
+        {list.hasMore && <div ref={list.sentinelRef} data-sidebar-more="true" aria-hidden="true" className="h-px flex-none" />}
       </div>
-      <SidebarPager index={paging.index} total={paging.total} onGo={paging.goTo} />
 
       <AnimatePresence>
         {menu !== null && (
@@ -341,7 +340,7 @@ interface SourcesState {
   readonly sessionIdByChat: Readonly<Record<string, string>>;
 }
 
-// Los bloques del lateral (con sus filas) que se reparten en páginas; se rehacen solo cuando cambia lo que los forma.
+// Los bloques del lateral (con sus filas) que se cargan por tramos; se rehacen solo cuando cambia lo que los forma.
 function useSidebarSources(view: SidebarView, state: SourcesState): readonly BlockSource[] {
   const { groups, tray, archived, filterActive, contentSnippetOf } = view;
   const { collapsedKeys, collapsedBranchIds, archivedOpen, focusedProjectKey, sessionIdByChat } = state;

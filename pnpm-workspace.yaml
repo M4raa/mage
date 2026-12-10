@@ -30,6 +30,9 @@ overrides:
   ip-address@<10.7.4: ^10.7.4
   # Avisos de desarrollo (no viajan en el instalador) con parche en su misma versión mayor: herramientas de
   # empaquetado (undici, @xmldom/xmldom, minimatch y brace-expansion bajo electron-builder y eslint) y de bundle (vite, postcss, source-map-js).
+  # minimatch cruza a la 11 (misma exportación que la 9 y la 10) y deja fuera la 3 y la 5, que no están afectadas.
+  # tar y glob NO cruzan de versión mayor: tar 8 ya no devuelve un stream en `extract` (lo usa node-gyp) y glob 14
+  # cambió la API de callback que usan @electron/asar 3 y rimraf 2 (ver SECURITY.md).
   undici@>=6.0.0 <6.29.1: ^6.29.1
   undici@>=7.0.0 <7.30.1: ^7.30.1
   '@xmldom/xmldom@>=0.7.0 <0.8.15': ^0.8.15
@@ -39,4 +42,5 @@ overrides:
   brace-expansion@<1.1.21: ^1.1.21
   brace-expansion@>=2.0.0 <2.1.7: ^2.1.7
   brace-expansion@>=4.0.0 <5.0.12: ^5.0.12
+  minimatch@>=7.0.0 <11.0.8: ^11.0.8
   tar@>=7.0.0 <7.5.24: ^7.5.24

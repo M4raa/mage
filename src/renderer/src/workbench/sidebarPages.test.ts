@@ -4,12 +4,17 @@ import type { ChatProject } from '@shared/settings';
 import type { SidebarGroups, SidebarRow } from './sidebarModel';
 import {
   buildSidebarBlocks,
+  entriesInPages,
+  loadedCountFor,
   locateEntry,
+  mergeLoadedPages,
   pageOfLocation,
+  pagesForEntries,
   paginateBlocks,
   type BlockInput,
   type SidebarBlock,
   type SidebarBlockKind,
+  type SidebarPage,
 } from './sidebarPages';
 
 const single = { rows: 1, snippets: 0 };
@@ -141,6 +146,76 @@ describe('locateEntry y pageOfLocation', () => {
 
     expect(pageOfLocation(pages, null)).toBe(-1);
     expect(pageOfLocation(pages, { blockKey: 'otro', index: 0 })).toBe(-1);
+  });
+});
+
+describe('mergeLoadedPages y loadedCountFor', () => {
+  const tenLoose = (): SidebarPage[] => paginateBlocks([block('loose', 'loose', 10)], looseHeight(3));
+
+  it('mergeLoadedPages_bloquePartidoEntreTramos_unSoloSegmentoSinCabeceraRepetida', () => {
+    const merged = mergeLoadedPages(tenLoose(), 3);
+
+    expect(merged).toEqual([{ blockKey: 'loose', from: 0, to: 9, continued: false }]);
+  });
+
+  it('mergeLoadedPages_countUno_soloElPrimerTramo', () => {
+    expect(mergeLoadedPages(tenLoose(), 1)).toEqual([{ blockKey: 'loose', from: 0, to: 3, continued: false }]);
+  });
+
+  it('mergeLoadedPages_countMayorQueLosTramos_todosLosTramos', () => {
+    expect(mergeLoadedPages(tenLoose(), 99)).toEqual([{ blockKey: 'loose', from: 0, to: 10, continued: false }]);
+  });
+
+  it('mergeLoadedPages_countCeroONoEntero_lanzaConElValor', () => {
+    expect(() => mergeLoadedPages(tenLoose(), 0)).toThrow(/0/);
+    expect(() => mergeLoadedPages(tenLoose(), 1.5)).toThrow(/1\.5/);
+    expect(() => mergeLoadedPages(tenLoose(), -2)).toThrow(/-2/);
+  });
+
+  it('mergeLoadedPages_bloquesDistintosContiguos_noSeUnen', () => {
+    const pages = paginateBlocks([block('p:a', 'project', 2), block('p:b', 'project', 2)], 1000);
+
+    expect(mergeLoadedPages(pages, 1).map((s) => s.blockKey)).toEqual(['p:a', 'p:b']);
+  });
+
+  it('loadedCountFor_objetivoEnElTramoTres_cargaTres', () => {
+    expect(loadedCountFor(tenLoose(), { blockKey: 'loose', index: 7 }, 1)).toBe(3);
+  });
+
+  it('loadedCountFor_objetivoNull_loPedido', () => {
+    expect(loadedCountFor(tenLoose(), null, 2)).toBe(2);
+    expect(loadedCountFor(tenLoose(), null, 0)).toBe(1);
+  });
+
+  it('entriesInPages_dosTramosYUnBloqueSinCuerpo_cuentaEntradasYCabecera', () => {
+    const pages = paginateBlocks([block('loose', 'loose', 5), block('p:a', 'project', 3, false)], looseHeight(5));
+
+    expect(entriesInPages(pages, 1)).toBe(5);
+    expect(entriesInPages(pages, 2)).toBe(6);
+  });
+
+  it('pagesForEntries_otroAlto_cubreLasMismasEntradas', () => {
+    // Arrange: diez entradas cargadas con un alto de cinco filas por tramo.
+    const loaded = entriesInPages(paginateBlocks([block('loose', 'loose', 20)], looseHeight(5)), 2);
+
+    // Act: el panel encoge a tramos de tres filas.
+    const narrow = paginateBlocks([block('loose', 'loose', 20)], looseHeight(3));
+    const count = pagesForEntries(narrow, loaded);
+
+    // Assert
+    expect(loaded).toBe(10);
+    expect(count).toBe(4);
+    expect(mergeLoadedPages(narrow, count)).toEqual([{ blockKey: 'loose', from: 0, to: 12, continued: false }]);
+  });
+
+  it('pagesForEntries_ceroOMasQueLasQueHay_unoOTodos', () => {
+    expect(pagesForEntries(tenLoose(), 0)).toBe(1);
+    expect(pagesForEntries(tenLoose(), 99)).toBe(4);
+  });
+
+  it('loadedCountFor_pedidoMayorQueElObjetivo_noReduce', () => {
+    expect(loadedCountFor(tenLoose(), { blockKey: 'loose', index: 0 }, 3)).toBe(3);
+    expect(loadedCountFor(tenLoose(), { blockKey: 'loose', index: 0 }, 99)).toBe(4);
   });
 });
 

@@ -11,6 +11,11 @@
 // `turn/completed`) sin ejecutar nada. Un permiso por turno: dos turnos seguidos piden dos. La forma sale de
 // `codexAdapter.ts` (`afterThread`, `afterTurnStart`, `onServerRequest`, `onResolved`) y `codexProtocol.ts`
 // (`approvalRequest`, `TurnSchema`).
+//
+// Escenario `child` (MAGE_FAKE_CODEX_SCENARIO=child): al arrancar lanza UN hijo inactivo (este mismo Node con un
+// `setInterval`), apunta también su PID y lo mata al cerrarse la entrada. Abre hilo y turnos como `approval`, pero
+// cierra cada turno al momento, sin pedir nada. Sirve para medir el consumo de una conversación con un hijo.
+import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -47,6 +52,24 @@ const scenario = { threadId: null, turnCount: 0, nextRequestId: FIRST_SERVER_REQ
 function inApprovalScenario() {
   return process.env.MAGE_FAKE_CODEX_SCENARIO === APPROVAL_SCENARIO;
 }
+
+const CHILD_SCENARIO = 'child';
+const IDLE_CHILD_SCRIPT = 'setInterval(() => {}, 1000)';
+
+function inChildScenario() {
+  return process.env.MAGE_FAKE_CODEX_SCENARIO === CHILD_SCENARIO;
+}
+
+// El hijo hereda el entorno (ELECTRON_RUN_AS_NODE incluido: `process.execPath` puede ser Electron).
+function startIdleChild() {
+  const child = spawn(process.execPath, ['-e', IDLE_CHILD_SCRIPT], { stdio: 'ignore', windowsHide: true });
+  if (process.env.MAGE_FAKE_CODEX_PID_DIR && child.pid !== undefined) recordPid(process.env.MAGE_FAKE_CODEX_PID_DIR, child.pid);
+  const stop = () => child.kill();
+  process.on('exit', stop);
+  return stop;
+}
+
+const stopIdleChild = inChildScenario() ? startIdleChild() : () => undefined;
 
 function startThread(params) {
   scenario.threadId = `fake-thread-${randomUUID()}`;
@@ -91,7 +114,7 @@ const APPROVAL_HANDLERS = { 'thread/start': startThread, 'turn/start': startTurn
 // null: una notificación (`initialized`) o algo que no es una petición.
 function answer(message) {
   if (message.id === undefined || typeof message.method !== 'string') return null;
-  const handler = (inApprovalScenario() ? APPROVAL_HANDLERS[message.method] : undefined) ?? HANDLERS[message.method];
+  const handler = (inApprovalScenario() || inChildScenario() ? APPROVAL_HANDLERS[message.method] : undefined) ?? HANDLERS[message.method];
   if (handler === undefined) {
     return { jsonrpc: '2.0', id: message.id, error: { code: METHOD_NOT_FOUND, message: `metodo no soportado por el app-server falso: ${message.method}` } };
   }
@@ -104,10 +127,20 @@ function replies(message) {
   const extra = [];
   if (inApprovalScenario() && message.method === 'turn/start') extra.push(approvalRequestFor(reply.result.turn.id));
   if (inApprovalScenario()) extra.push(...(closeTurnOnAnswer(message) ?? []));
+  if (inChildScenario() && message.method === 'turn/start') {
+    extra.push({ jsonrpc: '2.0', method: 'turn/completed', params: { threadId: scenario.threadId, turn: { id: reply.result.turn.id, status: 'completed' } } });
+  }
   return reply === null ? extra : [reply, ...extra];
 }
 
-createInterface({ input: process.stdin }).on('line', (line) => {
-  if (line.trim().length === 0) return;
-  for (const out of replies(JSON.parse(line))) process.stdout.write(`${JSON.stringify(out)}\n`);
-});
+createInterface({ input: process.stdin })
+  .on('line', (line) => {
+    if (line.trim().length === 0) return;
+    for (const out of replies(JSON.parse(line))) process.stdout.write(`${JSON.stringify(out)}\n`);
+  })
+  // Sin entrada no queda nada que servir: el hijo del escenario `child` mantendría vivo el proceso.
+  .on('close', () => {
+    if (!inChildScenario()) return;
+    stopIdleChild();
+    process.exit(0);
+  });
