@@ -3875,21 +3875,33 @@ function installContext(): InstallContext {
     isPackaged: app.isPackaged,
     execPath: process.execPath,
     productName: app.getName(),
-    desktopDir: app.getPath('desktop'),
+    desktopDir: resolveDesktopDir(),
     openAtLogin: app.getLoginItemSettings(loginItemSettings(process.platform, true)).openAtLogin,
     exists: existsSync,
   };
 }
 
 function installApplyDeps(): InstallApplyDeps {
+  const desktopDir = resolveDesktopDir();
   return {
     runPathScript: runMagePathScript,
-    desktopShortcut: desktopShortcutPath({ desktopDir: app.getPath('desktop'), productName: app.getName() }),
+    desktopShortcut: desktopDir === null ? null : desktopShortcutPath({ desktopDir, productName: app.getName() }),
     exists: existsSync,
     removeFile: (path) => rm(path, { force: true }),
     setOpenAtLogin: (on) => app.setLoginItemSettings(loginItemSettings(process.platform, on)),
     now: () => performance.now(),
   };
+}
+
+// Electron lanza si no resuelve el Escritorio (redirigido, inaccesible o con otro perfil): solo el acceso directo lo
+// necesita, así que se anota y el resto de opciones sigue.
+function resolveDesktopDir(): string | null {
+  try {
+    return app.getPath('desktop');
+  } catch (err) {
+    mainLog('warn', 'Sin carpeta del Escritorio: se salta su acceso directo', { error: err instanceof Error ? err.message : String(err) });
+    return null;
+  }
 }
 
 // La misma orden que lanza el desinstalador NSIS, más el aviso a Windows (WM_SETTINGCHANGE), que Node no puede mandar.

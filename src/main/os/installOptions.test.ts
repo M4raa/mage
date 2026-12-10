@@ -64,6 +64,11 @@ describe('installOptionsAvailability', () => {
     const desktop = installOptionsAvailability(context({}, [UNINSTALLER])).options.find((option) => option.id === 'desktopShortcut');
     expect(desktop).toEqual({ id: 'desktopShortcut', checked: false });
   });
+
+  it('installOptionsAvailability_sinEscritorio_ofreceLasDemas', () => {
+    const ids = installOptionsAvailability(context({ desktopDir: null })).options.map((option) => option.id);
+    expect(ids).toEqual(['path', 'openAtLogin']);
+  });
 });
 
 describe('applyInstallOptions', () => {
@@ -105,6 +110,30 @@ describe('applyInstallOptions', () => {
     const deps = applyDeps({ now: () => (clock += 250) });
     const [result] = await applyInstallOptions([{ id: 'openAtLogin', enable: false }], deps);
     expect(result?.ms).toBe(250);
+  });
+
+  it('applyInstallOptions_sinEscritorio_aplicaPathEInicio', async () => {
+    const deps = applyDeps({ desktopShortcut: null });
+    const results = await applyInstallOptions(
+      [
+        { id: 'path', enable: true },
+        { id: 'openAtLogin', enable: true },
+      ],
+      deps,
+    );
+    expect(results.map((result) => [result.id, result.ok])).toEqual([
+      ['path', true],
+      ['openAtLogin', true],
+    ]);
+    expect(deps.runPathScript).toHaveBeenCalledWith('add');
+    expect(deps.setOpenAtLogin).toHaveBeenCalledWith(true);
+  });
+
+  it('applyInstallOptions_sinEscritorio_saltaElAcceso', async () => {
+    const deps = applyDeps({ desktopShortcut: null });
+    const results = await applyInstallOptions([{ id: 'desktopShortcut', enable: false }], deps);
+    expect(results).toEqual([{ id: 'desktopShortcut', enable: false, ok: true, ms: 0 }]);
+    expect(deps.removeFile).not.toHaveBeenCalled();
   });
 
   it('applyInstallOptions_vacia_ningunResultado', async () => {

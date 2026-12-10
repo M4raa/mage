@@ -13,12 +13,13 @@ export interface InstallContext {
   readonly execPath: string;
   // También el nombre del acceso directo y del desinstalador (`shortcutName` = productName).
   readonly productName: string;
-  readonly desktopDir: string;
+  // null si el sistema no resuelve el Escritorio (redirigido o inaccesible): entonces no se ofrece su acceso.
+  readonly desktopDir: string | null;
   readonly openAtLogin: boolean;
   readonly exists: (path: string) => boolean;
 }
 
-export function desktopShortcutPath(ctx: Pick<InstallContext, 'desktopDir' | 'productName'>): string {
+export function desktopShortcutPath(ctx: { readonly desktopDir: string; readonly productName: string }): string {
   return join(ctx.desktopDir, `${ctx.productName}.lnk`);
 }
 
@@ -34,14 +35,17 @@ export function installOptionsAvailability(ctx: InstallContext): InstallOptionsI
   if (!ctx.isPackaged) return { folder, options: [] };
   const options: InstallOption[] = [];
   if (ctx.platform === 'win32' && ctx.exists(nsisUninstallerPath(ctx))) options.push({ id: 'path', checked: true });
-  if (ctx.platform === 'win32') options.push({ id: 'desktopShortcut', checked: ctx.exists(desktopShortcutPath(ctx)) });
+  if (ctx.platform === 'win32' && ctx.desktopDir !== null) {
+    options.push({ id: 'desktopShortcut', checked: ctx.exists(desktopShortcutPath({ desktopDir: ctx.desktopDir, productName: ctx.productName })) });
+  }
   if (ctx.platform === 'win32' || ctx.platform === 'darwin') options.push({ id: 'openAtLogin', checked: ctx.openAtLogin });
   return { folder, options };
 }
 
 export interface InstallApplyDeps {
   readonly runPathScript: (action: 'add' | 'remove') => Promise<void>;
-  readonly desktopShortcut: string;
+  // null sin Escritorio resoluble: esa tarea se salta y las demás se aplican igual.
+  readonly desktopShortcut: string | null;
   readonly exists: (path: string) => boolean;
   readonly removeFile: (path: string) => Promise<void>;
   readonly setOpenAtLogin: (on: boolean) => void;
@@ -51,8 +55,9 @@ export interface InstallApplyDeps {
 const TASK_RUNNERS: Readonly<Record<InstallTask['id'], (enable: boolean, deps: InstallApplyDeps) => Promise<void>>> = {
   path: (enable, deps) => deps.runPathScript(enable ? 'add' : 'remove'),
   desktopShortcut: async (enable, deps) => {
-    if (enable || !deps.exists(deps.desktopShortcut)) return;
-    await deps.removeFile(deps.desktopShortcut);
+    const shortcut = deps.desktopShortcut;
+    if (enable || shortcut === null || !deps.exists(shortcut)) return;
+    await deps.removeFile(shortcut);
   },
   openAtLogin: async (enable, deps) => deps.setOpenAtLogin(enable),
 };
