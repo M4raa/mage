@@ -19,6 +19,9 @@ import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
+// La detección de IAs de Mage pregunta `--version` antes de usarlo: contesta como el binario real y sale.
+if (process.argv.includes('--version')) process.stdout.write('9.9.9 (fake)\n', () => process.exit(0));
+
 const PROTOCOL_VERSION = 1;
 const METHOD_NOT_FOUND = -32601;
 const INVALID_PARAMS = -32602;

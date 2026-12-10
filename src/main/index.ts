@@ -39,7 +39,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { glob, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { glob, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { testFakesFrom } from './os/testFakes';
 import { accountsFetchFor, accountsHomeFrom, decideTestHome } from './os/testHome';
@@ -131,10 +131,11 @@ import { validateAttachments } from './attachments/ipcAttachments';
 import type { EffectiveSettings, InstructionsFile, OpenOutsideResult, ProjectFileContent, ProjectFileMedia, ProjectFileSheet, ReadProjectFileParams, ReadProjectSheetParams, WriteProjectFileParams } from '@shared/ipc';
 import type { ConversationSummary, DeleteConversationParams, MigrateConversationParams, MigrateConversationResult, MigrationEstimate, MoveConversationParams, MoveConversationResult } from '@shared/conversations';
 import type { PersistedWorkspace } from '@shared/state';
-import type { AppSettings } from '@shared/settings';
+import { ONBOARDING_VERSION, type AppSettings } from '@shared/settings';
 import type { PanelLayoutState } from '@shared/panelLayout';
 import type { MenuItemConstructorOptions } from 'electron';
 import { BACKGROUND_TEST_SWITCHES, isBackgroundTestRun, placeOffscreenInactive } from './windows/backgroundTestWindow';
+import { boundsToPersist, enterWelcomeMode, exitWelcomeMode, isInWelcomeMode, type WelcomePlacement } from './windows/welcomeWindowMode';
 import { DebugChannel } from '@shared/debug';
 import type { LogLevel, RendererLogInput } from '@shared/debug';
 import { supportsResumeOnReset } from '@shared/resumeOnReset';
@@ -275,6 +276,8 @@ import { parseStoredOauth } from './accounts/oauthFlow';
 import { defaultLinkDeps, LinkService } from './os/linkService';
 import { claudeResolverDeps, findClaudeBinary, resolveClaudeBinary } from './os/claudeBinaryResolver';
 import { ClaudeCliMonitor } from './os/claudeCliStatus';
+import { AgentDetector, checkAgentCli, LOCAL_SERVER_PROBE_TIMEOUT_MS, localProbeUrls } from './os/agentDetection';
+import type { AgentSpawnCommand } from './os/agentBinaryResolver';
 import { scrubAgentEnv, TEST_ANTHROPIC_BASE_URL_ENV, TEST_VOICE_URL_ENV } from './os/agentEnv';
 import { OpenWithService } from './os/openWithService';
 import { buildJumpListCategories, parseJumpListArgs } from './os/jumpList';
@@ -285,7 +288,7 @@ import { listTranscriptsOf, parseUsageHistoryCache, readRange } from './usage/us
 import type { UsageInfo } from '@shared/usage';
 import { StatusService } from './status/statusService';
 import { buildVersionEnv, claudeUserAgent, resetClaudeVersionCache, resolveClaudeVersion } from './os/claudeVersion';
-import { LogBus } from './debug/logBus';
+import { LogBus, type LogFn } from './debug/logBus';
 import { AUTH_LOG_FILE, AuthLog, describeErrorForAuthLog } from './debug/authLog';
 import { formatMainLogLine, MAIN_LOG_FILE } from './debug/mainLog';
 import { LoginStatusTracker } from './accounts/loginStatusTracker';
@@ -379,6 +382,17 @@ import { isTrusted, readCliTrustedFolders } from './os/workspaceTrust';
 import { findGitBinary, gitResolverDeps } from './os/gitBinaryResolver';
 import { resolveShell } from './os/shellResolver';
 import { execCapturingStdout } from './os/execCapture';
+import {
+  applyInstallOptions,
+  assertOffered,
+  desktopShortcutPath,
+  installOptionsAvailability,
+  loginItemSettings,
+  startHidden,
+  type InstallApplyDeps,
+  type InstallContext,
+} from './os/installOptions';
+import { parseInstallTask, type InstallOptionsInfo, type InstallTaskResult } from '@shared/installOptions';
 import { createGitService, findRepoRootWith, type GitRunner, type GitService } from './git/gitService';
 import { createGitActions, parseGitAction, type GitActions } from './git/gitActions';
 import { parseFileDiffMode, parseOrigPath } from './git/gitParse';
@@ -458,6 +472,8 @@ const claudeBinaryPath = (): string => resolveClaudeBinary(claudeResolverDeps(ap
 const findClaudeBinaryPath = (): string | null => findClaudeBinary(claudeResolverDeps(app.isPackaged))?.path ?? null;
 // `--version` contesta al momento (27-39 ms medidos); el plazo solo separa «roto» de «lento».
 const CLAUDE_VERSION_TIMEOUT_MS = 5_000;
+// Escribir el PATH tarda menos de un segundo (medido); el plazo cubre un arranque lento de PowerShell.
+const MAGE_PATH_SCRIPT_TIMEOUT_MS = 30_000;
 // Salud de Claude Code: se mide al arrancar y con «Volver a comprobar»; crear una sesión de Claude la consulta.
 const claudeCli = new ClaudeCliMonitor({
   find: () => findClaudeBinary(claudeResolverDeps(app.isPackaged)),
@@ -470,6 +486,39 @@ function measureClaudeCliInBackground(): void {
   claudeCli.status().then(
     (status) => mainLog(status.state === 'ok' ? 'info' : 'warn', 'Claude Code comprobado', status),
     (err: unknown) => mainLog('warn', 'No se pudo comprobar Claude Code', { error: err instanceof Error ? err.message : String(err) }),
+  );
+}
+
+// `<cli> --version` de agy o Codex con el entorno saneado; el plazo, el mismo que el de Claude.
+function runAgentVersion(command: AgentSpawnCommand): Promise<string> {
+  return execCapturingStdout(command.command, command.args, { timeoutMs: CLAUDE_VERSION_TIMEOUT_MS, env: { ...scrubAgentEnv(process.env), ...command.env } });
+}
+const agentSpawnDeps = { isPackaged: app.isPackaged, execPath: process.execPath, log: (...args: Parameters<LogFn>) => mainLog(...args) };
+// El sondeo de servidores locales solo lista modelos (GET), nunca pide un chat: no carga ningún modelo en memoria.
+const localServerCatalog = new ModelCatalog({ fetch: (url, init) => globalThis.fetch(url, { ...init, signal: AbortSignal.timeout(LOCAL_SERVER_PROBE_TIMEOUT_MS) }), now: Date.now });
+// Las IAs del equipo, para la bienvenida: Claude reutiliza la medida de `claudeCli`.
+const agentDetector = new AgentDetector({
+  claude: claudeCli,
+  checkAgy: () => checkAgentCli({ find: () => findAgyBinary(agyResolverDeps(app.isPackaged)), spawnCommand: (args) => agySpawnCommand(args, agentSpawnDeps), run: runAgentVersion }),
+  checkCodex: () => checkAgentCli({ find: () => findCodexBinary(codexResolverDeps(app.isPackaged)), spawnCommand: (args) => codexSpawnCommand(args, agentSpawnDeps), run: runAgentVersion }),
+  hasCustomProviders: () => getSettingsStore().load().customProviders.length > 0,
+  localProbeTargets: localProbeUrls(app.isPackaged, process.env['MAGE_LOCAL_AI_PROBE_URLS']),
+  listModels: (baseUrl) => localServerCatalog.listModels({ id: 'local-probe', baseUrl, apiKey: null }),
+});
+
+// En segundo plano, junto a la de Claude: la ventana no espera. Al log, estados y rutas (nunca credenciales).
+function detectAgentsInBackground(): void {
+  const startedAt = Date.now();
+  agentDetector.detect().then(
+    (detection) =>
+      mainLog('info', 'IAs del equipo comprobadas', {
+        ms: Date.now() - startedAt,
+        claude: detection.claude.state,
+        agy: detection.agy,
+        codex: detection.codex,
+        localServers: detection.localServers?.map((server) => ({ baseUrl: server.baseUrl, models: server.models.length })) ?? null,
+      }),
+    (err: unknown) => mainLog('warn', 'No se pudieron comprobar las IAs del equipo', { error: err instanceof Error ? err.message : String(err) }),
   );
 }
 const codexBinaryPath = (): string | null => findCodexBinary(codexResolverDeps(app.isPackaged));
@@ -523,6 +572,14 @@ const notificationCenter = new NotificationCenter({
 const WINDOWS_APP_USER_MODEL_ID = 'com.m4raa.mage';
 
 let tray: Tray | null = null;
+
+// Solo la primera vez que se enseña la principal: si se recrea después (desde la bandeja), sale normal.
+let hiddenStartPending = true;
+function consumeHiddenStart(): boolean {
+  if (!hiddenStartPending) return false;
+  hiddenStartPending = false;
+  return startHidden({ platform: process.platform, argv: process.argv, trayAvailable: tray !== null });
+}
 // Controlador del widget flotante: perezoso (necesita app.whenReady para userData y preload).
 let widgetWindow: WidgetWindowController | null = null;
 // Seguimiento de las sesiones vivas para el widget acompañante y sus preferencias: también perezosos.
@@ -2717,13 +2774,14 @@ function restoredWindowBounds(windowId: string): SavedWindowBounds | null {
 // bounds normales, a los que vuelve al desmaximizar.
 function saveWindowBounds(window: BrowserWindow, windowId: string): void {
   if (window.isDestroyed()) return;
-  const normal = window.getNormalBounds();
+  // En modo bienvenida, los de antes de entrar: el próximo arranque no abre a 760 × 480.
+  const { bounds: normal, maximized } = boundsToPersist(window);
   const bounds: SavedWindowBounds = {
     x: Math.round(normal.x),
     y: Math.round(normal.y),
     width: Math.round(normal.width),
     height: Math.round(normal.height),
-    maximized: window.isMaximized(),
+    maximized,
   };
   try {
     getWindowBoundsStore().save(windowId, bounds);
@@ -2852,6 +2910,10 @@ function createWorkbenchWindow(windowId: string, placement?: WindowPlacement): B
     },
   });
   workbenchContents.add(window.webContents);
+  // Sin la bienvenida completada, la principal nace ya en modo bienvenida (aún oculta): sin el salto de 1200 × 800 a 760 × 480.
+  if (windowId === MAIN_WINDOW_ID && placement === undefined && getSettingsStore().load().onboardingCompletedVersion < ONBOARDING_VERSION) {
+    enterWelcomeWindowMode(window, { workArea: screen.getPrimaryDisplay().workArea, current: null, maximized: saved?.maximized === true });
+  }
   // La ventana solo carga el renderer de Mage: soltar un enlace o un .html no la lleva a otra página con el preload.
   installNavigationGuard(window.webContents, (url) => isRendererUrl(url, { devUrl: process.env['ELECTRON_RENDERER_URL'], rendererDir }), logBlockedNavigation);
 
@@ -2867,7 +2929,11 @@ function createWorkbenchWindow(windowId: string, placement?: WindowPlacement): B
       placeOffscreenInactive(window, screen.getAllDisplays().map((display) => display.bounds));
       return;
     }
-    if (saved?.maximized === true) window.maximize();
+    if (windowId === MAIN_WINDOW_ID && consumeHiddenStart()) {
+      mainLog('info', 'Arranque en la bandeja, sin ventana (inicio con sesión)');
+      return;
+    }
+    if (saved?.maximized === true && !isInWelcomeMode(window)) window.maximize();
     window.show();
   });
   window.on('close', (event) => onWorkbenchClose(window, windowId, event));
@@ -3615,6 +3681,7 @@ function registerEngineIpc(deps: IpcDependencies): void {
   registerSessionIpc1();
   registerSessionIpc2();
   registerRuntimeIpc1();
+  registerInstallOptionsIpc();
   registerAccountsIpc1();
   registerAccountsIpc2();
   registerAgyAccountIpc();
@@ -3742,6 +3809,8 @@ function registerSessionIpc2(): void {
   );
   ipcMain.handle(IpcChannel.ClaudeCliStatusGet, () => claudeCli.status());
   ipcMain.handle(IpcChannel.ClaudeCliStatusRecheck, () => claudeCli.recheck());
+  ipcMain.handle(IpcChannel.AgentsDetect, () => agentDetector.detect());
+  ipcMain.handle(IpcChannel.AgentsRecheck, () => agentDetector.recheck());
   // «Iniciar sesión» del aviso de un MCP del runtime propio.
   ipcMain.handle(IpcChannel.McpLoginOpen, (_e, loginId: unknown): Promise<void> => {
     if (typeof loginId !== 'string' || loginId.length === 0) throw new Error(`Id de inicio de sesión MCP inválido: ${JSON.stringify(loginId)}`);
@@ -3779,6 +3848,83 @@ function registerRuntimeIpc1(): void {
     if (window === null || window.isDestroyed()) return;
     window.setTitleBarOverlay({ ...colors, height: TITLE_BAR_HEIGHT_PX });
   });
+  // Solo la ventana principal tiene bienvenida; una secundaria que lo pidiera se ignora.
+  ipcMain.handle(IpcChannel.WindowWelcomeMode, (event, on: unknown) => {
+    if (typeof on !== 'boolean') throw new Error(`Modo bienvenida no valido: ${JSON.stringify(on)}`);
+    const window = BrowserWindow.fromWebContents(event.sender);
+    if (window === null || window.isDestroyed() || window !== windowManager.get(MAIN_WINDOW_ID)) return;
+    setWelcomeWindowMode(window, on);
+  });
+}
+
+// Opciones de la app instalada (pasos «Opciones» y «Preparando» de la bienvenida).
+function registerInstallOptionsIpc(): void {
+  ipcMain.handle(IpcChannel.InstallOptionsGet, (): InstallOptionsInfo => installOptionsAvailability(installContext()));
+  ipcMain.handle(IpcChannel.InstallOptionsApply, (_e, raw: unknown): Promise<readonly InstallTaskResult[]> => {
+    if (!Array.isArray(raw)) throw new Error(`Tareas de instalación no válidas: ${JSON.stringify(raw)}`);
+    const tasks = raw.map(parseInstallTask);
+    const offered = installOptionsAvailability(installContext());
+    for (const task of tasks) assertOffered(task, offered);
+    return applyInstallOptions(tasks, installApplyDeps()).then((results) => {
+      mainLog('info', 'Opciones de instalación aplicadas', { results });
+      return results;
+    });
+  });
+}
+
+function installContext(): InstallContext {
+  return {
+    platform: process.platform,
+    isPackaged: app.isPackaged,
+    execPath: process.execPath,
+    productName: app.getName(),
+    desktopDir: app.getPath('desktop'),
+    openAtLogin: app.getLoginItemSettings(loginItemSettings(process.platform, true)).openAtLogin,
+    exists: existsSync,
+  };
+}
+
+function installApplyDeps(): InstallApplyDeps {
+  return {
+    runPathScript: runMagePathScript,
+    desktopShortcut: desktopShortcutPath({ desktopDir: app.getPath('desktop'), productName: app.getName() }),
+    exists: existsSync,
+    removeFile: (path) => rm(path, { force: true }),
+    setOpenAtLogin: (on) => app.setLoginItemSettings(loginItemSettings(process.platform, on)),
+    now: () => performance.now(),
+  };
+}
+
+// La misma orden que lanza el desinstalador NSIS, más el aviso a Windows (WM_SETTINGCHANGE), que Node no puede mandar.
+async function runMagePathScript(action: 'add' | 'remove'): Promise<void> {
+  const systemRoot = process.env['SystemRoot'];
+  if (systemRoot === undefined) throw new Error('Falta la variable SystemRoot: no se encuentra PowerShell');
+  const powershell = join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const script = join(process.resourcesPath, 'installer', 'mage-path.ps1');
+  const directory = join(process.resourcesPath, 'bin');
+  const args = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, '-Action', action, '-Directory', directory, '-Broadcast'];
+  await execCapturingStdout(powershell, args, { timeoutMs: MAGE_PATH_SCRIPT_TIMEOUT_MS, env: scrubAgentEnv(process.env) });
+}
+
+function setWelcomeWindowMode(window: BrowserWindow, on: boolean): void {
+  if (on) {
+    enterWelcomeWindowMode(window, { workArea: screen.getPrimaryDisplay().workArea, current: window.getBounds(), maximized: window.isMaximized() });
+    return;
+  }
+  if (!isInWelcomeMode(window)) return;
+  exitWelcomeMode(window);
+  // Una ventana creada ya en modo bienvenida vuelve a los bounds de la pantalla: en una tanda en segundo plano, fuera otra vez.
+  if (backgroundTestRun) placeOffscreenInactive(window, screen.getAllDisplays().map((display) => display.bounds));
+  mainLog('info', 'Ventana principal fuera del modo bienvenida', { bounds: window.getBounds() });
+}
+
+// Al log, los bounds que deja main: fuera de pantalla (la tanda en segundo plano) el viewport del renderer no siempre
+// sigue al cambio de tamaño, así que es lo que se mide.
+function enterWelcomeWindowMode(window: BrowserWindow, placement: WelcomePlacement): void {
+  if (isInWelcomeMode(window)) return;
+  const previous = window.getBounds();
+  enterWelcomeMode(window, placement);
+  mainLog('info', 'Ventana principal en modo bienvenida', { previous, bounds: window.getBounds() });
 }
 
 // «Volver a comprobar» y fin de turno: relee del disco el login de una cuenta de Claude por suscripción (recoge lo que
@@ -5648,6 +5794,7 @@ app.whenReady().then(async () => {
 
   const mainWindow = windowManager.ensureMain();
   measureClaudeCliInBackground();
+  detectAgentsInBackground();
   tray = createTray();
   startTaskScheduler();
   // Catalogo de modelos real de cada cuenta con sesion, con la ventana ya abierta. `pnpm verify:gui` lo apaga: su

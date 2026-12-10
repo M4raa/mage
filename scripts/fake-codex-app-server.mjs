@@ -22,7 +22,9 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { recordPid } from './lib/processExit.mjs';
 
-if (process.env.MAGE_FAKE_CODEX_PID_DIR) recordPid(process.env.MAGE_FAKE_CODEX_PID_DIR, process.pid);
+// La detección de IAs de Mage pregunta `--version` antes de usarlo: contesta como el binario real y sale.
+if (process.argv.includes('--version')) process.stdout.write('9.9.9 (fake)\n', () => process.exit(0));
+else if (process.env.MAGE_FAKE_CODEX_PID_DIR) recordPid(process.env.MAGE_FAKE_CODEX_PID_DIR, process.pid);
 
 // El mismo nombre que escribe `seedCodexRevertThread` (scripts/lib/providerHistoryFixtures.mjs).
 const TURNS_FILE = 'fake-app-server-turns.json';
@@ -69,7 +71,7 @@ function startIdleChild() {
   return stop;
 }
 
-const stopIdleChild = inChildScenario() ? startIdleChild() : () => undefined;
+const stopIdleChild = inChildScenario() && !process.argv.includes('--version') ? startIdleChild() : () => undefined;
 
 function startThread(params) {
   scenario.threadId = `fake-thread-${randomUUID()}`;

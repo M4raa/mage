@@ -73,9 +73,13 @@ Mage no sustituye nada de eso: lo envuelve.
 
 1. Descarga `mage-<versión>.exe` de la sección de **[releases](https://github.com/M4raa/mage/releases)**. Hay también un `.msi`, para desplegar
    por política de grupo o con `msiexec /qn`; para instalarlo tú, el que quieres es el `.exe`.
-2. Ejecútalo. Se instala **por usuario**, sin permisos de administrador.
-3. Al primer arranque sale un asistente de tres pasos: eliges el proveedor por defecto y comprueba que
-   su CLI está instalado, eliges tema y escala, y te enseña los atajos.
+2. Ejecútalo. Se instala solo en unos segundos, sin preguntas, **por usuario** y sin permisos de
+   administrador, y abre Mage al acabar. Si necesitas elegir la carpeta, usa el `.msi`.
+3. Al abrir, Mage enseña su bienvenida: el idioma, las opciones (el comando `mage` en la terminal, el
+   acceso del escritorio y abrir Mage al iniciar sesión) y tus IAs. Exige al menos una: si no encuentra
+   ninguna, te da el comando oficial para instalarla y se comprueba sola al volver.
+
+Las actualizaciones se instalan solas al reiniciar, sin asistentes.
 
 > [!WARNING]
 > **El instalador no está firmado todavía.** Windows enseñará la pantalla azul de SmartScreen:
@@ -111,7 +115,7 @@ falta para activar esos dos instaladores.
 Mage es la interfaz; el agente es un proceso aparte que lanza por ti.
 
 - **El CLI de al menos un agente**, instalado y con sesión iniciada. Claude Code y Codex se instalan con
-  npm (son los comandos que te enseña el asistente si no los encuentra):
+  npm (si Mage no encuentra ninguno, su bienvenida te da el comando oficial de cada uno):
 
   ```bash
   npm install -g @anthropic-ai/claude-code

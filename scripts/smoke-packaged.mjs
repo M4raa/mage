@@ -36,6 +36,9 @@ function resolveCdpPort(raw) {
 const CDP_PORT = resolveCdpPort(process.env.MAGE_SMOKE_CDP_PORT);
 const ARRANQUE_MAX_S = 40;
 const PROPAGACION_MAX_MS = 10_000;
+// La ventana principal en modo bienvenida (src/main/windows/welcomeWindowMode.ts) y la holgura del redondeo con escalado.
+const WELCOME_WINDOW_SIZE = { width: 760, height: 480 };
+const WELCOME_SIZE_TOLERANCE_PX = 2;
 
 const explicitExe = process.argv.find((arg) => arg.startsWith('--executable='))?.slice('--executable='.length);
 const packagedPaths = { win32: ['win-unpacked', 'Mage.exe'], linux: ['linux-unpacked', 'mage'] };
@@ -116,6 +119,19 @@ try {
     throw new Error(`Version o licencias incompletas en el paquete: ${JSON.stringify({ versions: about.versions, licensesUrl: about.licensesUrl, avisos })}`);
   }
   console.log('OK version y licencias:', JSON.stringify({ versions: about.versions, avisos }));
+
+  // El perfil es limpio: la ventana principal nace en modo bienvenida, a su tamaño fijo, con la bienvenida por encima
+  // del workbench (que sigue montado debajo: el `tablist` de arriba ya lo ha encontrado).
+  await page.waitForSelector('[data-welcome="full"]', { state: 'visible', timeout: 30_000 });
+  // El viewport: con `titleBarStyle: 'hidden'` el contenido ocupa la ventana entera (`outerWidth` suma el borde invisible de
+  // Windows). El perfil limpio está a la escala del 100 %.
+  const bienvenida = await page.evaluate(() => ({ ancho: window.innerWidth, alto: window.innerHeight }));
+  const fuera = (medido, esperado) => Math.abs(medido - esperado) > WELCOME_SIZE_TOLERANCE_PX;
+  if (fuera(bienvenida.ancho, WELCOME_WINDOW_SIZE.width) || fuera(bienvenida.alto, WELCOME_WINDOW_SIZE.height)) {
+    throw new Error(`La ventana de la bienvenida no mide ${WELCOME_WINDOW_SIZE.width} × ${WELCOME_WINDOW_SIZE.height}: ${JSON.stringify(bienvenida)}`);
+  }
+  await page.screenshot({ path: join(outDir, 'bienvenida.png') });
+  console.log('OK bienvenida:', JSON.stringify(bienvenida));
 
   // --- 2. Multiventana --------------------------------------------------------------------------
   const ventanasAntes = paginasReales(ctx).length;

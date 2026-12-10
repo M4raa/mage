@@ -95,6 +95,7 @@ import { DebugChannel } from '@shared/debug';
 import type { LogEntry, MageDebugApi, RendererLogInput } from '@shared/debug';
 import type { PersistedTab, PersistedWorkspace } from '@shared/state';
 import type { AppSettings } from '@shared/settings';
+import type { InstallTask } from '@shared/installOptions';
 import type { PanelLayoutState } from '@shared/panelLayout';
 import type { DeleteConversationParams, MigrateConversationParams, MoveConversationParams } from '@shared/conversations';
 import { CONTENT_SEARCH_CHANNEL, type ContentSearchEvent, type ContentSearchParams } from '@shared/conversationSearch';
@@ -142,6 +143,8 @@ const api: MageApi = {
   probeProvider: (params: ProviderProbeParams) => ipcRenderer.invoke(IpcChannel.ProviderProbe, params),
   getClaudeCliStatus: () => ipcRenderer.invoke(IpcChannel.ClaudeCliStatusGet),
   recheckClaudeCli: () => ipcRenderer.invoke(IpcChannel.ClaudeCliStatusRecheck),
+  detectAgents: () => ipcRenderer.invoke(IpcChannel.AgentsDetect),
+  recheckAgents: () => ipcRenderer.invoke(IpcChannel.AgentsRecheck),
   probeRuntime: (params: RuntimeProbeParams) => ipcRenderer.invoke(IpcChannel.RuntimeProbe, params),
   openMcpLogin: (loginId: string) => ipcRenderer.invoke(IpcChannel.McpLoginOpen, loginId),
   setProviderApiKey: (params: ProviderApiKeySetParams) => ipcRenderer.invoke(IpcChannel.ProviderApiKeySet, params),
@@ -151,6 +154,9 @@ const api: MageApi = {
   openPath: (path: string) => ipcRenderer.invoke(IpcChannel.OpenPath, path),
   openExternal: (url: string) => ipcRenderer.invoke(IpcChannel.OpenExternal, url),
   setTitleBarOverlay: (colors: TitleBarOverlayColors) => ipcRenderer.invoke(IpcChannel.TitleBarOverlay, colors),
+  setWelcomeWindowMode: (on: boolean) => ipcRenderer.invoke(IpcChannel.WindowWelcomeMode, on),
+  getInstallOptions: () => ipcRenderer.invoke(IpcChannel.InstallOptionsGet),
+  applyInstallOptions: (tasks: readonly InstallTask[]) => ipcRenderer.invoke(IpcChannel.InstallOptionsApply, tasks),
   listAccounts: () => ipcRenderer.invoke(IpcChannel.AccountsList),
   refreshLogin: (configDir: string) => ipcRenderer.invoke(IpcChannel.AccountsRefreshLogin, configDir),
   reloadLogin: (configDir: string) => ipcRenderer.invoke(IpcChannel.AccountsReloadLogin, configDir),
