@@ -186,6 +186,7 @@ export const IpcChannel = {
   OpenFileOutside: 'openWith:fileOutside',
   OpenExternal: 'openWith:external',
   TitleBarOverlay: 'window:titleBarOverlay',
+  WindowWelcomeMode: 'window:welcomeMode',
   AccountsList: 'accounts:list',
   AccountsRefreshLogin: 'accounts:refresh-login',
   AccountsReloadLogin: 'accounts:reload-login',
@@ -1163,6 +1164,9 @@ export interface MageApi {
   openExternal(url: string): Promise<void>;
   // No-op donde la plataforma no soporta `titleBarOverlay` (macOS/Linux).
   setTitleBarOverlay(colors: TitleBarOverlayColors): Promise<void>;
+  // La ventana principal pasa a 760 × 480 fija mientras se enseña la bienvenida, y vuelve a como estaba. Desde una
+  // secundaria no hace nada.
+  setWelcomeWindowMode(on: boolean): Promise<void>;
   // Devuelve la función que quita el oyente.
   onSessionEvent(listener: (payload: SessionEventPayload) => void): () => void;
   // Sesiones del host sin ventana que esta ventana puede adoptar.

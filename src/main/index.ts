@@ -131,10 +131,11 @@ import { validateAttachments } from './attachments/ipcAttachments';
 import type { EffectiveSettings, InstructionsFile, OpenOutsideResult, ProjectFileContent, ProjectFileMedia, ProjectFileSheet, ReadProjectFileParams, ReadProjectSheetParams, WriteProjectFileParams } from '@shared/ipc';
 import type { ConversationSummary, DeleteConversationParams, MigrateConversationParams, MigrateConversationResult, MigrationEstimate, MoveConversationParams, MoveConversationResult } from '@shared/conversations';
 import type { PersistedWorkspace } from '@shared/state';
-import type { AppSettings } from '@shared/settings';
+import { ONBOARDING_VERSION, type AppSettings } from '@shared/settings';
 import type { PanelLayoutState } from '@shared/panelLayout';
 import type { MenuItemConstructorOptions } from 'electron';
 import { BACKGROUND_TEST_SWITCHES, isBackgroundTestRun, placeOffscreenInactive } from './windows/backgroundTestWindow';
+import { boundsToPersist, enterWelcomeMode, exitWelcomeMode, isInWelcomeMode } from './windows/welcomeWindowMode';
 import { DebugChannel } from '@shared/debug';
 import type { LogLevel, RendererLogInput } from '@shared/debug';
 import { supportsResumeOnReset } from '@shared/resumeOnReset';
@@ -2751,13 +2752,14 @@ function restoredWindowBounds(windowId: string): SavedWindowBounds | null {
 // bounds normales, a los que vuelve al desmaximizar.
 function saveWindowBounds(window: BrowserWindow, windowId: string): void {
   if (window.isDestroyed()) return;
-  const normal = window.getNormalBounds();
+  // En modo bienvenida, los de antes de entrar: el próximo arranque no abre a 760 × 480.
+  const { bounds: normal, maximized } = boundsToPersist(window);
   const bounds: SavedWindowBounds = {
     x: Math.round(normal.x),
     y: Math.round(normal.y),
     width: Math.round(normal.width),
     height: Math.round(normal.height),
-    maximized: window.isMaximized(),
+    maximized,
   };
   try {
     getWindowBoundsStore().save(windowId, bounds);
@@ -2886,6 +2888,10 @@ function createWorkbenchWindow(windowId: string, placement?: WindowPlacement): B
     },
   });
   workbenchContents.add(window.webContents);
+  // Sin la bienvenida completada, la principal nace ya en modo bienvenida (aún oculta): sin el salto de 1200 × 800 a 760 × 480.
+  if (windowId === MAIN_WINDOW_ID && placement === undefined && getSettingsStore().load().onboardingCompletedVersion < ONBOARDING_VERSION) {
+    enterWelcomeMode(window, { workArea: screen.getPrimaryDisplay().workArea, current: null, maximized: saved?.maximized === true });
+  }
   // La ventana solo carga el renderer de Mage: soltar un enlace o un .html no la lleva a otra página con el preload.
   installNavigationGuard(window.webContents, (url) => isRendererUrl(url, { devUrl: process.env['ELECTRON_RENDERER_URL'], rendererDir }), logBlockedNavigation);
 
@@ -2901,7 +2907,7 @@ function createWorkbenchWindow(windowId: string, placement?: WindowPlacement): B
       placeOffscreenInactive(window, screen.getAllDisplays().map((display) => display.bounds));
       return;
     }
-    if (saved?.maximized === true) window.maximize();
+    if (saved?.maximized === true && !isInWelcomeMode(window)) window.maximize();
     window.show();
   });
   window.on('close', (event) => onWorkbenchClose(window, windowId, event));
@@ -3815,6 +3821,24 @@ function registerRuntimeIpc1(): void {
     if (window === null || window.isDestroyed()) return;
     window.setTitleBarOverlay({ ...colors, height: TITLE_BAR_HEIGHT_PX });
   });
+  // Solo la ventana principal tiene bienvenida; una secundaria que lo pidiera se ignora.
+  ipcMain.handle(IpcChannel.WindowWelcomeMode, (event, on: unknown) => {
+    if (typeof on !== 'boolean') throw new Error(`Modo bienvenida no valido: ${JSON.stringify(on)}`);
+    const window = BrowserWindow.fromWebContents(event.sender);
+    if (window === null || window.isDestroyed() || window !== windowManager.get(MAIN_WINDOW_ID)) return;
+    setWelcomeWindowMode(window, on);
+  });
+}
+
+function setWelcomeWindowMode(window: BrowserWindow, on: boolean): void {
+  if (on) {
+    enterWelcomeMode(window, { workArea: screen.getPrimaryDisplay().workArea, current: window.getBounds(), maximized: window.isMaximized() });
+    return;
+  }
+  if (!isInWelcomeMode(window)) return;
+  exitWelcomeMode(window);
+  // Una ventana creada ya en modo bienvenida vuelve a los bounds de la pantalla: en una tanda en segundo plano, fuera otra vez.
+  if (backgroundTestRun) placeOffscreenInactive(window, screen.getAllDisplays().map((display) => display.bounds));
 }
 
 // «Volver a comprobar» y fin de turno: relee del disco el login de una cuenta de Claude por suscripción (recoge lo que

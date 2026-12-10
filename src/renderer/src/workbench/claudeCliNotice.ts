@@ -18,7 +18,7 @@ export function cliNoticeModel(status: ClaudeCliStatus | null, platform: string,
   return { title: t('chat.claudeCli.brokenTitle'), text: t('chat.claudeCli.brokenText', { path: status.path, detail: status.detail }), command };
 }
 
-const SOURCE_KEYS = {
+export const CLAUDE_CLI_SOURCE_KEYS = {
   native: 'settings.accounts.claudeCli.source.native',
   npm: 'settings.accounts.claudeCli.source.npm',
   override: 'settings.accounts.claudeCli.source.override',
@@ -29,7 +29,7 @@ const SOURCE_KEYS = {
 export function claudeCliRowText(status: ClaudeCliStatus, t: Translate): string {
   if (status.state === 'missing') return t('settings.accounts.claudeCli.missing');
   if (status.state === 'broken') return t('settings.accounts.claudeCli.broken', { detail: status.detail });
-  return t('settings.accounts.claudeCli.value', { path: status.path, version: status.version, source: t(SOURCE_KEYS[status.source]) });
+  return t('settings.accounts.claudeCli.value', { path: status.path, version: status.version, source: t(CLAUDE_CLI_SOURCE_KEYS[status.source]) });
 }
 
 export interface ClaudeCliApi {

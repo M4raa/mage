@@ -4319,6 +4319,17 @@ describe('saveCustomProvider', () => {
     expect(saved.at(-1)).toEqual(['custom:a14']);
   });
 
+  it('registerLocalServer_servidorDetectado_guardaProveedorConSusModelosSinClave', async () => {
+    const saveSettings = vi.fn().mockResolvedValue(undefined);
+    const store = createWorkbenchStore(fakeMage({ saveSettings, probeRuntime: probeSaying(true) }));
+
+    await store.getState().registerLocalServer({ label: 'Ollama', baseUrl: 'http://localhost:11434/v1', models: ['qwen3', 'llama3'] });
+
+    expect(store.getState().settings.customProviders).toEqual([
+      expect.objectContaining({ label: 'Ollama', baseUrl: 'http://localhost:11434/v1', hasApiKey: false, models: [{ id: 'qwen3', label: 'qwen3' }, { id: 'llama3', label: 'llama3' }] }),
+    ]);
+  });
+
   it('saveCustomProvider_mainRechazaElGuardado_lanza', async () => {
     const store = createWorkbenchStore(fakeMage({ saveSettings: vi.fn().mockRejectedValue(new Error('disco lleno')), probeRuntime: probeSaying(true) }));
 

@@ -153,6 +153,7 @@ const api: MageApi = {
   openPath: (path: string) => ipcRenderer.invoke(IpcChannel.OpenPath, path),
   openExternal: (url: string) => ipcRenderer.invoke(IpcChannel.OpenExternal, url),
   setTitleBarOverlay: (colors: TitleBarOverlayColors) => ipcRenderer.invoke(IpcChannel.TitleBarOverlay, colors),
+  setWelcomeWindowMode: (on: boolean) => ipcRenderer.invoke(IpcChannel.WindowWelcomeMode, on),
   listAccounts: () => ipcRenderer.invoke(IpcChannel.AccountsList),
   refreshLogin: (configDir: string) => ipcRenderer.invoke(IpcChannel.AccountsRefreshLogin, configDir),
   reloadLogin: (configDir: string) => ipcRenderer.invoke(IpcChannel.AccountsReloadLogin, configDir),

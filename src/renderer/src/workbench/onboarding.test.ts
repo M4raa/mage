@@ -1,89 +1,128 @@
 import { describe, expect, it } from 'vitest';
+import type { AgentDetection } from '@shared/ipc';
+import type { CustomProvider } from '@shared/providers';
 import { DEFAULT_APP_SETTINGS, ONBOARDING_VERSION, clampUiScale, UI_SCALE_MAX, UI_SCALE_MIN } from '@shared/settings';
 import type { AppSettings } from '@shared/settings';
-import { essentialShortcuts, shouldShowOnboarding, stepAfter, stepBefore } from './onboarding';
+import { agentRows, hasUsableAgent, readyAgentNames, stepAfter, stepBefore, welcomeMode, welcomeSteps, type WelcomeModeInput } from './onboarding';
+
+const NONE: AgentDetection = { claude: { state: 'missing' }, agy: { state: 'missing' }, codex: { state: 'missing' }, localServers: [] };
+const CLAUDE_OK: AgentDetection = { ...NONE, claude: { state: 'ok', path: 'C:\\Users\\ana\\.local\\bin\\claude.exe', source: 'native', version: '2.1.335' }, localServers: null };
+const OLLAMA: CustomProvider = { id: 'custom:ollama', label: 'Ollama', baseUrl: 'http://localhost:11434/v1', hasApiKey: false, models: [{ id: 'qwen', label: 'qwen' }] };
 
 function settings(overrides: Partial<AppSettings> = {}): AppSettings {
   return { ...DEFAULT_APP_SETTINGS, ...overrides };
 }
 
-describe('onboarding', () => {
-  it('shouldShowOnboarding_instalacionLimpia_seEnseña', () => {
-    expect(shouldShowOnboarding(settings(), true)).toBe(true);
+function input(overrides: Partial<WelcomeModeInput> = {}): WelcomeModeInput {
+  return { settings: settings({ onboardingCompletedVersion: ONBOARDING_VERSION }), settingsLoaded: true, detection: CLAUDE_OK, isMainWindow: true, settingsOpen: false, ...overrides };
+}
+
+describe('welcomeMode', () => {
+  it('welcomeMode_ajustesSinCargar_hidden', () => {
+    expect(welcomeMode(input({ settings: settings(), settingsLoaded: false }))).toBe('hidden');
   });
 
-  it('shouldShowOnboarding_yaCompletado_noVuelveASalir', () => {
-    expect(shouldShowOnboarding(settings({ onboardingCompletedVersion: ONBOARDING_VERSION }), true)).toBe(false);
+  it('welcomeMode_noCompletada_full', () => {
+    expect(welcomeMode(input({ settings: settings({ onboardingCompletedVersion: 0 }) }))).toBe('full');
   });
 
-  // La razon de que el campo sea un numero y no un booleano: subir la version lo vuelve a enseñar una
-  // vez a quien ya lo hizo, que es lo que hara falta cuando el asistente gane un paso.
-  it('shouldShowOnboarding_completadoConVersionAnterior_vuelveASalir', () => {
-    expect(shouldShowOnboarding(settings({ onboardingCompletedVersion: ONBOARDING_VERSION - 1 }), true)).toBe(true);
+  it('welcomeMode_noCompletadaSinDeteccion_full', () => {
+    expect(welcomeMode(input({ settings: settings(), detection: null }))).toBe('full');
   });
 
-  // Antes de llegar los ajustes reales el store tiene los de serie (version 0): con ellos el asistente asomaba al abrir.
-  it('shouldShowOnboarding_ajustesSinCargar_false', () => {
-    expect(shouldShowOnboarding(settings(), false)).toBe(false);
+  it('welcomeMode_completadaConIa_hidden', () => {
+    expect(welcomeMode(input())).toBe('hidden');
   });
 
-  it('shouldShowOnboarding_cargadosYVersionPorDetras_true', () => {
-    expect(shouldShowOnboarding(settings({ onboardingCompletedVersion: ONBOARDING_VERSION - 1 }), true)).toBe(true);
+  it('welcomeMode_completadaSinIa_agents', () => {
+    expect(welcomeMode(input({ detection: NONE }))).toBe('agents');
   });
 
-  it('shouldShowOnboarding_cargadosYCompletado_false', () => {
-    expect(shouldShowOnboarding(settings({ onboardingCompletedVersion: ONBOARDING_VERSION }), true)).toBe(false);
+  it('welcomeMode_detectionNula_hidden', () => {
+    expect(welcomeMode(input({ detection: null }))).toBe('hidden');
   });
 
-  it('shouldShowOnboarding_versionCero_cargados_true', () => {
-    expect(shouldShowOnboarding(settings({ onboardingCompletedVersion: 0 }), true)).toBe(true);
+  it('welcomeMode_ventanaSecundaria_hidden', () => {
+    expect(welcomeMode(input({ detection: NONE, isMainWindow: false }))).toBe('hidden');
+    expect(welcomeMode(input({ settings: settings(), isMainWindow: false }))).toBe('hidden');
   });
 
-  it('stepAfter_ultimoPaso_devuelveNullParaQueElLlamanteCierre', () => {
-    expect(stepAfter('engine')).toBe('appearance');
-    expect(stepAfter('appearance')).toBe('shortcuts');
-    expect(stepAfter('shortcuts')).toBeNull();
+  it('welcomeMode_ajustesAbiertos_hidden', () => {
+    expect(welcomeMode(input({ detection: NONE, settingsOpen: true }))).toBe('hidden');
+    expect(welcomeMode(input({ settings: settings(), settingsOpen: true }))).toBe('hidden');
+  });
+});
+
+describe('hasUsableAgent', () => {
+  it('hasUsableAgent_soloProveedorPropio_true', () => {
+    expect(hasUsableAgent(NONE, [OLLAMA])).toBe(true);
   });
 
-  it('stepBefore_primerPaso_devuelveNull', () => {
-    expect(stepBefore('engine')).toBeNull();
-    expect(stepBefore('shortcuts')).toBe('appearance');
+  it('hasUsableAgent_sinDeteccion_soloCuentanLosProveedores', () => {
+    expect([hasUsableAgent(null, []), hasUsableAgent(null, [OLLAMA])]).toEqual([false, true]);
   });
 
-  it('essentialShortcuts_sinOverrides_usaLosDefaultsDelCatalogo', () => {
-    const hints = essentialShortcuts([], false);
-
-    expect(hints.length).toBeGreaterThan(0);
-    expect(hints.every((hint) => hint.keys.length > 0 && hint.label.length > 0)).toBe(true);
-    expect(hints.find((hint) => hint.actionId === 'conversation.new')?.keys).toBe('Ctrl+N');
+  it('hasUsableAgent_servidorLocalSinDarDeAlta_false', () => {
+    expect(hasUsableAgent({ ...NONE, localServers: [{ label: 'Ollama', baseUrl: OLLAMA.baseUrl, models: ['qwen'] }] }, [])).toBe(false);
   });
 
-  // La chuleta tiene que enseñar lo que de verdad esta cableado: si el usuario recambio el atajo, es el
-  // suyo el que sirve.
-  it('essentialShortcuts_conOverrideDelUsuario_enseñaElSuyo', () => {
-    const hints = essentialShortcuts([{ actionId: 'conversation.new', keys: 'CmdOrCtrl+Shift+K' }], false);
-
-    expect(hints.find((hint) => hint.actionId === 'conversation.new')?.keys).toBe('Ctrl+Shift+K');
+  it('hasUsableAgent_claudeBroken_false', () => {
+    expect(hasUsableAgent({ ...NONE, claude: { state: 'broken', path: 'claude.exe', source: 'npm', detail: 'sin versión' } }, [])).toBe(false);
   });
 
-  it('essentialShortcuts_overrideIlegible_omiteEsaFilaEnVezDePintarlaAMedias', () => {
-    const hints = essentialShortcuts([{ actionId: 'conversation.new', keys: '++' }], false);
+  it('hasUsableAgent_codexOk_true', () => {
+    expect(hasUsableAgent({ ...NONE, codex: { state: 'ok', path: 'codex.exe', version: '0.164.0' } }, [])).toBe(true);
+  });
+});
 
-    expect(hints.find((hint) => hint.actionId === 'conversation.new')).toBeUndefined();
+describe('agentRows', () => {
+  it('agentRows_ningunaWindows_comandosPowershell', () => {
+    const rows = agentRows(NONE, [], 'Win32');
+
+    expect(rows.map((row) => (row.kind === 'cli' ? row.id : 'local'))).toEqual(['claude', 'agy', 'codex', 'local']);
+    for (const row of rows) {
+      if (row.kind === 'cli') expect(row.command).toContain('irm https://');
+    }
+    expect(rows[3]).toMatchObject({ kind: 'local', providers: [], servers: [] });
   });
 
-  it('essentialShortcuts_accionSinCombinacion_noEnseñaLaDeSerie', () => {
-    const hints = essentialShortcuts([{ actionId: 'conversation.new', keys: null }], false);
+  it('agentRows_claudeOkYAgyRoto_versionOrigenYMotivo', () => {
+    const rows = agentRows({ ...CLAUDE_OK, agy: { state: 'broken', path: 'agy.exe', detail: 'ETIMEDOUT' } }, [OLLAMA], 'MacIntel');
 
-    expect(hints.find((hint) => hint.actionId === 'conversation.new')).toBeUndefined();
+    expect(rows[0]).toMatchObject({ state: 'ok', version: '2.1.335', source: 'native', command: 'curl -fsSL https://claude.ai/install.sh | bash' });
+    expect(rows[1]).toMatchObject({ state: 'broken', path: 'agy.exe', detail: 'ETIMEDOUT', source: null });
+    expect(rows[3]).toMatchObject({ kind: 'local', providers: ['Ollama'], servers: null });
+  });
+});
+
+describe('welcomeSteps', () => {
+  it('welcomeSteps_full_bienvenidaIasListo', () => {
+    expect(welcomeSteps('full')).toEqual(['welcome', 'agents', 'done']);
   });
 
-  it('essentialShortcuts_enMac_usaLosSimbolosDeMac', () => {
-    const hints = essentialShortcuts([], true);
-
-    expect(hints.find((hint) => hint.actionId === 'conversation.new')?.keys).toBe('⌘N');
+  it('welcomeSteps_agents_soloIas', () => {
+    expect(welcomeSteps('agents')).toEqual(['agents']);
   });
 
+  it('stepAfterYStepBefore_enLosExtremos_null', () => {
+    const steps = welcomeSteps('full');
+
+    expect(stepAfter(steps, 'welcome')).toBe('agents');
+    expect(stepAfter(steps, 'done')).toBeNull();
+    expect(stepBefore(steps, 'agents')).toBe('welcome');
+    expect(stepBefore(steps, 'welcome')).toBeNull();
+    expect(stepBefore(welcomeSteps('agents'), 'agents')).toBeNull();
+  });
+});
+
+describe('readyAgentNames', () => {
+  it('readyAgentNames_clisOkYProveedores_enOrden', () => {
+    expect(readyAgentNames(CLAUDE_OK, [OLLAMA])).toEqual(['Claude Code', 'Ollama']);
+    expect(readyAgentNames(null, [])).toEqual([]);
+  });
+});
+
+describe('clampUiScale', () => {
   it('clampUiScale_fueraDeRangoOBasura_seAcotaAlRangoUtil', () => {
     expect(clampUiScale(500)).toBe(UI_SCALE_MAX);
     expect(clampUiScale(10)).toBe(UI_SCALE_MIN);

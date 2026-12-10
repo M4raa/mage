@@ -4,7 +4,7 @@ import type { PersistedTab } from '@shared/state';
 import { disposeTranscriptStore, transcriptStoreForTab } from './transcriptStore';
 import type { ContextUsage, MageEvent, McpServerStatus, PermissionDecision, PermissionRequest, SlashCommandInfo, SubagentInfo, TurnUsage } from '@shared/events';
 import { buildUpdatedInput, parseAskUserQuestion } from '@shared/askUserQuestion';
-import type { AdoptableSession, CloseAnswer, DivergeResult, DocumentRef, NotificationTarget, PermissionMode, PermissionModesByProviderView, RewindAction, RewindPlan, RewindPointRef, SessionEventPayload } from '@shared/ipc';
+import type { AdoptableSession, AgentDetection, CloseAnswer, DivergeResult, DocumentRef, LocalServer, NotificationTarget, PermissionMode, PermissionModesByProviderView, RewindAction, RewindPlan, RewindPointRef, SessionEventPayload } from '@shared/ipc';
 import type { TranscriptBatch } from '@shared/transcripts';
 import { divergeTitle, rewindPointOf } from './rewindActions';
 import { discardedBranchOf } from './discardedBranch';
@@ -230,6 +230,11 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   releaseNotesVersion: string | null;
   // Versión de Mage instalada ('' hasta que el arranque la pregunta a main).
   appVersion: string;
+  // Las IAs del equipo que midió main (null hasta que contesta) y si hay una recomprobación en curso. Solo la ventana
+  // principal las pide: la bienvenida no sale en una secundaria.
+  isMainWindow: boolean;
+  agentDetection: AgentDetection | null;
+  agentsChecking: boolean;
   // Se carga en init(); valores por defecto hasta entonces.
   readonly settings: AppSettings;
   // Modos de permiso que expone cada CLI; null hasta leerlos (o si no contestan).
@@ -504,6 +509,10 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   // El alta de cuenta vive en Ajustes › Cuentas: abrirla es abrir Ajustes allí con el alta abierta.
   openAddAccount: () => void;
   openSettings: (section?: string, intent?: SettingsIntent) => void;
+  // Pide a main si esta es la ventana principal y, si lo es, la detección de IAs (la que ya midió al arrancar) / la
+  // vuelve a medir. Un fallo se registra y no cambia nada.
+  loadAgentDetection: () => Promise<void>;
+  recheckAgents: () => Promise<void>;
   // «Cuentas y consumo» es una vista del centro: abrirla es activar su pestaña, y se cierra con `closeTab`. Con una
   // cuenta, abre su página (sin ella se queda la que estaba elegida).
   openAccountsUsage: (accountId?: string) => void;
@@ -607,6 +616,8 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   // validados por validateCustomProviderDraft. La clave va aparte, a la bóveda de main, ANTES de tocar el estado: si
   // main la rechaza (sin cifrado), la promesa rechaza y el proveedor no se guarda como si la tuviera.
   saveCustomProvider: (provider: CustomProvider, apiKeyUpdate?: ApiKeyUpdate) => Promise<void>;
+  // Da de alta como proveedor un servidor local detectado, con los modelos que listó.
+  registerLocalServer: (server: LocalServer) => Promise<void>;
   removeCustomProvider: (id: string) => void;
   // Temas Open VSX: añade y activa un tema YA descargado y mapeado por la UI (que necesita los colores para pintar la
   // miniatura, así que no hace falta volver a bajar el .vsix).
@@ -1686,6 +1697,9 @@ export function createWorkbenchStore(mage: MageClient) {
     settingsIntent: null,
     releaseNotesVersion: null,
     appVersion: '',
+    isMainWindow: false,
+    agentDetection: null,
+    agentsChecking: false,
     settings: DEFAULT_APP_SETTINGS,
     promptFocusToken: 0,
     documentTarget: null,
@@ -2844,6 +2858,26 @@ export function createWorkbenchStore(mage: MageClient) {
     openAddAccount: () => set({ settingsOpen: true, settingsSection: 'accounts', settingsIntent: { kind: 'addAccount' } }),
     openSettings: (section, intent) => set({ settingsOpen: true, settingsSection: section ?? null, settingsIntent: intent ?? null }),
     closeSettings: () => set({ settingsOpen: false, settingsIntent: null }),
+    loadAgentDetection: async () => {
+      try {
+        const isMainWindow = (await mage.listWindows()).find((w) => w.isCurrent)?.windowId === MAIN_WINDOW_ID;
+        set({ isMainWindow });
+        if (isMainWindow) set({ agentDetection: await mage.detectAgents() });
+      } catch (err) {
+        console.warn('No se pudieron comprobar las IAs del equipo:', describeError(err));
+      }
+    },
+    recheckAgents: async () => {
+      if (get().agentsChecking) return;
+      set({ agentsChecking: true });
+      try {
+        set({ agentDetection: await mage.recheckAgents() });
+      } catch (err) {
+        console.warn('No se pudieron volver a comprobar las IAs del equipo:', describeError(err));
+      } finally {
+        set({ agentsChecking: false });
+      }
+    },
     openAccountsUsage: (accountId) => {
       if (accountId !== undefined) get().patchViewState(ACCOUNTS_USAGE_TAB_ID, { accountId });
       get().setActiveTab(ACCOUNTS_USAGE_TAB_ID);
