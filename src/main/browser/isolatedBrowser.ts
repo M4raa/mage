@@ -1,5 +1,5 @@
 import type { Session, WebContents, WebContentsView } from 'electron';
-import type { RawCapture } from './annotatedCapture';
+import type { CaptureImage, RawCapture } from './annotatedCapture';
 import { hardenContents, hardenSession, type ServeFile } from './browserHardening';
 import { deriveDeviceScale } from './deviceScale';
 import { buildDomReadScript } from './domReadScript';
@@ -19,6 +19,8 @@ export interface BrowserDeps extends FileAccessDeps {
   createView(session: Session): WebContentsView;
   now(): Date;
   readonly serveFile: ServeFile;
+  /** `nativeImage.createFromBuffer`: la imagen de la captura por CDP. */
+  imageFromPng(png: Buffer): CaptureImage;
 }
 
 export interface BrowserScreenshot {
@@ -54,6 +56,11 @@ const CDP_PROTOCOL_VERSION = '1.3';
 
 // Un screencast mínimo mantiene pintando la vista con Mage minimizado o tapado (medido, Z): sin ack ni espera.
 const KEEP_PAINTING_SCREENCAST = { format: 'jpeg', quality: 1, maxWidth: 64, maxHeight: 64 } as const;
+
+// La captura va por CDP: `capturePage` falla con la ventana anfitriona tapada aunque el screencast la tenga pintando, y
+// `Page.captureScreenshot` no (ver docs/arquitectura/artifacts-y-navegador.md#captura). Sin fotogramas no contesta nunca.
+const CAPTURE_TIMEOUT_MS = 5000;
+const CAPTURE_PARAMS = { format: 'png' } as const;
 
 // Eventos del webContents tras los que cambia el estado que enseña la barra del panel.
 const STATE_EVENTS = ['did-navigate', 'did-navigate-in-page', 'page-title-updated', 'did-start-loading', 'did-stop-loading'];
@@ -166,13 +173,28 @@ export class IsolatedBrowser {
   /** Captura cruda (imagen de Electron + tamaño en DIP), sin reducir ni anotar: `composeCapture` lo hace. */
   async captureRaw(): Promise<RawCapture> {
     this.assertOpen();
-    // También con la vista oculta; sin medir.
-    const image = await this.contents.capturePage(undefined, { stayHidden: true });
+    await this.ensureKeepPainting();
+    const image = this.deps.imageFromPng(Buffer.from(await this.captureScreenshotData(), 'base64'));
     if (image.isEmpty()) {
       throw new Error(`La captura salió vacía (${this.contents.getURL()}): ¿la vista está colocada en una ventana?`);
     }
     const { width: widthDip, height: heightDip } = this.view.getBounds();
     return { image, widthDip, heightDip, url: this.contents.getURL(), capturedAt: this.deps.now().toISOString() };
+  }
+
+  private async captureScreenshotData(): Promise<string> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => reject(new Error(
+        `La captura no llegó en ${CAPTURE_TIMEOUT_MS} ms (${this.contents.getURL()}): la vista no está pintando; suele ser la ventana de Mage minimizada`,
+      )), CAPTURE_TIMEOUT_MS);
+    });
+    try {
+      const reply = await Promise.race([this.contents.debugger.sendCommand('Page.captureScreenshot', CAPTURE_PARAMS), timeout]);
+      return dataOf(reply, this.contents.getURL());
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   async screenshot(): Promise<BrowserScreenshot> {
@@ -325,12 +347,21 @@ export class IsolatedBrowser {
   }
 
   private async sendCdp(method: string, params: Record<string, unknown>): Promise<unknown> {
-    // El CDP lo usa SOLO main; ni la página ni el renderer lo ven.
-    const debuggerApi = this.contents.debugger;
-    if (!debuggerApi.isAttached()) {
-      debuggerApi.attach(CDP_PROTOCOL_VERSION);
-      await debuggerApi.sendCommand('Page.startScreencast', KEEP_PAINTING_SCREENCAST);
-    }
-    return debuggerApi.sendCommand(method, params);
+    await this.ensureKeepPainting();
+    return this.contents.debugger.sendCommand(method, params);
   }
+
+  // El CDP lo usa SOLO main; ni la página ni el renderer lo ven.
+  private async ensureKeepPainting(): Promise<void> {
+    const debuggerApi = this.contents.debugger;
+    if (debuggerApi.isAttached()) return;
+    debuggerApi.attach(CDP_PROTOCOL_VERSION);
+    await debuggerApi.sendCommand('Page.startScreencast', KEEP_PAINTING_SCREENCAST);
+  }
+}
+
+function dataOf(reply: unknown, url: string): string {
+  const data: unknown = typeof reply === 'object' && reply !== null ? (reply as { data?: unknown }).data : undefined;
+  if (typeof data === 'string' && data.length > 0) return data;
+  throw new Error(`La captura por CDP no trajo imagen (${url}): ${JSON.stringify(reply)?.slice(0, 200)}`);
 }

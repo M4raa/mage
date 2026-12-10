@@ -40,6 +40,18 @@ Cableado en `src/main/index.ts`: `browserRegistry`, `artifactViewer`, `viewPlace
 ### Dónde está la vista
 `ViewPlacement` es el único que sabe dónde está cada vista: en el hueco que informa un panel, en una ventana de aparcamiento (si ningún panel la enseña) o en una ventana propia (`BrowserPopouts.popOut`/`popIn`, que mueven la **misma** vista, sin recargar ni perder el historial). Las ventanas propias son ventanas de Mage reconocidas por `browserIpcWindowOf` en `index.ts`.
 
+### Captura
+`IsolatedBrowser.captureRaw` (la usan `mage_browser_screenshot`, la pluma y la imagen que congela la página bajo un menú) captura por CDP: adjunta el CDP si no lo estaba, arranca el screencast mínimo (`ensureKeepPainting`, el mismo de clic y escritura) y pide `Page.captureScreenshot` en PNG; la imagen la crea `imageFromPng` (`nativeImage.createFromBuffer`). Si la respuesta no llega en 5 s (`CAPTURE_TIMEOUT_MS`) lanza con la URL y avisa de que la vista no está pintando. Lo midió `spike/browser-capture-spike.cjs` con Electron 44.11.6 en Windows 11:
+
+| Anfitriona | `capturePage` | `capturePage` con screencast | `Page.captureScreenshot` |
+|---|---|---|---|
+| Visible y encima | bien | — | bien |
+| Minimizada | «Current display surface not available for capture» | el mismo error | sin screencast no contesta; con él, bien |
+| Tapada entera por otra ventana | el mismo error | el mismo error | bien |
+| Aparcamiento (`createParkingWindow`), solo o tapado | el mismo error | el mismo error | bien |
+
+La ventana de aparcamiento está en la esquina de la pantalla principal, casi siempre debajo de otra ventana: por eso `capturePage` fallaba justo después de `navigate` (vista aparcada, sin panel) y acertaba cuando nada tapaba esa esquina. Windows tampoco trae al frente las ventanas que un proceso crea después de la primera: en el spike, una ventana «visible» sin `alwaysOnTop` quedaba tapada por la del usuario.
+
 ### La pluma
 `PenSessions.capture` hace una captura limpia y lee el DOM; el usuario dibuja en el renderer (pluma, caja, flecha) y `compose` recibe los trazos, los valida con `parseStrokes` y entrega un PNG anotado más el texto de elementos y trazos. La captura guardada es de un solo uso.
 
@@ -68,7 +80,8 @@ Navegador:
 - `captureAnnotation`: los colores de las anotaciones tienen R = B a propósito: el orden de canales de `toBitmap` (BGRA) no se ha medido y así da igual. Se limita todo lo que viene del renderer: 50 trazos, 2000 puntos por trazo, coordenadas hasta 20 000 DIP, imagen a 1568 px.
 - `deviceScale`: la escala se deduce de un ancho físico y otro en DIP y se redondea a 2 decimales para que un ancho redondeado no dé 1,2492.
 - `penSession` › `compose`: la captura se borra **antes** de componer, así que un fallo al componer tampoco la deja viva; una captura distinta o ya usada lanza `PenCaptureExpiredError`.
-- `isolatedBrowser` › `sendCdp`: al adjuntar el CDP se arranca un screencast mínimo (64×64, calidad 1, sin ack) para que Chromium siga pintando con Mage minimizado o tapado (medido). `releaseControl` desadjunta el CDP al tomar el control el usuario.
+- `isolatedBrowser` › `ensureKeepPainting`: al adjuntar el CDP (clic, escritura o captura) se arranca un screencast mínimo (64×64, calidad 1, sin ack) para que Chromium siga pintando con Mage minimizado o tapado (medido). `releaseControl` desadjunta el CDP al tomar el control el usuario; la siguiente acción o captura lo vuelve a adjuntar.
+- `isolatedBrowser` › `captureRaw`: nunca `capturePage`, que falla con la anfitriona minimizada o tapada aunque el screencast la tenga pintando (ver «Captura»).
 - `viewPlacement`: nunca se usa `setVisible(false)`: una vista oculta no pinta, y sin pintar no hay clic, escritura ni captura (medido). Una vista sin panel se **aparca** en una ventana en pantalla pero invisible (`createParkingWindow`: opacidad 0, sin ratón, sin barra de tareas, no enfocable; en Linux, donde `setOpacity` no hace nada, va fuera de pantalla, sin medir) con el tamaño de una ventana normal (1280×800) para que la página maquete. Solo la ventana que aloja la vista puede soltarla: el hueco que se va de un panel no se lleva la vista que ahora está en otra ventana, y una ventana propia que ya devolvió su vista no se la vuelve a llevar con un hueco tardío.
 - `browserPopout`: cerrar una ventana propia **no** destruye su vista (medido), por eso la vista se rescata tanto en `close` (antes de destruirse) como en `closed` (por si alguien llama a `destroy()`).
 - `browserRegistry` › `beginAgentAction`: el visor de artifacts, que tiene la sesión web de claude.ai del usuario (sus conversaciones), **no puede ser controlado por ningún agente**: su id reservado da error. `states()` omite las entradas con la vista destruida por fuera; las cierra el siguiente barrido.
@@ -95,6 +108,6 @@ Artifacts:
 
 ## Cómo se prueba
 
-- Navegador, sin Electron y con dobles: `src/main/browser/*.test.ts` — política de navegación y de ficheros (`navigationPolicy`, `fileAccess`), configuración (`isolationConfig`), `IsolatedBrowser` con Electron simulado, registro y control (`browserRegistry`, `browserAgent`), colocación y ventana propia (`viewPlacement`, `browserPopout`), lectura del DOM (`domReadScript`, `domSnapshot`, `elementRegistry`), pluma y captura (`penSession`, `annotatedCapture`, `captureAnnotation`, `deviceScale`), IPC (`browserIpc`) y zoom (`zoomSteps`). `electronBrowserDeps` no tiene test; lo cubre el spike `spike/browser-file-spike.cjs`.
+- Navegador, sin Electron y con dobles: `src/main/browser/*.test.ts` — política de navegación y de ficheros (`navigationPolicy`, `fileAccess`), configuración (`isolationConfig`), `IsolatedBrowser` con Electron simulado, registro y control (`browserRegistry`, `browserAgent`), colocación y ventana propia (`viewPlacement`, `browserPopout`), lectura del DOM (`domReadScript`, `domSnapshot`, `elementRegistry`), pluma y captura (`penSession`, `annotatedCapture`, `captureAnnotation`, `deviceScale`), IPC (`browserIpc`) y zoom (`zoomSteps`). `electronBrowserDeps` no tiene test; lo cubren los spikes `spike/browser-file-spike.cjs` y `spike/browser-capture-spike.cjs` (este, también la captura con la ventana minimizada o tapada: Electron no admite minimizar por CDP, `Browser.getWindowForTarget` no existe, así que `verify:gui` no lo mide).
 - Artifacts: `src/main/artifacts/*.test.ts` — `frameClient` (401, tope, plazo), `artifactsService` (saneado, caché, miniaturas, visibilidad), `artifactThumbnails`, `artifactsIpc`, `artifactViewer`, `artifactWindow` y `claudeWeb` (políticas puras).
 - `pnpm verify:gui` (`scripts/verify-gui.mjs`), por nombre: «Navegador: panel, barra de control (Detener) y pluma…», «el navegador abre una web externa y la vista pinta», «Navegador: adelante, zoom y ventana propia sin recargar», «con un menú o un diálogo encima, la página se congela en una captura…» y «navegador con un título y una dirección largos»; para artifacts, «una publicación de artifact se pinta como tarjeta», «Artifacts: la galería enseña tarjetas con miniatura, tipo y filtros de dos cuentas…», «sin sesión web, el visor explica e inicia sesión; Abrir fuera usa la URL real» y «la tarjeta cubre todas las formas y sus controles responden».
