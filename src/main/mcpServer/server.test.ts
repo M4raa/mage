@@ -69,7 +69,7 @@ describe('Mage MCP server', () => {
       expect(tool.inputSchema.additionalProperties).toBe(false);
       expect(tool.outputSchema?.type).toBe('object');
     }
-    expect(client.getServerVersion()).toEqual({ name: 'mage', version: '4' });
+    expect(client.getServerVersion()).toEqual({ name: 'mage', version: '5' });
   });
   it('initialize_instrucciones_recomiendanMirarElUsoYReanudar', async () => {
     const { client } = await connect();
@@ -270,7 +270,7 @@ describe('Mage MCP server', () => {
       const effect = vi.spyOn(port, 'createSession');
       const { call } = await connect({ port });
       const result = await call('create_session', createArgs({ detached: true, resumeOnReset: true }));
-      expect(result.structuredContent).toEqual({ conversationId: 'created-1', state: 'running' });
+      expect(result.structuredContent).toEqual({ conversationId: 'created-1', state: 'running', project: null });
       expect(effect).toHaveBeenCalledWith(expect.objectContaining({ detached: true, resumeOnReset: true }));
     });
     it('create_sinDetached_noLoMandaAlPuerto', async () => {
@@ -372,7 +372,7 @@ describe('Mage MCP server', () => {
   });
   it.each(['claude', 'codex'])('create_proveedor_%s_acepta', async (provider) => {
     const { call, port } = await connect();
-    expect((await call('create_session', createArgs({ provider }))).structuredContent).toEqual({ conversationId: 'created-1', state: 'running' });
+    expect((await call('create_session', createArgs({ provider }))).structuredContent).toEqual({ conversationId: 'created-1', state: 'running', project: null });
     expect((await port.getSession('created-1')).createdBy).toBeUndefined();
     expect(await port.readResult({ conversationId: 'created-1', afterSeq: 0 })).toEqual([{ seq: 1, role: 'user', text: 'synthetic prompt' }]);
   });
@@ -412,8 +412,8 @@ describe('Mage MCP server', () => {
     const store = new MemoryIdempotencyStore();
     const first = await connect({ port, store });
     const second = await connect({ port, store, scope: { ...defaultScope(), caller: { conversationId: 'creator', creatorChain: [] } } });
-    expect((await first.call('create_session', createArgs())).structuredContent).toEqual({ conversationId: 'created-1', state: 'running' });
-    expect((await second.call('create_session', createArgs())).structuredContent).toEqual({ conversationId: 'created-2', state: 'running' });
+    expect((await first.call('create_session', createArgs())).structuredContent).toEqual({ conversationId: 'created-1', state: 'running', project: null });
+    expect((await second.call('create_session', createArgs())).structuredContent).toEqual({ conversationId: 'created-2', state: 'running', project: null });
     expect((await first.call('send', { requestId: REQUEST, conversationId: 'historical-id', text: 'hello', mode: 'direct' })).isError).not.toBe(true);
     expect(effect).toHaveBeenCalledTimes(2);
   });
@@ -593,7 +593,7 @@ describe('Mage MCP server', () => {
     const creation = call('create_session', createArgs());
     await vi.waitFor(() => expect(acceptCreate).toBeTypeOf('function'));
     acceptCreate({ conversationId: 'accepted-session', state: 'running' });
-    expect((await creation).structuredContent).toEqual({ conversationId: 'accepted-session', state: 'running' });
+    expect((await creation).structuredContent).toEqual({ conversationId: 'accepted-session', state: 'running', project: null });
     const delivery = call('send', { conversationId: 'historical-id', requestId: SECOND, text: 'hi', mode: 'direct' });
     await vi.waitFor(() => expect(acceptSend).toBeTypeOf('function'));
     acceptSend({ receipt: 'accepted' });

@@ -3493,15 +3493,20 @@ function liveIdsOf(sessionId: string): { conversationId: string | null; nativeId
   return { conversationId: snapshot.conversationId, nativeId: snapshot.nativeRef?.nativeId ?? null };
 }
 
+// Lo que la ventana necesita para adoptar una sesión del host, además de los parámetros con que se lanzó.
+type HostAdoption = Partial<Pick<AdoptableSession, 'createdBy' | 'title' | 'projectId' | 'focus'>>;
+
 // Una sesión del host (sin ventana): se lanza como siempre y queda adoptable por la ventana principal.
-function launchHostSession(params: CreateSessionParams, origin: AdoptableSession['origin'], createdBy: AdoptableSession['createdBy'] = null, title?: string): string {
+function launchHostSession(params: CreateSessionParams, origin: AdoptableSession['origin'], adoption: HostAdoption = {}): string {
   const { sessionId, configDir } = launchSession(params, null);
+  const { title, projectId, focus } = adoption;
   const entry = {
     sessionId, provider: params.provider, accountId: params.accountDir, configDir, cwd: params.cwd, model: params.model,
     ...(params.effort === undefined ? {} : { effort: params.effort }),
     ...(params.permissionMode === undefined ? {} : { permissionMode: params.permissionMode }),
     ...(title === undefined ? {} : { title }),
-    origin, createdBy,
+    ...(projectId === undefined ? {} : { projectId }),
+    origin, createdBy: adoption.createdBy ?? null,
   };
   adoptableSessions.add(entry);
   hostOwnership.watch(sessionId, {
@@ -3510,7 +3515,8 @@ function launchHostSession(params: CreateSessionParams, origin: AdoptableSession
     ...(params.permissionMode === undefined ? {} : { permissionMode: params.permissionMode }),
   });
   const ids = liveIdsOf(sessionId);
-  if (ids !== null) liveMainWindow()?.webContents.send(SESSION_ADOPTABLE_CHANNEL, { ...entry, ...ids });
+  // El foco solo va en este aviso: adoptarla otra vez (al recargar la ventana) no debe quitarle el foco a nadie.
+  if (ids !== null) liveMainWindow()?.webContents.send(SESSION_ADOPTABLE_CHANNEL, { ...entry, ...ids, ...(focus === undefined ? {} : { focus }) });
   return sessionId;
 }
 
@@ -5453,8 +5459,12 @@ export function createHostSessionsPort(callerSessionId: string): HostSessionsPor
     projects: () => getSettingsStore().load().chatProjects,
     // Una subsesión nueva nace con su nombre (`-n`, solo Claude; en una línea, que el MCP no la exige); reabrirla no lo
     // reescribe (pudo renombrarse).
-    launch: (request, createdBy, title, resumeSessionId) => launchHostSession(
-      { ...resolveHostLaunchParams(deps, request, { cliDefaultModel: true }), ...(resumeSessionId === undefined ? { title: title.replace(/\s*[\r\n]+\s*/g, ' ') } : { resumeSessionId }) }, 'mcp', createdBy, title),
+    launch: (request, createdBy, title, options = {}) => {
+      const { resumeSessionId, projectId, focus } = options;
+      const params = resolveHostLaunchParams(deps, request, { cliDefaultModel: true, ...(projectId === undefined ? {} : { projectId }) });
+      const naming = resumeSessionId === undefined ? { title: title.replace(/\s*[\r\n]+\s*/g, ' ') } : { resumeSessionId };
+      return launchHostSession({ ...params, ...naming }, 'mcp', { createdBy, title, ...(projectId === undefined ? {} : { projectId }), ...(focus === undefined ? {} : { focus }) });
+    },
     creatorSettings: () => sessionSettings.get(callerSessionId),
     modelCatalog: (accountDir) => getCommandCatalogStore().loadModels(accountDir),
     logWarn: (message, data) => mainLog('warn', message, data),

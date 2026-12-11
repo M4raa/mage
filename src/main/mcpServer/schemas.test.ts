@@ -89,6 +89,13 @@ describe('MCP input diagnostics', () => {
     expect(messages).toEqual([`onDone: valor recibido ${onDone} (no se admite con detached: true)`]);
   });
 
+  it('createInputSchema_projectVacio_rechazaConElValor', () => {
+    expect(messagesOf(createInputSchema, { ...BASE, project: '' })).toEqual(['project: valor recibido ']);
+    expect(messagesOf(createInputSchema, { ...BASE, project: 7 })).toEqual(['project: valor recibido 7']);
+  });
+  it('createInputSchema_projectConTexto_loConserva', () => {
+    expect(createInputSchema.safeParse({ ...BASE, project: 'Mage' })).toMatchObject({ success: true, data: { project: 'Mage' } });
+  });
   it('createInput_detachedFalseConOnDone_acepta', () => {
     expect(createInputSchema.safeParse({ ...BASE, detached: false, onDone: 'keepAlive' }).success).toBe(true);
   });

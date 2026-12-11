@@ -100,7 +100,8 @@ function guardHostOption(key: HostOptionKey, value: string): string {
 
 // Valida la petición y resuelve cuenta, modelo y esfuerzo. La confianza la decide main, nunca `trust.acknowledged`.
 // La frontera de `session.create` (cuenta, modelo por defecto y confianza decidida por main), también para el MCP.
-export function resolveHostLaunchParams(deps: HostControlDeps, request: HostLaunchRequest, options: { readonly cliDefaultModel?: boolean } = {}): CreateSessionParams {
+// `projectId` (solo el MCP): el proyecto en que queda la conversación; `launchSession` le añade sus instrucciones.
+export function resolveHostLaunchParams(deps: HostControlDeps, request: HostLaunchRequest, options: { readonly cliDefaultModel?: boolean; readonly projectId?: string } = {}): CreateSessionParams {
   if (!isAbsolute(request.cwd)) throw new UserFacingError(localized('errors.host.cwdNotAbsolute', { cwd: request.cwd }));
   const wanted = deps.canonicalPath(request.accountId);
   const account = deps.listAccounts().find((a) => a.providerId === request.provider && deps.canonicalPath(a.configDir) === wanted);
@@ -119,6 +120,7 @@ export function resolveHostLaunchParams(deps: HostControlDeps, request: HostLaun
     model,
     ...(effort === undefined ? {} : { effort }),
     ...(request.permissionMode === undefined ? {} : { permissionMode: request.permissionMode }),
+    ...(options.projectId === undefined ? {} : { projectId: options.projectId }),
   };
 }
 
