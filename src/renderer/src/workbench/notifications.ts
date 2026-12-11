@@ -52,8 +52,11 @@ export const EMPTY_NOTIFICATIONS: NotificationsState = { toasts: [], history: []
 export const MAX_VISIBLE_TOASTS = 3;
 // Tope fijo de la cola; al pasarlo se va el no-error más antiguo (sigue en el centro).
 export const MAX_QUEUED_TOASTS = 20;
-// Lo que guarda el centro de notificaciones (en memoria, por ventana).
-export const MAX_HISTORY = 20;
+// Lo que guarda el centro de notificaciones: en memoria y por ventana, sin persistir (las acciones son
+// cierres que no sobreviven al proceso y los cuerpos de error pueden llevar rutas y salidas de comandos).
+export const MAX_HISTORY = 100;
+// Por encima de este numero la campana enseña «99+» (tres cifras desbordan la pildora).
+const MAX_BADGE_COUNT = 99;
 export const MAX_ACTIONS = 2;
 
 const INFO_TIMEOUT_MS = 6000;
@@ -142,6 +145,13 @@ export function clearHistory(state: NotificationsState): NotificationsState {
 
 export function unreadCount(state: NotificationsState): number {
   return state.history.filter((n) => !n.read).length;
+}
+
+// Texto de la pildora de la campana: vacio sin avisos, el numero hasta 99 y «99+» por encima.
+export function unreadBadgeText(count: number): string {
+  if (!Number.isInteger(count) || count < 0) throw new Error(`unreadBadgeText: count tiene que ser un entero >= 0 (recibido ${String(count)})`);
+  if (count === 0) return '';
+  return count > MAX_BADGE_COUNT ? `${MAX_BADGE_COUNT}+` : String(count);
 }
 
 // Lo que le queda a un toast tras `elapsedMs` de reloj CORRIENDO (pausado no se llama). Nunca baja de 0.

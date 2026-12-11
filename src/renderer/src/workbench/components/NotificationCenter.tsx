@@ -7,7 +7,7 @@ import { NotificationContent } from './NotificationToasts';
 import { useDialogA11y } from '../a11y/useDialogA11y';
 import { menuVariantsFor } from '../motionPresets';
 import { useT } from '../../i18n/uiLanguage';
-import { unreadCount } from '../notifications';
+import { unreadBadgeText, unreadCount } from '../notifications';
 import { clearNotificationHistory, markNotificationsRead, useNotificationStore } from '../notificationStore';
 import { formatClockTime } from '../../i18n/format';
 
@@ -34,7 +34,7 @@ export function NotificationBell(): React.JSX.Element {
         <AnimatedIcon name="bell" size={12} animation="swing" trigger={ring} />
         {unread > 0 && (
           <span className="rounded-full bg-mg-warn px-[4px] font-mono text-ui-3xs leading-[13px] text-mg-warn-ink" data-notification-unread="true">
-            {unread}
+            {unreadBadgeText(unread)}
           </span>
         )}
       </button>

@@ -17547,6 +17547,31 @@ const CHECKS = [
     },
   },
   {
+    // El centro guarda las cien ultimas: con 105 avisos quedan vg-105..vg-6 y la campana dice «99+».
+    name: 'Notificaciones: el centro guarda las cien últimas y la campana dice 99+',
+    async run(page) {
+      await clearNotifications(page);
+      await page.evaluate(() => {
+        for (let i = 1; i <= 105; i += 1) window.__mageDev.notify({ level: 'info', title: `vg-${i}`, timeoutMs: 0, source: 'verify' });
+      });
+      const bell = page.locator('[data-notification-bell="true"]');
+      const insignia = (await page.locator('[data-notification-unread="true"]').innerText()).trim();
+      const etiqueta = await bell.getAttribute('aria-label');
+      await bell.click();
+      const centro = page.locator('[data-notification-center="true"]');
+      await centro.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      const entradas = centro.locator('[data-notification-entry]');
+      const total = await entradas.count();
+      const primera = (await entradas.first().innerText()).includes('vg-105');
+      const ultima = (await entradas.last().innerText()).includes('vg-6') && !(await entradas.last().innerText()).includes('vg-60');
+      await page.keyboard.press('Escape');
+      await centro.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+      await clearNotifications(page);
+      const ok = insignia === '99+' && etiqueta !== null && etiqueta.includes('100') && total === 100 && primera && ultima;
+      return { ok, detail: JSON.stringify({ insignia, etiqueta, total, primera, ultima }) };
+    },
+  },
+  {
     // El reloj solo corre con la ventana enfocada y sin el raton encima; un toast no roba el foco;
     // el error va a la region `alert` y el resto a `status`; Escape con el foco dentro lo descarta; queda
     // por debajo de los modales (z-50); con movimiento reducido entra sin desplazamiento. El foco del SO
