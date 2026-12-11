@@ -422,6 +422,8 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   // `false` si main ya no la sigue (se cerró sola): quita la entrada y recarga el historial, donde queda su
   // conversación. Lanza solo si no hay entrada con sesión (error de programación).
   openDelegatedSession: (sessionId: string) => Promise<boolean>;
+  // Tarjeta «Lanzar» de una conversación independiente ya lanzada: lleva a su pestaña (o la reabre del historial).
+  openLaunchedConversation: (conversationId: string) => Promise<void>;
   // Tarjeta «Lanzar»: arranca la delegada con lo elegido («» = el de la cuenta) o la descarta. Un fallo queda en la tarjeta.
   launchDelegated: (childId: string, choice: { readonly model: string; readonly effort: string }) => Promise<void>;
   cancelDelegatedLaunch: (childId: string) => Promise<void>;
@@ -1581,7 +1583,37 @@ async function adoptLiveSessionInto(mage: MageClient, get: () => WorkbenchState,
   for (const event of snapshotEvents(snapshot)) get().handleEvent(session.sessionId, event);
   // El nombre que dio la creadora: en Claude el CLI ya nació con él (`-n`), así que solo es el título local.
   if (isNew && session.title !== undefined) get().renameTab(tabId, session.title);
+  placeAdoptedTab(get, session, tabId);
   schedulePersist(mage, get);
+}
+
+// Una conversación independiente entra en su proyecto (sin id de conversación todavía, en Codex y agy, lo apunta su
+// `session_init`) y, si la lanzó el usuario desde su tarjeta, queda enfocada con su cuenta.
+function placeAdoptedTab(get: () => WorkbenchState, session: AdoptableSession, tabId: string): void {
+  const tab = get().tabs.find((candidate) => candidate.id === tabId);
+  if (tab === undefined) return;
+  if (session.projectId !== undefined) get().assignChatProject(conversationIdOfTab(tab, session.sessionId), tabId, session.projectId);
+  if (session.focus === true) activateTabWithAccount(get, tab);
+}
+
+function activateTabWithAccount(get: () => WorkbenchState, tab: Tab): void {
+  if (get().activeAccountId !== tab.accountId) get().setActiveAccount(tab.accountId);
+  get().setActiveTab(tab.id);
+}
+
+// «Abrir conversación» de una tarjeta lanzada: su pestaña si sigue abierta; si se cerró, se reabre desde el historial.
+async function openLaunchedConversationInto(get: () => WorkbenchState, conversationId: string): Promise<void> {
+  const { tabs, sessionIdByChat } = get();
+  const tab = tabs.find((candidate) => conversationIdOfTab(candidate, sessionIdByChat[candidate.id]) === conversationId);
+  if (tab !== undefined) {
+    activateTabWithAccount(get, tab);
+    return;
+  }
+  try {
+    await openConversationById(get, conversationId);
+  } catch (err: unknown) {
+    reportActionError(t('errors.workbench.openLaunchedFailed'), err, 'chat');
+  }
 }
 
 // Una subsesión del MCP no abre pestaña: la ventana se engancha a su sesión para recibir sus eventos y la apunta en
@@ -2103,6 +2135,7 @@ export function createWorkbenchStore(mage: MageClient) {
     },
 
     openDelegatedSession: (sessionId) => openDelegatedSessionInto(mage, get, set, sessionId),
+    openLaunchedConversation: (conversationId) => openLaunchedConversationInto(get, conversationId),
     launchDelegated: (childId, choice) => answerLaunchCard(set, childId, { kind: 'launch', call: () => launchCardIpc.launch(launchParamsOf(childId, choice)) }),
     // Descartar no espera al aviso de main: la línea «No lanzada» sale en cuanto main lo acepta.
     cancelDelegatedLaunch: (childId) => answerLaunchCard(set, childId, { kind: 'cancel', call: async () => {

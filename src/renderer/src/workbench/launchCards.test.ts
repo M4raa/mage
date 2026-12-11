@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { EFFORT_LEVELS } from '@shared/ipc';
 import type { LaunchOutcome } from '@shared/events';
-import { DEFAULT_CHOICE, applyLaunchEvent, effortAfterModelChange, effortOptionsOf, launchCardPhase, launchParamsOf, modelOptionsOf, patchLaunchCard } from './launchCards';
+import { DEFAULT_CHOICE, applyLaunchEvent, effortAfterModelChange, effortOptionsOf, launchCardPhase, launchParamsOf, modelOptionsOf, openableConversationOf, patchLaunchCard } from './launchCards';
 import type { LaunchCards, LaunchEvent } from './launchCards';
 
 const LAUNCH: LaunchEvent = {
   kind: 'delegation_launch', childId: 'pend-1', title: 'Hija', provider: 'claude', accountId: 'acc1', model: 'sonnet', effort: 'high',
-  models: [{ id: 'haiku', label: 'Haiku', efforts: ['low'] }, { id: 'sonnet', label: 'Sonnet', efforts: ['low', 'high'] }],
+  models: [{ id: 'haiku', label: 'Haiku', efforts: ['low'] }, { id: 'sonnet', label: 'Sonnet', efforts: ['low', 'high'] }], detached: false,
 };
 const LAUNCHED: LaunchOutcome = { launched: true, model: 'haiku', effort: 'low', conversationId: 'child-c' };
 const cardOf = (cards: LaunchCards) => {
@@ -45,6 +45,20 @@ describe('applyLaunchEvent', () => {
 
 describe('launchCardPhase', () => {
   const fresh = cardOf(applyLaunchEvent({}, LAUNCH));
+  const detached = cardOf(applyLaunchEvent({}, { ...LAUNCH, detached: true }));
+  it('launchCardPhase_independienteLanzada_ofreceAbrir', () => {
+    const launched = { ...detached, requested: 'launch' as const, outcome: LAUNCHED };
+    expect(launchCardPhase(launched)).toBe('launched');
+    expect(openableConversationOf(launched)).toBe('child-c');
+  });
+  it('openableConversationOf_independienteSinLanzarOLanzando_null', () => {
+    expect(openableConversationOf(detached)).toBeNull();
+    expect(openableConversationOf({ ...detached, requested: 'launch' })).toBeNull();
+    expect(openableConversationOf({ ...detached, outcome: { launched: false } })).toBeNull();
+  });
+  it('openableConversationOf_subsesionNormalLanzada_null', () => {
+    expect(openableConversationOf({ ...fresh, outcome: LAUNCHED })).toBeNull();
+  });
   it('launchCardPhase_sinPeticion_form', () => {
     expect(launchCardPhase(fresh)).toBe('form');
   });

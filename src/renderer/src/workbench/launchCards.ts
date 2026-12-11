@@ -14,6 +14,8 @@ export interface LaunchCardState {
   readonly model: string | null;
   readonly effort: string | null;
   readonly models: readonly LaunchModelOption[];
+  // Una conversación independiente: lanzada, la tarjeta enlaza a ella.
+  readonly detached: boolean;
   readonly outcome: LaunchOutcome | null;
   // Lo que pulsó el usuario y aún no tiene `outcome`. Sigue puesto cuando el IPC ya volvió: el resultado llega por otro
   // canal (`delegation_launch_settled`) y entre uno y otro la tarjeta no debe volver a ofrecer los botones.
@@ -33,6 +35,13 @@ export const DEFAULT_CHOICE = '';
 export function launchCardPhase(card: LaunchCardState): LaunchCardPhase {
   if (card.outcome !== null) return card.outcome.launched ? 'launched' : 'cancelled';
   return card.requested === 'launch' ? 'launching' : 'form';
+}
+
+// La conversación a la que lleva «Abrir conversación»: solo la de una independiente ya lanzada (una subsesión normal ya
+// tiene su tarjeta de subsesión en el chat).
+export function openableConversationOf(card: LaunchCardState): string | null {
+  if (!card.detached || card.outcome === null || !card.outcome.launched) return null;
+  return card.outcome.conversationId;
 }
 
 export function applyLaunchEvent(cards: LaunchCards, event: LaunchEvent): LaunchCards {

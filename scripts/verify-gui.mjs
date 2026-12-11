@@ -5754,6 +5754,110 @@ const CHECKS = [
     },
   },
   {
+    // Una conversación independiente (`detached`) pedida sin modelo: su tarjeta, lanzada, enlaza a ella. Se siembra el
+    // aviso con `detached: true` por el reductor real, se pulsa «Lanzar» con el IPC espiado y llega el resultado. La
+    // adopción de la sesión viva (pestaña nueva, enfocada y en su proyecto) no se puede montar aquí sin una sesión del
+    // host de verdad (`attachSession` va a main), así que la cubren los tests del store: aquí la pestaña adoptada se
+    // siembra como la deja la adopción y se apunta en su proyecto con `assignChatProject`, la acción real. Se mide: el
+    // enlace «Abrir conversación» a opacidad plena dentro de la tarjeta apagada, la fila bajo el proyecto en
+    // Conversaciones, y que el enlace activa esa pestaña tras cambiar a otra. Sin Enter, sin CLI, sin nada a main.
+    name: 'Delegación: la tarjeta de una independiente lanzada enlaza a su pestaña, que sale en su proyecto',
+    state: { tabs: 1 },
+    async run(page, { runDir }) {
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        window.__vgLaunchIpc = { ...window.__mageDev.launchCardIpc };
+        window.__vgLaunchCalls = [];
+        window.__mageDev.launchCardIpc.launch = (params) => { window.__vgLaunchCalls.push(['launch', params]); return Promise.resolve(); };
+        return {
+          tabs: s.tabs, activeTabId: s.activeTabId, splitLayout: s.splitLayout, blocksByChat: s.blocksByChat, launchCards: s.launchCards, settings: s.settings,
+          loadConversationHistory: s.loadConversationHistory, allConversationHistory: s.allConversationHistory,
+        };
+      });
+      const creadora = previo.activeTabId;
+      try {
+        await page.evaluate(() => {
+          const store = window.__mageDev.store;
+          const s = store.getState();
+          const herramienta = {
+            kind: 'tool', id: 'vg440-t0', toolUseId: 'u-vg440-0', tool: 'mcp__mage__mage_create_session', toolClass: 'command', command: '', meta: 'ok',
+            isError: false, output: [], filePath: null, diff: null, writtenContent: null, artifact: null, artifactDraft: null,
+            delegation: { title: 'VG suelta', conversationId: 'vg440-pend' }, delegationDraft: { title: 'VG suelta' }, parentToolUseId: null,
+          };
+          const evento = {
+            kind: 'delegation_launch', childId: 'vg440-pend', title: 'VG suelta', provider: 'claude', accountId: s.activeAccountId, model: 'haiku', effort: 'low',
+            models: [{ id: 'haiku', label: 'Haiku', efforts: ['low', 'high'] }], detached: true,
+          };
+          store.setState({
+            loadConversationHistory: async () => undefined, allConversationHistory: [],
+            settings: { ...s.settings, chatProjects: [...s.settings.chatProjects, { id: 'vg440-proyecto', name: 'vg440-proyecto', instructions: '', cwd: null, sessionIds: [] }] },
+            blocksByChat: { ...s.blocksByChat, [s.activeTabId]: [herramienta] },
+          });
+          store.setState((actual) => window.__mageDev.reduceEvent(actual, actual.activeTabId, evento));
+        });
+        const tarjeta = page.locator('[data-launch-card="vg440-pend"]');
+        await tarjeta.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const medido = { enlaceAntes: await tarjeta.locator('[data-launch-open]').count() };
+        await tarjeta.locator('[data-launch-go]').click();
+        await page.waitForFunction(() => window.__vgLaunchCalls.length === 1, undefined, { timeout: CONFIG.actionTimeoutMs });
+        medido.enlaceLanzando = await tarjeta.locator('[data-launch-open]').count();
+        // Lo que hace main al lanzarla: el resultado a la tarjeta y la pestaña adoptada, apuntada en su proyecto.
+        await page.evaluate((creadoraId) => {
+          const store = window.__mageDev.store;
+          const evento = { kind: 'delegation_launch_settled', childId: 'vg440-pend', outcome: { launched: true, model: 'haiku', effort: 'low', conversationId: 'vg440-suelta' } };
+          store.setState((actual) => window.__mageDev.reduceEvent(actual, actual.activeTabId, evento));
+          const base = store.getState().tabs.find((t) => t.id === creadoraId);
+          const adoptada = { ...base, id: 'vg440-tab', title: 'VG suelta', resumeSessionId: 'vg440-suelta', createdBy: undefined, projectId: undefined };
+          store.setState((s) => ({ tabs: [...s.tabs, adoptada] }));
+          store.getState().assignChatProject('vg440-suelta', 'vg440-tab', 'vg440-proyecto');
+        }, creadora);
+        const enlace = tarjeta.locator('[data-launch-open="vg440-suelta"]');
+        await enlace.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        // Terminal de la transición de apagado: los controles ya bajaron.
+        await page.waitForFunction(() => {
+          const controles = document.querySelector('[data-launch-card="vg440-pend"] [data-launch-controls]');
+          return controles !== null && Number(getComputedStyle(controles).opacity) < 0.7;
+        }, undefined, { timeout: CONFIG.actionTimeoutMs });
+        Object.assign(medido, await enlace.evaluate((n) => {
+          let opacidad = 1;
+          for (let nodo = n; nodo !== null && nodo.tagName !== 'BODY'; nodo = nodo.parentElement) opacidad *= Number(getComputedStyle(nodo).opacity);
+          const card = n.closest('[data-launch-card]');
+          return {
+            fase: card?.getAttribute('data-launch-phase') ?? null, texto: n.textContent?.trim() ?? '', opacidadEnlace: opacidad,
+            opacidadControles: Number(getComputedStyle(card.querySelector('[data-launch-controls]')).opacity),
+          };
+        }));
+        const proyecto = page.locator('[data-sidebar-group="project"]', { has: page.locator('[data-project-key="p:vg440-proyecto"]') });
+        const fila = proyecto.locator('[data-sidebar-tab="vg440-tab"]');
+        await fila.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        medido.filaEnProyecto = await fila.count();
+        medido.enProyecto = await page.evaluate(() => {
+          const s = window.__mageDev.store.getState();
+          return { tab: s.tabs.find((t) => t.id === 'vg440-tab')?.projectId ?? null, ids: s.settings.chatProjects.find((p) => p.id === 'vg440-proyecto')?.sessionIds ?? [] };
+        });
+        await page.screenshot({ path: path.join(runDir, 'delegacion-independiente-lanzada.png') });
+        medido.activaAntes = await page.evaluate(() => window.__mageDev.store.getState().activeTabId);
+        await enlace.click();
+        await page.waitForFunction(() => window.__mageDev.store.getState().activeTabId === 'vg440-tab', undefined, { timeout: CONFIG.actionTimeoutMs });
+        medido.activaDespues = await page.evaluate(() => window.__mageDev.store.getState().activeTabId);
+        const ok = medido.enlaceAntes === 0 && medido.enlaceLanzando === 0 && medido.fase === 'launched' && medido.texto === ui('chat.launchCard.open')
+          && medido.opacidadEnlace === 1 && medido.opacidadControles < 0.7 && medido.filaEnProyecto === 1
+          && medido.enProyecto.tab === 'vg440-proyecto' && JSON.stringify(medido.enProyecto.ids) === JSON.stringify(['vg440-suelta'])
+          && medido.activaAntes === creadora && medido.activaDespues === 'vg440-tab';
+        return { ok, detail: JSON.stringify(medido) };
+      } finally {
+        await page.evaluate((estado) => {
+          window.__mageDev.store.setState(estado);
+          window.__mageDev.disposeTranscriptStore('vg440-tab');
+          Object.assign(window.__mageDev.launchCardIpc, window.__vgLaunchIpc);
+          delete window.__vgLaunchIpc;
+          delete window.__vgLaunchCalls;
+        }, previo);
+        await page.evaluate((guardado) => window.mage.saveSettings(guardado), previo.settings);
+      }
+    },
+  },
+  {
     // La medida es el numero de colores DISTINTOS entre los <span> de token. Si el resaltado muriera
     // (gramatica que no carga, tema importado sin reglas, shiki que lanza), `useHighlightedCode`
     // devuelve null y el bloque cae a texto plano: 0 spans y un solo color heredado. Contar "spans > 0"

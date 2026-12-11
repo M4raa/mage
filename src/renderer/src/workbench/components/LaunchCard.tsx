@@ -4,7 +4,7 @@ import { Dropdown } from './Dropdown';
 import { Icon } from './Icon';
 import { providerLabel } from '../accountView';
 import { useWorkbenchStore } from '../workbenchStore';
-import { DEFAULT_CHOICE, effortAfterModelChange, effortOptionsOf, launchCardPhase, modelOptionsOf } from '../launchCards';
+import { DEFAULT_CHOICE, effortAfterModelChange, effortOptionsOf, launchCardPhase, modelOptionsOf, openableConversationOf } from '../launchCards';
 import type { LaunchCardPhase, LaunchCardState } from '../launchCards';
 import { EASE_ENTER, MOTION_S } from '../motionPresets';
 import { useT } from '../../i18n/uiLanguage';
@@ -15,6 +15,7 @@ const BORDER_LAUNCHED = 'border-[color-mix(in_srgb,var(--color-mg-ok)_40%,var(--
 // Lanzada, la tarjeta se queda pero apagada: todo menos el tick.
 const DIMMABLE = 'transition-opacity duration-[var(--mg-dur-slow)] motion-reduce:transition-none';
 const DIMMED = 'opacity-55';
+const OPEN_LINK = 'flex-none text-ui-md text-mg-accent-text underline-offset-2 hover:underline';
 const BUTTON = 'rounded-mg-ctl border border-mg-border-emph px-[11px] py-[4px] text-ui-md text-mg-body2 hover:bg-mg-hover disabled:opacity-50';
 const PRIMARY = 'rounded-mg-ctl bg-mg-primary px-[12px] py-[4px] text-ui-md font-semibold text-mg-primary-ink disabled:opacity-50';
 const STATUS_SLOT_PX = 14;
@@ -64,6 +65,7 @@ function LaunchCardForm({ card, phase, defaultLabel }: FormProps): React.JSX.Ele
             <div className="truncate text-ui-md text-mg-muted">{providerLabel(card.provider)} · {account}</div>
             <LaunchHeading card={card} phase={phase} defaultLabel={defaultLabel} />
           </div>
+          <OpenConversationLink card={card} />
         </div>
         <div inert={phase !== 'form'} data-launch-controls className={`flex flex-col gap-[8px] ${DIMMABLE} ${dim}`}>
           <div className="flex flex-wrap items-center gap-[8px]">
@@ -125,6 +127,19 @@ function LaunchStatusMark({ phase }: { readonly phase: FormProps['phase'] }): Re
         )}
       </AnimatePresence>}
     </span>
+  );
+}
+
+// Una independiente lanzada enlaza a su conversación, a opacidad plena (lo único vivo de la tarjeta apagada).
+function OpenConversationLink({ card }: { readonly card: LaunchCardState }): React.JSX.Element | null {
+  const t = useT();
+  const open = useWorkbenchStore((s) => s.openLaunchedConversation);
+  const conversationId = openableConversationOf(card);
+  if (conversationId === null) return null;
+  return (
+    <button type="button" data-launch-open={conversationId} onClick={() => void open(conversationId)} className={OPEN_LINK}>
+      {t('chat.launchCard.open')}
+    </button>
   );
 }
 

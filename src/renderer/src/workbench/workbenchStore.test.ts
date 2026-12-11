@@ -4664,6 +4664,73 @@ describe('adoptLiveSession', () => {
     warn.mockRestore();
   });
 
+  // Una conversación independiente (`detached`): abre su pestaña en su proyecto; con la tarjeta, enfocada.
+  describe('conversación independiente del MCP', () => {
+    const project = { id: 'p1', name: 'Uno', instructions: '', cwd: null, sessionIds: [] };
+    const detachedSession = (over: Partial<AdoptableSession> = {}): AdoptableSession =>
+      hostSession({ origin: 'mcp', sessionId: 's-suelta', nativeId: null, title: 'Suelta', projectId: 'p1', ...over });
+    function mountedWithProject() {
+      const store = mountedHost(vi.fn().mockResolvedValue(snapshotOf({ state: 'running' })), { saveSettings: vi.fn().mockResolvedValue(undefined) });
+      store.setState((s) => ({ activeAccountId: hostAccount.id, settings: { ...s.settings, chatProjects: [project] } }));
+      return store;
+    }
+
+    it('adoptLiveSession_independienteConFocus_pestañaActivaYEnSuProyecto', async () => {
+      // Arrange
+      const store = mountedWithProject();
+      // Act
+      await store.getState().adoptLiveSession(detachedSession({ focus: true }));
+      // Assert: la pestaña es la activa, en el panel enfocado, y la conversación (en Claude, la sesión viva) en el proyecto
+      const adopted = store.getState().tabs.find((t) => t.id !== 'tab1');
+      expect(adopted).toMatchObject({ title: 'Suelta', projectId: 'p1' });
+      expect(store.getState().activeTabId).toBe(adopted?.id);
+      expect(findLeafPath(store.getState().splitLayout, adopted?.id ?? '')).not.toBeNull();
+      expect(store.getState().settings.chatProjects[0]?.sessionIds).toEqual(['s-suelta']);
+    });
+
+    it('adoptLiveSession_independienteSinFocus_noRobaElFoco', async () => {
+      const store = mountedWithProject();
+
+      await store.getState().adoptLiveSession(detachedSession());
+
+      const adopted = store.getState().tabs.find((t) => t.id !== 'tab1');
+      expect(adopted?.projectId).toBe('p1');
+      expect(store.getState().activeTabId).toBe('tab1');
+      expect(store.getState().settings.chatProjects[0]?.sessionIds).toEqual(['s-suelta']);
+    });
+
+    it('adoptLiveSession_independienteCodexSinHilo_elProyectoEsperaAlSessionInit', async () => {
+      const store = mountedWithProject();
+
+      await store.getState().adoptLiveSession(detachedSession({ provider: CODEX_PROVIDER_ID }));
+
+      const adopted = store.getState().tabs.find((t) => t.id !== 'tab1');
+      expect(adopted?.projectId).toBe('p1');
+      expect(store.getState().settings.chatProjects[0]?.sessionIds).toEqual([]);
+    });
+
+    it('openLaunchedConversation_pestanaAbierta_laActiva', async () => {
+      const store = mountedWithProject();
+      await store.getState().adoptLiveSession(detachedSession());
+      const adopted = store.getState().tabs.find((t) => t.id !== 'tab1');
+
+      await store.getState().openLaunchedConversation('s-suelta');
+
+      expect(store.getState().activeTabId).toBe(adopted?.id);
+    });
+
+    it('openLaunchedConversation_pestanaCerrada_laReabreDelHistorial', async () => {
+      const store = mountedWithProject();
+      const item = { sessionId: 'c-cerrada' } as unknown as ReturnType<typeof store.getState>['conversationHistory'][number];
+      const openConversation = vi.fn().mockResolvedValue(undefined);
+      store.setState({ loadConversationHistory: vi.fn().mockResolvedValue(undefined), conversationHistory: [item], openConversation });
+
+      await store.getState().openLaunchedConversation('c-cerrada');
+
+      expect(openConversation).toHaveBeenCalledWith(item, undefined);
+    });
+  });
+
   // Decisión 13-11: una subsesión creada por el MCP no abre pestaña hasta que se pulsa.
   describe('subsesiones del MCP sin pestaña', () => {
     const mcpSession = (over: Partial<AdoptableSession> = {}): AdoptableSession =>
@@ -4720,6 +4787,16 @@ describe('adoptLiveSession', () => {
       // Assert
       expect(before).toEqual(['s-hija']);
       expect(liveSubsessionsOf(store.getState(), 'madre')).toEqual([]);
+    });
+
+    it('adoptLiveSession_subsesionNormal_sinPestañaComoHoy', async () => {
+      const store = mountedHost(vi.fn().mockResolvedValue(snapshotOf({ state: 'running' })));
+
+      await store.getState().adoptLiveSession(mcpSession({ projectId: 'p1', focus: true }));
+
+      expect(store.getState().tabs.map((t) => t.id)).toEqual(['tab1']);
+      expect(store.getState().activeTabId).toBe('tab1');
+      expect(store.getState().backgroundSessions['s-host']).toBeDefined();
     });
 
     it('adoptLiveSession_mcpConPestanaRestaurada_laReutiliza', async () => {

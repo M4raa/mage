@@ -860,6 +860,7 @@ export interface MessageValues {
   readonly "chat.launchCard.launching": never;
   readonly "chat.launchCard.model": never;
   readonly "chat.launchCard.notLaunched": never;
+  readonly "chat.launchCard.open": never;
   readonly "chat.lightCopy.of": { readonly "title": string | number };
   readonly "chat.lightCopy.openOriginal": never;
   readonly "chat.lightCopy.originalMissing": never;
@@ -1433,6 +1434,7 @@ export interface MessageValues {
   readonly "errors.workbench.deleteConversationFailed": never;
   readonly "errors.workbench.installUpdateFailed": never;
   readonly "errors.workbench.openDelegatedFailed": never;
+  readonly "errors.workbench.openLaunchedFailed": never;
   readonly "errors.workbench.saveSettingsFailed": never;
   readonly "errors.workbench.saveWorkspaceFailed": never;
   readonly "errors.workbench.unknownError": { readonly "value": string | number };
