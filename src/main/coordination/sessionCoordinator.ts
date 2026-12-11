@@ -3,6 +3,7 @@ import type { MageEvent, PermissionDecision, PermissionRequest } from '@shared/e
 import { foreignText, localized, localizedFromError, UserFacingError } from '@shared/i18n/localizedText';
 import { z } from 'zod';
 import { isUuid } from '@shared/sessionInput';
+import { nextTurnStart } from '@shared/turnClock';
 import type { ElicitationAnswer } from '@shared/elicitation';
 import type { AnswerReceipt, CloseReceipt, ConversationId, ConversationSnapshot, CoordinatedState, MessageDelivery, NativeSessionRef, PendingRequest, QueuedMessage, SendReceipt } from '@shared/coordination';
 import { enqueueMessage, removeQueuedMessage, takeNextMessage, updateQueuedMessage } from '@shared/messageQueue';
@@ -189,6 +190,8 @@ interface Tracked {
   lastCumulativeCostMicroUsd: number | null;
   // «Continuar al restablecerse»: el único sitio donde vive el booleano de la sesión (lo programado vive en `ResumeOnReset`).
   resumeOnReset: boolean;
+  // Inicio del turno en marcha (null sin turno): lo cambia solo `setState`.
+  turnStartedAtMs: number | null;
 }
 
 // Lo que necesita el rewind de una sesion viva (`rewindContext`).
@@ -217,7 +220,7 @@ export class SessionCoordinator {
       queue: [], receipts: new Map(), pending: new Map(), steering: new Map(), notSteerable: null, cancelExpiry: null, ownerId: ownerId ?? null,
       listeners: new Set([{ sink, onClosed: () => undefined }]), historyMode: null, engineWaiters: new Map(), idleWaiters: new Set(), emit: () => undefined,
       keepAlive: null, keepAliveDisabled: false, cancelKeepAlive: null, lastRequestStartMs: null, lastRealRequestStartMs: null, cacheTtlMs: null, contextTokens: null, lastCumulativeCostMicroUsd: null, resumeOnReset: false,
-      permissionMode: params.permissionMode ?? null, backgroundTaskCount: 0,
+      permissionMode: params.permissionMode ?? null, backgroundTaskCount: 0, turnStartedAtMs: null,
     };
     tracked.emit = (event) => this.relay(tracked, { sessionId: tracked.sessionId, event });
     const sessionId = this.deps.sessions.create(params, (payload) => this.relay(tracked, payload), ownerId);
@@ -277,11 +280,18 @@ export class SessionCoordinator {
 
   snapshot(sessionId: string): ConversationSnapshot {
     const tracked = this.require(sessionId);
-    const { sessionId: id, provider, conversationId, nativeRef, lastSeq, state, queue } = tracked;
+    const { sessionId: id, provider, conversationId, nativeRef, lastSeq, state, queue, turnStartedAtMs } = tracked;
     return {
       sessionId: id, provider, conversationId, nativeRef, lastSeq, state, queue, pending: [...tracked.pending.values()], background: tracked.cancelExpiry !== null,
       ...(tracked.resumeOnReset ? { resumeOnReset: true } : {}),
+      ...(turnStartedAtMs === null ? {} : { turnStartedAtMs }),
     };
+  }
+
+  // El único sitio que cambia el estado: el inicio del turno va con él (la regla es la del contador de la pestaña).
+  private setState(tracked: Tracked, next: CoordinatedState): void {
+    tracked.turnStartedAtMs = nextTurnStart({ previous: tracked.turnStartedAtMs, wasLive: isBusy(tracked.state), isLive: isBusy(next), nowMs: this.deps.now() });
+    tracked.state = next;
   }
 
   // Cierra la conversacion de un cliente. Con trabajo en vuelo NO se corta: queda en segundo plano (la cola se
@@ -521,7 +531,7 @@ export class SessionCoordinator {
     if (event.kind === 'session_init' && event.sessionId !== tracked.nativeRef?.nativeId) this.bind(tracked, event.sessionId);
     trackPending(tracked.pending, event);
     const previousState = tracked.state;
-    tracked.state = nextState(tracked.state, event, tracked.pending.size);
+    this.setState(tracked, nextState(tracked.state, event, tracked.pending.size));
     this.trackKeepAliveFacts(tracked, event);
     if (event.kind === 'thread_history') tracked.historyMode = event.mode;
     if (isAtRest(tracked.state)) this.releaseIdleWaiters(tracked);
@@ -608,7 +618,7 @@ export class SessionCoordinator {
     const rewound = await this.rewindKeepAlive(tracked, run.uuid);
     const { usage, costMicroUsd } = step;
     tracked.keepAlive = null;
-    tracked.state = 'idle';
+    this.setState(tracked, 'idle');
     if (!rewound) this.disableKeepAlive(tracked);
     // El `result` trae el acumulado; el keep-alive cuesta la diferencia con el último.
     const turnCost = costMicroUsd === null ? null : turnCostMicroUsd(tracked.lastCumulativeCostMicroUsd ?? undefined, costMicroUsd);
@@ -686,12 +696,12 @@ export class SessionCoordinator {
   private sendKeepAlive(tracked: Tracked): void {
     const uuid = this.deps.newId();
     tracked.keepAlive = { uuid, interrupted: false };
-    tracked.state = 'running';
+    this.setState(tracked, 'running');
     try {
       this.deps.sessions.sendMessage(tracked.sessionId, KEEP_ALIVE_PROMPT, [], uuid);
     } catch (err) {
       tracked.keepAlive = null;
-      tracked.state = 'idle';
+      this.setState(tracked, 'idle');
       this.deps.log('warn', 'No se pudo enviar el keep-alive', { sessionId: tracked.sessionId, error: describe(err) });
       return;
     }
@@ -767,7 +777,7 @@ export class SessionCoordinator {
   // Al motor. Si lanza, el estado no cambia y el error llega a quien envio.
   private deliver(tracked: Tracked, commandId: string, params: SendMessageParams): SendReceipt {
     this.deps.sessions.sendMessage(tracked.sessionId, params.text, params.attachments ?? [], messageIdOf(commandId));
-    tracked.state = 'running';
+    this.setState(tracked, 'running');
     this.notifyUserMessageSent(tracked);
     if (params.announce === true) tracked.emit({ kind: 'injected_message_sent', text: params.text });
     return { status: 'accepted', commandId };
@@ -782,7 +792,7 @@ export class SessionCoordinator {
     tracked.queue = rest;
     try {
       this.deps.sessions.sendMessage(tracked.sessionId, next.text, next.attachments, messageIdOf(next.id));
-      tracked.state = 'running';
+      this.setState(tracked, 'running');
       this.notifyUserMessageSent(tracked);
       tracked.emit({ kind: 'queued_message_sent', message: next });
     } catch (err) {
@@ -842,7 +852,7 @@ export class SessionCoordinator {
         // la sesión ocupada sin ningún evento por llegar (turno fantasma de 0 tokens).
         if (event.inferred === true) return { into: 'new_turn', late: true, turnKind: null, turnClosed: true };
         // Claude abrio un turno propio para el directo tras el `result` del anterior.
-        tracked.state = 'running';
+        this.setState(tracked, 'running');
         return { into: 'new_turn', late: true, turnKind: null };
       case 'not_steerable':
         tracked.notSteerable = event.turnKind ?? UNKNOWN_TURN_KIND;

@@ -9846,6 +9846,65 @@ const CHECKS = [
     },
   },
   {
+    // El tiempo del turno cuenta desde el envío: un mensaje que Mage mete a mitad de turno (la respuesta de una subsesión)
+    // no lo vuelve a 0, y una pestaña sin inicio conocido no enseña «0 s». Sesión de mentira por `__mageDev.store`: sin
+    // CLI ni Enter.
+    name: 'Chat: un mensaje que Mage mete a mitad de turno no reinicia el tiempo del turno',
+    async run(page) {
+      const previo = await captureTurnState(page);
+      const previos = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { sessionIdByChat: s.sessionIdByChat, turnStartByChat: s.turnStartByChat };
+      });
+      const elapsedSeconds = (text) => {
+        const match = /(?:(\d+) m )?(\d+) s/.exec(text ?? '');
+        return match === null ? null : Number(match[1] ?? 0) * 60 + Number(match[2]);
+      };
+      try {
+        await openTemporaryConversation(page);
+        // El inicio ANTES de poner la pestaña en marcha: la línea toma su «ahora» al montarse.
+        await page.evaluate(() => {
+          const dev = window.__mageDev;
+          const tabId = dev.store.getState().activeTabId;
+          dev.store.setState((s) => ({
+            sessionIdByChat: { ...s.sessionIdByChat, [tabId]: 'verify-turn-clock-session' },
+            turnStartByChat: { ...s.turnStartByChat, [tabId]: Date.now() - 65_000 },
+          }));
+        });
+        await seedThinkingTurn(page, true);
+        await page.evaluate(() => window.__mageDev.store.getState().handleEvent('verify-turn-clock-session', { kind: 'injected_message_sent', text: 'vg' }));
+        const elapsed = page.locator('[data-turn-status] [data-turn-elapsed]').first();
+        await elapsed.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await page.waitForTimeout(CONFIG.settleMs);
+        const conInicio = await page.evaluate(() => ({
+          linea: document.querySelector('[data-turn-status]')?.textContent?.trim() ?? null,
+          cifra: document.querySelector('[data-turn-status] [data-turn-elapsed]')?.textContent?.trim() ?? null,
+          estado: window.__mageDev.store.getState().statusByChat[window.__mageDev.store.getState().activeTabId],
+        }));
+        await page.evaluate(() => {
+          const dev = window.__mageDev;
+          const tabId = dev.store.getState().activeTabId;
+          dev.store.setState((s) => {
+            const rest = { ...s.turnStartByChat };
+            delete rest[tabId];
+            return { turnStartByChat: rest };
+          });
+        });
+        await page.locator('[data-turn-status] [data-turn-elapsed]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        const sinInicio = await page.evaluate(() => ({
+          linea: document.querySelector('[data-turn-status]')?.textContent?.trim() ?? null,
+          cifras: document.querySelectorAll('[data-turn-status] [data-turn-elapsed]').length,
+        }));
+        const segundos = elapsedSeconds(conInicio.cifra);
+        const ok = conInicio.estado === 'streaming' && segundos !== null && segundos >= 65 && sinInicio.linea !== null && sinInicio.cifras === 0 && !/\b0 s\b/.test(sinInicio.linea);
+        return { ok, detail: JSON.stringify({ conInicio, segundos, sinInicio }) };
+      } finally {
+        await page.evaluate((state) => window.__mageDev.store.setState(state), previos);
+        await restoreTurnState(page, previo);
+      }
+    },
+  },
+  {
     // Tres errores IGUALES seguidos se pintan UNA vez con «×3» y la tarjeta lleva «Ver en Logs», que abre el panel de Logs.
     name: 'Errores: un fallo repetido se pinta una vez con ×N y lleva Ver en Logs',
     state: { tabs: 1 },

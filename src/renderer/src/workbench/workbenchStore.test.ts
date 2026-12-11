@@ -3213,6 +3213,67 @@ describe('cola de mensajes', () => {
     expect(sendMessage).not.toHaveBeenCalled();
   });
 
+  it('handleEvent_inyectadoAMitadDeTurno_noReiniciaElReloj', () => {
+    const { store } = mounted('streaming');
+
+    store.getState().handleEvent('s-a', { kind: 'injected_message_sent', text: 'respuesta de la hija' });
+
+    expect(store.getState().turnStartByChat.a).toBe(1000);
+  });
+
+  it('handleEvent_encoladoAMitadDeTurno_noReiniciaElReloj', () => {
+    const { store } = mounted('streaming');
+
+    store.getState().handleEvent('s-a', { kind: 'queued_message_sent', message: { id: 'q1', text: 'uno', attachments: [] } });
+
+    expect(store.getState().turnStartByChat.a).toBe(1000);
+  });
+
+  it('handleEvent_requestStartedConTurnoVivo_conservaElInicio', () => {
+    const { store } = mounted('streaming');
+
+    store.getState().handleEvent('s-a', { kind: 'request_started' });
+
+    expect(store.getState().turnStartByChat.a).toBe(1000);
+  });
+
+  it('handleEvent_result_retiraElInicio', () => {
+    const { store } = mounted('streaming');
+
+    store.getState().handleEvent('s-a', { kind: 'result', result: { isError: false, subtype: 'success', numTurns: 1 } });
+
+    expect(store.getState().turnStartByChat.a).toBeUndefined();
+  });
+
+  it('handleEvent_turnoDelCliTrasUnError_arrancaRelojNuevo', () => {
+    const { store } = mounted('idle');
+    store.setState((s) => ({ statusByChat: { ...s.statusByChat, a: 'error' } }));
+
+    store.getState().handleEvent('s-a', { kind: 'request_started' });
+    store.getState().handleEvent('s-a', { kind: 'stream_delta', text: 'hola' });
+
+    expect(store.getState().statusByChat.a).toBe('streaming');
+    expect(store.getState().turnStartByChat.a).toBeGreaterThan(1000);
+  });
+
+  it('handleEvent_sessionStateRunningEnReposo_arrancaRelojNuevo', () => {
+    const { store } = mounted('idle');
+
+    store.getState().handleEvent('s-a', { kind: 'session_state', state: 'running' });
+    store.getState().handleEvent('s-a', { kind: 'request_started' });
+
+    expect(store.getState().turnStartByChat.a).toBeGreaterThan(1000);
+  });
+
+  it('handleEvent_deltaConTurnoVivo_mismoMapaDeInicios', () => {
+    const { store } = mounted('streaming');
+    const before = store.getState().turnStartByChat;
+
+    store.getState().handleEvent('s-a', { kind: 'stream_delta', text: 'hola' });
+
+    expect(store.getState().turnStartByChat).toBe(before);
+  });
+
   it('queuedMessageFailed_errorEnElChatYElMensajeVuelveAlInput', () => {
     const { store } = mounted('idle');
 
@@ -3324,10 +3385,17 @@ describe('cola de mensajes', () => {
     const { store, sendMessage } = mounted('streaming', steering());
     await store.getState().sendMessageToTab('a', 'ya', [], { mode: 'steer' });
     const commandId = commandIdOfFirstSend(sendMessage);
+    // Como llega del CLI: cierra el turno del directo y abre el suyo antes de que main deduzca el destino.
+    store.getState().handleEvent('s-a', { kind: 'result', result: { isError: false, subtype: 'success', numTurns: 1 } });
+    store.getState().handleEvent('s-a', { kind: 'request_started' });
+    const opened = store.getState().turnStartByChat.a;
 
     deliver(store, commandId, { into: 'new_turn', late: true, turnKind: null });
 
-    expect(store.getState().turnStartByChat.a).not.toBe(1000);
+    expect(opened).toEqual(expect.any(Number));
+    expect(opened).not.toBe(1000);
+    expect(store.getState().statusByChat.a).toBe('streaming');
+    expect(store.getState().turnStartByChat.a).toBe(opened);
     expect(userTexts(store)).toEqual(['ya']);
     expect(lastSystemText(store)).toBe(TURN_ENDED_TEXT);
   });
@@ -3344,7 +3412,7 @@ describe('cola de mensajes', () => {
 
     // Assert
     expect(store.getState().statusByChat.a).toBe('idle');
-    expect(store.getState().turnStartByChat.a).toBe(1000);
+    expect(store.getState().turnStartByChat.a).toBeUndefined();
     expect(userTexts(store)).toEqual(['ya']);
     expect(lastSystemText(store)).toBe(TURN_ENDED_TEXT);
   });
@@ -4558,6 +4626,25 @@ describe('adoptLiveSession', () => {
     expect(store.getState().sessionIdByChat[adopted?.id ?? '']).toBe('s-host');
     expect(store.getState().statusByChat[adopted?.id ?? '']).toBe('streaming');
     expect(findLeafPath(store.getState().splitLayout, adopted?.id ?? '')).not.toBeNull();
+  });
+
+  it('adoptLiveSession_turnoEnMarcha_cuentaDesdeElInicioQueVioMain', async () => {
+    const store = mountedHost(vi.fn().mockResolvedValue(snapshotOf({ state: 'running', turnStartedAtMs: 1_234 })));
+
+    await store.getState().adoptLiveSession(hostSession());
+
+    const adoptedId = store.getState().tabs.find((t) => t.id !== 'tab1')?.id ?? '';
+    expect(store.getState().turnStartByChat[adoptedId]).toBe(1_234);
+  });
+
+  it('adoptLiveSession_turnoEnMarchaSinInicio_noInventaUno', async () => {
+    const store = mountedHost(vi.fn().mockResolvedValue(snapshotOf({ state: 'running' })));
+
+    await store.getState().adoptLiveSession(hostSession());
+
+    const adoptedId = store.getState().tabs.find((t) => t.id !== 'tab1')?.id ?? '';
+    expect(store.getState().statusByChat[adoptedId]).toBe('streaming');
+    expect(store.getState().turnStartByChat[adoptedId]).toBeUndefined();
   });
 
   it('adoptLiveSession_conTitulo_loTomaSinMandarNadaAlCli', async () => {

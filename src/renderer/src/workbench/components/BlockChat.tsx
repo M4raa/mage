@@ -1028,7 +1028,7 @@ function ThinkingIndicator({
     return () => clearInterval(id);
   }, []);
   const verbs = useMemo(() => parseSpinnerVerbs(t('chat.thinking.verbs')), [t]);
-  const status = computeThinkingStatus(now - (turnStart ?? now), now - (lastActivity ?? now), turnStart ?? 0, verbs);
+  const status = computeThinkingStatus(turnStart === undefined ? null : now - turnStart, now - (lastActivity ?? now), turnStart ?? 0, verbs);
   // Con una tool en curso se dice QUE esta haciendo; si no, el verbo del turno (uno fijo, como el CLI).
   const label = tool === null ? status.label : t('chat.thinking.runningTool', { tool });
   // Es un CONMUTADOR: despliega encima de la línea el pensamiento del turno. Actividad, donde está cada paso, queda en el botón de icono.
@@ -1081,9 +1081,11 @@ function TurnStatusSummary({
       <span className="h-[7px] w-[7px] flex-none rounded-full mg-pulse" style={{ background: accent }} />
       <span>{label}…</span>
       <span className="text-ui-sm text-mg-muted">· {t('chat.thinking.steps', { count: steps })}</span>
-      <span className="font-mono text-ui-sm text-mg-muted" style={{ fontVariantNumeric: 'tabular-nums' }}>
-        · {status.elapsedText}
-      </span>
+      {status.elapsedText !== null && (
+        <span data-turn-elapsed="true" className="font-mono text-ui-sm text-mg-muted" style={{ fontVariantNumeric: 'tabular-nums' }}>
+          · {status.elapsedText}
+        </span>
+      )}
       {capability !== null && <TurnCapabilityChip capability={capability} />}
       {errors > 0 && <span className="text-ui-sm font-semibold text-mg-danger">· {t('chat.thinking.errors', { count: errors })}</span>}
       {status.stalled && <span className="text-ui-sm text-mg-warn-text">· {t('chat.thinking.stalled', { since: status.sinceActivityText })}</span>}
