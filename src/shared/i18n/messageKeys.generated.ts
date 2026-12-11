@@ -328,6 +328,8 @@ export interface MessageValues {
   readonly "app.prBar.openOnGithub": never;
   readonly "app.prBar.pullBase": { readonly "base": string | number };
   readonly "app.prBar.pullBaseTip": { readonly "base": string | number };
+  readonly "app.prBar.push": never;
+  readonly "app.prBar.pushTip": { readonly "branch": string | number; readonly "target": string | number };
   readonly "app.prBar.regionLabel": { readonly "number": string | number };
   readonly "app.prBar.rerun": never;
   readonly "app.prBar.runCancel": never;
@@ -826,6 +828,7 @@ export interface MessageValues {
   readonly "chat.git.panel.untrusted": never;
   readonly "chat.git.publish": never;
   readonly "chat.git.pull": never;
+  readonly "chat.git.push": never;
   readonly "chat.git.remotes": never;
   readonly "chat.git.searchOrCreate": never;
   readonly "chat.git.switchBranchFailed": never;
@@ -1299,6 +1302,9 @@ export interface MessageValues {
   readonly "errors.git.publishHasUpstream": { readonly "upstream": string | number };
   readonly "errors.git.publishNoRemote": never;
   readonly "errors.git.pullDiverged": { readonly "ahead": string | number; readonly "behind": string | number; readonly "upstream": string | number };
+  readonly "errors.git.pushBehind": { readonly "behind": number };
+  readonly "errors.git.pushNothing": { readonly "upstream": string | number };
+  readonly "errors.git.pushTargetInvalid": { readonly "key": string | number; readonly "value": string | number };
   readonly "errors.git.remoteFailed": { readonly "detail": string | number };
   readonly "errors.git.switchDirty": { readonly "cwd": string | number };
   readonly "errors.git.switchRejected": { readonly "detail": string | number };

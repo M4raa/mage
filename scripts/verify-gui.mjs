@@ -13353,6 +13353,47 @@ const CHECKS = [
     },
   },
   {
+    // PR #7 del `gh` falso en `vg-pr` con upstream y un commit sin subir. El origen sigue siendo el de github.com (lo
+    // pide el `gh` falso) pero su URL de push apunta a un bare LOCAL: el push real de main no sale a la red. Va antes
+    // de la barra del PR y no toca los runs del falso.
+    name: 'PR: con commits sin subir sale «Subir cambios» y un clic sube la rama',
+    async run(page) {
+      const repo = createTempGhRepo('vg-pr');
+      if (repo === null) return { ok: true, detail: 'saltada: no hay git en esta maquina' };
+      const bareRoot = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'mage-verify-push-')));
+      const bare = path.join(bareRoot, 'remote.git');
+      const previo = await capturePrState(page);
+      const boton = page.locator('[data-pr-push]');
+      try {
+        runGit(bareRoot, ['-c', 'init.defaultBranch=main', 'init', '--bare', bare]);
+        runGit(repo, ['remote', 'set-url', '--push', 'origin', bare]);
+        runGit(repo, ['push', '-u', 'origin', 'vg-pr']);
+        commitFile(repo, 'sin-subir.txt');
+        const local = readGit(repo, ['rev-parse', 'HEAD']);
+        await pointActiveTabAtTrustedRepo(page, repo);
+        await page.locator('[data-pr-chip]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await boton.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const antes = { texto: ((await boton.first().textContent()) ?? '').trim(), deshabilitado: await boton.first().getAttribute('aria-disabled'), tip: await boton.first().getAttribute('data-tip') };
+        const remotoAntes = readGit(bare, ['rev-parse', 'refs/heads/vg-pr']);
+        await page.screenshot({ path: path.join(CONFIG.outDir, 'pr-subir-cambios.png') });
+        await boton.first().click();
+        await waitForGitSnapshot(page, repo, 'ahead', 0);
+        await boton.first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        const remotoDespues = readGit(bare, ['rev-parse', 'refs/heads/vg-pr']);
+        const ok =
+          antes.texto === `${ui('app.prBar.push')}↑1` &&
+          antes.deshabilitado === null &&
+          antes.tip === ui('app.prBar.pushTip', { branch: 'vg-pr', target: 'origin/vg-pr' }) &&
+          remotoAntes !== local &&
+          remotoDespues === local;
+        return { ok, detail: `antes=${JSON.stringify(antes)} remotoAntes=${remotoAntes.slice(0, 7)} remotoDespues=${remotoDespues.slice(0, 7)} local=${local.slice(0, 7)}` };
+      } finally {
+        await restorePrState(page, previo, repo);
+        fs.rmSync(bareRoot, { recursive: true, force: true });
+      }
+    },
+  },
+  {
     // En una rama con PR abierto (el #7 del `gh` falso: borrador, un check roto y otro en
     // marcha) la pestaña lo vincula sola, la barra enseña sus cuentas, y relanzar, cancelar y el
     // auto-merge piden confirmacion antes de llegar al runner falso (que cambia de estado al recibirlos).

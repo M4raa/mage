@@ -193,6 +193,61 @@ describe.skipIf(!HAS_GIT)('createGitActions (git real)', { timeout: GIT_REAL_TIM
     expect(await service.status(work, '/acc')).toMatchObject({ branch: 'otra', upstream: null });
   });
 
+  const remoteHead = (remote: string, branch: string): string => git(remote, ['rev-parse', `refs/heads/${branch}`]).trim();
+
+  it('real_push_ramaConUpstreamYCommits_lleganAlRemoto', async () => {
+    const { remote, work } = setup();
+    commitFile(work, 'b.txt', 'dos\n');
+    const { service, actions } = realActions();
+
+    await actions.run(work, '/acc', { kind: 'push' });
+
+    expect(remoteHead(remote, 'main')).toBe(git(work, ['rev-parse', 'HEAD']).trim());
+    expect(await service.status(work, '/acc')).toMatchObject({ upstream: 'origin/main', ahead: 0, behind: 0 });
+  });
+
+  it('real_push_upstreamConOtroNombre_subeALaRamaDelMerge', async () => {
+    const { remote, work } = setup();
+    git(work, ['switch', '-q', '-c', 'local-name', '--track', 'origin/main']);
+    commitFile(work, 'b.txt', 'dos\n');
+    const { actions } = realActions();
+
+    await actions.run(work, '/acc', { kind: 'push' });
+
+    expect(remoteHead(remote, 'main')).toBe(git(work, ['rev-parse', 'HEAD']).trim());
+    expect(git(remote, ['branch', '--list', 'local-name'])).toBe('');
+  });
+
+  it('real_push_conCommitsPorTraer_noTocaElRemoto', async () => {
+    const { remote, work, other } = setup();
+    commitFile(other, 'r.txt', 'r\n');
+    git(other, ['push', '-q']);
+    commitFile(work, 'l.txt', 'l\n');
+    const { actions } = realActions();
+    await actions.run(work, '/acc', { kind: 'fetch' });
+    const before = remoteHead(remote, 'main');
+
+    const text = await localizedRejection(actions.run(work, '/acc', { kind: 'push' }));
+
+    expect(text).toEqual(localized('errors.git.pushBehind', { behind: 1 }));
+    expect(remoteHead(remote, 'main')).toBe(before);
+  });
+
+  it('real_push_carreraSinFetch_rechazadoSinForzar', async () => {
+    const { remote, work, other } = setup();
+    commitFile(other, 'r.txt', 'r\n');
+    git(other, ['push', '-q']);
+    commitFile(work, 'l.txt', 'l\n');
+    const before = remoteHead(remote, 'main');
+    const { actions } = realActions();
+
+    // Sin fetch, Mage cree que solo va por delante: el remoto rechaza y no se fuerza.
+    const text = await localizedRejection(actions.run(work, '/acc', { kind: 'push' }));
+
+    expect(text.key).toBe('errors.git.remoteFailed');
+    expect(remoteHead(remote, 'main')).toBe(before);
+  });
+
   it('real_createBranch_nonAscii_switches', async () => {
     const { work } = setup();
     const { service, actions } = realActions();

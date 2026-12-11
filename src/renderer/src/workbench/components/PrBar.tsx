@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import type { GhPullRequest, GhRun } from '@shared/gh';
 import { Icon } from './Icon';
-import { useWorkbenchStore } from '../workbenchStore';
+import { isTurnLive, useWorkbenchStore } from '../workbenchStore';
+import { gitActionsView } from '../gitActionsModel';
+import { useGitActionRunner } from './useGitActionRunner';
 import { ghNoticeView, prBarView } from '../chatInfoView';
 import { worktreeOfCwd } from '@shared/worktree';
 import { reportActionError } from '../notificationStore';
@@ -12,7 +14,7 @@ import { prKeyFromUrl } from '../prPanelModel';
 import { usePanelLayoutStore } from '../panelLayoutStore';
 import type { CiFixWork } from '../ciMonitorEvent';
 
-// Barra de PR/CI de la sesión: el PR vinculado con sus checks, el arreglo del CI ofrecido y, al desplegarla, los que
+// Barra de PR/CI de la sesión: el PR vinculado con sus checks, «Subir cambios», el arreglo del CI ofrecido y, al desplegarla, los que
 // fallan, los runs (relanzar o cancelar), el auto-merge y la casilla de ofrecer el arreglo. Sin PR en la rama no pinta
 // nada. Sin gh o sin sesión, un aviso descartable para siempre.
 //
@@ -78,9 +80,33 @@ export function PrBar({ tabId }: { readonly tabId: string }): React.JSX.Element 
       <button aria-label={t('app.prBar.unbindLabel', { number: snapshot.pr.number })} data-tip={t('app.prBar.unbindTip')} onClick={() => unbindPr(tabId)} className="text-mg-muted hover:text-mg-body">
         <Icon name="close" size={10} />
       </button>
+      <PushButton tabId={tabId} cwd={tab.cwd} />
       {ciFixOffer !== undefined && <CiFixOffer tabId={tabId} offer={ciFixOffer} base={snapshot.pr.baseRefName} />}
       {open && <PrDetails tabId={tabId} pr={snapshot.pr} offerFix={tab.prAutoFix === true} details={view.details} inWorktree={worktreeOfCwd(tab.cwd) !== null} />}
     </>
+  );
+}
+
+// «Subir cambios ↑N»: con la misma regla que el menú de rama. Un clic, sin confirmación: subir sin forzar no destruye
+// nada y el remoto rechaza lo que no avance. Es el único camino de la barra que sube la rama.
+function PushButton({ tabId, cwd }: { readonly tabId: string; readonly cwd: string }): React.JSX.Element | null {
+  const t = useT();
+  const view = useWorkbenchStore((s) => s.gitByCwd[cwd]);
+  const turnActive = useWorkbenchStore((s) => s.tabs.some((other) => other.cwd === cwd && isTurnLive(s.statusByChat[other.id])));
+  const refreshPr = useWorkbenchStore((s) => s.refreshPr);
+  const runGitAction = useGitActionRunner(tabId);
+  const snapshot = view?.snapshot;
+  if (view === undefined || snapshot?.kind !== 'repo') return null;
+  const state = gitActionsView({ snapshot, refs: view.refs, turnActive, busy: view.busy, worktree: worktreeOfCwd(cwd) !== null }).find((s) => s.kind === 'push');
+  if (state === undefined || !state.visible) return null;
+  const tip = state.reason ?? t('app.prBar.pushTip', { branch: snapshot.branch ?? '', target: snapshot.upstream ?? '' });
+  const push = (): void => runGitAction({ kind: 'push' }, () => void refreshPr(tabId).catch((err: unknown) => console.warn('No se pudo leer el PR:', describeError(err))));
+  return (
+    <button data-pr-push aria-disabled={state.enabled ? undefined : true} data-tip={tip} onClick={state.enabled ? push : undefined} className={`${BUTTON} ${state.enabled ? '' : 'cursor-not-allowed opacity-50'}`}>
+      <Icon name="arrowUp" size={12} />
+      <span>{t('app.prBar.push')}</span>
+      {state.badge !== null && <span className="font-mono text-mg-muted">{state.badge}</span>}
+    </button>
   );
 }
 
