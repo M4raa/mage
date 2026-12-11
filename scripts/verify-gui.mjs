@@ -5636,6 +5636,124 @@ const CHECKS = [
     },
   },
   {
+    // Mismo montaje que la anterior, pero se pulsa «Lanzar» con un espía que devuelve una promesa que resuelve el script:
+    // mientras tanto la tarjeta dice «Lanzando…» con el spinner y los botones parados. Se resuelve el IPC SIN el evento y
+    // tiene que seguir lanzando (el resultado llega por otro canal); con `delegation_launch_settled` la tarjeta se queda,
+    // apagada, con el tick y el borde en el verde de estado del tema (oscuro y claro), y sin cambiar de alto.
+    name: 'Delegación: Lanzar enseña cargando, luego el tick verde y la tarjeta se queda oscurecida',
+    state: { tabs: 1 },
+    async run(page, { runDir }) {
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        window.__vgLaunchIpc = { ...window.__mageDev.launchCardIpc };
+        window.__vgLaunchCalls = [];
+        window.__mageDev.launchCardIpc.launch = (params) => {
+          window.__vgLaunchCalls.push(['launch', params]);
+          return new Promise((resolve) => { window.__vgLaunchResolve = resolve; });
+        };
+        return { blocksByChat: s.blocksByChat, launchCards: s.launchCards, theme: s.settings.theme };
+      });
+      try {
+        await page.evaluate(() => {
+          const store = window.__mageDev.store;
+          const s = store.getState();
+          const herramienta = {
+            kind: 'tool', id: 'vglanzada-t0', toolUseId: 'u-vglanzada-0', tool: 'mcp__mage__mage_create_session', toolClass: 'command', command: '', meta: 'ok',
+            isError: false, output: [], filePath: null, diff: null, writtenContent: null, artifact: null, artifactDraft: null,
+            delegation: { title: 'VG lanzada', conversationId: 'vglanzada-pend' }, delegationDraft: { title: 'VG lanzada' }, parentToolUseId: null,
+          };
+          const evento = {
+            kind: 'delegation_launch', childId: 'vglanzada-pend', title: 'VG lanzada', provider: 'claude', accountId: s.activeAccountId, model: 'haiku', effort: 'low',
+            models: [{ id: 'haiku', label: 'Haiku', efforts: ['low', 'high'] }],
+          };
+          store.setState({ blocksByChat: { ...s.blocksByChat, [s.activeTabId]: [herramienta] } });
+          store.setState((actual) => window.__mageDev.reduceEvent(actual, actual.activeTabId, evento));
+        });
+        const tarjeta = page.locator('[data-launch-card="vglanzada-pend"]');
+        await tarjeta.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const medirTarjeta = () => tarjeta.evaluate((n) => {
+          const caja = n.getBoundingClientRect();
+          const spinner = n.querySelector('[data-launch-spinner]');
+          return {
+            fase: n.getAttribute('data-launch-phase'), ocupada: n.getAttribute('aria-busy'), alto: Math.round(caja.height), ancho: Math.round(caja.width),
+            borde: getComputedStyle(n).borderTopColor, spinner: spinner === null ? 0 : Math.round(spinner.getBoundingClientRect().width),
+            botonesParados: [...n.querySelectorAll('[data-launch-go], [data-launch-cancel]')].map((b) => b.disabled),
+            estado: n.querySelector('[data-launch-status]')?.textContent?.trim() ?? null,
+          };
+        });
+        const medido = { formulario: await medirTarjeta() };
+        await tarjeta.locator('[data-launch-go]').click();
+        await page.locator('[data-launch-card="vglanzada-pend"][data-launch-phase="launching"] [data-launch-spinner]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        medido.lanzando = await medirTarjeta();
+        await page.screenshot({ path: path.join(runDir, 'delegacion-tarjeta-lanzando.png') });
+        // El IPC vuelve y el evento todavía no: dos fotogramas después la tarjeta tiene que seguir lanzando.
+        await page.evaluate(async () => {
+          window.__vgLaunchResolve();
+          await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        });
+        medido.ipcVuelto = await medirTarjeta();
+        await page.evaluate(() => {
+          const evento = { kind: 'delegation_launch_settled', childId: 'vglanzada-pend', outcome: { launched: true, model: 'haiku', effort: 'low', conversationId: 'vglanzada-hija' } };
+          window.__mageDev.store.setState((actual) => window.__mageDev.reduceEvent(actual, actual.activeTabId, evento));
+        });
+        medido.lanzada = {};
+        for (const tema of ['dark', 'light']) {
+          await page.evaluate((t) => window.__mageDev.store.getState().setTheme(t), tema);
+          await page.waitForFunction((t) => document.documentElement.dataset.theme === t, tema, { timeout: CONFIG.actionTimeoutMs });
+          // Terminal de las transiciones: el borde ya es la mezcla con el verde, el tick a opacidad plena y el spinner fuera.
+          await page.waitForFunction(() => {
+            const n = document.querySelector('[data-launch-card="vglanzada-pend"][data-launch-phase="launched"]');
+            const tick = n?.querySelector('[data-launch-tick]');
+            if (!n || !tick || n.querySelector('[data-launch-spinner]')) return false;
+            const sonda = document.createElement('div');
+            sonda.style.borderColor = 'color-mix(in srgb, var(--color-mg-ok) 40%, var(--color-mg-border-subtle))';
+            n.parentElement.appendChild(sonda);
+            const esperado = getComputedStyle(sonda).borderTopColor;
+            sonda.remove();
+            const controles = n.querySelector('[data-launch-controls]');
+            return getComputedStyle(n).borderTopColor === esperado && getComputedStyle(tick).opacity === '1' && Number(getComputedStyle(controles).opacity) < 0.7;
+          }, null, { timeout: CONFIG.actionTimeoutMs });
+          medido.lanzada[tema] = await tarjeta.evaluate((n) => {
+            const sonda = document.createElement('span');
+            sonda.style.color = 'var(--color-mg-ok)';
+            n.parentElement.appendChild(sonda);
+            const verde = getComputedStyle(sonda).color;
+            sonda.remove();
+            const tick = n.querySelector('[data-launch-tick]');
+            return {
+              fase: n.getAttribute('data-launch-phase'), resultado: n.getAttribute('data-launch-outcome'), alto: Math.round(n.getBoundingClientRect().height),
+              ancho: Math.round(n.getBoundingClientRect().width), borde: getComputedStyle(n).borderTopColor, tick: Math.round(tick.getBoundingClientRect().width),
+              colorTick: getComputedStyle(tick).color, verde,
+              opacidadContenido: Number(getComputedStyle(n.querySelector('[data-launch-controls]')).opacity), controlesInertes: n.querySelector('[data-launch-controls]').inert,
+              estado: n.querySelector('[data-launch-status]')?.textContent?.trim() ?? null,
+            };
+          });
+          await page.screenshot({ path: path.join(runDir, tema === 'dark' ? 'delegacion-tarjeta-lanzada.png' : 'delegacion-tarjeta-lanzada-claro.png') });
+        }
+        medido.llamadas = await page.evaluate(() => window.__vgLaunchCalls);
+        const { formulario, lanzando, ipcVuelto, lanzada } = medido;
+        // Nada salta: misma caja que el formulario (±2 px) en cada fase.
+        const mismaCaja = (m) => Math.abs(m.alto - formulario.alto) <= 2 && Math.abs(m.ancho - formulario.ancho) <= 2;
+        const parado = (m) => m.fase === 'launching' && m.ocupada === 'true' && m.spinner > 0 && m.botonesParados.every(Boolean) && m.estado === ui('chat.launchCard.launching') && mismaCaja(m);
+        const lanzadaBien = (m) => m.fase === 'launched' && m.resultado === 'launched' && m.tick > 0 && m.colorTick === m.verde && m.borde !== formulario.borde
+          && m.opacidadContenido < 0.7 && m.controlesInertes === true && mismaCaja(m) && m.estado === ui('chat.launchCard.launched', { model: 'Haiku', effort: 'low' });
+        const ok = formulario.fase === 'form' && formulario.botonesParados.every((d) => !d) && formulario.estado === ui('chat.launchCard.heading') && parado(lanzando) && parado(ipcVuelto)
+          && lanzadaBien(lanzada.dark) && lanzadaBien(lanzada.light) && lanzada.dark.verde !== lanzada.light.verde
+          && JSON.stringify(medido.llamadas) === JSON.stringify([['launch', { conversationId: 'vglanzada-pend', model: 'haiku', effort: 'low' }]]);
+        return { ok, detail: JSON.stringify(medido) };
+      } finally {
+        await page.evaluate((estado) => {
+          window.__mageDev.store.getState().setTheme(estado.theme);
+          window.__mageDev.store.setState({ blocksByChat: estado.blocksByChat, launchCards: estado.launchCards });
+          Object.assign(window.__mageDev.launchCardIpc, window.__vgLaunchIpc);
+          delete window.__vgLaunchIpc;
+          delete window.__vgLaunchCalls;
+          delete window.__vgLaunchResolve;
+        }, previo);
+      }
+    },
+  },
+  {
     // La medida es el numero de colores DISTINTOS entre los <span> de token. Si el resaltado muriera
     // (gramatica que no carga, tema importado sin reglas, shiki que lanza), `useHighlightedCode`
     // devuelve null y el bloque cae a texto plano: 0 spans y un solo color heredado. Contar "spans > 0"

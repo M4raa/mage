@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { EFFORT_LEVELS } from '@shared/ipc';
-import { DEFAULT_CHOICE, applyLaunchEvent, effortAfterModelChange, effortOptionsOf, launchParamsOf, modelOptionsOf, patchLaunchCard } from './launchCards';
+import type { LaunchOutcome } from '@shared/events';
+import { DEFAULT_CHOICE, applyLaunchEvent, effortAfterModelChange, effortOptionsOf, launchCardPhase, launchParamsOf, modelOptionsOf, patchLaunchCard } from './launchCards';
 import type { LaunchCards, LaunchEvent } from './launchCards';
 
 const LAUNCH: LaunchEvent = {
   kind: 'delegation_launch', childId: 'pend-1', title: 'Hija', provider: 'claude', accountId: 'acc1', model: 'sonnet', effort: 'high',
   models: [{ id: 'haiku', label: 'Haiku', efforts: ['low'] }, { id: 'sonnet', label: 'Sonnet', efforts: ['low', 'high'] }],
 };
+const LAUNCHED: LaunchOutcome = { launched: true, model: 'haiku', effort: 'low', conversationId: 'child-c' };
 const cardOf = (cards: LaunchCards) => {
   const card = cards['pend-1'];
   if (card === undefined) throw new Error('falta la tarjeta pend-1');
@@ -16,7 +18,16 @@ const cardOf = (cards: LaunchCards) => {
 describe('applyLaunchEvent', () => {
   it('applyLaunchEvent_aviso_creaTarjetaSinContestar', () => {
     const cards = applyLaunchEvent({}, LAUNCH);
-    expect(cardOf(cards)).toMatchObject({ title: 'Hija', model: 'sonnet', effort: 'high', outcome: null, busy: false, error: null });
+    expect(cardOf(cards)).toMatchObject({ title: 'Hija', model: 'sonnet', effort: 'high', outcome: null, requested: null, error: null });
+  });
+  it('applyLaunchEvent_settledTrasLaunching_conservaElPedido', () => {
+    const launching = patchLaunchCard(applyLaunchEvent({}, LAUNCH), 'pend-1', { requested: 'launch' });
+    const settled = applyLaunchEvent(launching, { kind: 'delegation_launch_settled', childId: 'pend-1', outcome: LAUNCHED });
+    expect(cardOf(settled)).toMatchObject({ requested: 'launch', outcome: LAUNCHED });
+  });
+  it('applyLaunchEvent_avisoRepetidoMientrasSeLanza_sigueLanzando', () => {
+    const launching = patchLaunchCard(applyLaunchEvent({}, LAUNCH), 'pend-1', { requested: 'launch' });
+    expect(launchCardPhase(cardOf(applyLaunchEvent(launching, LAUNCH)))).toBe('launching');
   });
   it('applyLaunchEvent_contestada_guardaElResultado', () => {
     const cards = applyLaunchEvent(applyLaunchEvent({}, LAUNCH), { kind: 'delegation_launch_settled', childId: 'pend-1', outcome: { launched: false } });
@@ -29,6 +40,38 @@ describe('applyLaunchEvent', () => {
   it('applyLaunchEvent_avisoRepetido_conservaLaRespuesta', () => {
     const settled = patchLaunchCard(applyLaunchEvent({}, LAUNCH), 'pend-1', { outcome: { launched: false } });
     expect(cardOf(applyLaunchEvent(settled, LAUNCH)).outcome).toEqual({ launched: false });
+  });
+});
+
+describe('launchCardPhase', () => {
+  const fresh = cardOf(applyLaunchEvent({}, LAUNCH));
+  it('launchCardPhase_sinPeticion_form', () => {
+    expect(launchCardPhase(fresh)).toBe('form');
+  });
+  it('launchCardPhase_lanzarPedidoSinOutcome_launching', () => {
+    expect(launchCardPhase({ ...fresh, requested: 'launch' })).toBe('launching');
+  });
+  it('launchCardPhase_ipcVueltoSinOutcome_sigueLaunching', () => {
+    // El IPC contesta antes que `delegation_launch_settled`: lo pedido sigue puesto hasta que llega el resultado.
+    const returned = patchLaunchCard({ 'pend-1': { ...fresh, requested: 'launch' } }, 'pend-1', { error: null });
+    expect(launchCardPhase(cardOf(returned))).toBe('launching');
+  });
+  it('launchCardPhase_descarteEnVuelo_form', () => {
+    expect(launchCardPhase({ ...fresh, requested: 'cancel' })).toBe('form');
+  });
+  it('launchCardPhase_outcomeLanzada_launched', () => {
+    expect(launchCardPhase({ ...fresh, requested: 'launch', outcome: LAUNCHED })).toBe('launched');
+  });
+  it('launchCardPhase_outcomeLanzadaSinPeticion_launched', () => {
+    // Al recargar no se sabe qué se pulsó: manda el resultado.
+    expect(launchCardPhase({ ...fresh, outcome: LAUNCHED })).toBe('launched');
+  });
+  it('launchCardPhase_outcomeNoLanzada_cancelled', () => {
+    expect(launchCardPhase({ ...fresh, requested: 'cancel', outcome: { launched: false } })).toBe('cancelled');
+  });
+  it('launchCardPhase_falloDelIpc_formConError', () => {
+    const failed = cardOf(patchLaunchCard({ 'pend-1': { ...fresh, requested: 'launch' } }, 'pend-1', { requested: null, error: 'No se pudo: x' }));
+    expect({ phase: launchCardPhase(failed), error: failed.error }).toEqual({ phase: 'form', error: 'No se pudo: x' });
   });
 });
 

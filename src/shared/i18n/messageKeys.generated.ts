@@ -857,6 +857,7 @@ export interface MessageValues {
   readonly "chat.launchCard.heading": never;
   readonly "chat.launchCard.launch": never;
   readonly "chat.launchCard.launched": { readonly "effort": string | number; readonly "model": string | number };
+  readonly "chat.launchCard.launching": never;
   readonly "chat.launchCard.model": never;
   readonly "chat.launchCard.notLaunched": never;
   readonly "chat.lightCopy.of": { readonly "title": string | number };

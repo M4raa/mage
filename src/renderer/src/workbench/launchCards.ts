@@ -15,26 +15,36 @@ export interface LaunchCardState {
   readonly effort: string | null;
   readonly models: readonly LaunchModelOption[];
   readonly outcome: LaunchOutcome | null;
-  readonly busy: boolean;
+  // Lo que pulsó el usuario y aún no tiene `outcome`. Sigue puesto cuando el IPC ya volvió: el resultado llega por otro
+  // canal (`delegation_launch_settled`) y entre uno y otro la tarjeta no debe volver a ofrecer los botones.
+  readonly requested: LaunchRequest | null;
   readonly error: string | null;
 }
 
+export type LaunchRequest = 'launch' | 'cancel';
+export type LaunchCardPhase = 'form' | 'launching' | 'launched' | 'cancelled';
 export type LaunchCards = Readonly<Record<string, LaunchCardState>>;
 export type LaunchEvent = Extract<MageEvent, { readonly kind: 'delegation_launch' | 'delegation_launch_settled' }>;
 
 // Valor del selector que significa «el de la cuenta» (no se manda nada a main).
 export const DEFAULT_CHOICE = '';
 
+// Un descarte en vuelo sigue en `form` (con los botones parados): «Lanzando…» solo lo dice un lanzamiento.
+export function launchCardPhase(card: LaunchCardState): LaunchCardPhase {
+  if (card.outcome !== null) return card.outcome.launched ? 'launched' : 'cancelled';
+  return card.requested === 'launch' ? 'launching' : 'form';
+}
+
 export function applyLaunchEvent(cards: LaunchCards, event: LaunchEvent): LaunchCards {
-  if (event.kind === 'delegation_launch_settled') return patchLaunchCard(cards, event.childId, { outcome: event.outcome, busy: false, error: null });
+  if (event.kind === 'delegation_launch_settled') return patchLaunchCard(cards, event.childId, { outcome: event.outcome, error: null });
   const { kind: _kind, ...card } = event;
-  // Repetir el aviso (la misma tarjeta) no pierde lo que ya se contestó.
+  // Repetir el aviso (la misma tarjeta) no pierde lo que ya se contestó ni lo que se está contestando.
   const previous = cards[event.childId];
-  return { ...cards, [event.childId]: { ...card, outcome: previous?.outcome ?? null, busy: false, error: null } };
+  return { ...cards, [event.childId]: { ...card, outcome: previous?.outcome ?? null, requested: previous?.requested ?? null, error: null } };
 }
 
 // Cambia una tarjeta conocida; una que no existe no se inventa.
-export function patchLaunchCard(cards: LaunchCards, childId: string, patch: Partial<Pick<LaunchCardState, 'outcome' | 'busy' | 'error'>>): LaunchCards {
+export function patchLaunchCard(cards: LaunchCards, childId: string, patch: Partial<Pick<LaunchCardState, 'outcome' | 'requested' | 'error'>>): LaunchCards {
   const card = cards[childId];
   if (card === undefined) return cards;
   return { ...cards, [childId]: { ...card, ...patch } };

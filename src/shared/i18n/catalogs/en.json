@@ -855,6 +855,7 @@
   "chat.launchCard.heading": "Confirm model and effort to launch it",
   "chat.launchCard.launch": "Launch",
   "chat.launchCard.launched": "Launched with {model} · {effort}",
+  "chat.launchCard.launching": "Launching…",
   "chat.launchCard.model": "Model",
   "chat.launchCard.notLaunched": "Not launched",
   "chat.lightCopy.of": "Light copy of “{title}”",
