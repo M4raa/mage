@@ -25,7 +25,7 @@ function coordinatorWithRealSpawn(): SessionCoordinator {
   let ids = 0;
   return new SessionCoordinator({
     sessions: manager,
-    index: { resolveConversation: () => ({ conversationId: 'conv', lastSeq: 0 }), recordLastSeq: () => undefined },
+    index: { resolveConversation: () => ({ conversationId: 'conv', lastSeq: 0 }), recordLastSeq: () => undefined, recordProviderUsage: () => undefined },
     now: () => Date.now(),
     log: () => undefined,
     newId: () => `cmd-${++ids}`,

@@ -45,7 +45,7 @@ export function subsessionWorld() {
     return () => { timer.cancelled = true; };
   };
   const coordinator = new SessionCoordinator({
-    sessions, index: { resolveConversation: (ref) => ({ conversationId: ref.nativeId, lastSeq: 0 }), recordLastSeq: vi.fn() },
+    sessions, index: { resolveConversation: (ref) => ({ conversationId: ref.nativeId, lastSeq: 0 }), recordLastSeq: vi.fn(), recordProviderUsage: vi.fn() },
     now: () => now, log: vi.fn(), newId: () => `cmd-${++ids}`, alwaysAllowTools: () => [], defer: (fn) => fn(), setTimer,
   });
   const closer: DelegatedCloser = new DelegatedCloser({

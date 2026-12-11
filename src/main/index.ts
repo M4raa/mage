@@ -863,6 +863,7 @@ const sessionCoordinator = new SessionCoordinator({
   index: {
     resolveConversation: (ref) => getConversationIndexStore().resolveConversation(ref),
     recordLastSeq: (conversationId, seq) => getConversationIndexStore().recordLastSeq(conversationId, seq),
+    recordProviderUsage: (conversationId, updates) => getConversationIndexStore().recordProviderUsage(conversationId, updates),
   },
   now: () => Date.now(),
   log: logBus.loggerFor('engine'),

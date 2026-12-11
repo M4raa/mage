@@ -1,6 +1,7 @@
 // Contrato del índice propio de Mage por conversación y del registro de artifacts. Vive en `shared` porque cruza
 // el IPC: `main` lo persiste (conversationIndexStore) y el renderer lo lee al reabrir una conversación. Solo
 // tipos y constantes: sin Zod, para no arrastrarlo al renderer.
+import type { SavedProviderUsage } from './providerUsage';
 
 // Preferencias de una conversacion, con el vocabulario de MAGE (el CLI usa otro para el modo de
 // permiso: `auto`, etc.). Todos opcionales: una conversacion puede tener solo el modelo fijado.
@@ -27,6 +28,9 @@ export interface ConversationPrefs {
   // en orden; lo posterior al último es del proveedor actual. Solo lo escribe main al migrar (`recordMigration`) y
   // `savePrefs` lo ignora. Ausente = toda la conversación es del proveedor actual (también las migradas antes).
   readonly answeredBy?: readonly ProviderSegment[];
+  // Uso que Mage vio en vivo en una conversación de Codex o agy (sus CLI no lo guardan en su historial). Solo lo
+  // escribe main al ver los eventos de uso (`recordProviderUsage`) y `savePrefs` lo ignora.
+  readonly providerUsage?: SavedProviderUsage;
 }
 
 export interface ProviderSegment {

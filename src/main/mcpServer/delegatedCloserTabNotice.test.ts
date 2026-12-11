@@ -13,7 +13,7 @@ function setup() {
   };
   let ids = 0;
   const coordinator = new SessionCoordinator({
-    sessions, index: { resolveConversation: (ref) => ({ conversationId: `conv-${ref.nativeId}`, lastSeq: 0 }), recordLastSeq: vi.fn() },
+    sessions, index: { resolveConversation: (ref) => ({ conversationId: `conv-${ref.nativeId}`, lastSeq: 0 }), recordLastSeq: vi.fn(), recordProviderUsage: vi.fn() },
     now: () => 0, log: vi.fn(), newId: () => `id-${++ids}`, alwaysAllowTools: () => [], defer: (fn) => fn(), setTimer: () => () => undefined,
   });
   const id = coordinator.create({ accountDir: '/a', cwd: '/p', provider: 'claude' } as CreateSessionParams, () => undefined);

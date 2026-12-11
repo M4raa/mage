@@ -10,6 +10,7 @@ import {
   currentContextTokens,
   formatTokensShort,
   occupiedCategories,
+  providerUsageCategoryTotals,
   resolveContext,
   ringDashFor,
   ringToneFor,
@@ -448,5 +449,14 @@ describe('ringToneFor', () => {
     expect(ringToneFor(94)).toBe('warn');
     expect(ringToneFor(95)).toBe('danger');
     expect(ringToneFor(100)).toBe('danger');
+  });
+});
+
+describe('providerUsageCategoryTotals', () => {
+  it('providerUsageCategoryTotals_separaLaCacheDeLaEntradaYLasCategoriasSumanElTotal', () => {
+    const totals = providerUsageCategoryTotals({ turns: 1, inputTokens: 18778, cachedTokens: 11008, outputTokens: 13, thinkingTokens: 0, lastInputTokens: 18778 });
+
+    expect(totals).toEqual({ inputTokens: 7770, outputTokens: 13, cacheCreationInputTokens: 0, cacheReadInputTokens: 11008, totalTokens: 18791 });
+    expect(totals.inputTokens + totals.outputTokens + totals.cacheReadInputTokens).toBe(totals.totalTokens);
   });
 });

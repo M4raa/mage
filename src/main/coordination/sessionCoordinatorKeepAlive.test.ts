@@ -36,7 +36,7 @@ function harness(options: HarnessOptions = {}) {
   const log = vi.fn();
   const coordinator = new SessionCoordinator({
     sessions,
-    index: { resolveConversation: (ref) => ({ conversationId: `conv-${ref.nativeId}`, lastSeq: 0 }), recordLastSeq: vi.fn() },
+    index: { resolveConversation: (ref) => ({ conversationId: `conv-${ref.nativeId}`, lastSeq: 0 }), recordLastSeq: vi.fn(), recordProviderUsage: vi.fn() },
     now: () => clock.now, log, newId: () => `id-${++ids}`, alwaysAllowTools: () => [], defer: (fn) => fn(),
     setTimer: (fn, ms) => {
       // Un temporizador que vence ya no esta vivo.

@@ -20,7 +20,7 @@ import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { AGY_FIXTURE_ID, AGY_FIXTURE_TITLE, CODEX_FIXTURE_ID, CODEX_FIXTURE_TITLE, CODEX_REVERT_DROPPED, CODEX_REVERT_FIXTURE_ID, CODEX_REVERT_FIXTURE_TITLE, CODEX_REVERT_KEPT, seedProviderHistory } from './lib/providerHistoryFixtures.mjs';
+import { AGY_FIXTURE_ID, AGY_FIXTURE_TITLE, AGY_NATIVE_FIXTURE_FILES, AGY_NATIVE_FIXTURE_ID, AGY_NATIVE_FIXTURE_TITLE, seedAgyNativeConversation, seedAgyNativeUsageIndex, CODEX_FIXTURE_ID, CODEX_FIXTURE_TITLE, CODEX_REVERT_DROPPED, CODEX_REVERT_FIXTURE_ID, CODEX_REVERT_FIXTURE_TITLE, CODEX_REVERT_KEPT, seedProviderHistory } from './lib/providerHistoryFixtures.mjs';
 import readline from 'node:readline/promises';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { connectVerified } from './mage-cli/hostLink.mjs';
@@ -3675,6 +3675,54 @@ const CHECKS = [
     name: 'Historial: una cuenta de agy lista sus conversaciones y reabre una con sus mensajes',
     async run(page, { userDataDir }) {
       return withProviderHistoryFixtures(page, userDataDir, (fx) => measureProviderHistory(page, { home: fx.agyHome, sessionId: AGY_FIXTURE_ID, title: AGY_FIXTURE_TITLE, provider: 'agy' }));
+    },
+  },
+  {
+    // agy 1.5.x guarda en su historial las herramientas con su nombre nativo (`read_file`, `edit_file`, `write_file`) y main
+    // las traduce a las de Mage al reabrir: Ficheros lista lo leído, lo editado y lo creado, cada uno con su estado, y el
+    // hilo tiene sus tarjetas. Base SQLite sintética en la cuenta de agy de las fixtures, abierta desde Conversaciones con
+    // un clic en su fila; sin CLI ni Enter.
+    name: 'Ficheros: una conversación de agy reabierta lista lo que leyó, creó y editó',
+    async run(page, { userDataDir }) {
+      return withAgyNativeConversation(page, userDataDir, async ({ tabId }) => {
+        await page.evaluate(() => window.__mageDev.panelStore.getState().revealPanelById('files'));
+        const medido = await page.waitForFunction((esperadas) => {
+          const panel = document.querySelector('[data-files-panel="true"]');
+          const filas = [...(panel?.querySelectorAll('[data-created-file]') ?? [])].map((b) => `${b.getAttribute('data-file-state')}:${(b.getAttribute('data-created-file') ?? '').split(/[\\/]/).pop()}`);
+          return filas.length >= esperadas ? filas : false;
+        }, 3, { polling: 100, timeout: CONFIG.actionTimeoutMs }).then((handle) => handle.jsonValue(), (error) => ({ fallo: error.message }));
+        const herramientas = await page.evaluate((id) => (window.__mageDev.store.getState().blocksByChat[id] ?? []).filter((b) => b.kind === 'tool').map((b) => b.tool), tabId);
+        const f = AGY_NATIVE_FIXTURE_FILES;
+        const esperado = [`created:${f.created}`, `edited:${f.edited}`, `read:${f.read}`];
+        const ok = JSON.stringify(medido) === JSON.stringify(esperado) && JSON.stringify(herramientas) === JSON.stringify(['Read', 'Edit', 'Write']);
+        return { ok, detail: JSON.stringify({ filas: medido, esperado, herramientas }) };
+      });
+    },
+  },
+  {
+    // agy no guarda en su historial el uso del turno ni la ocupación del contexto: Mage guarda con la conversación lo que
+    // vio en vivo (`providerUsage` del índice) y el panel de Contexto lo enseña al reabrirla. El índice se siembra antes de
+    // arrancar la tanda, el fichero que lee main (`seedAgyNativeUsageIndex`); la conversación se abre desde Conversaciones.
+    name: 'Contexto: una conversación de agy reabierta enseña el uso que Mage guardó',
+    async run(page, { userDataDir }) {
+      return withAgyNativeConversation(page, userDataDir, async () => {
+        await page.evaluate(() => window.__mageDev.panelStore.getState().revealPanelById('context'));
+        await waitForPanelContent(page, 'context');
+        const medido = await page.locator('[data-provider-context-panel="agy"]').evaluate((panel, totalText) => {
+          const t = window.__mageDev.t;
+          const text = (panel.textContent ?? '').replace(/\s+/g, ' ');
+          return {
+            texto: text.slice(0, 400),
+            total: text.includes(totalText),
+            ultimoTurno: panel.querySelector('[data-last-turn-usage]') !== null,
+            ventana: panel.querySelector('[data-context-window] [data-context-breakdown] [data-context-figure]') !== null,
+            sinUso: text.includes(t('chat.context.noSavedUsageProvider', { name: 'agy' })) || text.includes(t('chat.context.noSavedUsage')),
+            pie: text.includes(t('chat.context.seenByMage')),
+          };
+        }, `${localizedInteger(13023)} tok`);
+        const ok = medido.total && medido.ultimoTurno && medido.ventana && !medido.sinUso && medido.pie;
+        return { ok, detail: JSON.stringify(medido) };
+      });
     },
   },
   {
@@ -24147,6 +24195,42 @@ async function withProviderHistoryFixtures(page, userDataDir, measure) {
   }
 }
 
+// La conversación de agy con herramientas nativas de 1.5.29, en la cuenta de agy de las fixtures y con su carpeta de trabajo
+// (temporal, con los tres ficheros), abierta con un clic en su fila de Conversaciones como lo haría el usuario. Al acabar
+// deja los paneles como estaban; `withProviderHistoryFixtures` cierra la pestaña, devuelve la cuenta y borra la base.
+async function withAgyNativeConversation(page, userDataDir, measure) {
+  const paneles = await page.evaluate(() => ({ files: window.__mageDev.panelStore.getState().isPanelOpen('files'), context: window.__mageDev.panelStore.getState().isPanelOpen('context') }));
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'mage-verify-agy-native-'));
+  try {
+    for (const name of Object.values(AGY_NATIVE_FIXTURE_FILES)) fs.writeFileSync(path.join(cwd, name), 'uno\n', 'utf-8');
+    return await withProviderHistoryFixtures(page, userDataDir, async (fx) => {
+      seedAgyNativeConversation(fx.agyHome, cwd);
+      await refreshAccountsUntil(page, fx.agyHome);
+      await page.evaluate((id) => window.__mageDev.store.getState().setActiveAccount(id), fx.agyHome);
+      const search = page.getByRole('textbox', { name: ui('menu.action.sidebarFocusSearch'), exact: true });
+      await search.fill(AGY_NATIVE_FIXTURE_TITLE);
+      const fila = page.locator(`[data-history-session="${AGY_NATIVE_FIXTURE_ID}"]`);
+      await fila.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      if ((await fila.count()) !== 1) return { ok: false, detail: `filas de la conversación: ${await fila.count()}` };
+      await fila.click();
+      await search.fill('');
+      const tabId = await page.waitForFunction((id) => {
+        const s = window.__mageDev.store.getState();
+        const tab = s.tabs.find((t) => t.resumeSessionId === id);
+        return tab !== undefined && (s.blocksByChat[tab.id] ?? []).some((b) => b.kind === 'tool') && s.activeTabId === tab.id ? tab.id : false;
+      }, AGY_NATIVE_FIXTURE_ID, { timeout: CONFIG.actionTimeoutMs }).then((handle) => handle.jsonValue());
+      return measure({ tabId, cwd });
+    });
+  } finally {
+    await page.evaluate((abiertos) => {
+      const panels = window.__mageDev.panelStore.getState();
+      for (const [id, abierto] of Object.entries(abiertos)) if (!abierto && panels.isPanelOpen(id)) panels.hidePanel(id);
+    }, paneles);
+    await page.waitForTimeout(CONFIG.settleMs);
+    fs.rmSync(cwd, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+  }
+}
+
 // Cuenta de otro proveedor → su historial en la barra lateral → reabrir una conversación → su transcripción hidratada.
 async function measureProviderHistory(page, { home, sessionId, title, provider }) {
   await refreshAccountsUntil(page, home);
@@ -29365,6 +29449,8 @@ async function main() {
   if (PERF_REVIEW && HARNESS_HOME === os.homedir()) throw new Error('--perf-review necesita el HOME de prueba (sin --turn=real)');
   const perfHistory = PERF_REVIEW ? seedPerfHistory(path.join(HARNESS_HOME, '.claude'), { nowMs: Date.now() }) : null;
   if (perfHistory !== null) seedPerfConversationIndex(path.join(userDataDir, 'conversation-index.json'), path.join(HARNESS_HOME, '.claude'), perfHistory.files);
+  // El uso que Mage habría guardado de la conversación de agy de las fixtures: main lee el índice una vez, al arrancar.
+  if (DESIGN_SHOTS === null) seedAgyNativeUsageIndex(path.join(userDataDir, 'conversation-index.json'));
   const spawnAtMs = Date.now();
   const { child, log } = launchApp(userDataDir, designEnv);
   let browser = null;

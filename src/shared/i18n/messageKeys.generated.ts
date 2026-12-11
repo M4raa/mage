@@ -677,8 +677,8 @@ export interface MessageValues {
   readonly "chat.context.noBreakdownNoSession": never;
   readonly "chat.context.noBreakdownYet": never;
   readonly "chat.context.noCompactions": never;
-  readonly "chat.context.noTurnsYet": never;
-  readonly "chat.context.noTurnsYetProvider": { readonly "name": string | number };
+  readonly "chat.context.noSavedUsage": never;
+  readonly "chat.context.noSavedUsageProvider": { readonly "name": string | number };
   readonly "chat.context.noUsageData": never;
   readonly "chat.context.processUsage.cpu": never;
   readonly "chat.context.processUsage.cpuValue": { readonly "pct": string | number };
@@ -690,7 +690,7 @@ export interface MessageValues {
   readonly "chat.context.processUsage.title": never;
   readonly "chat.context.processUsage.tooltip": { readonly "seconds": string | number };
   readonly "chat.context.processUsage.unavailable": never;
-  readonly "chat.context.sinceOpened": never;
+  readonly "chat.context.seenByMage": never;
   readonly "chat.context.tokensUnit": never;
   readonly "chat.context.untilCompact": { readonly "pct": string | number; readonly "window": string | number };
   readonly "chat.context.used": never;

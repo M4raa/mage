@@ -11,6 +11,7 @@ import {
   buildContextSizeSeries,
   countCompactBoundaries,
   currentContextTokens,
+  providerUsageCategoryTotals,
   resolveContext,
   toTokenCategoryShares,
   type ContextUsageAdvice,
@@ -21,7 +22,6 @@ import { ContextEvolutionChart } from './ContextEvolutionChart';
 import { ContextBreakdown } from './ContextBreakdown';
 import { Hint } from './TranscriptHint';
 import { AGY_PROVIDER_ID, CODEX_PROVIDER_ID } from '@shared/providers';
-import { providerUsageCategoryTotals } from '../providerUsage';
 import { formatDecimal, formatInteger } from '../../i18n/format';
 import { turnUsageCounters } from '../engineBlocks';
 import type { ProcessUsage } from '@shared/ipc';
@@ -132,8 +132,8 @@ function LastTurnUsageRow(): React.JSX.Element | null {
   );
 }
 
-// Panel de Contexto de una pestaña de Codex o agy: ocupación de la ventana (solo Codex la informa) y tokens acumulados
-// desde que Mage abrió la conversación.
+// Panel de Contexto de una pestaña de Codex o agy: ocupación de la ventana y tokens acumulados que Mage ha visto de la
+// conversación (los guarda con ella; el CLI no los guarda en su historial).
 function ProviderContextPanel({ provider }: { readonly provider: string }): React.JSX.Element {
   const t = useT();
   const tabId = useWorkbenchStore((s) => s.activeTabId);
@@ -159,7 +159,7 @@ function ProviderContextPanel({ provider }: { readonly provider: string }): Reac
             {t('chat.context.windowSizeUnknown', { name })}
           </div>
         )}
-        {context === null && totals === undefined && <div className="text-mg-ter">{t('chat.context.noTurnsYetProvider', { name })}</div>}
+        {context === null && totals === undefined && <div className="text-mg-ter">{t('chat.context.noSavedUsageProvider', { name })}</div>}
       </section>
       <ProcessUsageSection />
       <section className="flex flex-col gap-[10px] border-t border-mg-border-subtle pt-[12px]">
@@ -171,8 +171,8 @@ function ProviderContextPanel({ provider }: { readonly provider: string }): Reac
             </span>
           )}
         </div>
-        {totals === undefined ? <div className="text-ui-sm text-mg-ter">{t('chat.context.noTurnsYet')}</div> : shares.map((share) => <CategoryBar key={share.key} share={share} />)}
-        <div className="text-ui-xs text-mg-muted">{t('chat.context.sinceOpened')}</div>
+        {totals === undefined ? <div className="text-ui-sm text-mg-ter">{t('chat.context.noSavedUsage')}</div> : shares.map((share) => <CategoryBar key={share.key} share={share} />)}
+        <div className="text-ui-xs text-mg-muted">{t('chat.context.seenByMage')}</div>
       </section>
     </div>
   );

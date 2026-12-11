@@ -2,13 +2,27 @@
 // datos aislada del harness, con una conversación sintética cada uno (la misma forma medida que leen los
 // lectores de main). Sin nada real del usuario y sin lanzar ningún CLI.
 import { DatabaseSync } from 'node:sqlite';
-import { copyFileSync, mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 export const CODEX_FIXTURE_ID = '11111111-2222-3333-4444-555555555555';
 export const CODEX_FIXTURE_TITLE = 'Lista los ficheros';
 export const AGY_FIXTURE_ID = 'aaaaaaaa-1111-2222-3333-bbbbbbbbbbbb';
 export const AGY_FIXTURE_TITLE = 'Cuenta los ficheros del proyecto';
+// Conversación de agy con las herramientas nativas de 1.5.29 (paso 132): la lee la comprobación de Ficheros y la de
+// Contexto (con el uso guardado que siembra `seedAgyNativeUsageIndex` antes de arrancar).
+export const AGY_NATIVE_FIXTURE_ID = 'aaaaaaaa-1111-2222-3333-cccccccccccc';
+export const AGY_NATIVE_FIXTURE_TITLE = 'Lee c, edita a y crea b';
+export const AGY_NATIVE_FIXTURE_FILES = { read: 'c.txt', edited: 'a.txt', created: 'b.txt' };
+// Uso que Mage habría guardado de esa conversación (los números del turno medido con agy 1.5.29).
+export const AGY_NATIVE_FIXTURE_USAGE = {
+  context: { totalTokens: 13023, maxTokens: 1048576, percentage: 1.24, categories: [] },
+  totals: { turns: 1, inputTokens: 12942, cachedTokens: 0, outputTokens: 81, thinkingTokens: 0, lastInputTokens: 12942 },
+  lastTurn: { inputTokens: 12942, outputTokens: 81, totalTokens: 13023, thinkingTokens: 0, cacheReadTokens: 0 },
+};
+// Versión del índice de conversaciones (CONVERSATION_INDEX_VERSION de src/shared/conversationIndex.ts).
+const CONVERSATION_INDEX_VERSION = 2;
+const AGY_NATIVE_TOOL_STEP = 132;
 // Hilo de Codex con un `thread/revert` (forma medida con codex-cli 0.164.0): el rollout original conserva el turno
 // descartado y el segmento solo trae su `session_meta`. Los turnos VIGENTES los sirve el app-server falso
 // (scripts/fake-codex-app-server.mjs) desde `<CODEX_HOME>/fake-app-server-turns.json`.
@@ -38,6 +52,39 @@ function agySteps(cwd) {
     step(9, meta(message(4, text(1, 'call1'), text(2, 'list_dir'), text(3, '{"DirectoryPath":"x","toolAction":"a","toolSummary":"b"}'))), message(14, text(3, 'a.txt\nb.txt'))),
     step(15, meta(), message(20, text(1, 'Hay dos ficheros.'))),
   ];
+}
+
+// Pasos con la forma medida en agy 1.5.29: el usuario (con su carpeta) y tres herramientas nativas de tipo 132.
+function agyNativeSteps(cwd) {
+  const uri = `file:///${cwd.replaceAll('\\', '/')}`;
+  const file = (name) => join(cwd, name);
+  const tool = (id, name, args) => step(AGY_NATIVE_TOOL_STEP, meta(message(4, text(1, id), text(2, name), text(3, JSON.stringify(args)))), message(14, text(3, 'ok')));
+  return [
+    step(14, meta(), message(19, text(2, AGY_NATIVE_FIXTURE_TITLE), message(12, message(1), text(12, uri)))),
+    tool('call1', 'read_file', { Path: file(AGY_NATIVE_FIXTURE_FILES.read), toolSummary: 'Leer' }),
+    tool('call2', 'edit_file', { Path: file(AGY_NATIVE_FIXTURE_FILES.edited), Target: 'uno', Replacement: 'dos' }),
+    tool('call3', 'write_file', { Content: 'nuevo', Overwrite: true, Path: file(AGY_NATIVE_FIXTURE_FILES.created) }),
+  ];
+}
+
+// La base de esa conversación en el perfil de la cuenta de agy, con la carpeta de trabajo `cwd`.
+export function seedAgyNativeConversation(agyHome, cwd) {
+  const dbPath = join(agyHome, '.gemini', 'antigravity-cli', 'conversations', `${AGY_NATIVE_FIXTURE_ID}.db`);
+  mkdirSync(dirname(dbPath), { recursive: true });
+  const db = new DatabaseSync(dbPath);
+  db.exec('CREATE TABLE steps (idx integer, step_type integer NOT NULL DEFAULT 0, step_payload blob, PRIMARY KEY (idx))');
+  const insert = db.prepare('INSERT INTO steps (idx, step_type, step_payload) VALUES (?, ?, ?)');
+  agyNativeSteps(cwd).forEach((payload, index) => insert.run(index, index === 0 ? 14 : AGY_NATIVE_TOOL_STEP, payload));
+  db.close();
+  return dbPath;
+}
+
+// Antes de arrancar (main lee el índice una vez): el uso guardado de esa conversación, sin pisar lo que ya hubiera.
+export function seedAgyNativeUsageIndex(indexFile) {
+  const current = existsSync(indexFile) ? JSON.parse(readFileSync(indexFile, 'utf-8')) : { version: CONVERSATION_INDEX_VERSION, conversations: {}, artifacts: {} };
+  const conversations = { ...current.conversations, [AGY_NATIVE_FIXTURE_ID]: { provider: 'agy', providerUsage: AGY_NATIVE_FIXTURE_USAGE } };
+  mkdirSync(dirname(indexFile), { recursive: true });
+  writeFileSync(indexFile, JSON.stringify({ ...current, conversations }), 'utf-8');
 }
 
 function seedCodexRevertThread(codexHome) {
