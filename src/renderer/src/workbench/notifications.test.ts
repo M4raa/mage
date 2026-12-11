@@ -10,6 +10,7 @@ import {
   markAllRead,
   pushNotification,
   tickRemaining,
+  unreadBadgeText,
   unreadCount,
   type NotificationsState,
   type NotifyInput,
@@ -81,13 +82,47 @@ describe('pushNotification', () => {
     expect(state.toasts.some((n) => n.id === 'n5')).toBe(false);
   });
 
-  it('pushNotification_masDelTopeDelCentro_guardaSoloLasUltimas', () => {
+  it('pushNotification_masDeCienAvisos_guardaLosCienMasNuevos', () => {
     // Arrange / Act
-    const state = pushMany(EMPTY_NOTIFICATIONS, Array.from({ length: MAX_HISTORY + 5 }, () => INFO));
+    const state = pushMany(EMPTY_NOTIFICATIONS, Array.from({ length: 105 }, () => INFO));
 
     // Assert
+    expect(MAX_HISTORY).toBe(100);
+    expect(state.history).toHaveLength(100);
+    expect(state.history[0]?.id).toBe('n105');
+    expect(state.history[99]?.id).toBe('n6');
+  });
+
+  it('pushNotification_dedupeConCentroLleno_noDuplicaNiPierdeOtro', () => {
+    // Arrange
+    const keyed: NotifyInput = { ...INFO, dedupeKey: 'k' };
+    const full = pushMany(EMPTY_NOTIFICATIONS, [keyed, ...Array.from({ length: MAX_HISTORY - 1 }, () => INFO)]);
+
+    // Act
+    const state = pushNotification(full, keyed, { id: 'again', nowMs: 1 });
+
+    // Assert
+    expect(full.history).toHaveLength(MAX_HISTORY);
     expect(state.history).toHaveLength(MAX_HISTORY);
-    expect(state.history[0]?.id).toBe(`n${MAX_HISTORY + 5}`);
+    expect(state.history.filter((n) => n.dedupeKey === 'k')).toHaveLength(1);
+    expect(state.history[0]?.count).toBe(2);
+    expect(state.history.at(-1)?.id).toBe('n2');
+  });
+
+  it('unreadBadgeText_cero_vacio', () => {
+    expect(unreadBadgeText(0)).toBe('');
+  });
+
+  it('unreadBadgeText_noventaYNueve_numero', () => {
+    expect(unreadBadgeText(99)).toBe('99');
+  });
+
+  it('unreadBadgeText_cien_noventaYNueveMas', () => {
+    expect(unreadBadgeText(100)).toBe('99+');
+  });
+
+  it('unreadBadgeText_negativo_lanza', () => {
+    expect(() => unreadBadgeText(-1)).toThrow('recibido -1');
   });
 
   it('pushNotification_tiempoPorNivel_errorPersistenteYAvisoDiezSegundos', () => {
