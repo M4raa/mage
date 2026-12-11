@@ -15,7 +15,7 @@ import { projectForRow } from './chatProjects';
 import type { ConversationRow } from './conversationList';
 import { useNotificationStore } from './notificationStore';
 import { EMPTY_NOTIFICATIONS } from './notifications';
-import type { Account, Block, Tab } from './types';
+import type { Account, Block, ChatStatus, Tab } from './types';
 import type { BackgroundSession } from './backgroundWork';
 import { liveSubsessionsOf } from './composerTabs';
 import type { AccountInfo, AccountLoginChange } from '@shared/accounts';
@@ -5805,4 +5805,125 @@ describe('pertenencia al proyecto de una conversación creada dentro de él', ()
       expect(projectOfClosedConversation(store, nativeId)?.id).toBe('p1');
     },
   );
+});
+
+// Las reglas de acciones externas van en el `--settings` del ARRANQUE: un proceso que arrancó al otro lado de «Omitir
+// permisos» se suelta antes del siguiente envío y el envío lo relanza con `--resume` y el modo actual.
+describe('sendMessageToTab — proceso desfasado respecto a «Omitir permisos»', () => {
+  const accepted = { status: 'accepted', commandId: 'x' } as const;
+  type CreateParams = { readonly permissionMode?: string; readonly resumeSessionId?: string };
+
+  // Pestaña de Claude con una sesión viva que arrancó en `launchMode`, el primer turno acabado y el modo cambiado a `nextMode`.
+  async function launchedThenSwitched(sessionId: string, modes: { readonly launch: string; readonly next: string; readonly status?: ChatStatus }, over: Partial<MageApi> = {}) {
+    const createSession = vi.fn().mockResolvedValue({ sessionId, configDir: '/cfg', startSeq: 0 });
+    const sendMessage = vi.fn().mockResolvedValue(accepted);
+    const store = createWorkbenchStore(fakeMage({
+      createSession, sendMessage, isFolderTrusted: vi.fn().mockResolvedValue(true),
+      saveWorkspace: vi.fn().mockResolvedValue(undefined), saveConversationPrefs: vi.fn().mockResolvedValue(undefined), ...over,
+    }));
+    store.setState({ tabs: [tab('a', { worktreeOff: true, permissionMode: modes.launch })], activeTabId: 'a', splitLayout: singleLeaf('a') });
+    await store.getState().sendMessageToTab('a', 'uno');
+    store.setState((s) => ({
+      statusByChat: { ...s.statusByChat, a: modes.status ?? 'idle' },
+      tabs: s.tabs.map((t) => (t.id === 'a' ? { ...t, permissionMode: modes.next } : t)),
+    }));
+    return { store, createSession, sendMessage };
+  }
+
+  const createParams = (createSession: Mock, call: number): CreateParams => createSession.mock.calls[call]![0] as CreateParams;
+
+  it('sendMessageToTab_modeCrossedBypassAndIdle_releasesAndRelaunchesWithNewMode', async () => {
+    // Arrange
+    const closeSession = vi.fn().mockResolvedValue({ background: false });
+    const getSessionIdleState = vi.fn().mockResolvedValue({ keepAliveActive: false, otherClients: 0 });
+    const { store, createSession, sendMessage } = await launchedThenSwitched('stale-1', { launch: 'default', next: 'bypassPermissions' }, { closeSession, getSessionIdleState });
+    // Act
+    await store.getState().sendMessageToTab('a', 'dos');
+    // Assert
+    expect(getSessionIdleState).toHaveBeenCalledWith('stale-1');
+    expect(closeSession).toHaveBeenCalledWith('stale-1');
+    expect(createSession).toHaveBeenCalledTimes(2);
+    expect(createParams(createSession, 0).permissionMode).toBe('default');
+    expect(createParams(createSession, 1)).toMatchObject({ permissionMode: 'bypassPermissions', resumeSessionId: 'stale-1' });
+    expect(sendMessage.mock.calls.map(([params]) => (params as { text: string }).text)).toEqual(['uno', 'dos']);
+    expect(closeSession.mock.invocationCallOrder[0]!).toBeLessThan(createSession.mock.invocationCallOrder[1]!);
+    expect(store.getState().sessionIdByChat.a).toBe('stale-1');
+  });
+
+  it('sendMessageToTab_modeCrossedBypassBackToAuto_relaunchesWithRules', async () => {
+    // Arrange
+    const closeSession = vi.fn().mockResolvedValue({ background: false });
+    const getSessionIdleState = vi.fn().mockResolvedValue({ keepAliveActive: false, otherClients: 0 });
+    const { store, createSession } = await launchedThenSwitched('stale-2', { launch: 'bypassPermissions', next: 'auto' }, { closeSession, getSessionIdleState });
+    // Act
+    await store.getState().sendMessageToTab('a', 'dos');
+    // Assert
+    expect(createSession).toHaveBeenCalledTimes(2);
+    expect(createParams(createSession, 1)).toMatchObject({ permissionMode: 'auto', resumeSessionId: 'stale-2' });
+  });
+
+  it('sendMessageToTab_modeCrossedBypassWhileRunning_sendsOnSameSession', async () => {
+    // Arrange
+    const { store, createSession, sendMessage } = await launchedThenSwitched('stale-3', { launch: 'default', next: 'bypassPermissions', status: 'streaming' });
+    // Act
+    await store.getState().sendMessageToTab('a', 'dos');
+    // Assert
+    expect(createSession).toHaveBeenCalledTimes(1);
+    expect(sendMessage).toHaveBeenCalledTimes(2);
+    expect((sendMessage.mock.calls[1]![0] as { sessionId: string }).sessionId).toBe('stale-3');
+  });
+
+  it('sendMessageToTab_modeChangedWithoutCrossing_sameSession', async () => {
+    // Arrange
+    const { store, createSession, sendMessage } = await launchedThenSwitched('stale-4', { launch: 'default', next: 'acceptEdits' });
+    // Act
+    await store.getState().sendMessageToTab('a', 'dos');
+    // Assert
+    expect(createSession).toHaveBeenCalledTimes(1);
+    expect((sendMessage.mock.calls[1]![0] as { sessionId: string }).sessionId).toBe('stale-4');
+  });
+
+  it('sendMessageToTab_keepAliveActive_sameSession', async () => {
+    // Arrange
+    const getSessionIdleState = vi.fn().mockResolvedValue({ keepAliveActive: true, otherClients: 0 });
+    const { store, createSession, sendMessage } = await launchedThenSwitched('stale-5', { launch: 'default', next: 'bypassPermissions' }, { getSessionIdleState });
+    // Act
+    await store.getState().sendMessageToTab('a', 'dos');
+    // Assert
+    expect(getSessionIdleState).toHaveBeenCalledWith('stale-5');
+    expect(createSession).toHaveBeenCalledTimes(1);
+    expect((sendMessage.mock.calls[1]![0] as { sessionId: string }).sessionId).toBe('stale-5');
+  });
+
+  it('sendMessageToTab_twoSendsWhileReleasing_bothOnRelaunchedSessionInOrder', async () => {
+    // Arrange
+    let answer: (state: { keepAliveActive: boolean; otherClients: number }) => void = () => undefined;
+    const getSessionIdleState = vi.fn().mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    const closeSession = vi.fn().mockResolvedValue({ background: false });
+    const { store, createSession, sendMessage } = await launchedThenSwitched('stale-6', { launch: 'default', next: 'bypassPermissions' }, { closeSession, getSessionIdleState });
+    // Act
+    const second = store.getState().sendMessageToTab('a', 'dos');
+    const third = store.getState().sendMessageToTab('a', 'tres');
+    answer({ keepAliveActive: false, otherClients: 0 });
+    await Promise.all([second, third]);
+    // Assert
+    expect(getSessionIdleState).toHaveBeenCalledTimes(1);
+    expect(closeSession).toHaveBeenCalledTimes(1);
+    expect(createSession).toHaveBeenCalledTimes(2);
+    expect(sendMessage.mock.calls.map(([params]) => (params as { text: string }).text)).toEqual(['uno', 'dos', 'tres']);
+  });
+
+  it('sendMessageToTab_codexTab_neverReleases', async () => {
+    // Arrange
+    const sendMessage = vi.fn().mockResolvedValue(accepted);
+    const store = createWorkbenchStore(fakeMage({ sendMessage, saveWorkspace: vi.fn().mockResolvedValue(undefined) }));
+    store.setState({
+      tabs: [tab('a', { provider: CODEX_PROVIDER_ID, resumeSessionId: 'thread-1', permissionMode: 'bypassPermissions' })],
+      activeTabId: 'a', splitLayout: singleLeaf('a'), sessionIdByChat: { a: 'codex-live' },
+    });
+    // Act
+    await store.getState().sendMessageToTab('a', 'hola');
+    // Assert
+    expect((sendMessage.mock.calls[0]![0] as { sessionId: string }).sessionId).toBe('codex-live');
+  });
 });

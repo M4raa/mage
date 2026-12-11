@@ -2433,7 +2433,7 @@
   "settings.permissions.issue.toolInvalid": "La herramienta va sin espacios ni paréntesis.",
   "settings.permissions.issue.toolMissing": "Escribe la herramienta.",
   "settings.permissions.lock.file": "Viene de {source} ({file}): se edita ahí. Aquí solo se consulta.",
-  "settings.permissions.lock.fixed": "Mage la pasa siempre a Claude: pregunta en todos los modos salvo «Omitir permisos» y se aplica al abrir o reabrir una conversación. No se edita.",
+  "settings.permissions.lock.fixed": "Mage la pasa siempre a Claude: pregunta en todos los modos salvo «Omitir permisos»; al pasar a «Omitir» o salir de él, Mage reabre la conversación antes del siguiente mensaje. No se edita.",
   "settings.permissions.notLoaded": "Todavía no se ha leído settings-common.json.",
   "settings.permissions.option.allow": "Permitir",
   "settings.permissions.option.deny": "Bloquear",

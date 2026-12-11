@@ -2433,7 +2433,7 @@
   "settings.permissions.issue.toolInvalid": "The tool has no spaces or parentheses.",
   "settings.permissions.issue.toolMissing": "Type the tool.",
   "settings.permissions.lock.file": "It comes from {source} ({file}): edit it there. Here it is read-only.",
-  "settings.permissions.lock.fixed": "Mage always passes it to Claude: it asks in every mode except “Bypass permissions” and applies when a conversation is opened or reopened. It is not editable.",
+  "settings.permissions.lock.fixed": "Mage always passes it to Claude: it asks in every mode except “Bypass permissions”; when you switch to or away from “Bypass”, Mage reopens the conversation before your next message. It is not editable.",
   "settings.permissions.notLoaded": "settings-common.json has not been read yet.",
   "settings.permissions.option.allow": "Allow",
   "settings.permissions.option.deny": "Block",

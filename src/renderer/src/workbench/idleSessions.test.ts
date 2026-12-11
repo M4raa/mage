@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decideIdleClose, idleFactsOf, type IdleStateSlice, type IdleTabFacts } from './idleSessions';
+import { decideIdleClose, decideStaleLaunchRelease, idleFactsOf, type IdleStateSlice, type IdleTabFacts } from './idleSessions';
 import { SUBAGENT_STATUS } from './engineBlocks';
 import type { SplitLayout } from '@shared/state';
 import type { Block, Tab } from './types';
@@ -82,6 +82,38 @@ function slice(over: Partial<IdleStateSlice> = {}): IdleStateSlice {
     ...over,
   };
 }
+
+describe('decideStaleLaunchRelease', () => {
+  const decideStale = (over: Partial<IdleTabFacts>) => decideStaleLaunchRelease({ ...BASE_FACTS, ...over });
+
+  it('decideStaleLaunchRelease_idleWithConversation_close', () => {
+    expect(decideStale({})).toEqual({ kind: 'close' });
+  });
+
+  it('decideStaleLaunchRelease_running_skipBusy', () => {
+    expect(decideStale({ status: 'streaming' })).toEqual({ kind: 'skip', reason: 'busy' });
+  });
+
+  it('decideStaleLaunchRelease_noConversation_skipNoConversation', () => {
+    expect(decideStale({ hasConversation: false })).toEqual({ kind: 'skip', reason: 'no_conversation' });
+  });
+
+  it('decideStaleLaunchRelease_pendingPermission_skipPending', () => {
+    expect(decideStale({ pending: 1 })).toEqual({ kind: 'skip', reason: 'pending' });
+  });
+
+  it('decideStaleLaunchRelease_queued_skipQueue', () => {
+    expect(decideStale({ queued: 2 })).toEqual({ kind: 'skip', reason: 'queue' });
+  });
+
+  it('decideStaleLaunchRelease_backgroundTask_skipBackground', () => {
+    expect(decideStale({ backgroundWork: true })).toEqual({ kind: 'skip', reason: 'background' });
+  });
+
+  it('decideStaleLaunchRelease_visibleTab_close', () => {
+    expect(decideStale({ visible: true, idleSinceMs: THIRTY_MINUTES_MS })).toEqual({ kind: 'close' });
+  });
+});
 
 describe('idleFactsOf', () => {
   it('idleFactsOf_activaDeOtraHoja_visible', () => {

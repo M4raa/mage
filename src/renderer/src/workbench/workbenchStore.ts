@@ -161,6 +161,8 @@ import type { UiLanguagePreference } from '@shared/i18n/language';
 import type { ToolAccessRule } from '@shared/toolAccess';
 import type { AgyCommandVerdict } from '@shared/agyRules';
 import { AGY_PROVIDER_ID, CLAUDE_PROVIDER_ID, CODEX_PROVIDER_ID, isAcceptableModelId, ownsConversation, runsOnMageRuntime, writesClaudeTranscript, type CustomProvider, type ProviderModel } from '@shared/providers';
+import { isExternalActionAskStale } from '@shared/externalActionAsk';
+import { decideStaleLaunchRelease, idleFactsOf, mainAllowsRelease } from './idleSessions';
 import { applyThemeFromSettings, findActiveImportedTheme, resolveTheme, systemPrefersDark } from './theme';
 import { toWidgetSnapshot } from './widgetView';
 import { deriveTitleFromPrompt, displayTitle, isSlashCommandText, renamedTitleFrom, typedRenameTitle } from './conversationTitle';
@@ -1161,6 +1163,31 @@ const sessionCreationInFlight = new Map<string, Promise<string>>();
 // uno posterior no puede venir ninguno más (los eventos van en orden) y la entrada se retira.
 const startSeqBySession = new Map<string, number>();
 
+// Modo de permiso con el que arrancó cada sesión (el que se pasó a `createSession`; undefined si no se pasó ninguno).
+// Decide si su proceso lleva las reglas de acciones externas que no tocan (`isExternalActionAskStale`). Una sesión sin
+// entrada (adoptada del host, que nunca arranca en «Omitir permisos») cuenta como arrancada sin modo.
+const launchModeBySession = new Map<string, string | undefined>();
+
+// La suelta en curso del proceso desfasado de una pestaña: los envíos que llegan detrás la esperan y salen en orden.
+const staleReleaseByTab = new Map<string, Promise<void>>();
+
+// Apunta el modo de arranque de una sesión recién creada y olvida el de las que ya no tiene ninguna pestaña. Se llama
+// justo antes de ligarla, sin espera por medio: ninguna otra creación en vuelo tiene aún entrada.
+function rememberLaunchMode(state: WorkbenchState, sessionId: string, launchMode: string | undefined): void {
+  const live = new Set(Object.values(state.sessionIdByChat));
+  for (const known of [...launchModeBySession.keys()]) {
+    if (!live.has(known)) launchModeBySession.delete(known);
+  }
+  launchModeBySession.set(sessionId, launchMode);
+}
+
+// `/clear` deja el mismo proceso con otro id de sesión: su modo de arranque sigue siendo el mismo.
+function carryLaunchMode(fromSessionId: string, toSessionId: string): void {
+  if (!launchModeBySession.has(fromSessionId)) return;
+  launchModeBySession.set(toSessionId, launchModeBySession.get(fromSessionId));
+  launchModeBySession.delete(fromSessionId);
+}
+
 // Eventos de sesiones sin pestaña ni entrada de segundo plano mientras hay alguna creación en vuelo: pueden ser de la
 // que se está creando, que se liga al volver `createSession` (ver `earlySessionEvents.ts`).
 const earlyEvents = new EarlyEventBuffer();
@@ -1436,6 +1463,7 @@ async function createSessionFor(
     const taskId = taskIdByTab.get(tabId);
     // Claude: un nombre puesto sin sesión viva sale con el arranque (`-n`, que con `--resume` también lo escribe).
     const launchTitle = tab.provider === CLAUDE_PROVIDER_ID ? tab.pendingCliTitle : undefined;
+    const launchMode = isPermissionMode(tab.permissionMode) ? tab.permissionMode : undefined;
     const { sessionId, configDir, workspaceWarning, startSeq } = await mage.createSession({
       accountDir: tab.accountId,
       model: tab.model,
@@ -1446,13 +1474,14 @@ async function createSessionFor(
       ...(tab.provider === 'claude' && tab.ultracode === true ? { ultracode: true } : {}),
       ...(offersResumeOnReset(tab, get().accounts) && tab.resumeOnReset === true ? { resumeOnReset: true } : {}),
       ...(tab.maxBudgetUsdCents === undefined ? {} : { maxBudgetUsdCents: tab.maxBudgetUsdCents }),
-      ...(isPermissionMode(tab.permissionMode) ? { permissionMode: tab.permissionMode } : {}),
+      ...(launchMode === undefined ? {} : { permissionMode: launchMode }),
       ...(projectId === undefined ? {} : { projectId }),
       ...(forkFrom === undefined ? {} : { forkFrom }),
       ...(taskId === undefined ? {} : { taskId }),
       ...(launchTitle === undefined ? {} : { title: launchTitle }),
     });
     startSeqBySession.set(sessionId, startSeq);
+    rememberLaunchMode(get(), sessionId, launchMode);
     forkFromByTab.delete(tabId);
     taskIdByTab.delete(tabId);
   // La pestaña puede haberse CERRADO mientras iba la creación de la sesión: sin esta guarda se resucitaba
@@ -3105,6 +3134,10 @@ export function createWorkbenchStore(mage: MageClient) {
       if (get().tabs.find((t) => t.id === tabId)?.pendingCliTitle !== undefined && /^\/rename\b/.test(trimmed)) {
         set((s) => ({ tabs: s.tabs.map((t) => (t.id === tabId ? withoutPendingCliTitle(t) : t)) }));
       }
+      // Un proceso que arrancó al otro lado de «Omitir permisos» se suelta ANTES de pintar nada: así la burbuja y el
+      // envío van ya a la sesión relanzada (`ensureSession`), y la suelta encuentra la pestaña en reposo.
+      const staleRelease = staleReleaseByTab.get(tabId) ?? releaseStaleLaunch(mage, get, set, tabId);
+      if (staleRelease !== undefined) await staleRelease;
       // Main decide si sale ya o espera en su cola. Aquí solo se ADELANTA lo que se ve: con un turno en marcha no hay
       // burbuja ni reloj nuevo (la cola se pinta con `queue_changed`); sin él, la burbuja sale al instante. Si main
       // decide otra cosa, `reconcileReceipt` lo corrige.
@@ -3453,6 +3486,7 @@ export function createWorkbenchStore(mage: MageClient) {
       }
       // El título que generó el CLI tras el primer turno (Claude): la pestaña lo toma como su nombre.
       if (event.kind === 'session_title') get().renameTab(tabId, event.title);
+      if (event.kind === 'conversation_reset') carryLaunchMode(sessionId, event.newSessionId);
       // La propia sesión activó o quitó «Continuar al restablecerse» por el MCP: el interruptor del menú «+» lo refleja.
       if (event.kind === 'resume_on_reset_changed') set((s) => ({ tabs: s.tabs.map((t) => (t.id === tabId ? withResumeOnReset(t, event.enabled) : t)) }));
       // Main sacó de su cola el primero como turno propio: se pinta como si se acabara de enviar. Si no pudo
@@ -3667,6 +3701,31 @@ async function releaseIdleTabSession(mage: MageClient, get: () => WorkbenchState
   if (conversationId === undefined) return;
   detachLiveSession(set, tabId, conversationId);
   await closeSessionInMain(mage, live);
+}
+
+// Suelta el proceso de una pestaña de Claude que arrancó al otro lado de «Omitir permisos» que su modo actual: el envío
+// que viene detrás lo relanza (`ensureSession` con `--resume`) con las reglas de acciones externas que tocan. undefined
+// si no hay nada que soltar, y el envío sigue sin esperar. Con turno, permisos abiertos, cola o trabajo en segundo
+// plano no se suelta: el mensaje va al proceso de siempre y se vuelve a mirar en el siguiente envío.
+function releaseStaleLaunch(mage: MageClient, get: () => WorkbenchState, set: SetFn, tabId: string): Promise<void> | undefined {
+  const state = get();
+  const tab = state.tabs.find((t) => t.id === tabId);
+  const sessionId = state.sessionIdByChat[tabId];
+  if (tab?.provider !== CLAUDE_PROVIDER_ID || sessionId === undefined) return undefined;
+  if (!isExternalActionAskStale(launchModeBySession.get(sessionId), tab.permissionMode)) return undefined;
+  if (decideStaleLaunchRelease(idleFactsOf(state, tabId, Date.now())).kind !== 'close') return undefined;
+  const release = releaseIfMainAllows(mage, get, set, { tabId, sessionId }).finally(() => staleReleaseByTab.delete(tabId));
+  staleReleaseByTab.set(tabId, release);
+  return release;
+}
+
+// Main tiene la última palabra (keep-alive, otros clientes). Mientras contesta pudo empezar algo (la cola de main, un
+// mensaje inyectado) o cambiar la sesión: entonces no se suelta.
+async function releaseIfMainAllows(mage: MageClient, get: () => WorkbenchState, set: SetFn, target: { readonly tabId: string; readonly sessionId: string }): Promise<void> {
+  if (!(await mainAllowsRelease(mage, target.sessionId))) return;
+  if (get().sessionIdByChat[target.tabId] !== target.sessionId) return;
+  if (decideStaleLaunchRelease(idleFactsOf(get(), target.tabId, Date.now())).kind !== 'close') return;
+  await releaseIdleTabSession(mage, get, set, target.tabId);
 }
 
 // La pestaña de la conversación migrada ocupa el sitio exacto de la vieja, con su título, su borrador, su proyecto y su
