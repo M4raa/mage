@@ -305,11 +305,11 @@ export interface MessageValues {
   readonly "accountsUsage.when.peak": { readonly "day": string | number; readonly "hour": string | number; readonly "turns": string | number };
   readonly "accountsUsage.windowsNoData": never;
   readonly "app.errorBoundary.title": never;
-  readonly "app.prBar.autoFix": never;
-  readonly "app.prBar.autoFixTip": never;
   readonly "app.prBar.autoMerge": never;
   readonly "app.prBar.autoMergeTip": never;
   readonly "app.prBar.cancelRun": never;
+  readonly "app.prBar.ciConflict": { readonly "base": string | number };
+  readonly "app.prBar.ciFailed": never;
   readonly "app.prBar.confirm": never;
   readonly "app.prBar.confirmCancelRun": { readonly "name": string | number };
   readonly "app.prBar.confirmDisableAutoMerge": never;
@@ -322,6 +322,8 @@ export interface MessageValues {
   readonly "app.prBar.mergedIntoBranch": { readonly "base": string | number };
   readonly "app.prBar.no": never;
   readonly "app.prBar.noRuns": never;
+  readonly "app.prBar.offerFix": never;
+  readonly "app.prBar.offerFixTip": never;
   readonly "app.prBar.openLinkFailed": never;
   readonly "app.prBar.openOnGithub": never;
   readonly "app.prBar.pullBase": { readonly "base": string | number };
@@ -334,6 +336,9 @@ export interface MessageValues {
   readonly "app.prBar.runPending": never;
   readonly "app.prBar.runSkip": never;
   readonly "app.prBar.runsLabel": never;
+  readonly "app.prBar.tryFix": never;
+  readonly "app.prBar.tryFixFailed": never;
+  readonly "app.prBar.tryFixTip": never;
   readonly "app.prBar.unbindLabel": { readonly "number": string | number };
   readonly "app.prBar.unbindTip": never;
   readonly "app.splitLayout.resizeHandleLabel": never;

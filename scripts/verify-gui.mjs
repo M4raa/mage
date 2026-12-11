@@ -13309,6 +13309,50 @@ const CHECKS = [
     },
   },
   {
+    // PR #7 del `gh` falso (un check roto). Va ANTES de la barra del PR: esa relanza el check y el falso lo recuerda. Encender «Ofrecer arreglo» NO envía nada: sale el aviso «El CI ha
+    // fallado · Intentar arreglarlo» y la pestaña sigue sin sesión ni burbuja tras dos sondeos. El botón no se pulsa
+    // (abriría un turno); que el clic manda un solo turno sin push lo cubren los tests del store.
+    name: 'PR: un CI fallido ofrece arreglarlo y no envía nada solo',
+    async run(page) {
+      const repo = createTempGhRepo('vg-pr');
+      if (repo === null) return { ok: true, detail: 'saltada: no hay git en esta maquina' };
+      const previo = await capturePrState(page);
+      const readTab = () =>
+        page.evaluate(() => {
+          const s = window.__mageDev.store.getState();
+          const tabId = s.activeTabId;
+          return { session: s.sessionIdByChat[tabId] ?? null, userBlocks: (s.blocksByChat[tabId] ?? []).filter((b) => b.kind === 'user').length, status: s.statusByChat[tabId] ?? null, offer: s.ciFixOfferByTab[tabId] ?? null };
+        });
+      try {
+        await pointActiveTabAtTrustedRepo(page, repo);
+        await page.locator('[data-pr-chip]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const antes = await readTab();
+        await page.locator('[data-pr-chip]').first().click();
+        const casilla = page.locator('[data-pr-details]').getByRole('checkbox', { name: ui('app.prBar.offerFix'), exact: true });
+        await casilla.click();
+        await page.locator('[data-pr-ci-fix]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const aviso = ((await page.locator('[data-pr-ci-fix]').first().textContent()) ?? '').trim();
+        await page.evaluate(async () => {
+          const st = window.__mageDev.store.getState();
+          await st.refreshPr(st.activeTabId);
+        });
+        await page.waitForTimeout(CONFIG.settleMs * 2);
+        const despues = await readTab();
+        const ok =
+          aviso.includes(ui('app.prBar.ciFailed')) &&
+          aviso.includes(ui('app.prBar.tryFix')) &&
+          (await casilla.isChecked()) &&
+          antes.session === null &&
+          despues.session === null &&
+          despues.userBlocks === antes.userBlocks &&
+          despues.offer !== null;
+        return { ok, detail: `aviso=${JSON.stringify(aviso)} antes=${JSON.stringify(antes)} despues=${JSON.stringify({ ...despues, offer: despues.offer?.keys ?? null })}` };
+      } finally {
+        await restorePrState(page, previo, repo);
+      }
+    },
+  },
+  {
     // En una rama con PR abierto (el #7 del `gh` falso: borrador, un check roto y otro en
     // marcha) la pestaña lo vincula sola, la barra enseña sus cuentas, y relanzar, cancelar y el
     // auto-merge piden confirmacion antes de llegar al runner falso (que cambia de estado al recibirlos).
@@ -26272,7 +26316,7 @@ async function waitForRunText(page, prefix) {
 async function capturePrState(page) {
   return page.evaluate(() => {
     const s = window.__mageDev.store.getState();
-    return { tabs: s.tabs, activeTabId: s.activeTabId, splitLayout: s.splitLayout, draftByChat: s.draftByChat, gitByCwd: s.gitByCwd, sessionIdByChat: s.sessionIdByChat, prByTab: s.prByTab, ghRunsByTab: s.ghRunsByTab };
+    return { tabs: s.tabs, activeTabId: s.activeTabId, splitLayout: s.splitLayout, draftByChat: s.draftByChat, gitByCwd: s.gitByCwd, sessionIdByChat: s.sessionIdByChat, prByTab: s.prByTab, ghRunsByTab: s.ghRunsByTab, ciFixOfferByTab: s.ciFixOfferByTab };
   });
 }
 

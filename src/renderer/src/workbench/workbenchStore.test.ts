@@ -8,6 +8,7 @@ import { decodeUserFacingMessage, foreignText, localized, UserFacingError, type 
 import { createWorkbenchStore, type ConversationFolderChoice } from './workbenchStore';
 import { t } from '../i18n/uiLanguage';
 import { STOPPED_TURN_TTL_MS } from './stoppedTurn';
+import { CI_FIX_NO_PUSH } from './ciMonitorEvent';
 import { findLeafPath, singleLeaf } from './splitLayout';
 import { projectForRow } from './chatProjects';
 import type { ConversationRow } from './conversationList';
@@ -3842,20 +3843,53 @@ describe('PR de la pestaña', () => {
     expect(store.getState().pendingByChat['a']).toHaveLength(1);
   });
 
-  it('applyGhPrUpdate_ciTerminadoYAutoFix_avisaYEncolaElEventoUnaVez', async () => {
-    // Con el turno en marcha el evento va a main, que lo deja en su cola: se envía UNA vez.
+  it('applyGhPrUpdate_ciRotoConLaCasilla_noEnviaNadaYOfreceElArreglo', async () => {
     const notify = vi.fn().mockResolvedValue(undefined);
     const sendMessage = vi.fn().mockResolvedValue({ status: 'queued', commandId: 'x' });
-    const { store } = prStore({ notify, sendMessage });
+    const gitAction = vi.fn().mockResolvedValue(undefined);
+    const { store } = prStore({ notify, sendMessage, gitAction });
     store.setState({ tabs: [tab('a', { prNumber: 7, prAutoFix: true })] });
 
     store.getState().applyGhPrUpdate({ key: 'a', snapshot: { kind: 'pr', pr: PR }, ciFinished: true });
-    store.getState().applyGhPrUpdate({ key: 'a', snapshot: { kind: 'pr', pr: PR }, ciFinished: false });
+    store.getState().setPrAutoFix('a', true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(notify).toHaveBeenCalledWith(expect.objectContaining({ title: 'CI terminado' }));
-    await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1));
-    expect((sendMessage.mock.calls[0]?.[0] as { text: string }).text).toContain('<ci-monitor-event>');
-    expect(store.getState().blocksByChat['a'] ?? []).toEqual([]);
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(gitAction).not.toHaveBeenCalled();
+    expect(store.getState().ciFixOfferByTab['a']).toMatchObject({ keys: ['sha1:check'], conflict: false });
+  });
+
+  it('sendCiFix_clicEnElAviso_enviaUnSoloTurnoQueProhibeElPush', async () => {
+    // Con el turno en marcha el evento va a main, que lo deja en su cola: se envía UNA vez aunque se pulse dos.
+    const sendMessage = vi.fn().mockResolvedValue({ status: 'queued', commandId: 'x' });
+    const { store } = prStore({ sendMessage });
+    store.setState({ tabs: [tab('a', { prNumber: 7, prAutoFix: true })] });
+    store.getState().applyGhPrUpdate({ key: 'a', snapshot: { kind: 'pr', pr: PR }, ciFinished: false });
+
+    await store.getState().sendCiFix('a');
+    await store.getState().sendCiFix('a');
+    store.getState().applyGhPrUpdate({ key: 'a', snapshot: { kind: 'pr', pr: PR }, ciFinished: false });
+
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    const text = (sendMessage.mock.calls[0]?.[0] as { text: string }).text;
+    expect(text).toContain('<ci-monitor-event>');
+    expect(text).toContain(CI_FIX_NO_PUSH);
+    expect(store.getState().ciFixOfferByTab['a']).toBeUndefined();
+  });
+
+  it('setPrAutoFix_apagada_quitaElAvisoYNoEnvia', async () => {
+    const sendMessage = vi.fn().mockResolvedValue({ status: 'queued', commandId: 'x' });
+    const { store } = prStore({ sendMessage });
+    store.setState({ tabs: [tab('a', { prNumber: 7, prAutoFix: true })] });
+    store.getState().applyGhPrUpdate({ key: 'a', snapshot: { kind: 'pr', pr: PR }, ciFinished: false });
+
+    store.getState().setPrAutoFix('a', false);
+    store.getState().applyGhPrUpdate({ key: 'a', snapshot: { kind: 'pr', pr: PR }, ciFinished: false });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(store.getState().ciFixOfferByTab['a']).toBeUndefined();
+    expect(sendMessage).not.toHaveBeenCalled();
   });
 
   it('applyGhPrUpdate_deOtroPr_seDescarta', () => {

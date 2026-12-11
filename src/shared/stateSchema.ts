@@ -49,7 +49,8 @@ export const PERSISTED_TAB_SCHEMA = z.object({
   // estado anterior sin el campo parsea igual.
   pendingCliTitle: z.string().min(1).optional(),
   // PR vinculado a la pestaña: el que vigila main. `prDismissed` es el que el usuario quito con
-  // la ✕, para no volver a vincularlo solo; `prAutoFix`, el interruptor de auto-fix de ese PR (apagado).
+  // la ✕, para no volver a vincularlo solo; `prAutoFix`, la casilla «Ofrecer arreglo» de ese PR (apagada):
+  // encendida, un CI roto se avisa y se ofrece, nunca se envía solo. Conserva el nombre para leer el estado ya guardado.
   // `.catch(undefined)`: un valor raro deja la pestaña sin PR, no sin restaurar.
   prNumber: z.number().int().positive().optional().catch(undefined),
   prDismissed: z.number().int().positive().optional().catch(undefined),

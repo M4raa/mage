@@ -3,7 +3,7 @@ import type { MageApi } from '@shared/ipc';
 import type { Tab } from './types';
 import type { WorkbenchState } from './workbenchStore';
 import { conversationIdOfTab } from './conversationId';
-import { buildCiMonitorEvent, pendingAutoFix } from './ciMonitorEvent';
+import { buildCiMonitorEvent, pendingCiFix, type CiFixWork } from './ciMonitorEvent';
 import { prBarView } from './chatInfoView';
 import { t as translate } from '../i18n/uiLanguage';
 import { displayTitle } from './conversationTitle';
@@ -16,6 +16,8 @@ export interface PrState {
   // la de su rama.
   readonly prByTab: Readonly<Record<string, GhSnapshot>>;
   readonly ghRunsByTab: Readonly<Record<string, GhRunsSnapshot>>;
+  // Arreglo del CI ofrecido en la barra del PR y aún sin pedir. Solo `sendCiFix` (el clic) lo manda al agente.
+  readonly ciFixOfferByTab: Readonly<Record<string, CiFixWork>>;
 }
 
 export interface PrActions {
@@ -24,6 +26,7 @@ export interface PrActions {
   unbindPr: (tabId: string) => void;
   applyGhPrUpdate: (update: GhPrUpdate) => void;
   setPrAutoFix: (tabId: string, enabled: boolean) => void;
+  sendCiFix: (tabId: string) => Promise<void>;
   loadGhRuns: (tabId: string) => Promise<void>;
   ghRunAction: (tabId: string, runId: number, action: 'rerun' | 'cancel') => Promise<void>;
   setPrAutoMerge: (tabId: string, enabled: boolean) => Promise<void>;
@@ -42,11 +45,11 @@ export interface PrDeps {
 }
 
 // Checks rotos y conflictos ya mandados al agente, por pestaña: `${sha}:${check}`. Solo en memoria: tras reiniciar,
-// un PR que sigue roto vuelve a mandarse una vez (el auto-fix sigue encendido).
-const autoFixSent = new Map<string, Set<string>>();
+// un PR que sigue roto vuelve a ofrecerse.
+const ciFixSent = new Map<string, Set<string>>();
 
 export function resetPrActionsState(): void {
-  autoFixSent.clear();
+  ciFixSent.clear();
 }
 
 function patchTab(set: PrDeps['set'], tabId: string, patch: (tab: Tab) => Tab): void {
@@ -86,15 +89,32 @@ export function createPrActions(deps: PrDeps): PrActions {
       .catch((err: unknown) => console.warn('No se pudo avisar del fin del CI:', String(err)));
   };
 
-  const runAutoFix = (tab: Tab, snapshot: GhSnapshot): void => {
-    if (tab.prAutoFix !== true || snapshot.kind !== 'pr') return;
-    const sent = autoFixSent.get(tab.id) ?? new Set<string>();
-    const work = pendingAutoFix(snapshot.pr, sent);
+  const setCiFixOffer = (tabId: string, work: CiFixWork | null): void => {
+    set((s) => {
+      if (work !== null) return { ciFixOfferByTab: { ...s.ciFixOfferByTab, [tabId]: work } };
+      if (!(tabId in s.ciFixOfferByTab)) return {};
+      const { [tabId]: _sinOferta, ...ciFixOfferByTab } = s.ciFixOfferByTab;
+      return { ciFixOfferByTab };
+    });
+  };
+
+  // Mage nunca abre el turno por su cuenta: con la casilla encendida solo deja la oferta en la barra del PR.
+  const offerCiFix = (tab: Tab, snapshot: GhSnapshot): void => {
+    const sent = ciFixSent.get(tab.id) ?? new Set<string>();
+    setCiFixOffer(tab.id, tab.prAutoFix === true && snapshot.kind === 'pr' ? pendingCiFix(snapshot.pr, sent) : null);
+  };
+
+  const sendCiFix = async (tabId: string): Promise<void> => {
+    const snapshot = get().prByTab[tabId];
+    setCiFixOffer(tabId, null);
+    if (findTab(tabId) === undefined || snapshot?.kind !== 'pr') return;
+    const sent = ciFixSent.get(tabId) ?? new Set<string>();
+    const work = pendingCiFix(snapshot.pr, sent);
     if (work === null) return;
     for (const key of work.keys) sent.add(key);
-    autoFixSent.set(tab.id, sent);
+    ciFixSent.set(tabId, sent);
     // Con un turno en marcha, `sendToTab` lo deja en la cola de Mage y sale al acabar ese turno.
-    void deps.sendToTab(tab.id, buildCiMonitorEvent(snapshot.pr, work));
+    await deps.sendToTab(tabId, buildCiMonitorEvent(snapshot.pr, work));
   };
 
   // «Auto-archive» de Desktop: PR fusionado o cerrado + ajuste encendido + pestaña parada → se archiva.
@@ -130,6 +150,7 @@ export function createPrActions(deps: PrDeps): PrActions {
         const { [tabId]: _sinPr, ...prByTab } = s.prByTab;
         return { prByTab };
       });
+      setCiFixOffer(tabId, null);
       deps.persistTabs();
       void mage.ghUnwatch(tabId).catch((err: unknown) => console.warn('No se pudo dejar de vigilar el PR:', String(err)));
     },
@@ -141,7 +162,7 @@ export function createPrActions(deps: PrDeps): PrActions {
       if (update.snapshot.kind === 'pr' && update.snapshot.pr.number !== tab.prNumber) return;
       setSnapshot(tab.id, update.snapshot);
       if (update.ciFinished) notifyCiFinished(tab, update.snapshot);
-      runAutoFix(tab, update.snapshot);
+      offerCiFix(tab, update.snapshot);
       autoArchive(tab, update.snapshot);
     },
 
@@ -150,9 +171,12 @@ export function createPrActions(deps: PrDeps): PrActions {
       deps.persistTabs();
       const tab = findTab(tabId);
       const snapshot = get().prByTab[tabId];
-      // Al encenderlo con el PR ya roto, se actua sobre lo que hay (no se espera al siguiente sondeo).
-      if (enabled && tab !== undefined && snapshot !== undefined) runAutoFix(tab, snapshot);
+      // Al encenderla con el PR ya roto, la oferta sale ya (no se espera al siguiente sondeo); al apagarla, se va.
+      if (tab !== undefined && snapshot !== undefined) offerCiFix(tab, snapshot);
+      else setCiFixOffer(tabId, null);
     },
+
+    sendCiFix,
 
     loadGhRuns: async (tabId) => {
       const tab = findTab(tabId);

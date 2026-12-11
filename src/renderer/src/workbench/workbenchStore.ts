@@ -1894,6 +1894,7 @@ export function createWorkbenchStore(mage: MageClient) {
     // PR y CI: estado y acciones en `prActions.ts`.
     prByTab: {},
     ghRunsByTab: {},
+    ciFixOfferByTab: {},
     ...createPrActions({
       mage,
       get,
@@ -2006,6 +2007,7 @@ export function createWorkbenchStore(mage: MageClient) {
           unseenTurnByChat: clearUnseenTurn(s.unseenTurnByChat, tabId),
           prByTab: without(s.prByTab, tabId),
           ghRunsByTab: without(s.ghRunsByTab, tabId),
+          ciFixOfferByTab: without(s.ciFixOfferByTab, tabId),
           // Cerrar la vista con su ✕ olvida lo que el usuario había elegido en ella.
           viewStates: withoutViewState(s.viewStates, tabId),
         };
