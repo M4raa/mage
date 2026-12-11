@@ -1,5 +1,5 @@
-import type { CreationRequest, CreationTarget, CreateSessionCommand, MageSessionsPort, SessionMetadata } from './sessionsPort';
-import type { AskCreatorInput, AskCreatorOutput, CancelInput, CancelOutput, CloseOutput, CreateOutput, ListInput, PublicMessage, SendInput, SendOutput, SetResumeOnResetInput, SetResumeOnResetOutput, StatusOutput, UsageAccountEntry } from './types';
+import type { CreatedSession, CreationRequest, CreationTarget, CreateSessionCommand, MageSessionsPort, SessionMetadata } from './sessionsPort';
+import type { AskCreatorInput, AskCreatorOutput, CancelInput, CancelOutput, CloseOutput, ListInput, PublicMessage, SendInput, SendOutput, SetResumeOnResetInput, SetResumeOnResetOutput, StatusOutput, UsageAccountEntry } from './types';
 import { createdBySchema, publicMessageSchema, statusOutputSchema, utcSchema } from './schemas';
 
 export interface MemorySessionSeed {
@@ -39,11 +39,11 @@ export class MemorySessionsPort implements MageSessionsPort {
   }
   async resolveCreationTarget(input: CreationRequest): Promise<CreationTarget> {
     const target = this.targets.find((item) => item.cwd === input.cwd && item.provider === input.provider
-      && (input.accountId === undefined || input.accountId === item.accountId));
+      && (input.accountId === undefined || input.accountId === item.accountId) && (input.project === undefined || input.project === item.projectId));
     if (target === undefined) throw new Error('creation_target_not_found');
     return { ...target };
   }
-  async createSession(input: CreateSessionCommand): Promise<CreateOutput> {
+  async createSession(input: CreateSessionCommand): Promise<CreatedSession> {
     const conversationId = this.options.newConversationId();
     if (this.sessions.has(conversationId)) throw new Error(`conversation_exists: ${conversationId}`);
     const at = utcSchema.parse(this.options.now());

@@ -53,7 +53,7 @@ function setup(options: {
   views?: DelegationView[]; snapshot?: ConversationSnapshot; launch?: HostSessionsPortDeps['launch']; accounts?: HostSessionsPortDeps['accounts'];
   log?: Partial<HostSessionsPortDeps['log']>; creator?: SessionSettings | null; catalog?: readonly ProviderModel[];
   facts?: CreatorFacts | null; pending?: PendingLaunches; index?: ReturnType<typeof fakeIndex>; ownerAlive?: boolean; usage?: HostSessionsPortDeps['usage'];
-  projects?: readonly { id: string; cwd: string | null; sessionIds: readonly string[] }[];
+  projects?: readonly { id: string; name?: string; cwd: string | null; sessionIds: readonly string[] }[];
 } = {}) {
   const views = options.views ?? [view()];
   const listeners: SessionListener[] = [];
@@ -80,7 +80,7 @@ function setup(options: {
       announce: vi.fn((sessionId: string, event: MageEvent) => { announced.push({ sessionId, event }); }),
     },
     accounts: options.accounts ?? (() => [{ id: 'acc1', provider: 'claude' }, { id: 'acc2', provider: 'codex' }, { id: 'acc3', provider: 'codex' }]),
-    projects: () => options.projects ?? [{ id: 'p1', cwd: CWD, sessionIds: [] }, { id: 'p2', cwd: null, sessionIds: [] }],
+    projects: () => (options.projects ?? [{ id: 'p1', cwd: CWD, sessionIds: [] }, { id: 'p2', cwd: null, sessionIds: [] }]).map((project) => ({ name: project.id, ...project })),
     launch: options.launch ?? vi.fn(() => 'child-s'),
     setTimer: vi.fn((fn: () => void, ms: number) => { timers.push({ fn, ms }); return cancelTimer; }),
     creatorSettings: vi.fn(() => options.creator ?? null),
@@ -558,7 +558,7 @@ describe('HostSessionsPort: onDone, cerrar y reabrir', () => {
   it('send_cerradaAPropositoConRelaunch_laReabreConResumeYEntregaElMensaje', async () => {
     const { port, deps, log } = reopenable();
     expect(await port.send(sendInput())).toEqual({ receipt: 'accepted' });
-    expect(deps.launch).toHaveBeenCalledWith({ ...relaunch().request, commandId: 'pend-1' }, { conversationId: 'caller-c', sessionId: 'caller-s' }, 't', 'child-c');
+    expect(deps.launch).toHaveBeenCalledWith({ ...relaunch().request, commandId: 'pend-1' }, { conversationId: 'caller-c', sessionId: 'caller-s' }, 't', { resumeSessionId: 'child-c' });
     expect(log.reopen).toHaveBeenCalledWith('child-s', 'child-s2');
     expect(deps.closer.register).toHaveBeenCalledWith('child-s2', 'close');
     expect(deps.coordinator.send).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'child-s2', text: 'sí' }));
@@ -698,7 +698,7 @@ describe('MageToolHandlers con el puerto de main', () => {
     await expect(handlers.create({ ...input, permissionMode: 'bypassPermissions' })).rejects.toThrow(/^permission_mode_exceeds_creator:/);
     const created = await handlers.create({ ...input, permissionMode: 'default' });
 
-    expect(created).toEqual({ conversationId: 'child-c', state: 'running' });
+    expect(created).toEqual({ conversationId: 'child-c', state: 'running', project: null });
     expect(deps.launch).toHaveBeenCalledTimes(1);
   });
   it('handlers_createFromChildAtMaxDepth_depthExceeded', async () => {
@@ -725,7 +725,7 @@ describe('HostSessionsPort tarjeta Lanzar', () => {
     expect(deps.coordinator.send).not.toHaveBeenCalled();
     expect(announced).toEqual([{ sessionId: 'caller-s', event: {
       kind: 'delegation_launch', childId: 'pend-1', title: 'Hija', provider: 'claude', accountId: 'acc1', model: 'sonnet', effort: 'high',
-      models: [{ id: 'haiku', label: 'Haiku', efforts: ['low', 'high'] }, { id: 'sonnet', label: 'Sonnet', efforts: ['low', 'high'] }],
+      models: [{ id: 'haiku', label: 'Haiku', efforts: ['low', 'high'] }, { id: 'sonnet', label: 'Sonnet', efforts: ['low', 'high'] }], detached: false,
     } }]);
     expect(await port.getStatus('pend-1')).toEqual({ state: 'awaiting_launch', turnCount: 0, lastEventAt: AT });
     expect(await port.send({ ...sendInput(), conversationId: 'pend-1' })).toEqual({ receipt: 'rejected', reason: 'awaiting_launch' });
@@ -820,7 +820,7 @@ describe('HostSessionsPort tarjeta Lanzar', () => {
     const handlers = new MageToolHandlers({ port, scope, store: new MemoryIdempotencyStore(), now: () => AT });
     const input = { requestId: REQUEST, provider: 'claude' as const, cwd: CWD, prompt: 'x' };
     const results = [await handlers.create(input), await handlers.create(input)];
-    expect(results).toEqual([{ conversationId: 'pend-1', state: 'awaiting_launch' }, { conversationId: 'pend-1', state: 'awaiting_launch' }]);
+    expect(results).toEqual([{ conversationId: 'pend-1', state: 'awaiting_launch', project: null }, { conversationId: 'pend-1', state: 'awaiting_launch', project: null }]);
     expect(deps.newId).toHaveBeenCalledTimes(1);
     expect(await handlers.status({ conversationId: 'pend-1' })).toEqual({ state: 'awaiting_launch', turnCount: 0, lastEventAt: AT });
   });
@@ -856,7 +856,7 @@ describe('HostSessionsPort.createSession: detached', () => {
     const result = await port.createSession(command({ model: 'm1', detached: true, title: 'Suelta' }));
     // Assert: solo anota su profundidad, sin «Encargada por» (`createdBy` null)
     expect(result).toEqual({ conversationId: 'child-c', state: 'running' });
-    expect(deps.launch).toHaveBeenCalledWith(expect.anything(), null, 'Suelta');
+    expect(deps.launch).toHaveBeenCalledWith(expect.anything(), null, 'Suelta', { projectId: 'p1' });
     expect(deps.log.watch).not.toHaveBeenCalled();
     expect(deps.log.recordInstruction).not.toHaveBeenCalled();
     expect(deps.index.recordDelegation).toHaveBeenCalledTimes(1);
@@ -899,11 +899,11 @@ describe('HostSessionsPort.createSession: detached', () => {
     await pending.launch('pend-1', { model: 'haiku', effort: 'low' });
     // Assert: al lanzarse anota su profundidad (no antes: una pendiente aún no existe como conversación)
     expect(deps.index.recordDelegation).toHaveBeenCalledWith('child-c', { createdBy: null, creatorChain: ['caller-c'] });
-    expect(deps.launch).toHaveBeenCalledWith(expect.objectContaining({ model: 'haiku', effort: 'low' }), null, 'Haz algo');
+    expect(deps.launch).toHaveBeenCalledWith(expect.objectContaining({ model: 'haiku', effort: 'low' }), null, 'Haz algo', { projectId: 'p1', focus: true });
     expect(deps.log.watch).not.toHaveBeenCalled();
     expect(deps.closer.register).not.toHaveBeenCalled();
     expect(announced.map((entry) => entry.event)).toEqual([
-      { kind: 'delegation_launch', childId: 'pend-1', title: 'Haz algo', provider: 'claude', accountId: 'acc1', model: null, effort: null, models: [] },
+      { kind: 'delegation_launch', childId: 'pend-1', title: 'Haz algo', provider: 'claude', accountId: 'acc1', model: null, effort: null, models: [], detached: true },
       { kind: 'delegation_launch_settled', childId: 'pend-1', outcome: { launched: true, model: 'haiku', effort: 'low', conversationId: 'child-c' } },
     ]);
   });
@@ -921,6 +921,72 @@ describe('HostSessionsPort.createSession: detached', () => {
     const second = await port.createSession(command({ detached: true }));
     expect([first, second]).toEqual([{ conversationId: 'pend-1', state: 'awaiting_launch' }, { conversationId: 'pend-1', state: 'awaiting_launch' }]);
     expect(announced.filter((entry) => entry.event.kind === 'delegation_launch')).toHaveLength(1);
+  });
+  it('createSession_detachedConTarjeta_alLanzarPasaProyectoYFocus', async () => {
+    // Arrange
+    const pending = new PendingLaunches();
+    const { port, deps } = setup({ facts: HUMAN, snapshot: snap('child-c'), pending, views: [] });
+    await port.createSession(command({ target: { projectId: 'p2', projectName: 'Dos', accountId: 'acc1', provider: 'claude', cwd: CWD }, detached: true }));
+    // Act
+    await pending.launch('pend-1', { model: 'haiku', effort: 'low' });
+    // Assert
+    expect(deps.launch).toHaveBeenCalledWith(expect.anything(), null, 'Haz algo', { projectId: 'p2', focus: true });
+  });
+  it('createSession_detachedSinTarjeta_pasaProyectoSinFocus', async () => {
+    const { port, deps } = setup({ snapshot: snap('child-c') });
+    await port.createSession(command({ target: { projectId: 'p2', projectName: 'Dos', accountId: 'acc1', provider: 'claude', cwd: CWD }, model: 'm1', detached: true }));
+    expect(deps.launch).toHaveBeenCalledWith(expect.anything(), null, 'Haz algo', { projectId: 'p2' });
+  });
+  it('createSession_detachedSinProyecto_noPasaProyecto', async () => {
+    const { port, deps } = setup({ snapshot: snap('child-c') });
+    await port.createSession(command({ target: { projectId: NO_PROJECT_ID, accountId: 'acc1', provider: 'claude', cwd: CWD }, model: 'm1', detached: true }));
+    expect(deps.launch).toHaveBeenCalledWith(expect.anything(), null, 'Haz algo', {});
+  });
+});
+
+describe('HostSessionsPort.resolveCreationTarget: proyecto', () => {
+  const projects = [{ id: 'p1', name: 'Uno', cwd: CWD, sessionIds: [] }, { id: 'p2', name: 'Dos', cwd: null, sessionIds: ['caller-c'] }];
+  it('resolveCreationTarget_pedidoPorNombre_eseProyectoConSuNombre', async () => {
+    const target = await setup({ projects }).port.resolveCreationTarget({ provider: 'claude', cwd: resolve('/elsewhere'), project: 'uno' });
+    expect(target).toMatchObject({ projectId: 'p1', projectName: 'Uno' });
+  });
+  it('resolveCreationTarget_detachedEnLaCarpetaDeOtro_elDeLaCarpeta', async () => {
+    const target = await setup({ projects }).port.resolveCreationTarget({ provider: 'claude', cwd: resolve(CWD, 'src'), detached: true });
+    expect(target).toMatchObject({ projectId: 'p1', projectName: 'Uno' });
+  });
+  it('resolveCreationTarget_subsesionEnLaCarpetaDeOtro_elDeLaCreadora', async () => {
+    const target = await setup({ projects }).port.resolveCreationTarget({ provider: 'claude', cwd: resolve(CWD, 'src') });
+    expect(target).toMatchObject({ projectId: 'p2', projectName: 'Dos' });
+  });
+  it('resolveCreationTarget_desconocido_unknownProject', async () => {
+    await expect(setup({ projects }).port.resolveCreationTarget({ provider: 'claude', cwd: CWD, project: 'Tres' })).rejects.toThrow(new MageValidationError('unknown_project: Tres'));
+  });
+  it('resolveCreationTarget_sinProyecto_sinNombre', async () => {
+    const target = await setup({ projects: [] }).port.resolveCreationTarget({ provider: 'claude', cwd: CWD, detached: true });
+    expect(target).toEqual({ projectId: NO_PROJECT_ID, accountId: 'acc1', provider: 'claude', cwd: CWD });
+  });
+});
+
+describe('MageToolHandlers.create: proyecto en la respuesta', () => {
+  const input = { requestId: REQUEST, provider: 'claude' as const, cwd: CWD, prompt: 'x', model: 'm1' };
+  const handlersFor = (harness: ReturnType<typeof setup>) => (
+    new MageToolHandlers({ port: harness.port, scope: snapshotScope({ accountIds: ['acc1'], caller: { conversationId: 'caller-c', creatorChain: [] } }), store: new MemoryIdempotencyStore(), now: () => AT })
+  );
+
+  it('create_conProject_respuestaDiceElProyecto', async () => {
+    const harness = setup({ snapshot: snap('child-c'), projects: [{ id: 'p1', name: 'Uno', cwd: null, sessionIds: [] }] });
+    const result = await handlersFor(harness).create({ ...input, project: 'UNO', detached: true });
+    expect(result).toEqual({ conversationId: 'child-c', state: 'running', project: { id: 'p1', name: 'Uno' } });
+  });
+  it('create_conTarjeta_laRespuestaTambienDiceElProyecto', async () => {
+    const harness = setup({ facts: { isTaskRun: false, creatorChain: [], ultracode: false }, projects: [{ id: 'p1', name: 'Uno', cwd: CWD, sessionIds: [] }] });
+    const { model: _model, ...withoutModel } = input;
+    const result = await handlersFor(harness).create({ ...withoutModel, detached: true });
+    expect(result).toEqual({ conversationId: 'pend-1', state: 'awaiting_launch', project: { id: 'p1', name: 'Uno' } });
+  });
+  it('create_sinProyecto_projectNull', async () => {
+    const harness = setup({ snapshot: snap('child-c'), projects: [] });
+    expect(await handlersFor(harness).create(input)).toEqual({ conversationId: 'child-c', state: 'running', project: null });
   });
 });
 

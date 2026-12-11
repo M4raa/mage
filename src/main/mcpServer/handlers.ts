@@ -37,6 +37,7 @@ export class MageToolHandlers {
     if (scope.conversationIds !== undefined) scopeDenied();
     const target = await callPort('resolveCreationTarget', () => port.resolveCreationTarget({
       provider: input.provider, accountId: input.accountId, cwd: input.cwd,
+      ...(input.project === undefined ? {} : { project: input.project }), ...(input.detached === true ? { detached: true } : {}),
     }));
     authorizeTarget(scope, target, input.provider);
     if (input.accountId !== undefined && input.accountId !== target.accountId) scopeDenied();
@@ -53,7 +54,8 @@ export class MageToolHandlers {
         ...(input.detached === true ? { detached: true } : {}),
         requestId: input.requestId, createdBy, creatorChain,
       }));
-      return schemas.createOutputSchema.parse({ conversationId: result.conversationId, state: result.state });
+      const project = target.projectName === undefined ? null : { id: target.projectId, name: target.projectName };
+      return schemas.createOutputSchema.parse({ conversationId: result.conversationId, state: result.state, project });
     });
   }
   async status(input: StatusInput) {

@@ -83,7 +83,7 @@ export function subsessionWorld() {
     coordinator,
     accounts: () => [{ id: ACCOUNT, provider: 'claude' }],
     projects: () => [],
-    launch: (_request, _createdBy, _title, resumeSessionId) => create(resumeSessionId === undefined ? {} : { resumeSessionId }),
+    launch: (_request, _createdBy, _title, options) => create(options?.resumeSessionId === undefined ? {} : { resumeSessionId: options.resumeSessionId }),
     setTimer,
     creatorSettings: () => null, modelCatalog: () => [], logWarn: vi.fn(), setPermissionMode: vi.fn(), creatorFacts: () => null,
     pending: new PendingLaunches(), newId: () => `id-${++ids}`,

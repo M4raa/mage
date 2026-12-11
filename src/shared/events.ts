@@ -214,6 +214,8 @@ export type MageEvent =
       readonly model: string | null;
       readonly effort: string | null;
       readonly models: readonly LaunchModelOption[];
+      // Una conversación independiente: lanzada, la tarjeta enlaza a su pestaña.
+      readonly detached: boolean;
     }
   // Delegacion: el usuario contesto la tarjeta. Lanzada lleva lo elegido y el id real de la conversacion.
   | { readonly kind: 'delegation_launch_settled'; readonly childId: string; readonly outcome: LaunchOutcome }

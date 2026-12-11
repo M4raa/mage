@@ -4,7 +4,8 @@ import { z } from 'zod';
 // 2: `awaiting_launch` (la sesión espera a que el usuario la lance desde su tarjeta).
 // 3: `mage_get_usage` (uso de 5 h y semanal por cuenta), `resumeOnReset` y `onDone` en `mage_create_session` y `mage_close_session`.
 // 4: `detached` en `mage_create_session` (una conversación normal, sin vínculo de subsesión) y `mage_set_resume_on_reset`.
-export const MAGE_MCP_CONTRACT_VERSION = 4;
+// 5: `project` en `mage_create_session` (id o nombre del proyecto) y la respuesta dice en qué proyecto quedó.
+export const MAGE_MCP_CONTRACT_VERSION = 5;
 export const DEFAULT_MAX_RESULT_BYTES = 65_536;
 // Largo máximo del nombre de una sesión delegada (el `title` de mage_create_session y el que se deriva del prompt).
 export const MAX_SESSION_TITLE_CHARS = 80;
@@ -45,6 +46,8 @@ export const createInputSchema = z.object({
   resumeOnReset: z.boolean(diagnostic('resumeOnReset')).optional(),
   onDone: z.enum(['close', 'keepAlive'], diagnostic('onDone')).optional(),
   detached: z.boolean(diagnostic('detached')).optional(),
+  // El id de un proyecto o su nombre exacto (sin distinguir mayúsculas).
+  project: id('project').optional(),
 }).strict().refine((input) => !(input.detached === true && input.onDone !== undefined), {
   // Una conversación independiente no tiene creadora a la que entregar resultado: `onDone` no significa nada.
   path: ['onDone'],
@@ -68,7 +71,10 @@ export const askCreatorInputSchema = z.object({ requestId: requestId, text: text
 export const listOutputSchema =z.object({ sessions: z.array(z.object({
   conversationId: id('conversationId'), title: text, provider: id('provider'), state: stateSchema, createdBy: id('createdBy').optional(),
 }).strict()) }).strict();
-export const createOutputSchema = z.object({ conversationId: id('conversationId'), state: z.enum(['queued', 'running', 'awaiting_launch']) }).strict();
+export const createOutputSchema = z.object({
+  conversationId: id('conversationId'), state: z.enum(['queued', 'running', 'awaiting_launch']),
+  project: z.object({ id: id('projectId'), name: text }).strict().nullable(),
+}).strict();
 export const statusOutputSchema = z.object({ state: stateSchema, turnCount: integer('turnCount'), lastEventAt: utcSchema }).strict();
 export const readOutputSchema = z.object({
   messages: z.array(publicMessageSchema), nextSeq: integer('nextSeq'), truncated: z.boolean(),

@@ -772,6 +772,10 @@ export interface AdoptableSession {
   readonly origin: 'terminal' | 'mcp';
   // Lo rellena el MCP; `sessionId` es el VIVO de la creadora. null también en una del MCP creada con `detached`.
   readonly createdBy: { readonly conversationId: string; readonly sessionId: string } | null;
+  // Solo una del MCP con `detached`: el proyecto en que entra su pestaña y, si la lanzó el usuario desde su tarjeta,
+  // que la pestaña se enfoque.
+  readonly projectId?: string;
+  readonly focus?: true;
 }
 
 export interface SessionEventPayload {
