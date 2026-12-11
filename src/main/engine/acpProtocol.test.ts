@@ -70,6 +70,15 @@ describe('normalizeAcpUpdate', () => {
     expect(normalizeAcpUpdate(withOld)).toMatchObject([{ tool: { toolName: 'Edit', input: { file_path: NATIVE_NOTE, old_string: 'uno', new_string: 'dos' } } }]);
   });
 
+  // Medido en 1.5.29: `edit_file` llega sin diff en su `tool_call`; sus argumentos nativos dan la edicion completa.
+  it('normalizeAcpUpdate_toolCallEditFileSinDiff_editConOldYNew', () => {
+    const update = fixture('tool-call-edit-file').params?.update;
+
+    expect(normalizeAcpUpdate(update)).toEqual([
+      { kind: 'tool_use', tool: { toolUseId: 'call_0004', toolName: 'Edit', input: { file_path: 'C:\\proyecto\\a.txt', old_string: 'uno', new_string: 'dos' } } },
+    ]);
+  });
+
   it('normalizeAcpUpdate_toolCallUpdatePending_emitsNothing', () => {
     expect(normalizeAcpUpdate({ ...EXECUTE_CALL, sessionUpdate: 'tool_call_update', status: 'pending' })).toEqual([]);
     expect(normalizeAcpUpdate({ ...EXECUTE_CALL, sessionUpdate: 'tool_call_update', status: 'in_progress' })).toEqual([]);
@@ -248,6 +257,15 @@ describe('permissionRequestOf', () => {
       input: { file_path: NATIVE_NOTE, content: 'dos' },
       description: 'File nota.txt',
     });
+  });
+
+  it('permissionRequestOf_editFile_edit', () => {
+    const params = fixture('request-permission-edit').params as Record<string, unknown>;
+    const toolCall = (fixture('tool-call-edit-file').params?.update ?? {}) as Record<string, unknown>;
+
+    const request = permissionRequestOf('3', { ...params, toolCall: { ...toolCall, status: 'pending' } });
+
+    expect(request).toMatchObject({ toolName: 'Edit', input: { file_path: 'C:\\proyecto\\a.txt', old_string: 'uno', new_string: 'dos' }, allowScopes: ['session'] });
   });
 
   it('permissionRequestOf_stringId_prefixesRequestId', () => {
