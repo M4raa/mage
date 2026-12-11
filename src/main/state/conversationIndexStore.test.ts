@@ -289,6 +289,61 @@ describe('ConversationIndexStore — carpeta del puente de agy', () => {
   });
 });
 
+describe('ConversationIndexStore — uso de Codex y agy', () => {
+  const CONTEXT = { totalTokens: 13023, maxTokens: 1048576, percentage: 1.24, categories: [] };
+  const TURN = { inputTokens: 12000, outputTokens: 20, totalTokens: 12020, thinkingTokens: 5, cacheReadTokens: 8000 };
+
+  it('recordProviderUsage_contextYResult_guardaYAcumula', () => {
+    const store = memoryStore();
+    store.savePrefs('conv-1', { model: 'gemini', provider: 'agy' });
+
+    store.recordProviderUsage('conv-1', [{ kind: 'context', usage: CONTEXT }, { kind: 'turn', usage: TURN }]);
+    store.recordProviderUsage('conv-1', [{ kind: 'turn', usage: { ...TURN, inputTokens: 100, totalTokens: 120 } }]);
+
+    expect(store.loadPrefs('conv-1')).toEqual({
+      model: 'gemini',
+      provider: 'agy',
+      providerUsage: {
+        context: CONTEXT,
+        totals: { turns: 2, inputTokens: 12100, cachedTokens: 8100, outputTokens: 40, thinkingTokens: 10, lastInputTokens: 100 },
+        lastTurn: { ...TURN, inputTokens: 100, totalTokens: 120 },
+      },
+    });
+  });
+
+  it('recordProviderUsage_sinCambios_noEscribe', () => {
+    const writeFile = vi.fn();
+    const store = new ConversationIndexStore(buildDeps({ exists: () => false, writeFile }));
+
+    store.recordProviderUsage('conv-1', []);
+    store.recordProviderUsage('conv-1', [{ kind: 'turn', usage: { ...TURN, inputTokens: null, outputTokens: null, totalTokens: 0 } }]);
+
+    expect(writeFile).not.toHaveBeenCalled();
+  });
+
+  it('recordProviderUsage_savePrefsNoLoToca', () => {
+    const store = memoryStore();
+    store.recordProviderUsage('conv-1', [{ kind: 'context', usage: CONTEXT }]);
+
+    store.savePrefs('conv-1', { model: 'gemini', providerUsage: {} });
+
+    expect(store.loadPrefs('conv-1')?.providerUsage).toEqual({ context: CONTEXT });
+  });
+
+  it('recordProviderUsage_valorCorrupto_seDescartaSinPerderLaEntrada', () => {
+    const corrupt = { context: { totalTokens: -3, maxTokens: 'mucho' }, totals: { turns: 1.5 } };
+    const store = new ConversationIndexStore(buildDeps({
+      readFile: () => JSON.stringify({ version: 2, artifacts: {}, conversations: { 'conv-1': { model: 'm', providerUsage: corrupt } } }),
+    }));
+
+    expect(store.loadPrefs('conv-1')).toEqual({ model: 'm' });
+  });
+
+  it('recordProviderUsage_idVacio_lanzaConElValor', () => {
+    expect(() => memoryStore().recordProviderUsage('', [])).toThrow('""');
+  });
+});
+
 describe('ConversationIndexStore — artifacts', () => {
   it('recordArtifact_yLoadArtifact_sobrevivenAlCicloCompleto', () => {
     const store = memoryStore();

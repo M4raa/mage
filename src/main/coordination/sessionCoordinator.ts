@@ -1,5 +1,5 @@
 import type { CreateSessionParams, SendMessageParams, SessionEventPayload, SessionIdleState } from '@shared/ipc';
-import type { MageEvent, PermissionDecision, PermissionRequest } from '@shared/events';
+import type { ContextUsage, MageEvent, PermissionDecision, PermissionRequest } from '@shared/events';
 import { foreignText, localized, localizedFromError, UserFacingError } from '@shared/i18n/localizedText';
 import { z } from 'zod';
 import { isUuid } from '@shared/sessionInput';
@@ -7,7 +7,8 @@ import { nextTurnStart } from '@shared/turnClock';
 import type { ElicitationAnswer } from '@shared/elicitation';
 import type { AnswerReceipt, CloseReceipt, ConversationId, ConversationSnapshot, CoordinatedState, MessageDelivery, NativeSessionRef, PendingRequest, QueuedMessage, SendReceipt } from '@shared/coordination';
 import { enqueueMessage, removeQueuedMessage, takeNextMessage, updateQueuedMessage } from '@shared/messageQueue';
-import { supportsSteer, writesClaudeTranscript } from '@shared/providers';
+import { ownsConversation, supportsSteer, writesClaudeTranscript } from '@shared/providers';
+import type { ProviderUsageUpdate } from '@shared/providerUsage';
 import type { KeepAliveSettings } from '@shared/settings';
 import { automaticAnswer, automaticDecision, type AutomaticAnswer } from '@shared/permissionPolicy';
 import type { SessionManager } from '../engine/sessionManager';
@@ -56,6 +57,7 @@ export interface SessionSubscription {
 export interface ConversationIdentityIndex {
   resolveConversation(ref: NativeSessionRef): { readonly conversationId: ConversationId; readonly lastSeq: number };
   recordLastSeq(conversationId: ConversationId, seq: number): void;
+  recordProviderUsage(conversationId: ConversationId, updates: readonly ProviderUsageUpdate[]): void;
 }
 
 export type CoordinatedSessions = Pick<SessionManager,
@@ -192,6 +194,8 @@ interface Tracked {
   resumeOnReset: boolean;
   // Inicio del turno en marcha (null sin turno): lo cambia solo `setState`.
   turnStartedAtMs: number | null;
+  // Última ocupación de Codex o agy aún sin guardar en el índice: se guarda con el turno (`result`) o al soltar la sesión.
+  pendingContext: ContextUsage | null;
 }
 
 // Lo que necesita el rewind de una sesion viva (`rewindContext`).
@@ -220,7 +224,7 @@ export class SessionCoordinator {
       queue: [], receipts: new Map(), pending: new Map(), steering: new Map(), notSteerable: null, cancelExpiry: null, ownerId: ownerId ?? null,
       listeners: new Set([{ sink, onClosed: () => undefined }]), historyMode: null, engineWaiters: new Map(), idleWaiters: new Set(), emit: () => undefined,
       keepAlive: null, keepAliveDisabled: false, cancelKeepAlive: null, lastRequestStartMs: null, lastRealRequestStartMs: null, cacheTtlMs: null, contextTokens: null, lastCumulativeCostMicroUsd: null, resumeOnReset: false,
-      permissionMode: params.permissionMode ?? null, backgroundTaskCount: 0, turnStartedAtMs: null,
+      permissionMode: params.permissionMode ?? null, backgroundTaskCount: 0, turnStartedAtMs: null, pendingContext: null,
     };
     tracked.emit = (event) => this.relay(tracked, { sessionId: tracked.sessionId, event });
     const sessionId = this.deps.sessions.create(params, (payload) => this.relay(tracked, payload), ownerId);
@@ -538,6 +542,7 @@ export class SessionCoordinator {
     tracked.lastSeq += 1;
     this.fanOut(tracked, { ...payload, conversationId: tracked.conversationId, seq: tracked.lastSeq, at: this.deps.now() });
     this.observe(tracked, 'onSessionEvent', () => this.deps.onSessionEvent?.(tracked.sessionId, event));
+    this.trackProviderUsage(tracked, event);
     if (event.kind === 'conversation_reset') this.rebind(tracked, event.newSessionId);
     if (event.kind === 'result') {
       tracked.notSteerable = null;
@@ -970,10 +975,35 @@ export class SessionCoordinator {
 
   private persist(tracked: Tracked): void {
     if (tracked.conversationId === null) return;
+    this.saveProviderUsage(tracked, []);
     try {
       this.deps.index.recordLastSeq(tracked.conversationId, tracked.lastSeq);
     } catch (err) {
       this.deps.log('warn', 'No se pudo guardar la secuencia de la conversacion', { conversationId: tracked.conversationId, error: describe(err) });
+    }
+  }
+
+  // Codex y agy no guardan su uso en el historial: Mage guarda con la conversación el que ve, para enseñarlo al
+  // reabrirla. Una escritura por turno: la ocupación llega varias veces por turno y espera al `result`.
+  // ver docs/arquitectura/motor.md#invariantes-y-trampas
+  private trackProviderUsage(tracked: Tracked, event: MageEvent): void {
+    if (!ownsConversation(tracked.provider)) return;
+    if (event.kind === 'context_usage') tracked.pendingContext = event.usage;
+    if (event.kind !== 'result') return;
+    this.saveProviderUsage(tracked, event.result.usage === undefined ? [] : [{ kind: 'turn', usage: event.result.usage }]);
+  }
+
+  // Guarda la ocupación pendiente y `turns`. Sin conversación todavía, la ocupación sigue pendiente. Un fallo del índice
+  // no corta los eventos: queda trazado.
+  private saveProviderUsage(tracked: Tracked, turns: readonly ProviderUsageUpdate[]): void {
+    const conversationId = tracked.conversationId;
+    const context: readonly ProviderUsageUpdate[] = tracked.pendingContext === null ? [] : [{ kind: 'context', usage: tracked.pendingContext }];
+    if (conversationId === null || context.length + turns.length === 0) return;
+    tracked.pendingContext = null;
+    try {
+      this.deps.index.recordProviderUsage(conversationId, [...context, ...turns]);
+    } catch (err) {
+      this.deps.log('warn', 'No se pudo guardar el uso de la conversacion', { conversationId, error: describe(err) });
     }
   }
 

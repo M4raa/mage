@@ -1293,6 +1293,12 @@ describe('AgyAdapter: puente de instrucciones', () => {
   });
 });
 
+// Nombre y argumentos nativos de agy (medidos en 1.5.29) de una lectura o de una escritura de `path`.
+function nativeToolOf(kind: string, path: string): { readonly name: string; readonly args: Record<string, unknown> } {
+  if (kind === 'edit') return { name: 'write_file', args: { Content: 'x', Overwrite: true, Path: path } };
+  return { name: 'read_file', args: { Path: path } };
+}
+
 // Las skills que Mage copia en la carpeta de cuenta se leen sin preguntar. agy 1.5.25 por ACP no aplica la regla
 // `read_file(<carpeta>)` del settings.json del perfil (medido: pide permiso para el SKILL.md y para cada auxiliar).
 describe('AgyAdapter — lectura de las skills copiadas', () => {
@@ -1303,7 +1309,7 @@ describe('AgyAdapter — lectura de las skills copiadas', () => {
   function readPermission(id: string, path: string, kind = 'read'): Record<string, unknown> {
     const params = READ.params ?? {};
     const toolCall = params.toolCall as Record<string, unknown>;
-    return { ...READ, id, params: { ...params, toolCall: { ...toolCall, toolCallId: `call_${id}`, kind, args: { Path: path }, rawInput: { Path: path }, locations: [{ path }] } } };
+    return { ...READ, id, params: { ...params, toolCall: { ...toolCall, ...nativeToolOf(kind, path), toolCallId: `call_${id}`, kind, rawInput: { Path: path }, locations: [{ path }] } } };
   }
 
   it('normalize_readInsideSkillCopies_autoAllowsOnceWithoutCard', () => {
@@ -1603,7 +1609,7 @@ describe('AgyAdapter — lectura de los esquemas MCP', () => {
   const READ = fixture('request-permission-read');
   const readOf = (path: string, kind = 'read'): Record<string, unknown> => {
     const toolCall = (READ.params ?? {}).toolCall as Record<string, unknown>;
-    return { ...READ, id: '5', params: { ...READ.params, toolCall: { ...toolCall, toolCallId: 'call_5', kind, args: { Path: path }, rawInput: { Path: path }, locations: [{ path }] } } };
+    return { ...READ, id: '5', params: { ...READ.params, toolCall: { ...toolCall, ...nativeToolOf(kind, path), toolCallId: 'call_5', kind, rawInput: { Path: path }, locations: [{ path }] } } };
   };
 
   it('normalize_readInsideMcpSchemas_autoAllowsOnceWithoutCard', () => {

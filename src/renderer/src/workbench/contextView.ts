@@ -1,4 +1,5 @@
 import type { ContextCategory, ContextUsage } from '@shared/events';
+import type { ProviderUsageTotals } from '@shared/providerUsage';
 import type { TranscriptEntry } from '@shared/transcripts';
 import type { ContextInfo } from './types';
 import { formatDecimal } from '../i18n/format';
@@ -44,6 +45,19 @@ export function aggregateTokenUsage(entries: readonly TranscriptEntry[]): TokenC
     cacheCreationInputTokens,
     cacheReadInputTokens,
     totalTokens: inputTokens + outputTokens + cacheCreationInputTokens + cacheReadInputTokens,
+  };
+}
+
+// Las cuatro categorías EXCLUYENTES del uso de Codex o agy (como las de Claude, que suman el total): entrada sin caché,
+// salida, escritura de caché (estos CLI no la informan) y lectura de caché.
+export function providerUsageCategoryTotals(totals: ProviderUsageTotals): TokenCategoryTotals {
+  const freshInput = totals.inputTokens - totals.cachedTokens;
+  return {
+    inputTokens: freshInput,
+    outputTokens: totals.outputTokens,
+    cacheCreationInputTokens: 0,
+    cacheReadInputTokens: totals.cachedTokens,
+    totalTokens: freshInput + totals.outputTokens + totals.cachedTokens,
   };
 }
 

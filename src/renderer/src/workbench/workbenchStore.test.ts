@@ -6,6 +6,7 @@ import { disposeTranscriptStore, transcriptStoreForTab } from './transcriptStore
 import type { ConversationSummary } from '@shared/conversations';
 import { decodeUserFacingMessage, foreignText, localized, UserFacingError, type LocalizedText } from '@shared/i18n/localizedText';
 import { createWorkbenchStore, type ConversationFolderChoice } from './workbenchStore';
+import { toPersistedWorkspace } from './workspaceView';
 import { t } from '../i18n/uiLanguage';
 import { STOPPED_TURN_TTL_MS } from './stoppedTurn';
 import { CI_FIX_NO_PUSH } from './ciMonitorEvent';
@@ -5178,6 +5179,63 @@ describe('openConversation — dueña del host', () => {
     await store.getState().openConversation(item(), 'acc-active');
 
     expect(store.getState().tabs.find((t) => t.resumeSessionId === 'n-1')?.projectId).toBe('p1');
+  });
+});
+
+// Codex y agy no guardan su uso en el historial: al reabrir, el panel de Contexto enseña el que Mage guardó.
+describe('openConversation — uso guardado de agy', () => {
+  const agyAccount = { id: 'acc-agy', alias: 'agy', providerId: 'agy', loginStatus: 'logged_in' } as unknown as Account;
+  const agyItem = (): ConversationSummary => ({ sessionId: 'agy-1', configDir: 'acc-agy', cwd: 'C:\proyecto', title: 't', updatedAtMs: 0, providerId: 'agy' } as ConversationSummary);
+  const SAVED = {
+    context: { totalTokens: 13023, maxTokens: 1048576, percentage: 1.24, categories: [] },
+    totals: { turns: 2, inputTokens: 25000, cachedTokens: 9000, outputTokens: 60, thinkingTokens: 4, lastInputTokens: 13000 },
+    lastTurn: { inputTokens: 13000, outputTokens: 30, totalTokens: 13030, thinkingTokens: 2, cacheReadTokens: 4500 },
+  };
+
+  function agyStore(prefs: unknown) {
+    const store = createWorkbenchStore(fakeMage({
+      loadConversationPrefs: vi.fn().mockResolvedValue(prefs), saveConversationPrefs: vi.fn().mockResolvedValue(undefined), saveWorkspace: vi.fn().mockResolvedValue(undefined),
+    }));
+    store.setState({ accounts: [agyAccount], activeAccountId: 'acc-agy' });
+    return store;
+  }
+
+  it('reopen_conUsoGuardado_siembraLosTresMapas', async () => {
+    const store = agyStore({ provider: 'agy', providerUsage: SAVED });
+
+    await store.getState().openConversation(agyItem(), 'acc-agy');
+
+    const tabId = store.getState().tabs.find((t) => t.resumeSessionId === 'agy-1')!.id;
+    expect(store.getState().contextUsageByChat[tabId]).toEqual(SAVED.context);
+    expect(store.getState().providerUsageByChat[tabId]).toEqual(SAVED.totals);
+    expect(store.getState().lastTurnUsageByChat[tabId]).toEqual(SAVED.lastTurn);
+  });
+
+  it('reopen_sinUsoGuardado_noSiembraNada', async () => {
+    const store = agyStore({ provider: 'agy' });
+
+    await store.getState().openConversation(agyItem(), 'acc-agy');
+
+    const tabId = store.getState().tabs.find((t) => t.resumeSessionId === 'agy-1')!.id;
+    expect(store.getState().contextUsageByChat[tabId]).toBeUndefined();
+    expect(store.getState().providerUsageByChat[tabId]).toBeUndefined();
+  });
+
+  it('restoreWorkspace_pestanaDeAgy_siembraElUsoGuardado', async () => {
+    const store = agyStore({ provider: 'agy', providerUsage: SAVED });
+    await store.getState().openConversation(agyItem(), 'acc-agy');
+    const tab = store.getState().tabs.find((t) => t.resumeSessionId === 'agy-1')!;
+    store.setState({ contextUsageByChat: {}, providerUsageByChat: {}, lastTurnUsageByChat: {} });
+    const restored = createWorkbenchStore(fakeMage({
+      loadConversationPrefs: vi.fn().mockResolvedValue({ provider: 'agy', providerUsage: SAVED }),
+      loadWorkspace: vi.fn().mockResolvedValue(toPersistedWorkspace([tab], tab.id, {})),
+    }));
+    restored.setState({ accounts: [agyAccount], activeAccountId: 'acc-agy' });
+
+    await restored.getState().restoreWorkspace();
+
+    await vi.waitFor(() => expect(restored.getState().providerUsageByChat[tab.id]).toEqual(SAVED.totals));
+    expect(restored.getState().contextUsageByChat[tab.id]).toEqual(SAVED.context);
   });
 });
 

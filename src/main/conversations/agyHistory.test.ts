@@ -64,6 +64,36 @@ describe('agyStepsToLines', () => {
     expect(agyStepsToLines([{ index: 0, stepType: 14, payload: Uint8Array.from([0xff, 0xff, 0xff]) }])).toEqual([]);
   });
 
+  // Pasos de tipo 132 con los nombres y argumentos medidos en agy 1.5.29.
+  it('agyStepsToLines_pasosNativos15_toolUseCanonicos', () => {
+    const native = agyStepsToLines([
+      toolStep(0, 132, 'read_file', '{"Path":"C:\\\\proyecto\\\\a.txt","StartLine":1,"EndLine":3,"toolSummary":"Leer"}', 'uno'),
+      toolStep(1, 132, 'write_file', '{"Content":"nuevo","Overwrite":true,"Path":"C:\\\\proyecto\\\\b.txt"}', 'ok'),
+      toolStep(2, 132, 'edit_file', '{"Path":"/C:/proyecto/a.txt","Replacement":"dos","Target":"uno"}', 'ok'),
+      toolStep(3, 132, 'run_command', '{"CommandLine":"dir","WaitMsBeforeAsync":5000,"toolSummary":"Listar"}', 'a.txt'),
+    ]);
+    const uses = native.filter((l) => l.type === 'assistant').map((l) => (l as { message: { content: Record<string, unknown>[] } }).message.content[0]);
+
+    expect(uses).toEqual([
+      { type: 'tool_use', id: 'call0', name: 'Read', input: { file_path: 'C:\\proyecto\\a.txt' } },
+      { type: 'tool_use', id: 'call1', name: 'Write', input: { file_path: 'C:\\proyecto\\b.txt', content: 'nuevo' } },
+      { type: 'tool_use', id: 'call2', name: 'Edit', input: { file_path: 'C:\\proyecto\\a.txt', old_string: 'uno', new_string: 'dos' } },
+      { type: 'tool_use', id: 'call3', name: 'Bash', input: { command: 'dir', description: 'Listar' } },
+    ]);
+    expect(native.filter((l) => l.type === 'user')).toHaveLength(4);
+  });
+
+  it('agyStepsToLines_herramientaSinTraduccion_conservaNombreNativo', () => {
+    const [use] = agyStepsToLines([
+      toolStep(0, 132, 'update_steps', '{"Steps":["a"],"toolAction":"x"}', ''),
+      toolStep(1, 132, 'edit_file', 'no es json', ''),
+    ]).filter((l) => l.type === 'assistant');
+    const broken = agyStepsToLines([toolStep(1, 132, 'edit_file', 'no es json', '')])[0];
+
+    expect(use).toMatchObject({ message: { content: [{ type: 'tool_use', name: 'update_steps', input: { Steps: ['a'] } }] } });
+    expect(broken).toMatchObject({ message: { content: [{ type: 'tool_use', name: 'edit_file', input: { arguments: 'no es json' } }] } });
+  });
+
   it('agyStepsToLines_pasoDeHerramientaSinMetadatos_seIgnora', () => {
     expect(agyStepsToLines([step(0, 9, meta(), message(14, text(3, 'x')))])).toEqual([]);
   });

@@ -24,7 +24,7 @@ function harness(onUserMessageSent?: (ref: NativeSessionRef) => void) {
   const log = vi.fn();
   const coordinator = new SessionCoordinator({
     sessions,
-    index: { resolveConversation: (ref) => ({ conversationId: `conv-${ref.nativeId}`, lastSeq: 0 }), recordLastSeq: vi.fn() },
+    index: { resolveConversation: (ref) => ({ conversationId: `conv-${ref.nativeId}`, lastSeq: 0 }), recordLastSeq: vi.fn(), recordProviderUsage: vi.fn() },
     now: () => 1, log, newId: () => `cmd-${++ids}`, alwaysAllowTools: () => [], defer: (fn) => fn(),
     setTimer: (fn, ms) => {
       const timer = { fn, ms, cancelled: false };

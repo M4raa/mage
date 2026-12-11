@@ -14,7 +14,7 @@ function harness(hooks: { onSessionEvent?: (sessionId: string, event: MageEvent)
   const log = vi.fn();
   let ids = 0;
   const coordinator = new SessionCoordinator({
-    sessions, index: { resolveConversation: (ref) => ({ conversationId: `conv-${ref.nativeId}`, lastSeq: 0 }), recordLastSeq: vi.fn() },
+    sessions, index: { resolveConversation: (ref) => ({ conversationId: `conv-${ref.nativeId}`, lastSeq: 0 }), recordLastSeq: vi.fn(), recordProviderUsage: vi.fn() },
     now: () => 0, log, newId: () => `id-${++ids}`, alwaysAllowTools: () => [], defer: (fn) => fn(), setTimer: () => () => undefined, ...hooks,
   });
   const id = coordinator.create({ accountDir: '/a', cwd: '/p', provider: 'claude' } as CreateSessionParams, () => undefined);

@@ -4,6 +4,8 @@ import { sanitizeAnsweredBy } from './answeredBy';
 import type { PermissionMode } from '@shared/ipc';
 import { isPermissionMode, PERMISSION_MODES } from '@shared/ipc';
 import { resolveDefaultModel } from './modelDefaults';
+import type { ContextUsage, TurnUsage } from '@shared/events';
+import type { ProviderUsageTotals, SavedProviderUsage } from '@shared/providerUsage';
 
 // Decisión PURA de con qué modelo, esfuerzo y modo de permiso se abre una conversación del historial. Vive fuera de
 // `openConversation` porque esa es una acción del store con `set`/`get`; esto son datos → datos.
@@ -121,5 +123,24 @@ export function toConversationPrefs(tab: {
     ...(tab.alwaysAllowTools === undefined ? {} : { alwaysAllowTools: tab.alwaysAllowTools }),
     // Solo lo que no es Claude: el resto de conversaciones ya reabre con Claude por defecto.
     ...(tab.provider === undefined || tab.provider === 'claude' ? {} : { provider: tab.provider }),
+  };
+}
+
+// Los tres mapas del panel de Contexto de una pestaña de Codex o agy (el store los llena en vivo).
+export interface ProviderUsageMaps {
+  readonly contextUsageByChat: Readonly<Record<string, ContextUsage>>;
+  readonly providerUsageByChat: Readonly<Record<string, ProviderUsageTotals>>;
+  readonly lastTurnUsageByChat: Readonly<Record<string, TurnUsage>>;
+}
+
+// Lo que Mage guardó del uso de una conversación de Codex o agy, sembrado al reabrirla o restaurarla: solo en los mapas
+// sin dato vivo (un turno ya en marcha manda), y un turno nuevo acumula encima, como en main. Vacío si no hay nada.
+export function seedSavedProviderUsage(maps: ProviderUsageMaps, tabId: string, saved: SavedProviderUsage | undefined): Partial<ProviderUsageMaps> {
+  if (saved === undefined) return {};
+  const { context, totals, lastTurn } = saved;
+  return {
+    ...(context === undefined || maps.contextUsageByChat[tabId] !== undefined ? {} : { contextUsageByChat: { ...maps.contextUsageByChat, [tabId]: context } }),
+    ...(totals === undefined || maps.providerUsageByChat[tabId] !== undefined ? {} : { providerUsageByChat: { ...maps.providerUsageByChat, [tabId]: totals } }),
+    ...(lastTurn === undefined || maps.lastTurnUsageByChat[tabId] !== undefined ? {} : { lastTurnUsageByChat: { ...maps.lastTurnUsageByChat, [tabId]: lastTurn } }),
   };
 }

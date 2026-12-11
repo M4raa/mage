@@ -11,6 +11,7 @@ import {
 import type { ConversationId, NativeSessionRef } from '@shared/coordination';
 import type { LightCopyOrigin } from '@shared/conversations';
 import type { PermissionMode } from '@shared/ipc';
+import { nextSavedProviderUsage, type ProviderUsageUpdate } from '@shared/providerUsage';
 import { writeAtomic, type AtomicWriteDeps } from '../os/atomicFile';
 
 // Indice propio de Mage por conversacion y registro de artifacts, en userData/conversation-index.json. Los tipos y
@@ -53,7 +54,30 @@ const LEGACY_INDEX_VERSION = 1;
 // atras perderia las preferencias sin copia.
 const LEGACY_BACKUP_SUFFIX = '.v1.bak';
 
-const PREF_KEYS = ['model', 'effort', 'ultracode', 'permissionMode', 'provider', 'accountId', 'alwaysAllowTools', 'hostOwnerAccountId', 'answeredBy'] as const;
+const PREF_KEYS = ['model', 'effort', 'ultracode', 'permissionMode', 'provider', 'accountId', 'alwaysAllowTools', 'hostOwnerAccountId', 'answeredBy', 'providerUsage'] as const;
+
+const TOKENS = z.number().int().nonnegative();
+const TURN_TOKENS = TOKENS.nullable();
+// Uso guardado de Codex o agy. Un valor raro deja la conversación sin uso guardado, no sin entrada.
+const PROVIDER_USAGE_SCHEMA = z.object({
+  context: z.object({
+    totalTokens: TOKENS,
+    maxTokens: TOKENS,
+    percentage: z.number().nonnegative(),
+    categories: z.array(z.object({ name: z.string(), tokens: TOKENS, isDeferred: z.boolean() })),
+  }).optional(),
+  totals: z.object({ turns: TOKENS, inputTokens: TOKENS, cachedTokens: TOKENS, outputTokens: TOKENS, thinkingTokens: TOKENS, lastInputTokens: TOKENS }).optional(),
+  lastTurn: z.object({
+    inputTokens: TURN_TOKENS,
+    outputTokens: TURN_TOKENS,
+    totalTokens: TURN_TOKENS,
+    thinkingTokens: TURN_TOKENS,
+    cacheReadTokens: TURN_TOKENS,
+    cacheCreationTokens: TURN_TOKENS.optional(),
+    cacheTtlSeconds: TURN_TOKENS.optional(),
+    estimated: z.boolean().optional(),
+  }).optional(),
+});
 
 const PREFS_SCHEMA = z.object({
   model: z.string().min(1).optional(),
@@ -69,6 +93,8 @@ const PREFS_SCHEMA = z.object({
   alwaysAllowTools: z.array(z.string().min(1)).optional(),
   // Tramos de una conversación migrada de proveedor (los escribe solo `recordMigration`).
   answeredBy: z.array(z.object({ provider: z.string().min(1), untilMs: z.number().int().nonnegative() })).optional().catch(undefined),
+  // Uso de Codex o agy que Mage vio en vivo (lo escribe solo `recordProviderUsage`).
+  providerUsage: PROVIDER_USAGE_SCHEMA.optional().catch(undefined),
 });
 
 const NATIVE_REF_SCHEMA = z.object({ provider: z.string().min(1), accountDir: z.string().min(1), nativeId: z.string().min(1) });
@@ -287,6 +313,19 @@ export class ConversationIndexStore {
     const entry = index.conversations[conversationId];
     if (entry === undefined || seq <= (entry.lastSeq ?? 0)) return;
     this.write({ ...index, conversations: { ...index.conversations, [conversationId]: { ...entry, lastSeq: seq } } });
+  }
+
+  // Eventos de uso de una conversación de Codex o agy, en orden: guarda la ocupación, acumula cada turno y apunta el
+  // último. `id` es el ConversationId o el nativo. Una sola escritura, y solo si cambia algo.
+  recordProviderUsage(id: string, updates: readonly ProviderUsageUpdate[]): void {
+    if (id.length === 0) throw new Error(`id vacio al guardar el uso de la conversacion: ${JSON.stringify(id)}`);
+    const index = this.read();
+    const key = this.keyFor(index, id);
+    const entry = index.conversations[key];
+    let providerUsage = entry?.providerUsage;
+    for (const update of updates) providerUsage = nextSavedProviderUsage(providerUsage, update) ?? providerUsage;
+    if (providerUsage === entry?.providerUsage) return;
+    this.write({ ...index, conversations: { ...index.conversations, [key]: { ...entry, providerUsage } } });
   }
 
   nativeRefOf(conversationId: ConversationId): NativeSessionRef | null {

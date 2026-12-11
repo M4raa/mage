@@ -94,7 +94,7 @@ import type { Account, AccountSwitchPrompt, Block, ChatStatus, ContextInfo, Imag
 import type { ConversationSummary, MigrateConversationParams, MigrationEstimate } from '@shared/conversations';
 import { planOpenConversation, tabFromConversation } from './conversationList';
 import { hasConversationBlocks, modelForReassignedTab, planAccountSwitch } from './accountSwitch';
-import { accumulateProviderUsage, type ProviderUsageTotals } from './providerUsage';
+import { accumulateProviderUsage, countsAsLastTurn, type ProviderUsageTotals } from '@shared/providerUsage';
 import {
   AUTO_CONTINUE_POLL_MS,
   AUTO_CONTINUE_TEXT,
@@ -166,7 +166,7 @@ import { toWidgetSnapshot } from './widgetView';
 import { deriveTitleFromPrompt, displayTitle, isSlashCommandText, renamedTitleFrom, typedRenameTitle } from './conversationTitle';
 import { isPlaceholderTitle } from '@shared/conversationTitle';
 import { resolveDefaultModel } from './modelDefaults';
-import { reopenedProviderModel, resolveReopenedTabPrefs, toConversationPrefs } from './conversationPrefs';
+import { reopenedProviderModel, resolveReopenedTabPrefs, seedSavedProviderUsage, toConversationPrefs } from './conversationPrefs';
 import type { ConversationPrefs } from '@shared/conversationIndex';
 import type { MageApi } from '@shared/ipc';
 import type { AccountLoginChange, AccountProviderId, RefreshLoginOutcome } from '@shared/accounts';
@@ -916,6 +916,21 @@ function recordPublishedArtifacts(
       .recordArtifact({ url, record: { accountDir, title, favicon, publishedAtMs: Date.now() } })
       .catch((err: unknown) => console.warn('No se pudo registrar el artifact:', describeError(err)));
   }
+}
+
+// Uso de Codex o agy que Mage guardó con la conversación de una pestaña restaurada (el CLI no lo guarda en su historial).
+// La pestaña puede haberse cerrado mientras se leía: entonces no se siembra nada.
+async function seedSavedUsageOfRestoredTab(
+  mage: MageClient,
+  get: () => WorkbenchState,
+  set: (partial: (s: WorkbenchState) => Partial<WorkbenchState>) => void,
+  tab: Tab,
+): Promise<void> {
+  const conversationId = conversationIdOfTab(tab, undefined);
+  if (!ownsConversation(tab.provider) || conversationId === undefined) return;
+  const saved = (await loadConversationPrefsSafely(mage, conversationId))?.providerUsage;
+  if (saved === undefined || !get().tabs.some((t) => t.id === tab.id)) return;
+  set((s) => seedSavedProviderUsage(s, tab.id, saved));
 }
 
 // Lee el índice de preferencias sin dejar que un fallo impida abrir la conversación: sin ellas se abre con los valores por defecto.
@@ -2461,6 +2476,7 @@ export function createWorkbenchStore(mage: MageClient) {
       }));
       // Los PR vinculados se vuelven a vigilar al arrancar, estén o no a la vista.
       for (const tab of tabs) if (tab.prNumber !== undefined) void get().refreshPr(tab.id);
+      for (const tab of tabs) void seedSavedUsageOfRestoredTab(mage, get, set, tab);
     },
 
     ...createAccountsActions({
@@ -2734,6 +2750,7 @@ export function createWorkbenchStore(mage: MageClient) {
         ...(readOnly ? {} : { activeAccountId: accountId }),
         splitLayout: addTabToLeaf(s.splitLayout, paneForNewTab(s), pinned.id),
         newTabAnchorTabId: null,
+        ...seedSavedProviderUsage(s, pinned.id, ownsConversation(pinned.provider) ? indexPrefs?.providerUsage : undefined),
         // El historial se antepone al hidratarse: el aviso queda después, junto al prompt.
         ...(model === null || model.replaced === null ? {} : withBlocks(s, pinned.id, appendSystemBlock(EMPTY_BLOCKS, t('chat.reopen.modelReplaced', { saved: model.replaced, model: model.model }), nextBlockId()))),
       }));
@@ -3729,8 +3746,7 @@ function asAccountProvider(id: string): AccountProviderId {
 }
 
 function lastTurnUsagePatch(state: WorkbenchState, tabId: string, usage: TurnUsage | undefined): Partial<WorkbenchState> {
-  // Un `result` sin tokens (comando local, directo absorbido) no es el último turno: se conserva el anterior.
-  if (usage === undefined || usage.totalTokens === 0) return {};
+  if (usage === undefined || !countsAsLastTurn(usage)) return {};
   return { lastTurnUsageByChat: { ...state.lastTurnUsageByChat, [tabId]: usage } };
 }
 
