@@ -7,7 +7,6 @@ import {
   NATIVE_COMMAND_TIMEOUT_MS,
   NativeCommandError,
   runNativeCommand,
-  runNativeCommands,
   type NativeRunContext,
 } from './nativeRunner';
 
@@ -141,30 +140,5 @@ describe('runNativeCommand', () => {
     const error = (await runNativeCommand(ctx, command).catch((e: unknown) => e)) as Error;
     // Assert
     expect(error.message.length).toBeLessThan(3000);
-  });
-});
-
-describe('runNativeCommands', () => {
-  it('runNativeCommands_secondFails_stopsBeforeThird', async () => {
-    // Arrange
-    const { runner, ctx } = setup();
-    runner
-      .mockResolvedValueOnce({ exitCode: 0, stdout: 'a', stderr: '' })
-      .mockResolvedValueOnce({ exitCode: 2, stdout: '', stderr: 'boom' });
-    // Act / Assert
-    await expect(runNativeCommands(ctx, [command, command, command])).rejects.toBeInstanceOf(NativeCommandError);
-    expect(runner).toHaveBeenCalledTimes(2);
-  });
-
-  it('runNativeCommands_allSucceed_returnsStdoutInOrder', async () => {
-    // Arrange
-    const { runner, ctx } = setup();
-    runner
-      .mockResolvedValueOnce({ exitCode: 0, stdout: 'a', stderr: '' })
-      .mockResolvedValueOnce({ exitCode: 0, stdout: 'b', stderr: '' });
-    // Act
-    const outputs = await runNativeCommands(ctx, [command, command]);
-    // Assert
-    expect(outputs).toEqual(['a', 'b']);
   });
 });

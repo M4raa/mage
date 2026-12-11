@@ -50,7 +50,7 @@ termina en un fallback ciego (`claude`/`claude.exe`); el resto devuelve `null` y
 una vez en `testOnlyEnv` (`src/main/os/testOnlyEnv.ts`) y la aplica el `<cli>ResolverDeps(isPackaged)` de cada resolutor,
 que es obligatorio (los `find*`/`resolve*` no tienen dependencias por defecto). Main lo construye siempre con
 `app.isPackaged` en todas las vías: lanzar, sondeos de instalado y de Proveedores, versión de Claude (User-Agent del uso,
-dictado y artifacts), login, uso, borrar conversaciones, biblioteca de capacidades, git y gh. Con la app instalada se
+dictado y artifacts), login, uso, borrar conversaciones, plugins de Claude, git y gh. Con la app instalada se
 ignoran, sea un binario o un script; el adapter de Claude sin `resolveBinary` toma su `isPackaged` (por defecto,
 empaquetada) y los de Codex y agy sin lanzador inyectado (solo tests) nunca las miran. Antes de spawnear, el entorno del hijo pasa por `scrubAgentEnv`, y es el adapter
 quien añade después lo que sí debe llegar (la clave de una cuenta de API, la credencial MCP de la sesión).
@@ -75,10 +75,11 @@ puede tocar otra instancia (`mcp-common.json`, `settings-common.json`, el `mcp_c
 **Configuración compartida y MCP.**
 ```
 mcp-common.json ─┐                      ┌→ Claude: fichero --mcp-config generado por cuenta (0600) + --settings
-extensiones .mcpb ┼→ formato neutro ────┼→ Codex: `-c mcp_servers.<n>.<campo>=…` + variables de entorno
-biblioteca (clave)┘  (valores de la     └→ agy: `session/new.mcpServers` por ACP, por su stdin
+extensiones .mcpb ┴→ formato neutro ────┼→ Codex: `-c mcp_servers.<n>.<campo>=…` + variables de entorno
+ + MCP de Mage        (valores de la     └→ agy: `session/new.mcpServers` por ACP, por su stdin
 settings-common.json ─→ fragmento --settings (solo Claude)       bóveda ya resueltos)
 ```
+Solo lo del usuario (comunes y extensiones) y el MCP de Mage: Mage no añade ningún MCP de terceros por su cuenta.
 `SharedConfigService` lee los dos ficheros de `<userData>/shared-config/` frescos en cada lanzamiento; las referencias
 `{"$secret": …}` de los comunes se resuelven contra la bóveda (`src/main/secrets/`, ver [cuentas.md](cuentas.md)) al
 lanzar, nunca antes. `mcpResolved.ts` fija el formato neutro, `mcpProviderTranslate.ts` lo traduce a cada CLI y
@@ -383,8 +384,7 @@ arranque y cada 6 h; `nextUpdateState` calcula el estado que se difunde a todas 
   y Codex (el fichero compartido, las extensiones y el MCP de Mage), traducido con `toAcpMcpServers`: stdio
   `{name, command, args, env: [{name, value}]}` y remotos `{type, name, url, headers: [{name, value}]}`, con los valores de la bóveda
   ya resueltos en `main`. Viaja por el stdin de agy, así que ningún valor queda en un fichero de agy ni en su línea de comandos. Un
-  stdio con `cwd` se omite (ACP no tiene carpeta de trabajo para el servidor) y la pestaña lo dice. La biblioteca de capacidades
-  (MCP con clave) sigue siendo solo de Claude y Codex.
+  stdio con `cwd` se omite (ACP no tiene carpeta de trabajo para el servidor) y la pestaña lo dice.
 - **Lo que exportó «Sincronizar con agy»** (versiones anteriores copiaban los comunes, en claro, al `~/.gemini/config/mcp_config.json`
   real) se ofrece quitar UNA vez desde Servidores (`agyExportCleanup.ts`): solo los nombres que Mage anotó como exportados en su
   `shared-config/agy-sync.json` y que siguen en el fichero; lo demás nunca se ofrece ni se toca. Sin la respuesta del usuario el

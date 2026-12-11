@@ -1,14 +1,13 @@
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createMemoryCapabilityFs } from '../memoryCapabilityFs';
-import { fixturePluginEntry, FIXTURE_PLUGIN_ID } from '../catalog/catalogFixture';
+import { parseCapabilityPackage } from '../capabilityPackage';
 import {
   EMPTY_LIBRARY_STATE,
   findInstall,
   libraryStatePath,
   loadLibraryState,
   saveLibraryState,
-  withInstall,
   withoutInstall,
   type LibraryInstallRecord,
   type LibraryState,
@@ -19,8 +18,20 @@ const ACCOUNT_A = join(ROOT, '.claude');
 const ACCOUNT_B = join(ROOT, '.claude-b');
 const STATE_PATH = libraryStatePath(join(ROOT, 'userData'));
 
+const PLUGIN_ID = 'fixture-plugin';
+
 function pkg() {
-  return fixturePluginEntry().package;
+  return parseCapabilityPackage({
+    id: PLUGIN_ID,
+    version: '1.0.0',
+    source: { url: 'https://example.com/fixture/tree/v1.0.0', sha256: '0'.repeat(64) },
+    license: 'MIT',
+    kind: 'plugin',
+    engines: ['claude', 'codex'],
+    files: [],
+    requires: {},
+    native: { type: 'plugin', name: PLUGIN_ID, marketplace: { name: 'fixture-market', source: 'https://example.com/fixture-market.git', ref: 'v1.0.0' } },
+  });
 }
 
 function record(accountDir: string, enabled = true): LibraryInstallRecord {
@@ -72,7 +83,7 @@ describe('libraryState', () => {
   it('findInstall_differentCaseOnWindows_findsIt', () => {
     const state = stateOf(record(ACCOUNT_A));
 
-    const found = findInstall(state, { packageId: FIXTURE_PLUGIN_ID, engine: 'claude', accountDir: ACCOUNT_A.toUpperCase() }, true);
+    const found = findInstall(state, { packageId: PLUGIN_ID, engine: 'claude', accountDir: ACCOUNT_A.toUpperCase() }, true);
 
     expect(found).not.toBeNull();
   });
@@ -80,18 +91,9 @@ describe('libraryState', () => {
   it('findInstall_differentCaseOnLinux_returnsNull', () => {
     const state = stateOf(record(ACCOUNT_A));
 
-    const found = findInstall(state, { packageId: FIXTURE_PLUGIN_ID, engine: 'claude', accountDir: ACCOUNT_A.toUpperCase() }, false);
+    const found = findInstall(state, { packageId: PLUGIN_ID, engine: 'claude', accountDir: ACCOUNT_A.toUpperCase() }, false);
 
     expect(found).toBeNull();
-  });
-
-  it('withInstall_existingKey_replacesInsteadOfDuplicating', () => {
-    const state = stateOf(record(ACCOUNT_A, true));
-
-    const next = withInstall(state, record(ACCOUNT_A, false), false);
-
-    expect(next.installs).toHaveLength(1);
-    expect(next.installs[0]?.enabled).toBe(false);
   });
 
   it('withoutInstall_otherAccountSamePackage_keepsIt', () => {

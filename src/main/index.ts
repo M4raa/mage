@@ -124,7 +124,7 @@ import { buildAboutInfo } from './about/aboutService';
 import type { MemoryFile } from '@shared/memory';
 import type { MageEvent, SlashCommandInfo } from '@shared/events';
 import { localized, localizedFromError, localizedWithParts, renderForLog, UserFacingError, type LocalizedText } from '@shared/i18n/localizedText';
-import type { KeepAliveStats, LibraryTarget, ProcessUsage, ProviderProbeParams } from '@shared/ipc';
+import type { KeepAliveStats, ProcessUsage, ProviderProbeParams } from '@shared/ipc';
 import { createDefaultProcessUsageMonitor, type ProcessUsageMonitor } from './os/processSnapshot';
 import { loadDocuments } from './attachments/documentLoader';
 import { validateAttachments } from './attachments/ipcAttachments';
@@ -143,12 +143,10 @@ import type { AccountAuthKind, AccountCreateParams, AccountInfo, AccountLoginCha
 import { BASE_ARGS as CLAUDE_BASE_ARGS, ClaudeAdapter } from './engine/claudeAdapter';
 import { probeModelCatalogs, type ProbeProcess } from './engine/modelProbe';
 import { registerMcpIpc } from './config/mcpIpc';
-import { migrateMcpCommonFile } from './config/mcpCommonSecrets';
+import { migrateMcpCommonFile, saveCommonPlan, storeCommonValues } from './config/mcpCommonSecrets';
 import { execFileRunner } from './capabilities/commandRunner';
 import { nodeCapabilityFs, nodeSkillDiskFs, nodeSkillRemoveFs } from './capabilities/capabilityFs';
 import type { CapabilityEngine } from './capabilities/capabilityPackage';
-import { loadBundledCatalog, type LibraryCatalogEntry } from './capabilities/catalog/libraryCatalog';
-import { registerLibraryIpc } from './capabilities/library/libraryIpc';
 import { registerCapabilitiesIpc } from './capabilities/overview/capabilitiesIpc';
 import { managedSettingsDir, readCapabilitiesOverview, readPluginCatalog } from './capabilities/overview/capabilitiesOverview';
 import { readSkillFile, uninstallSkill } from './capabilities/overview/skillFiles';
@@ -167,10 +165,9 @@ import { IsolatedBrowser } from './browser/isolatedBrowser';
 import { PenSessions } from './browser/penSession';
 import { createParkingHost, ViewPlacement } from './browser/viewPlacement';
 import { BrowserPopouts, type PopoutWindow } from './browser/browserPopout';
-import { libraryStatePath, loadLibraryState, sameAccountDir } from './capabilities/library/libraryState';
-import { LibraryService, type LibraryAccount } from './capabilities/library/libraryService';
-import { decideTestLibraryCatalogFile, decideTestLibraryClaudeDir, testLibraryAccounts } from './capabilities/library/testLibraryAccount';
-import { parseTestLibraryCatalog } from './capabilities/library/testLibraryCatalog';
+import { migrateLegacyLibraryMcp } from './capabilities/library/legacyLibraryMcp';
+import { libraryStatePath, loadLibraryState, saveLibraryState, withoutInstall } from './capabilities/library/libraryState';
+import { LibraryService, type LibraryTarget } from './capabilities/library/libraryService';
 import { registerTaskIpc } from './tasks/taskIpc';
 import { buildTaskInstructions } from './tasks/taskInstructions';
 import { nodeDeliverableFs, nodeDesktopTaskFs, nodeIsDirectory, nodeIsFile, nodeTaskStoreFs } from './tasks/taskNodeFs';
@@ -231,7 +228,7 @@ import {
 } from './config/sharedConfigService';
 import { createMcpServices, type McpServices } from './config/mcpServices';
 import { claudeSharedLaunch } from './config/mcpProviderTranslate';
-import { mergeServerLists, selectForTarget, type ResolvedMcpServer } from './config/mcpResolved';
+import { selectForTarget, type ResolvedMcpServer } from './config/mcpResolved';
 import { mcpFamilyOf, mcpTargetFor } from '@shared/mcp';
 import { AccountService } from './accounts/accountService';
 import { accountsByOwnerKey } from './accounts/accountOwnerKey';
@@ -762,8 +759,6 @@ function getMcpServices(): McpServices {
       loadCommon: () => getSharedConfigService().loadMcpCommon(mcpCommonPath()),
       accountDirs: () => accountService.listAccounts().map((account) => account.configDir),
       warn: (message) => mainLog('warn', message),
-      loadLibraryInstalls: () => loadLibraryState(nodeCapabilityFs(), libraryStatePath(app.getPath('userData'))).installs,
-      caseInsensitivePaths: process.platform === 'win32' || process.platform === 'darwin',
     });
   }
   return mcpServicesSingleton;
@@ -796,7 +791,7 @@ function loadSharedLaunch(provider: string, accountDir: string, sessionId: strin
   const settingsCommon = getSharedConfigService().loadSettingsCommon(settingsCommonPath());
   const settings = getSettingsStore().load();
   const caller = mageCallerFor(provider, accountDir, sessionId);
-  const servers = withLibraryServers(selectForTarget(shared.servers, mcpTargetFor(family, account)), family, account);
+  const servers = selectForTarget(shared.servers, mcpTargetFor(family, account));
   return {
     mcpServers: withMageServer(servers, settings.mageMcpEnabled, caller.mageCaller),
     settingsFragment: family === 'claude' ? claudeSettingsFragment(withTaskDirectories(buildSettingsFragment(settingsCommon), launchingTaskExtras), settings.mageMcpEnabled && caller.mageCaller !== undefined) : buildSettingsFragment(settingsCommon),
@@ -824,26 +819,6 @@ function withMageServer(servers: readonly ResolvedMcpServer[], enabled: boolean,
   });
   const mage = mageMcpServer(launch, caller.credential);
   return [...servers.filter((server) => server.name !== mage.name), mage];
-}
-
-// Un library.json corrupto no impide lanzar ninguna sesión (la pantalla de la biblioteca sigue mostrando el error).
-function libraryMcpOrNull(family: 'claude' | 'codex', account: string): ReturnType<ReturnType<typeof getMcpServices>['libraryMcp']> | null {
-  try {
-    return getMcpServices().libraryMcp(family, account);
-  } catch (error) {
-    mainLog('warn', 'MCP de la biblioteca omitidos: no se pudo leer su estado', { error: error instanceof Error ? error.message : String(error) });
-    return null;
-  }
-}
-
-// MCP con clave de la biblioteca (tercera fuente): solo Claude y Codex; con el mismo nombre gana lo común.
-function withLibraryServers(servers: readonly ResolvedMcpServer[], family: string, account: string): readonly ResolvedMcpServer[] {
-  if (family !== 'claude' && family !== 'codex') return servers;
-  const library = libraryMcpOrNull(family, account);
-  if (library === null) return servers;
-  const merged = mergeServerLists({ servers, warnings: [] }, library);
-  for (const warning of merged.warnings) mainLog('warn', warning);
-  return merged.servers;
 }
 
 // Solo los CLI que hablan con `mage mcp` (speaksMageMcp) reciben credencial; el runtime propio no. Sin sesion
@@ -4851,21 +4826,13 @@ function registerSharedIpc1(): void {
   });
 }
 
-// Biblioteca de capacidades: perezosa porque depende de `userData`.
+// Lo que queda de la biblioteca (quitar las skills que copiaron versiones anteriores): perezosa porque depende de `userData`.
 let librarySingleton: LibraryService | null = null;
 
 function codexBinaryOrThrow(): string {
   const binary = codexBinaryPath();
   if (binary === null) throw new UserFacingError(localized('errors.capabilities.cliMissing', { engine: 'codex' }));
   return binary;
-}
-
-function libraryAccounts(): readonly LibraryAccount[] {
-  const real = listAllAccounts().flatMap((a): LibraryAccount[] =>
-    a.providerId === 'claude' || a.providerId === 'codex' ? [{ configDir: a.configDir, engine: a.providerId satisfies CapabilityEngine }] : [],
-  );
-  const input = { env: process.env, isPackaged: app.isPackaged, userDataDir: app.getPath('userData') };
-  return [...real, ...testLibraryAccounts(decideTestLibraryClaudeDir(input))];
 }
 
 // Modo de tareas: perezoso porque depende de `userData`.
@@ -4944,25 +4911,11 @@ function startTaskScheduler(): void {
   setInterval(tick, TASK_SCHEDULER_TICK_MS).unref();
 }
 
-// El catálogo sembrado por verify:gui (solo sin empaquetar, dentro del userData); null en una app real.
-function loadTestLibraryCatalog(): readonly LibraryCatalogEntry[] {
-  const file = decideTestLibraryCatalogFile({ env: process.env, isPackaged: app.isPackaged, userDataDir: app.getPath('userData') });
-  return file === null ? [] : parseTestLibraryCatalog(readFileSync(file, 'utf8'), file);
-}
-
 function getLibraryService(): LibraryService {
   librarySingleton ??= new LibraryService({
-    catalog: [...loadTestLibraryCatalog(), ...loadBundledCatalog()],
     fs: nodeCapabilityFs(),
     userDataDir: app.getPath('userData'),
-    platform: process.platform,
     caseInsensitivePaths: process.platform === 'win32' || process.platform === 'darwin',
-    listAccounts: libraryAccounts,
-    binaryFor: (engine) => (engine === 'claude' ? claudeBinaryPath() : codexBinaryOrThrow()),
-    runner: execFileRunner,
-    baseEnv: () => process.env,
-    isCommandAvailable: isCommandOnPath,
-    vault: getSecretStore(),
   });
   return librarySingleton;
 }
@@ -4992,24 +4945,10 @@ function registerPromptIpc1(): void {
     authenticate: (accountDir, serverName) =>
       authenticateMcp({ spawnProbe: spawnMcpStatusProbe, openUrl: openMcpAuthUrl, timeoutMs: MCP_AUTH_TIMEOUT_MS, pollMs: MCP_AUTH_POLL_MS, exitGraceMs: MODEL_PROBE_EXIT_GRACE_MS }, accountDir, serverName),
   });
-  registerLibraryIpc({
-    handle: (channel, listener) => ipcMain.handle(channel, listener as Parameters<typeof ipcMain.handle>[1]),
-    service: getLibraryService,
-  });
   registerCapabilitiesIpcFromMain();
   registerProviderCapabilitiesIpcFromMain();
   registerBrowserIpcFromMain();
   wireTaskIpc();
-}
-
-// La instalación de la biblioteca que dejó la carpeta `<cuenta>/skills/<base>`: si la hay, quitarla pasa por la biblioteca
-// para que su registro de propiedad no quede colgando.
-function libraryTargetOfSkill(accountDir: string, base: string): LibraryTarget | null {
-  const caseInsensitive = process.platform === 'win32' || process.platform === 'darwin';
-  const install = getLibraryService()
-    .view()
-    .installs.find((item) => item.packageId === base && item.engine === 'claude' && sameAccountDir(item.accountDir, accountDir, caseInsensitive));
-  return install === undefined ? null : { packageId: install.packageId, engine: 'claude', accountDir: install.accountDir };
 }
 
 const PROVIDER_PLUGINS_CACHE_FILE = 'provider-plugins-cache.json';
@@ -5071,8 +5010,9 @@ function registerCapabilitiesIpcFromMain(): void {
     skillFile: (params) => readSkillFile({ fs: nodeCapabilityFs(), projectDir: getCommandCatalogStore().loadCwd(params.accountDir) }, params),
     // Tras quitarla se saca también del catálogo cacheado (solo se reescribe cuando una sesión lo reporta) y se avisa.
     uninstallSkill: async (params) => {
-      const libraryRemove = (target: LibraryTarget, discard: boolean) => (discard ? getLibraryService().removeDiscardingChanges(target) : getLibraryService().apply('remove', target));
-      const deps = { fs: nodeSkillRemoveFs(), projectDir: getCommandCatalogStore().loadCwd(params.accountDir), libraryTarget: libraryTargetOfSkill, libraryRemove };
+      const libraryTarget = (accountDir: string, base: string) => getLibraryService().skillInstallOf('claude', accountDir, base);
+      const libraryRemove = (target: LibraryTarget, discard: boolean) => getLibraryService().removeSkill(target, discard);
+      const deps = { fs: nodeSkillRemoveFs(), projectDir: getCommandCatalogStore().loadCwd(params.accountDir), libraryTarget, libraryRemove };
       const result = await uninstallSkill(deps, params);
       if (result.status !== 'uninstalled') return result;
       getCommandCatalogStore().removeCommand(params.accountDir, params.name);
@@ -5632,6 +5572,37 @@ function movePrivateConversationsOnce(): void {
   });
 }
 
+// Los MCP con clave que instaló el catálogo de una versión anterior pasan a los comunes del usuario (`legacyLibraryMcp`): el
+// fichero primero, con las claves ya en la bóveda; solo si se escribió salen de library.json y se borran sus claves viejas.
+// Sin bóveda no se puede leer ninguna clave y se deja para el siguiente arranque. Si falla, todo se queda como estaba.
+function moveLegacyLibraryMcpOnce(): void {
+  if (!currentVaultStatus().usable) return;
+  try {
+    moveLegacyLibraryMcp();
+  } catch (err) {
+    mainLog('error', 'No se pudieron pasar a los MCP comunes los de la biblioteca', { error: renderForLog(localizedFromError(err)) });
+  }
+}
+
+function moveLegacyLibraryMcp(): void {
+  const fs = nodeCapabilityFs();
+  const statePath = libraryStatePath(app.getPath('userData'));
+  const state = loadLibraryState(fs, statePath);
+  const vault = getSecretStore();
+  const baseline = getSharedConfigService().readBaseline(mcpCommonPath());
+  const caseInsensitive = process.platform === 'win32' || process.platform === 'darwin';
+  const plan = migrateLegacyLibraryMcp(baseline, state.installs, { lookup: (id) => vault.get(id), platform: process.platform, caseInsensitive });
+  if (plan.done.length === 0) return;
+  if (plan.text !== null) {
+    const written = saveCommonPlan({ service: getSharedConfigService(), path: mcpCommonPath(), baseline, vault }, storeCommonValues(plan.text, vault, randomUUID));
+    if (written.status === 'stale') return;
+  }
+  const rest = plan.done.reduce((current, record) => withoutInstall(current, record, caseInsensitive), state);
+  saveLibraryState(fs, statePath, rest);
+  for (const id of plan.secretIds) vault.delete(id);
+  mainLog('info', 'MCP con clave de la biblioteca pasados a los MCP comunes', { moved: plan.moved, dropped: plan.dropped });
+}
+
 // Los valores de los MCP comunes pasan de mcp-common.json a la bóveda, y un «Solo en…» que el diálogo antiguo guardó
 // como `claude|<cuenta de Codex>` se corrige al destino de Codex. Idempotente; sin bóveda no mueve ningún valor y lo
 // avisa una vez (aquí y en la sección MCP de Ajustes). Si falla, el fichero se queda como estaba.
@@ -5733,6 +5704,7 @@ function prepareSessionServices(): void {
   migrateLegacyProviderKeysOnce();
   removeLegacyArtifactCache();
   importSharedMcpOnce();
+  moveLegacyLibraryMcpOnce();
   migrateMcpCommonSecretsOnce();
 }
 

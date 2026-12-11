@@ -50,7 +50,7 @@ function isUnsafeDir(dir) {
   return !underTmp || dir === join(homedir(), '.claude') || dir === join(homedir(), '.codex');
 }
 
-// `scrubAgentEnv` de producción, compilado como en library-spike.mjs.
+// `scrubAgentEnv` de producción, compilado con el esbuild del repo.
 async function loadScrubAgentEnv() {
   const buildDir = mkdtempSync(join(tmpdir(), 'mage-codex-skills-build-'));
   const outfile = join(buildDir, 'agent-env.mjs');

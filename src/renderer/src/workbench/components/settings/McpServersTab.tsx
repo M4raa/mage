@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { renderLocalized } from '@shared/i18n/localizedText';
 import type { Translate } from '@shared/i18n/translator';
-import type { LibraryKind } from '@shared/ipc';
 import type { McpInventoryRow } from '@shared/mcp';
 import type { ProviderFilter } from '@shared/settings';
 import { useT } from '../../../i18n/uiLanguage';
@@ -10,8 +9,6 @@ import { useMcpStore } from '../../mcpStore';
 import { serverSummary, type McpTableRow, type McpTone } from '../../mcpView';
 import type { Account } from '../../types';
 import { useWorkbenchStore } from '../../workbenchStore';
-import { useClaudeAccountChoice } from './useClaudeAccountChoice';
-import { CatalogList } from './CatalogList';
 import { McpAgyCleanupNotice } from './McpAgyCleanup';
 import { useAliasOf } from './McpAuthActions';
 import { McpImportDialog } from './McpImportDialog';
@@ -25,7 +22,6 @@ import { BUTTON_CLASS, Note } from './SettingsKit';
 
 // Los comunes de Mage se editan y se quitan (escriben un fichero compartido: sin Deshacer); lo de otro origen se ve con su candado.
 
-const CATALOG_KINDS: readonly LibraryKind[] = ['mcp'];
 const DOT_BY_TONE = { ok: 'ok', attention: 'warn', error: 'err', idle: 'none' } as const satisfies Record<McpTone, RecordDot>;
 
 const isCommonRow = (row: McpTableRow): boolean => row.inventory !== null && row.inventory.common !== null;
@@ -138,10 +134,9 @@ function McpForeignActions({ row }: { readonly row: McpInventoryRow }): React.JS
 
 interface HeadProps {
   readonly onImport: () => void;
-  readonly onCatalog: () => void;
 }
 
-function McpServersHead({ onImport, onCatalog }: HeadProps): React.JSX.Element {
+function McpServersHead({ onImport }: HeadProps): React.JSX.Element {
   const probing = useMcpStore((s) => s.probing);
   const probeStatus = useMcpStore((s) => s.probeStatus);
   const t = useT();
@@ -152,9 +147,6 @@ function McpServersHead({ onImport, onCatalog }: HeadProps): React.JSX.Element {
       </button>
       <button type="button" onClick={onImport} className={BUTTON_CLASS}>
         {t('mcp.servers.import')}
-      </button>
-      <button type="button" data-mcp-catalog="true" onClick={onCatalog} className={BUTTON_CLASS}>
-        {t('settings.mcp.addFromCatalog')}
       </button>
     </>
   );
@@ -185,19 +177,10 @@ export function McpServersTab({ rows, filter }: { readonly rows: readonly McpTab
   const projectDirs = useMcpStore((s) => s.projectDirs);
   const load = useMcpStore((s) => s.load);
   const aliasOf = useAliasOf();
-  const { accountDir } = useClaudeAccountChoice();
   const allAccounts = useWorkbenchStore((s) => s.accounts);
   const { mutation, toggle, error } = useServerActions();
-  const [catalog, setCatalog] = useState(false);
   const [importing, setImporting] = useState(false);
-  if (catalog) {
-    const back = (): void => {
-      setCatalog(false);
-      void load(projectDirs);
-    };
-    return <CatalogList kinds={CATALOG_KINDS} preferredAccountDir={accountDir} backLabel={t('settings.mcp.backToServers')} onBack={back} />;
-  }
-  const head = <McpServersHead onImport={() => setImporting(true)} onCatalog={() => setCatalog(true)} />;
+  const head = <McpServersHead onImport={() => setImporting(true)} />;
   const state = listState(t, inventoryLoaded, loadError);
   const spec = mcpServerListSpec({ t, rows, state, scopeAccounts: allAccounts, aliasOf, head, mutation, onToggle: toggle, onRetry: () => void load(projectDirs) });
   return (

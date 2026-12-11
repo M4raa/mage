@@ -363,9 +363,6 @@ export const IpcChannel = {
   UpdateCheck: 'update:check',
   KeepAliveStats: 'keepAlive:stats',
   ProcessUsageGet: 'processUsage:get',
-  LibraryView: 'library:view',
-  LibraryPreview: 'library:preview',
-  LibraryApply: 'library:apply',
   CapabilitiesOverview: 'capabilities:overview',
   CapabilitiesPluginCatalog: 'capabilities:pluginCatalog',
   CapabilitiesProviderPlugins: 'capabilities:providerPlugins',
@@ -1509,9 +1506,6 @@ export interface MageApi {
   // El resultado llega por `onUpdateState`.
   checkForUpdates(): Promise<void>;
 
-  libraryView(): Promise<LibraryView>;
-  libraryPreview(target: LibraryTarget): Promise<LibraryPreviewView>;
-  libraryApply(params: LibraryApplyParams): Promise<LibraryActionResult>;
   capabilitiesOverview(accountDir: string): Promise<CapabilitiesOverview>;
   capabilitiesPluginCatalog(accountDir: string): Promise<PluginCatalogView>;
   // Plugins y hooks de una cuenta de Codex o agy, en solo lectura (cada uno en su formato, sin traducir).
@@ -1570,39 +1564,3 @@ export interface MageApi {
   listDesktopScheduledTasks(): Promise<readonly DesktopScheduledTaskFile[]>;
   onTasksDue(listener: () => void): () => void;
 }
-
-// --- Biblioteca de capacidades ---------------------------------------------------------------------
-// Lo que viaja por IPC entre el servicio de la biblioteca (main) y su pantalla. Solo strings, números y booleanos.
-export type LibraryEngine = 'claude' | 'codex';
-export type LibraryKind = 'skill' | 'agent' | 'mcp' | 'hook' | 'plugin';
-export type LibraryBlock = 'engineNotDeclared' | 'platformUnsupported' | 'needsSecrets' | 'kindNotInstallable';
-export type LibraryAction = 'install' | 'enable' | 'disable' | 'update' | 'remove';
-export interface LibraryTarget { readonly packageId: string; readonly engine: LibraryEngine; readonly accountDir: string }
-export interface LibraryApplyParams extends LibraryTarget { readonly action: LibraryAction; readonly secrets?: Readonly<Record<string, string>> }
-export interface LibraryComponentView { readonly engine: LibraryEngine | 'both'; readonly kind: LibraryKind | 'command'; readonly count: number | null; readonly names: readonly string[] }
-export interface LibraryEntryView {
-  readonly id: string; readonly title: string; readonly summary: string; readonly publisher: string;
-  readonly kind: LibraryKind; readonly version: string; readonly engines: readonly LibraryEngine[];
-  readonly platforms: readonly string[]; readonly scopes: readonly ('user' | 'project')[];
-  readonly provenance: { readonly repo: string; readonly ref: string; readonly commit: string | null; readonly path: string | null; readonly retrievedAt: string };
-  readonly license: { readonly spdx: string; readonly url: string };
-  readonly runsCode: boolean;
-  readonly components: readonly LibraryComponentView[];
-  readonly requiresCommands: readonly string[]; readonly missingCommands: readonly string[]; readonly requiresSecrets: readonly string[];
-  readonly blocks: { readonly claude: LibraryBlock | null; readonly codex: LibraryBlock | null };
-}
-export interface LibraryInstallView { readonly packageId: string; readonly engine: LibraryEngine; readonly accountDir: string; readonly version: string; readonly enabled: boolean; readonly inCatalog: boolean; readonly updateAvailable: boolean; readonly keyed: boolean }
-export interface LibraryAccountView { readonly accountDir: string; readonly engine: LibraryEngine; readonly label: string }
-export interface LibraryView { readonly platform: string; readonly accounts: readonly LibraryAccountView[]; readonly entries: readonly LibraryEntryView[]; readonly installs: readonly LibraryInstallView[] }
-export interface LibraryPreviewView {
-  readonly packageId: string; readonly version: string; readonly engine: LibraryEngine; readonly accountDir: string;
-  readonly block: LibraryBlock | null; readonly route: 'native' | 'ownedFiles' | 'mageMcp' | null;
-  readonly commands: readonly string[]; readonly envVar: 'CLAUDE_CONFIG_DIR' | 'CODEX_HOME';
-  readonly components: readonly LibraryComponentView[]; readonly runsCode: boolean;
-  readonly requiresCommands: readonly string[]; readonly requiresSecrets: readonly string[];
-}
-export type LibraryActionResult =
-  | { readonly status: 'done'; readonly appliesOnNextSession: true }
-  | { readonly status: 'collision'; readonly items: readonly string[] }
-  | { readonly status: 'modifiedByUser'; readonly items: readonly string[] }
-  | { readonly status: 'rolledBack'; readonly detail: string };

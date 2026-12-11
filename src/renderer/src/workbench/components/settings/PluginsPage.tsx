@@ -2,13 +2,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { CapabilitiesOverview, DiscoverPluginView, InstalledPluginView, PluginAction, PluginCatalogView } from '@shared/capabilities';
 import type { MessageKey } from '@shared/i18n/messageKeys.generated';
 import type { Translate } from '@shared/i18n/translator';
-import type { LibraryKind } from '@shared/ipc';
 import { useT } from '../../../i18n/uiLanguage';
 import { describeError } from '../../describeError';
 import type { Account } from '../../types';
 import { accountChoice, useClaudeAccountChoice, type CapabilityChoice } from './useClaudeAccountChoice';
-import { CatalogList } from './CatalogList';
-import { useCatalogOffersKinds } from './useLibraryCatalog';
 import { ProviderPluginsGroup } from './ProviderCapabilityGroups';
 import { NothingForProvider, useProviderFilter } from './ProviderFilterBar';
 import { showsProvider } from './providerFilterModel';
@@ -36,7 +33,6 @@ const SORT_LABELS = {
   installs: 'capabilities.plugins.sort.installs',
   name: 'capabilities.plugins.sort.name',
 } as const satisfies Record<DiscoverSort, MessageKey>;
-const PLUGIN_LIBRARY_KINDS: readonly LibraryKind[] = ['plugin'];
 const TABS = [
   { id: 'mine', label: 'settings.plugins.tab.installed' },
   { id: 'discover', label: 'settings.plugins.tab.discover' },
@@ -169,8 +165,6 @@ interface InstalledDeps {
   readonly toggle: (plugin: InstalledPluginView, on: boolean) => void;
   readonly uninstall: (plugin: InstalledPluginView) => Promise<void>;
   readonly onRetry: () => void;
-  // Si el catálogo de Mage trae plugins: sin ellos el estado vacío no lo nombra.
-  readonly catalogOffered: boolean;
 }
 
 function installedRow(deps: InstalledDeps, plugin: InstalledPluginView): RecordRowView {
@@ -259,7 +253,7 @@ export function installedListSpec(deps: InstalledDeps): RecordListSpec<Installed
     removeLabel: t('capabilities.plugins.action.uninstall'),
     removeConfirmLabel: t('settings.plugins.uninstallConfirm'),
     removeText: (plugin) => t('settings.plugins.uninstallText', { name: plugin.name }),
-    empty: { title: t('capabilities.plugins.empty'), text: t(deps.catalogOffered ? 'settings.plugins.emptyText' : 'settings.plugins.emptyTextNoCatalog') },
+    empty: { title: t('capabilities.plugins.empty'), text: t('settings.plugins.emptyText') },
     state: deps.state,
     onRetry: deps.onRetry,
   };
@@ -275,21 +269,7 @@ interface TabProps {
 
 function InstalledTab({ accounts, accountDir, onAccount, data, action }: TabProps): React.JSX.Element {
   const t = useT();
-  const [catalog, setCatalog] = useState(false);
-  const catalogOffered = useCatalogOffersKinds(PLUGIN_LIBRARY_KINDS);
-  if (catalog) {
-    const back = (): void => {
-      setCatalog(false);
-      data.reload();
-    };
-    return <CatalogList kinds={PLUGIN_LIBRARY_KINDS} preferredAccountDir={accountDir} backLabel={t('settings.plugins.backToInstalled')} onBack={back} />;
-  }
-  const head = (
-    <>
-      <HeadSelect choice={accountChoice(t, accounts, accountDir, onAccount)} />
-      {catalogOffered && <button type="button" data-plugins-catalog="true" data-setting-label="settings.plugins.addFromCatalog" onClick={() => setCatalog(true)} className={BUTTON_CLASS}>{t('settings.plugins.addFromCatalog')}</button>}
-    </>
-  );
+  const head = <HeadSelect choice={accountChoice(t, accounts, accountDir, onAccount)} />;
   const spec = installedListSpec({
     t,
     plugins: data.overview?.plugins ?? [],
@@ -299,7 +279,6 @@ function InstalledTab({ accounts, accountDir, onAccount, data, action }: TabProp
     toggle: (plugin, on) => action.run(on ? 'enable' : 'disable', plugin.name, plugin.marketplace),
     uninstall: (plugin) => action.runStrict('uninstall', plugin.name, plugin.marketplace),
     onRetry: data.reload,
-    catalogOffered,
   });
   return <RecordList spec={spec} />;
 }
@@ -453,6 +432,7 @@ function PluginTabs({ tab, onTab, counts }: { readonly tab: PluginTab; readonly 
           aria-selected={tab === item.id}
           tabIndex={tab === item.id ? 0 : -1}
           data-capability-tab={item.id}
+          data-setting-label={item.label}
           onClick={() => onTab(item.id)}
           className={`-mb-px border-b-2 px-[10px] py-[5px] text-ui-lg ${tab === item.id ? 'border-mg-focus font-semibold text-mg-body' : 'border-transparent text-mg-sec hover:text-mg-body'}`}
         >

@@ -229,45 +229,6 @@ const PROMPT_EDITOR_MIN_PX = 120;
 // alto a las columnas de iconos y el ancho a los paneles del dock, que es quien estruja al centro.
 const VENTANAS_PEQUENAS = [{ etiqueta: 'minima', width: 900, height: 600 }];
 
-// Biblioteca: la cuenta de prueba vive en `library-fixture` dentro del perfil aislado.
-const LIBRARY_FIXTURE_ACCOUNT_SUFFIX = '.claude-vglib';
-
-// Escribe el catálogo de prueba que la app lee de MAGE_TEST_LIBRARY_CATALOG (un plugin: el incluido en la app solo trae
-// MCP, y sin él «Añadir desde el catálogo» de Plugins no se ofrece); devuelve su ruta.
-function writeLibraryCatalogSeed(userDataDir) {
-  const file = path.join(userDataDir, 'library-fixture', 'catalog-seed.json');
-  const seed = {
-    catalog: {
-      version: 1,
-      entries: [{
-        title: 'sample-plugin',
-        summary: 'Plugin de prueba del catálogo sembrado',
-        publisher: 'verify:gui',
-        provenance: { repo: 'https://example.com/verify-gui', ref: 'v1.0.0', retrievedAt: '2026-01-01' },
-        license: { spdx: 'MIT', url: 'https://example.com/verify-gui/LICENSE' },
-        platforms: ['win32', 'darwin', 'linux'],
-        scopes: ['user', 'project'],
-        runsCode: true,
-        components: [{ engine: 'claude', kind: 'skill', count: 1 }],
-        package: {
-          id: 'vg-sample-plugin',
-          version: '1.0.0',
-          source: { url: 'https://example.com/verify-gui/tree/plugin', sha256: '0'.repeat(64) },
-          license: 'MIT',
-          kind: 'plugin',
-          engines: ['claude'],
-          files: [],
-          requires: {},
-          native: { type: 'plugin', name: 'sample-plugin', marketplace: { name: 'vg-sample-market', source: 'https://example.com/verify-gui-market.git', ref: 'v1.0.0' } },
-        },
-      }],
-    },
-  };
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify(seed), 'utf8');
-  return file;
-}
-
 const CHECKS = [
   {
     // La tanda no salta delante de la app del usuario: la ventana va fuera de todas las pantallas, la página cree tener
@@ -20559,11 +20520,11 @@ const CHECKS = [
     },
   },
   {
-    // Plugins (los instalados con su detalle y Descubrir de un marketplace FALSO del HOME de prueba, ordenado por instalaciones, más
-    // el catálogo de plugins de Mage) y «MCP y conectores» con los conectores por cuenta y el catálogo de MCP. NO pulsa Instalar,
+    // Plugins (los instalados con su detalle y Descubrir de un marketplace FALSO del HOME de prueba, ordenado por instalaciones)
+    // y «MCP y conectores» con los conectores por cuenta; ninguna de las dos ofrece un catálogo de Mage. NO pulsa Instalar,
     // el interruptor ni confirmar Desinstalar: lanzarían el CLI. Sin Enter. Abre Ajustes y lo cierra;
     // autosuficiente con --only="Plugins, MCP y conectores". Siembra y deshace lo suyo.
-    name: 'Plugins, MCP y conectores: instalados, descubrir y catálogo, sin instalar nada',
+    name: 'Plugins, MCP y conectores: instalados y descubrir, sin catálogo de Mage ni instalar nada',
     async run(page, { runDir }) {
       if (HARNESS_HOME === os.homedir()) return { ok: false, notRunnable: true, detail: 'HOME real: no se escribe en él' };
       const cuenta = path.join(HARNESS_HOME, '.claude');
@@ -21238,56 +21199,26 @@ const CHECKS = [
     },
   },
   {
-    // Un MCP con clave se instala con la clave en la bóveda de main y esa clave no queda escrita en ningún
-    // fichero del perfil aislado (ni de la cuenta de prueba ni de la carpeta de la tanda). Usa la cuenta de prueba de la
-    // biblioteca (`.claude-vglib`, MAGE_TEST_LIBRARY_CLAUDE_DIR). No lanza ningún CLI ni pulsa
-    // Enter. El log de main no llega a las comprobaciones (vive en `main()`), así que se miran los ficheros de log del perfil.
-    name: 'R: Biblioteca: un MCP con clave se instala con la clave en la bóveda y no queda en ningún fichero',
-    async run(page, { userDataDir, runDir }) {
-      const MAX_BYTES = 5 * 1024 * 1024;
-      const BINARY_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.ico', '.woff', '.woff2', '.ttf', '.otf', '.zip', '.gz', '.br', '.pak', '.bin', '.dll', '.exe', '.node', '.db', '.sqlite', '.ldb', '.dat', '.mp4', '.webm']);
-      const NUL_SCAN_BYTES = 8000;
-      const view0 = await page.evaluate(() => window.mage.libraryView());
-      const cuenta = view0.accounts.find((account) => account.engine === 'claude' && account.accountDir.endsWith(LIBRARY_FIXTURE_ACCOUNT_SUFFIX));
-      if (cuenta === undefined) return { ok: true, detail: 'sin cuenta de Claude de prueba de la biblioteca: omitida' };
-      const secret = `mage-r-verify-${Date.now()}`;
-      const params = { packageId: 'exa-mcp', engine: 'claude', accountDir: cuenta.accountDir };
-      const installed = (view) => view.installs.find((item) => item.packageId === params.packageId && item.engine === 'claude' && item.accountDir === params.accountDir);
-      // Recorre los árboles buscando `secret` en los ficheros de texto. Lo que no se puede leer se cuenta (y se dice), no se calla.
-      const scan = (roots) => {
-        const found = { visitados: 0, apariciones: [], omitidos: 0, noLegibles: 0 };
-        const walk = (current) => {
-          for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
-            const full = path.join(current, entry.name);
-            if (entry.isDirectory()) { walk(full); continue; }
-            if (!entry.isFile()) continue;
-            if (BINARY_EXTENSIONS.has(path.extname(entry.name).toLowerCase()) || fs.statSync(full).size > MAX_BYTES) { found.omitidos += 1; continue; }
-            let data;
-            try { data = fs.readFileSync(full); } catch { found.noLegibles += 1; continue; } // bloqueado por Chromium/Windows: se cuenta en el detalle
-            if (data.subarray(0, NUL_SCAN_BYTES).includes(0)) { found.omitidos += 1; continue; }
-            found.visitados += 1;
-            if (data.includes(secret)) found.apariciones.push(full);
-          }
-        };
-        // Una raíz dentro de otra (la cuenta de prueba vive en el perfil) no se recorre dos veces.
-        const distinct = roots.filter((dir) => fs.existsSync(dir) && !roots.some((other) => other !== dir && (dir === other || dir.startsWith(other + path.sep))));
-        for (const root of new Set(distinct)) walk(root);
-        return found;
-      };
-      let installedByUs = false;
+    // Mage no trae catálogo propio. Con la cuenta del HOME de prueba sin ningún plugin, Plugins enseña su estado vacío (que solo
+    // nombra «Descubrir») y sus dos pestañas, y ni Plugins ni «MCP y conectores» ofrecen «Añadir desde el catálogo». La API de la
+    // biblioteca ya no existe en el renderer. Sin Enter ni CLI; abre Ajustes y lo cierra. Autosuficiente con --only=Biblioteca.
+    name: 'Biblioteca: sin nada instalado, solo lo del usuario y «Descubrir»',
+    async run(page, { runDir }) {
+      if (HARNESS_HOME === os.homedir()) return { ok: false, notRunnable: true, detail: 'HOME real: no se escribe en él' };
+      const cuenta = path.join(HARNESS_HOME, '.claude');
+      await openSettingsDialog(page);
       try {
-        const resultado = await page.evaluate((args) => window.mage.libraryApply({ ...args.params, action: 'install', secrets: { EXA_API_KEY: args.secret } }), { params, secret });
-        installedByUs = resultado.status === 'done';
-        const registro = installed(await page.evaluate(() => window.mage.libraryView()));
-        const ficheros = scan([...new Set([userDataDir, params.accountDir, runDir])]);
-        const quitar = await page.evaluate((args) => window.mage.libraryApply({ ...args, action: 'remove' }), params);
-        installedByUs = quitar.status !== 'done';
-        const quedaInstalado = installed(await page.evaluate(() => window.mage.libraryView())) !== undefined;
-        const ok = resultado.status === 'done' && registro?.keyed === true && ficheros.apariciones.length === 0 && ficheros.visitados > 0
-          && quitar.status === 'done' && !quedaInstalado;
-        return { ok, detail: JSON.stringify({ instalar: resultado.status, keyed: registro?.keyed ?? null, ficherosRecorridos: ficheros.visitados, aparicionesDeLaClave: ficheros.apariciones.length, omitidosPorBinarios: ficheros.omitidos, noLegibles: ficheros.noLegibles, quitar: quitar.status, quedaInstalado }) };
+        const plugins = await measureEmptyPlugins(page, { cuenta, runDir });
+        await page.locator(MODAL).first().getByRole('tab', { name: uiRegExp('mcp.section.tabsAria') }).click();
+        await page.locator('[data-mcp-tab="servers"]').click();
+        await page.locator('[data-record-list="mcp-servers"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const botonMcp = await page.locator('[data-mcp-catalog]').count();
+        const api = await page.evaluate(() => ['libraryView', 'libraryPreview', 'libraryApply'].filter((name) => name in window.mage));
+        const ok = plugins.ok && botonMcp === 0 && api.length === 0;
+        return { ok, detail: JSON.stringify({ plugins, botonMcp, apiDeLaBiblioteca: api }) };
       } finally {
-        if (installedByUs) await page.evaluate((args) => window.mage.libraryApply({ ...args, action: 'remove' }), params);
+        await page.keyboard.press('Escape');
+        await page.locator(MODAL).first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
       }
     },
   },
@@ -24287,17 +24218,17 @@ function restorePluginsFixture({ files, dirs, settingsPath, settingsBefore }) {
   else fs.writeFileSync(settingsPath, settingsBefore, 'utf-8');
 }
 
-// Plugins: «Instalados» (lista de registros con su detalle, sus filtros y la confirmación de Desinstalar sin confirmarla), el catálogo
-// de plugins de Mage y «Descubrir» del marketplace falso. NUNCA pulsa [data-plugin-install], el interruptor ni «Desinstalar el
+// Plugins: «Instalados» (lista de registros con su detalle, sus filtros y la confirmación de Desinstalar sin confirmarla), sin
+// «Añadir desde el catálogo», y «Descubrir» del marketplace falso. NUNCA pulsa [data-plugin-install], el interruptor ni «Desinstalar el
 // plugin»: lanzarían el CLI de verdad.
 async function measurePluginsPage(page, { cuenta, runDir }) {
   await page.locator(MODAL).first().getByRole('tab', { name: uiRegExp('settings.sections.plugins.nav') }).click();
   if (!(await selectCapabilityAccount(page, cuenta))) return { ok: false, motivo: 'sin la cuenta de prueba' };
   const instalados = await measureInstalledPlugins(page, { runDir });
-  const catalogo = await measurePluginsCatalog(page);
+  const catalogo = { botones: await page.locator('[data-plugins-catalog]').count() };
   const descubrir = await measureDiscoverPlugins(page, { runDir });
   await page.locator('[data-capability-tab="mine"]').click();
-  return { ok: instalados.ok && catalogo.ok && descubrir.ok, instalados, catalogo, descubrir };
+  return { ok: instalados.ok && catalogo.botones === 0 && descubrir.ok, instalados, catalogo, descubrir };
 }
 
 async function measureInstalledPlugins(page, { runDir }) {
@@ -24331,16 +24262,18 @@ async function measureInstalledPlugins(page, { runDir }) {
   return { ok, activado, interruptor, pestana, filtros, identificador, copiar, aviso, trasCancelar, ocupado, conDesactivados };
 }
 
-// «Añadir desde el catálogo» de Instalados: el catálogo de Mage de plugins, con su vuelta a la lista. Solo mira: no instala.
-async function measurePluginsCatalog(page) {
-  await page.locator('[data-plugins-catalog]').click();
-  const catalogo = page.locator('[data-catalog-list]');
-  await catalogo.locator('[data-library-entry]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  const fichas = await catalogo.locator('[data-library-entry]').count();
-  const biblioteca = await page.locator('[data-library-section]').count();
-  await page.locator('[data-catalog-back]').click();
-  await page.locator('[data-record-list="plugins"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  return { ok: fichas >= 1 && biblioteca === 0, fichas, biblioteca };
+// Plugins de una cuenta sin ninguno: el estado vacío y las pestañas «Instalados» y «Descubrir», sin «Añadir desde el catálogo».
+async function measureEmptyPlugins(page, { cuenta, runDir }) {
+  await page.locator(MODAL).first().getByRole('tab', { name: uiRegExp('settings.sections.plugins.nav') }).click();
+  if (!(await selectCapabilityAccount(page, cuenta))) return { ok: false, motivo: 'sin la cuenta de prueba' };
+  const lista = page.locator('[data-record-list="plugins"]');
+  await lista.getByText(ui('settings.plugins.emptyText')).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const filas = await lista.locator('[data-capability-row]').count();
+  const pestanas = await page.locator('[data-capability-tab]').evaluateAll((nodes) => nodes.map((n) => n.getAttribute('data-capability-tab')));
+  const botones = await page.locator('[data-plugins-catalog]').count();
+  await page.screenshot({ path: path.join(runDir, 'biblioteca-plugins-sin-nada.png') });
+  const ok = filas === 0 && JSON.stringify(pestanas) === JSON.stringify(['mine', 'discover']) && botones === 0;
+  return { ok, filas, pestanas, botones };
 }
 
 async function measureDiscoverPlugins(page, { runDir }) {
@@ -24372,7 +24305,7 @@ async function measureDiscoverPlugins(page, { runDir }) {
 }
 
 // MCP y conectores: los conectores por cuenta (campos, sin tabla, «Claude in Chrome» incluido, con «Gestionar en claude.ai») y
-// el «Añadir desde el catálogo» de Servidores, que sustituye al antiguo Descubrir: el catálogo de MCP con su vuelta a la lista.
+// Servidores sin «Añadir desde el catálogo»: Mage no trae MCP de terceros.
 async function measureConnectorsPage(page, { runDir }) {
   await page.locator(MODAL).first().getByRole('tab', { name: uiRegExp('mcp.section.tabsAria') }).click();
   await page.locator('[data-mcp-tab="connectors"]').click();
@@ -24383,15 +24316,10 @@ async function measureConnectorsPage(page, { runDir }) {
   const gestionar = await page.locator('[data-mcp-connectors]').getByRole('button', { name: ui('mcp.connectors.manage'), exact: true }).count();
   await page.screenshot({ path: path.join(runDir, 'capacidades-conectores.png') });
   await page.locator('[data-mcp-tab="servers"]').click();
-  await page.locator('[data-mcp-catalog]').click();
-  const catalogo = page.locator('[data-catalog-list]');
-  await catalogo.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  await catalogo.locator('[data-library-entry]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  const fichas = await catalogo.locator('[data-library-entry]').count();
-  await page.locator('[data-catalog-back]').click();
   await page.locator('[data-record-list="mcp-servers"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  const ok = tablas === 0 && chrome.includes(ui('capabilities.connectors.chip.included')) && chrome.includes(ui('mcp.connectors.desktopOnly')) && gestionar === 1 && fichas >= 1;
-  return { ok, tablas, chrome, gestionar, fichasDelCatalogo: fichas };
+  const botonesDeCatalogo = await page.locator('[data-mcp-catalog]').count();
+  const ok = tablas === 0 && chrome.includes(ui('capabilities.connectors.chip.included')) && chrome.includes(ui('mcp.connectors.desktopOnly')) && gestionar === 1 && botonesDeCatalogo === 0;
+  return { ok, tablas, chrome, gestionar, botonesDeCatalogo };
 }
 
 // Elige en el selector de cuenta de la cabecera la que se llama como `cuenta` (sin distinguir mayúsculas).
@@ -28878,11 +28806,6 @@ function launchApp(userDataDir, extraEnv = {}) {
     env: {
       ...process.env,
       MAGE_SKIP_MODEL_PROBE: '1',
-      // La biblioteca instala en una cuenta de Claude de PRUEBA dentro del perfil aislado, nunca en una real, tampoco con
-      // `--turn=real`. Solo la lee una app sin empaquetar.
-      MAGE_TEST_LIBRARY_CLAUDE_DIR: path.join(userDataDir, 'library-fixture', LIBRARY_FIXTURE_ACCOUNT_SUFFIX),
-      // El catálogo de prueba con un plugin (el incluido en la app solo trae MCP).
-      MAGE_TEST_LIBRARY_CATALOG: writeLibraryCatalogSeed(userDataDir),
       MAGE_MCP_FAKE_SOURCES: mcpFakeSourcesDir(userDataDir),
       MAGE_MCP_FAKE_CLI: '1',
       // MAGE_GH_FAKE: el PR y el CI salen de un `gh` falso en proceso; nunca se lanza el real.

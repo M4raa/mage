@@ -3,44 +3,14 @@ import type { CodexAppView } from '@shared/mcp';
 
 // Lo que Mage lee de codex sobre MCP y conectores, sin arrancar ningun servidor ni gastar un turno.
 // Esquemas PROPIOS y tolerantes, medidos contra codex-cli 0.144.4 (`spike/mcp-providers-spike.mjs`):
-//  - `codex mcp list --json`: el inventario de su `config.toml` (y de los `-c` de la invocacion). OJO:
-//    trae los VALORES de `env`, asi que la salida no sale de main.
+//  - `CodexMcpServer`: un servidor de su `config.toml` con la forma con la que lo recibe el inventario. OJO:
+//    lleva los VALORES de `env`, asi que no sale de main.
 //  - `app/list` de `codex app-server`: las Apps de ChatGPT (conectores). SIN VERIFICAR: sin sesion de
 //    ChatGPT devuelve `{data:[]}`; los campos salen del esquema que genera
 //    `codex app-server generate-json-schema` (AppInfo, marcado EXPERIMENTAL).
 // Lo enchufa el adapter de codex (se lanza con el `CODEX_HOME` de cada cuenta).
 
-export const CODEX_MCP_LIST_ARGS: readonly string[] = ['mcp', 'list', '--json'];
 export const CODEX_APP_LIST_METHOD = 'app/list';
-
-const STDIO_TRANSPORT = z
-  .object({
-    type: z.literal('stdio'),
-    command: z.string(),
-    args: z.array(z.string()).nullable().catch(null),
-    env: z.record(z.string(), z.string()).nullable().catch(null),
-    cwd: z.string().nullable().catch(null),
-  })
-  .passthrough();
-
-const HTTP_TRANSPORT = z
-  .object({
-    type: z.literal('streamable_http'),
-    url: z.string(),
-    http_headers: z.record(z.string(), z.string()).nullable().catch(null),
-    bearer_token_env_var: z.string().nullable().catch(null),
-  })
-  .passthrough();
-
-const LIST_ENTRY = z
-  .object({
-    name: z.string().min(1),
-    enabled: z.boolean().catch(true),
-    disabled_reason: z.string().nullable().catch(null),
-    transport: z.union([STDIO_TRANSPORT, HTTP_TRANSPORT, z.object({ type: z.string() }).passthrough()]),
-    auth_status: z.string().nullable().catch(null),
-  })
-  .passthrough();
 
 export interface CodexMcpServer {
   readonly name: string;
@@ -49,35 +19,6 @@ export interface CodexMcpServer {
   // Declaracion con la forma de `.mcp.json` (la que entiende el inventario). null = transporte que Mage
   // no conoce: se enseña el nombre sin config.
   readonly config: Readonly<Record<string, unknown>> | null;
-}
-
-// Parsea la salida de `codex mcp list --json`. JSON inválido o que no es una lista LANZA con el tamaño
-// (nunca el texto: lleva valores de env). Una entrada que no encaja se omite, no tumba al resto.
-export function parseCodexMcpList(text: string): readonly CodexMcpServer[] {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text);
-  } catch (error) {
-    throw new Error(`codex mcp list --json no devolvió JSON (${error instanceof Error ? error.message : String(error)}): ${text.length} caracteres`);
-  }
-  if (!Array.isArray(parsed)) throw new Error(`codex mcp list --json no devolvió una lista (${typeof parsed})`);
-  return parsed.flatMap((item) => {
-    const result = LIST_ENTRY.safeParse(item);
-    if (!result.success) return [];
-    const { name, enabled, auth_status: authStatus, transport } = result.data;
-    return [{ name, enabled, authStatus, config: configOf(transport) }];
-  });
-}
-
-function configOf(transport: z.infer<typeof LIST_ENTRY>['transport']): Readonly<Record<string, unknown>> | null {
-  const stdio = STDIO_TRANSPORT.safeParse(transport);
-  if (stdio.success) {
-    const { command, args, env, cwd } = stdio.data;
-    return { type: 'stdio', command, ...(args === null ? {} : { args }), ...(env === null ? {} : { env }), ...(cwd === null ? {} : { cwd }) };
-  }
-  const http = HTTP_TRANSPORT.safeParse(transport);
-  if (!http.success) return null;
-  return { type: 'http', url: http.data.url, ...(http.data.http_headers === null ? {} : { headers: http.data.http_headers }) };
 }
 
 const APP_INFO = z

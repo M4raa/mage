@@ -5,7 +5,7 @@
 // con nombres validados; el renderer nunca la manda.
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import type { SkillFileParams, SkillFileView, SkillUninstallParams, SkillUninstallResult } from '@shared/capabilities';
-import type { LibraryActionResult, LibraryTarget } from '@shared/ipc';
+import type { LibraryRemoveResult, LibraryTarget } from '../library/libraryService';
 import { NATIVE_NAME } from '../capabilityPackage';
 import type { OverviewFs } from './capabilitiesOverview';
 import { pluginInstallPaths } from './pluginFiles';
@@ -100,7 +100,7 @@ export interface SkillUninstallDeps {
   // La instalación de la biblioteca que dejó esta carpeta, si la hay (así su registro no queda colgando).
   readonly libraryTarget: (accountDir: string, base: string) => LibraryTarget | null;
   // `discardChanges`: quitarla aunque el usuario haya cambiado sus ficheros (se pierden esos cambios).
-  readonly libraryRemove: (target: LibraryTarget, discardChanges: boolean) => Promise<LibraryActionResult>;
+  readonly libraryRemove: (target: LibraryTarget, discardChanges: boolean) => LibraryRemoveResult;
 }
 
 const UNINSTALLED: SkillUninstallResult = { status: 'uninstalled' };
@@ -122,13 +122,10 @@ function removeFolder(fs: SkillRemoveFs, folder: string, root: string): void {
   fs.removeTree(folder);
 }
 
-// Una skill del catálogo editada a mano no se toca: se devuelve `modifiedByUser` para que Ajustes pida la segunda
-// confirmación. Cualquier otro rechazo de la biblioteca es un fallo.
-async function removeThroughLibrary(deps: SkillUninstallDeps, target: LibraryTarget, discardChanges: boolean): Promise<SkillUninstallResult> {
-  const result = await deps.libraryRemove(target, discardChanges);
-  if (result.status === 'done') return UNINSTALLED;
-  if (result.status === 'modifiedByUser') return { status: 'modifiedByUser', items: result.items };
-  throw new Error(`La biblioteca no pudo quitar la skill ${JSON.stringify(target.packageId)}: ${result.status}`);
+// Una skill copiada editada a mano no se toca: se devuelve `modifiedByUser` para que Ajustes pida la segunda confirmación.
+function removeThroughLibrary(deps: SkillUninstallDeps, target: LibraryTarget, discardChanges: boolean): SkillUninstallResult {
+  const result = deps.libraryRemove(target, discardChanges);
+  return result.status === 'done' ? UNINSTALLED : { status: 'modifiedByUser', items: result.items };
 }
 
 export async function uninstallSkill(deps: SkillUninstallDeps, params: SkillUninstallParams): Promise<SkillUninstallResult> {
