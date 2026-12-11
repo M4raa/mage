@@ -49,6 +49,24 @@ describe('withExternalActionAsk', () => {
     expect(EXTERNAL_ACTION_ASK_RULES).toContain('Artifact');
   });
 
+  it('EXTERNAL_ACTION_ASK_RULES_everyBashRule_hasPowerShellTwin', () => {
+    // Arrange
+    const bashRules = EXTERNAL_ACTION_ASK_RULES.filter((rule) => rule.startsWith('Bash('));
+    // Act
+    const twins = bashRules.map((rule) => rule.replace(/^Bash\(/, 'PowerShell('));
+    // Assert
+    expect(bashRules.length).toBeGreaterThan(0);
+    for (const twin of twins) expect(EXTERNAL_ACTION_ASK_RULES).toContain(twin);
+  });
+
+  it('withExternalActionAsk_auto_includesPowerShellRules', () => {
+    // Act
+    const ask = (withExternalActionAsk({}, 'auto').permissions as { ask: string[] }).ask;
+    // Assert
+    expect(ask).toContain('PowerShell(git push:*)');
+    expect(ask).toContain('PowerShell(gh pr create:*)');
+  });
+
   it('withExternalActionAsk_modoSinDefinir_añadeLasReglas', () => {
     expect(withExternalActionAsk({}, undefined)).toEqual({ permissions: { ask: [...EXTERNAL_ACTION_ASK_RULES] } });
   });

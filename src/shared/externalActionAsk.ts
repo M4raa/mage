@@ -7,21 +7,30 @@
 // arrancó a un lado de «Omitir permisos» y cuya pestaña está ahora al otro queda desfasado: se relanza con `--resume`
 // antes del siguiente mensaje (ver docs/arquitectura/motor.md#invariantes-y-trampas).
 
-// Cada regla, con por qué está:
+// Cada regla, con por qué está. Cada `Bash(<prefijo>:*)` lleva detrás su gemela `PowerShell(<prefijo>:*)`: las de
+// `Bash` no cubren la herramienta PowerShell (medido en 2.1.337). Donde no hay PowerShell la gemela no casa con nada.
 export const EXTERNAL_ACTION_ASK_RULES = [
   // Publica en claude.ai. La regla es por herramienta: también pide permiso para listar o leer (se acepta).
   'Artifact',
   // Sube commits a un remoto.
   'Bash(git push:*)',
+  'PowerShell(git push:*)',
   // Escriben en GitHub en nombre del usuario: abrir, comentar, revisar o fusionar un PR, abrir o comentar una
   // issue y crear un release.
   'Bash(gh pr create:*)',
+  'PowerShell(gh pr create:*)',
   'Bash(gh pr comment:*)',
+  'PowerShell(gh pr comment:*)',
   'Bash(gh pr review:*)',
+  'PowerShell(gh pr review:*)',
   'Bash(gh pr merge:*)',
+  'PowerShell(gh pr merge:*)',
   'Bash(gh issue create:*)',
+  'PowerShell(gh issue create:*)',
   'Bash(gh issue comment:*)',
+  'PowerShell(gh issue comment:*)',
   'Bash(gh release create:*)',
+  'PowerShell(gh release create:*)',
 ] as const;
 
 // Modo en el que el usuario pidió de forma explícita que nada pregunte.
