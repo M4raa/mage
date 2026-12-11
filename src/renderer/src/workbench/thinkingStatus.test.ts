@@ -9,6 +9,12 @@ const VERBS = Array.from({ length: 40 }, (_, i) => `Verbo${i}`);
 const verbsOf = (language: UiLanguage): readonly string[] => parseSpinnerVerbs(createTranslator(language)('chat.thinking.verbs'));
 
 describe('computeThinkingStatus', () => {
+  it('computeThinkingStatus_sinInicio_sinCifra', () => {
+    const status = computeThinkingStatus(null, 0, 1, VERBS);
+    expect(status.elapsedText).toBeNull();
+    expect(status.label.length).toBeGreaterThan(0);
+  });
+
   it('elapsedBajoUnMinuto_muestraSegundos', () => {
     expect(computeThinkingStatus(12_000, 0, 1, VERBS).elapsedText).toBe('12 s');
   });

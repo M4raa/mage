@@ -4,6 +4,7 @@ import type { PersistedTab } from '@shared/state';
 import { disposeTranscriptStore, transcriptStoreForTab } from './transcriptStore';
 import type { ContextUsage, MageEvent, McpServerStatus, PermissionDecision, PermissionRequest, SlashCommandInfo, SubagentInfo, TurnUsage } from '@shared/events';
 import { buildUpdatedInput, parseAskUserQuestion } from '@shared/askUserQuestion';
+import { nextTurnStart } from '@shared/turnClock';
 import type { AdoptableSession, AgentDetection, CloseAnswer, DivergeResult, DocumentRef, LocalServer, NotificationTarget, PermissionMode, PermissionModesByProviderView, RewindAction, RewindPlan, RewindPointRef, SessionEventPayload } from '@shared/ipc';
 import type { TranscriptBatch } from '@shared/transcripts';
 import { divergeTitle, rewindPointOf } from './rewindActions';
@@ -1577,7 +1578,10 @@ async function adoptLiveSessionInto(mage: MageClient, get: () => WorkbenchState,
     else set((s) => ({ sessionIdByChat: without(s.sessionIdByChat, tabId) }));
     return;
   }
-  set((s) => ({ statusByChat: { ...s.statusByChat, [tabId]: chatStatusOf(snapshot.state) } }));
+  // El turno en marcha cuenta desde cuando lo vio empezar main; sin ese dato (main anterior), la línea no da cifra.
+  const status = chatStatusOf(snapshot.state);
+  const turnStart = isTurnLive(status) ? (snapshot.turnStartedAtMs ?? null) : null;
+  set((s) => ({ statusByChat: { ...s.statusByChat, [tabId]: status }, turnStartByChat: withTurnStart(s.turnStartByChat, tabId, turnStart) }));
   for (const event of snapshotEvents(snapshot)) get().handleEvent(session.sessionId, event);
   // El nombre que dio la creadora: en Claude el CLI ya nació con él (`-n`), así que solo es el título local.
   if (isNew && session.title !== undefined) get().renameTab(tabId, session.title);
@@ -3346,14 +3350,20 @@ export function createWorkbenchStore(mage: MageClient) {
       // mismo parche que el reductor.
       const activeAt = Date.now();
       const blocksBefore = get().blocksByChat[tabId] ?? EMPTY_BLOCKS;
-      // Un turno que abre el CLI solo (sin mensaje del usuario) arranca su reloj aquí.
-      const opensTurn = event.kind === 'request_started' && (get().statusByChat[tabId] ?? 'idle') === 'idle';
-      set((s) => ({
-        ...reduceEvent(s, tabId, event, activeAt),
-        lastActivityByChat: { ...s.lastActivityByChat, [tabId]: activeAt },
-        ...(opensTurn ? { turnStartByChat: { ...s.turnStartByChat, [tabId]: activeAt } } : {}),
-        ...unseenTurnPatch(s, tabId, event.kind === 'result', opensTurn),
-      }));
+      set((s) => {
+        const reduced = reduceEvent(s, tabId, event, activeAt);
+        // Un turno que abre el CLI solo (sin mensaje del usuario) arranca su reloj con el evento que lo pone vivo, sea
+        // `request_started`, `session_state` o la primera salida tras un error.
+        const wasLive = isTurnLive(s.statusByChat[tabId]);
+        const isLive = isTurnLive((reduced.statusByChat ?? s.statusByChat)[tabId]);
+        const turnStart = nextTurnStart({ previous: s.turnStartByChat[tabId] ?? null, wasLive, isLive, nowMs: activeAt });
+        return {
+          ...reduced,
+          lastActivityByChat: { ...s.lastActivityByChat, [tabId]: activeAt },
+          turnStartByChat: withTurnStart(s.turnStartByChat, tabId, turnStart),
+          ...unseenTurnPatch(s, tabId, event.kind === 'result', isLive && !wasLive),
+        };
+      });
       // El registro de artifacts vive AQUÍ y no dentro de `reduceEvent`: el reductor es PURO y llamar al IPC desde
       // dentro lo haría mentir (y reventaría en Vitest, donde no hay `window`). Solo en `tool_result`, el único evento
       // en el que una escritura puede haber TERMINADO o `applyToolResult` puede completar la publicación de un
@@ -4205,23 +4215,30 @@ function beginTurnLocally(mage: MageClient, get: () => WorkbenchState, set: SetF
   return blockId;
 }
 
-// Marca el inicio de un turno en la pestaña: estado, reloj y actividad.
+// Marca el inicio de un turno en la pestaña: estado, reloj y actividad. Con el turno ya vivo (un inyectado, un
+// encolado o un recibo que el renderer no esperaba) el reloj sigue donde estaba.
 function startTurnClock(mage: MageClient, get: () => WorkbenchState, set: SetFn, tabId: string): void {
+  const wasLive = isTurnLive(get().statusByChat[tabId]);
   setStatus(set, tabId, 'streaming');
   // El aviso de límite se retira al escribir: o la ventana ya se restableció, o el CLI lo volverá a mandar en este
-  // mismo turno; dejarlo puesto ofrecería mudarse de cuenta por un límite caducado. Se marca también el inicio del
-  // turno y la actividad (reloj de «pensando» y detección de cuelgue). ESCRIBIR es lo que sube la conversación al
-  // principio del lateral (abrirla no).
+  // mismo turno; dejarlo puesto ofrecería mudarse de cuenta por un límite caducado. Se marca también la actividad
+  // (detección de cuelgue). ESCRIBIR es lo que sube la conversación al principio del lateral (abrirla no).
   const startedAt = Date.now();
   set((s) => ({
     rateLimitByChat: without(s.rateLimitByChat, tabId),
-    turnStartByChat: { ...s.turnStartByChat, [tabId]: startedAt },
+    turnStartByChat: withTurnStart(s.turnStartByChat, tabId, nextTurnStart({ previous: s.turnStartByChat[tabId] ?? null, wasLive, isLive: true, nowMs: startedAt })),
     lastActivityByChat: { ...s.lastActivityByChat, [tabId]: startedAt },
     // Un turno nuevo (el mensaje que main saca de la cola también) deja de ser «Tu turno».
     unseenTurnByChat: clearUnseenTurn(s.unseenTurnByChat, tabId),
     tabs: s.tabs.map((t) => (t.id === tabId ? { ...t, lastMessageAtMs: startedAt } : t)),
   }));
   schedulePersist(mage, get);
+}
+
+// El mismo mapa si el inicio no cambia: con miles de deltas por turno, un mapa nuevo en cada uno no sirve de nada.
+function withTurnStart(starts: Readonly<Record<string, number>>, tabId: string, start: number | null): Readonly<Record<string, number>> {
+  if (start === null) return tabId in starts ? without(starts, tabId) : starts;
+  return starts[tabId] === start ? starts : { ...starts, [tabId]: start };
 }
 
 interface ReceiptContext {

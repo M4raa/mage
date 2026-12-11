@@ -187,6 +187,34 @@ describe('SessionCoordinator — secuencia e identidades', () => {
     expect(h.coordinator.snapshot(id).state).toBe('idle');
   });
 
+  it('snapshot_inicioDelTurno_seFijaAlEmpezarYNoCambiaHastaElResult', () => {
+    const h = harness();
+    const id = h.create();
+    h.emit(id, init('n1'));
+    expect(h.coordinator.snapshot(id).turnStartedAtMs).toBeUndefined();
+
+    h.coordinator.send({ sessionId: id, text: 'hola', commandId: 'c1' });
+    const started = h.coordinator.snapshot(id).turnStartedAtMs;
+    h.emit(id, { kind: 'request_started' });
+    h.emit(id, { kind: 'session_state', state: 'requires_action' });
+    h.emit(id, { kind: 'stream_delta', text: 'x' });
+
+    expect(started).toEqual(expect.any(Number));
+    expect(h.coordinator.snapshot(id).turnStartedAtMs).toBe(started);
+    h.emit(id, { kind: 'result', result: { isError: false, subtype: 'success', numTurns: 1 } });
+    expect(h.coordinator.snapshot(id).turnStartedAtMs).toBeUndefined();
+  });
+
+  it('snapshot_turnoQueAbreElMotorSolo_arrancaConSuPrimerEvento', () => {
+    const h = harness();
+    const id = h.create();
+    h.emit(id, init('n1'));
+
+    h.emit(id, { kind: 'request_started' });
+
+    expect(h.coordinator.snapshot(id)).toMatchObject({ state: 'running', turnStartedAtMs: expect.any(Number) });
+  });
+
   it('snapshot_esperandoRespuesta_unDeltaNoLoPisa', () => {
     const h = harness();
     const id = h.create();

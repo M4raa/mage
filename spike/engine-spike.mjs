@@ -719,7 +719,74 @@ async function clearSpike() {
   console.log(`[clear] limpieza: proyecto=${!fs.existsSync(projectDir)} temporal=${!fs.existsSync(workDir)}`);
 }
 
-const MODES = { '--images': imageOrderSpike, '--rename': renameSpike, '--subagent': subagentSpike, '--subagent-bg': backgroundSubagentSpike, '--clear': clearSpike };
+// --- De dónde sale el tiempo de un turno ----------------------------------------
+// Uso: node spike/engine-spike.mjs --turn-clock (cuenta ~/.claude salvo MAGE_ACCOUNT_DIR). UN envío del usuario
+// que lanza un Bash en segundo plano: el CLI cierra el turno del usuario y, al acabar el comando, abre otro él
+// solo. Anota con marca de tiempo la escritura en stdin, cada `session_state_changed`, cada `status requesting`,
+// el primer delta tras cada petición, cada `result` (`duration_ms`, `origin`) y la salida. Lo que mide es el
+// ORDEN: si `session_state running` llega antes que `requesting`, el renderer ya está en `streaming` cuando ve
+// el `requesting` del turno que abre el CLI. Directorio temporal; borra el transcript al acabar.
+const TURN_CLOCK_SPIKE = { maxMs: 120_000, afterSecondResultMs: 3_000, sleepSeconds: 6 };
+
+function turnClockRow(event, sinceRequest) {
+  if (event.type === 'system' && event.subtype === 'session_state_changed') return `session_state ${event.state}`;
+  if (event.type === 'system' && event.subtype === 'status' && event.status === 'requesting') return 'status requesting';
+  if (event.type === 'stream_event' && event.event?.type === 'content_block_delta' && sinceRequest.firstDelta) {
+    sinceRequest.firstDelta = false;
+    return 'primer delta';
+  }
+  if (event.type === 'result') return `result duration_ms=${event.duration_ms} origin=${JSON.stringify(event.origin ?? null)} subtype=${event.subtype}`;
+  if (event.type === 'user' && event.parent_tool_use_id == null && typeof event.message?.content === 'string') return `user (eco) ${JSON.stringify(event.message.content.slice(0, 60))}`;
+  return null;
+}
+
+async function turnClockSpike() {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mage-turn-clock-'));
+  const sessionId = randomUUID();
+  const env = { ...process.env, CLAUDE_CONFIG_DIR: IMAGE_SPIKE.accountDir };
+  for (const name of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL']) delete env[name];
+  const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--permission-prompt-tool', 'stdio',
+    '--include-partial-messages', '--session-id', sessionId, '--model', 'haiku', '--effort', 'low'];
+  const child = spawn(CONFIG.claudeBin, args, { cwd: tmp, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  const t0 = Date.now();
+  const rows = [];
+  const mark = (text) => rows.push(`+${String(Date.now() - t0).padStart(6)}ms ${text}`);
+  const sinceRequest = { firstDelta: false };
+  let results = 0;
+  const done = new Promise((resolve) => {
+    const hardStop = setTimeout(resolve, TURN_CLOCK_SPIKE.maxMs);
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', makeLineParser((event) => {
+      if (event.type === 'control_request' && event.request?.subtype === 'can_use_tool') {
+        answerAllow(child, event.request_id, event.request.tool_use_id);
+        mark(`permiso ${event.request.tool_name}`);
+        return;
+      }
+      if (event.type === 'system' && event.subtype === 'status' && event.status === 'requesting') sinceRequest.firstDelta = true;
+      const row = turnClockRow(event, sinceRequest);
+      if (row !== null) mark(row);
+      if (event.type !== 'result') return;
+      results += 1;
+      if (results >= 2) setTimeout(() => { clearTimeout(hardStop); resolve(); }, TURN_CLOCK_SPIKE.afterSecondResultMs);
+    }));
+    child.on('exit', (code) => { mark(`exit ${code}`); clearTimeout(hardStop); resolve(); });
+  });
+  const prompt = `Ejecuta con la herramienta Bash, con run_in_background: true, el comando sleep ${TURN_CLOCK_SPIKE.sleepSeconds}. ` +
+    'Después contesta solo "lanzado". Cuando te avisen de que ha terminado, contesta solo "hecho".';
+  mark('>>> escrito en stdin el mensaje del usuario');
+  writeLine(child, { type: 'user', message: { role: 'user', content: prompt }, parent_tool_use_id: null });
+  await done;
+  child.stdin.end();
+  child.kill();
+  console.log(`[turn-clock] CLI ${CONFIG.claudeBin} · eventos:\n  ${rows.join('\n  ')}`);
+  await new Promise((resolve) => setTimeout(resolve, 1_000));
+  const file = findTranscript(IMAGE_SPIKE.accountDir, sessionId);
+  if (file !== null) fs.rmSync(file);
+  fs.rmSync(tmp, { recursive: true, force: true });
+  console.log(`[turn-clock] limpieza: transcript=${file === null || !fs.existsSync(file)} temporal=${!fs.existsSync(tmp)}`);
+}
+
+const MODES = { '--images': imageOrderSpike, '--rename': renameSpike, '--subagent': subagentSpike, '--subagent-bg': backgroundSubagentSpike, '--clear': clearSpike, '--turn-clock': turnClockSpike };
 const entry = MODES[process.argv.find((arg) => arg in MODES)] ?? main;
 entry().catch((err) => {
   console.error(`\n[spike] ERROR: ${err.message}`);

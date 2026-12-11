@@ -83,6 +83,9 @@ export interface ConversationSnapshot {
   readonly pending: readonly PendingRequest[];
   // Cerrada con trabajo en vuelo: sigue viva sin cliente que la muestre.
   readonly background: boolean;
+  // Cuando empezó el turno en marcha (ms epoch, `nextTurnStart`): presente solo con turno en marcha. Un cliente que
+  // llega a mitad de turno (pestaña adoptada, ventana recargada) cuenta el tiempo desde ahí.
+  readonly turnStartedAtMs?: number;
   // «Continuar al restablecerse» encendido en main (presente solo si lo está): un cliente que llega tarde, como la
   // pestaña de una subsesión creada con `resumeOnReset`, pinta su interruptor igual.
   readonly resumeOnReset?: boolean;
