@@ -33,9 +33,41 @@ describe('gitActionsView', () => {
   it('gitActions_clean_fourActionsInOrderAndEnabled', () => {
     const states = gitActionsView({ snapshot: SNAPSHOT, refs: REFS, turnActive: false, busy: null, worktree: false });
 
-    expect(states.map((state) => state.kind)).toEqual(['fetch', 'pull', 'publish', 'createBranch']);
+    expect(states.map((state) => state.kind)).toEqual(['fetch', 'pull', 'publish', 'push', 'createBranch']);
     expect(states.filter((state) => state.enabled).map((state) => state.kind)).toEqual(['fetch', 'pull', 'createBranch']);
     expect(states.find((state) => state.kind === 'publish')?.visible).toBe(false);
+  });
+
+  it('gitActionsView_upstreamYAhead_pushVisibleConInsignia', () => {
+    expect(view({ snapshot: { ahead: 3 } }).push).toMatchObject({ visible: true, enabled: true, reason: null, badge: '↑3' });
+  });
+
+  it('gitActionsView_sinUpstream_pushOcultoYPublishVisible', () => {
+    const states = view({ snapshot: { upstream: null, ahead: 2 } });
+
+    expect(states.push.visible).toBe(false);
+    expect(states.push.enabled).toBe(false);
+    expect(states.publish.visible).toBe(true);
+  });
+
+  it('gitActionsView_upstreamBorrado_pushOculto', () => {
+    expect(view({ snapshot: { upstreamGone: true, ahead: 2 } }).push.visible).toBe(false);
+  });
+
+  it('gitActionsView_behind_pushDeshabilitadoConMotivo', () => {
+    const states = view({ snapshot: { ahead: 1, behind: 2 } });
+
+    expect(states.push).toMatchObject({ visible: true, enabled: false, reason: t('errors.git.pushBehind', { behind: 2 }), badge: '↑1' });
+    expect(gitActionRefusal({ kind: 'push' }, { snapshot: { ...SNAPSHOT, ahead: 1, behind: 2 }, refs: REFS, turnActive: false, busy: null, worktree: false })).toBe(states.push.reason);
+  });
+
+  it('gitActionsView_turnoActivo_pushDeshabilitado', () => {
+    expect(view({ turnActive: true, snapshot: { ahead: 1 } }).push).toMatchObject({ visible: true, enabled: false, reason: t('history.branchSwitch.turnActive') });
+    expect(view({ busy: 'fetch', snapshot: { ahead: 1 } }).push).toMatchObject({ enabled: false, reason: t('chat.git.busy') });
+  });
+
+  it('gitActionsView_ahead0_pushOculto', () => {
+    expect(view({ snapshot: { ahead: 0, behind: 4 } }).push).toMatchObject({ visible: false, enabled: false, badge: null });
   });
 
   it('gitActions_turnActive_allDisabledWithTurnReason', () => {

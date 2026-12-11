@@ -15,8 +15,8 @@ import { useWorkbenchStore, type GitView } from '../workbenchStore';
 import { Icon, type IconName } from './Icon';
 import { useGitActionRunner } from './useGitActionRunner';
 
-// Selector de rama con acciones: buscador, Fetch / Pull / Publicar / Nueva rama, ramas locales y remotas, y
-// «Crear rama» con lo escrito. Cambiar de rama y crearla cierran el menú; Fetch, Pull y Publicar lo dejan
+// Selector de rama con acciones: buscador, Fetch / Pull / Publicar / Subir / Nueva rama, ramas locales y remotas, y
+// «Crear rama» con lo escrito. Cambiar de rama y crearla cierran el menú; Fetch, Pull, Publicar y Subir lo dejan
 // abierto para que se vea el resultado en las propias filas.
 
 export interface BranchMenuProps {
@@ -38,6 +38,7 @@ export const ACTION_ROWS = {
   fetch: { icon: 'refresh', mark: 'fetch', label: 'chat.git.fetch' },
   pull: { icon: 'arrowDown', mark: 'pull', label: 'chat.git.pull' },
   publish: { icon: 'arrowUp', mark: 'publish', label: 'chat.git.publish' },
+  push: { icon: 'arrowUp', mark: 'push', label: 'chat.git.push' },
   createBranch: { icon: 'plus', mark: 'newBranch', label: 'chat.git.newBranch' },
 } as const satisfies Record<GitButtonKind, { readonly icon: IconName; readonly mark: string; readonly label: string }>;
 

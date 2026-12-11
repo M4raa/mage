@@ -80,6 +80,7 @@ export type GitAction =
   | { readonly kind: 'fetch' }
   | { readonly kind: 'pull' }
   | { readonly kind: 'publish' }
+  | { readonly kind: 'push' } // sube la rama a la de su upstream, sin forzar
   | { readonly kind: 'createBranch'; readonly name: string }
   | { readonly kind: 'switch'; readonly name: string }
   | { readonly kind: 'trackRemote'; readonly ref: string }; // `origin/x`: crea la local `x` siguiendo a la remota

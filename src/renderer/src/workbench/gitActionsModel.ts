@@ -7,14 +7,14 @@ import { canSwitchBranch } from './canSwitchBranch';
 // Main vuelve a comprobarlo todo contra git antes de ejecutar nada.
 
 // Las que tienen boton propio; cambiar de rama y seguir una remota van en las filas de rama.
-export type GitButtonKind = Extract<GitActionKind, 'fetch' | 'pull' | 'publish' | 'createBranch'>;
+export type GitButtonKind = Extract<GitActionKind, 'fetch' | 'pull' | 'publish' | 'push' | 'createBranch'>;
 
 export interface GitActionState {
   readonly kind: GitButtonKind;
   readonly visible: boolean;
   readonly enabled: boolean;
   readonly reason: string | null; // por que esta deshabilitada; null si se puede pulsar
-  readonly badge: string | null; // `↓N` en Pull cuando hay commits por traer
+  readonly badge: string | null; // `↓N` en Pull cuando hay commits por traer; `↑N` en Subir
 }
 
 export interface GitActionsContext {
@@ -31,7 +31,8 @@ interface OwnRule {
   readonly badge: string | null;
 }
 
-const BUTTON_ORDER: readonly GitButtonKind[] = ['fetch', 'pull', 'publish', 'createBranch'];
+// Publicar y Subir nunca salen a la vez: una pide rama sin upstream y la otra con él.
+const BUTTON_ORDER: readonly GitButtonKind[] = ['fetch', 'pull', 'publish', 'push', 'createBranch'];
 
 // Con el agente trabajando o con otra accion en curso, ninguna; es la misma regla (y el mismo texto) que
 // cambiar de rama.
@@ -63,6 +64,15 @@ function publishRule({ snapshot, refs }: GitActionsContext): OwnRule {
   return { visible, reason: hasNoRemotes(refs) ? t('chat.git.noRemote') : null, badge: null };
 }
 
+// Solo con upstream vivo y commits por subir; con commits por traer, el mismo motivo que daria main.
+function pushRule({ snapshot }: GitActionsContext): OwnRule {
+  const visible = snapshot.upstream !== null && !snapshot.upstreamGone && snapshot.ahead > 0;
+  const badge = snapshot.ahead > 0 ? `↑${snapshot.ahead}` : null;
+  if (snapshot.branch === null) return { visible, reason: t('chat.git.detachedAction'), badge };
+  if (snapshot.behind > 0) return { visible, reason: t('errors.git.pushBehind', { behind: snapshot.behind }), badge };
+  return { visible, reason: null, badge };
+}
+
 // En un worktree de Mage cambiaria la rama del worktree; sin commits no hay desde donde crearla.
 function createBranchRule({ snapshot, worktree }: GitActionsContext): OwnRule {
   if (worktree) return { visible: true, reason: t('history.branchSwitch.worktree'), badge: null };
@@ -74,6 +84,7 @@ const OWN_RULES: Readonly<Record<GitButtonKind, (context: GitActionsContext) => 
   fetch: fetchRule,
   pull: pullRule,
   publish: publishRule,
+  push: pushRule,
   createBranch: createBranchRule,
 };
 
