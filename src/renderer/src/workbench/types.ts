@@ -4,7 +4,7 @@
 
 import type { AskQuestion } from '@shared/askUserQuestion';
 import type { ProviderSegment } from '@shared/conversationIndex';
-import type { PermissionScope, SessionPlugin } from '@shared/events';
+import type { PermissionReason, PermissionScope, SessionPlugin } from '@shared/events';
 import type { ArtifactDraft, ArtifactPublication } from '@shared/artifacts';
 import type { DelegationCard, DelegationDraft } from '@shared/delegationCards';
 import type { MentionCandidate } from '@shared/mentions';
@@ -277,6 +277,8 @@ export type Block =
       // Ver PermissionView.allowScopes y .rule; ausentes = ninguno.
       readonly allowScopes?: readonly PermissionScope[];
       readonly rule?: string | null;
+      // Por qué pregunta el CLI (solo Claude lo dice); ausente = no lo dijo.
+      readonly reason?: PermissionReason;
       readonly state: 'pending' | 'allowed' | 'denied' | 'cancelled';
     }
   | { readonly kind: 'error'; readonly id: string; readonly message: string }

@@ -66,6 +66,14 @@ export interface PermissionRequest {
   readonly allowScopes?: readonly PermissionScope[];
   // La regla que se guardaría (p. ej. `Bash(npm test *)`), para el aviso de «Permitir siempre». Solo para mostrar.
   readonly rule?: string;
+  // Solo Claude: por qué pregunta el CLI (`decision_reason_*`). Solo para mostrar; nunca decide nada.
+  readonly reason?: PermissionReason;
+}
+
+export interface PermissionReason {
+  readonly type: string;
+  readonly ruleSource?: string;
+  readonly text?: string;
 }
 
 // Uso de una llamada a tool ya emitida por el asistente (para render de tool calls).

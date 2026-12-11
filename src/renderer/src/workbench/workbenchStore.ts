@@ -3946,6 +3946,7 @@ export function reduceEvent(state: WorkbenchState, tabId: string, event: MageEve
                   summary: view.summary,
                   allowScopes: view.allowScopes,
                   rule: view.rule,
+                  ...(event.request.reason === undefined ? {} : { reason: event.request.reason }),
                 })
               : appendQuestionBlock(blocks, { id: nextBlockId(), requestId: event.request.requestId, questions }),
           );

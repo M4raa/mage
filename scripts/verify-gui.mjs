@@ -4533,6 +4533,49 @@ const CHECKS = [
     },
   },
   {
+    // El motivo que da el CLI (`decision_reason_*`) sale en una línea bajo el título; sin motivo, no hay línea.
+    name: 'Permisos: la tarjeta de Claude dice el motivo del CLI',
+    async run(page) {
+      const previous = await captureTurnState(page);
+      const settings = await captureSettingsPosition(page);
+      const bash = { command: 'git push origin main', description: 'push' };
+      const pending = '[data-permission-card="pending"]';
+      return withGuiState({ capture: async () => ({ previous, settings }), prepare: async () => {
+        if (settings.section !== null) await restoreSettingsPosition(page, { ownDialog: true, settings });
+        await openTemporaryConversation(page);
+      }, run: async () => {
+        const provider = await page.evaluate(() => {
+          const state = window.__mageDev.store.getState();
+          return state.tabs.find((tab) => tab.id === state.activeTabId)?.provider ?? null;
+        });
+        await injectPermissionRequest(page, bash, 'vg-reason-rule', 'Bash', { requiresUserInteraction: false, reason: { type: 'rule', ruleSource: 'flagSettings' } });
+        await page.locator(pending).first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const withReason = await page.evaluate((selector) => {
+          const line = document.querySelector(`${selector} [data-permission-reason="rule"]`);
+          return { source: line?.getAttribute('data-permission-reason-source') ?? null, text: line?.textContent ?? null };
+        }, pending);
+        await cancelInjectedPermission(page, 'vg-reason-rule');
+        await injectPermissionRequest(page, bash, 'vg-reason-none', 'Bash', { requiresUserInteraction: false });
+        await page.locator(pending).first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const linesWithout = await page.evaluate((selector) => document.querySelectorAll(`${selector} [data-permission-reason]`).length, pending);
+        const measured = { provider, source: withReason.source, text: withReason.text, linesWithout };
+        const ok = provider === 'claude' && withReason.source === 'flagSettings' && withReason.text === ui('chat.permission.reason.mageRule') && linesWithout === 0;
+        return { ok, detail: JSON.stringify(measured) };
+      }, restore: async () => {
+        try {
+          await cancelInjectedPermission(page, 'vg-reason-rule');
+          await cancelInjectedPermission(page, 'vg-reason-none');
+        } finally {
+          await restoreTurnState(page, previous);
+          if (settings.section !== null) {
+            await openSettingsDialog(page);
+            await restoreSettingsPosition(page, { ownDialog: false, settings });
+          }
+        }
+      } });
+    },
+  },
+  {
     name: 'Codex 0.160: Conectores distingue el error de consulta de una lista vacía',
     async run(page) {
       const previous = await page.evaluate(() => window.__mageDev.store.getState().accounts);

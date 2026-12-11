@@ -64,6 +64,13 @@ export const CanUseToolSchema = z.object({
       requires_user_interaction: z.boolean().optional(),
       // Nombre para humanos que da el CLI; ausente o null segun la tool.
       display_name: z.string().nullish(),
+      // Por qué pregunta el CLI (medido en 2.1.337): tipo (`rule`, `mode`, `hook`, `classifier`, `safetyCheck`,
+      // `workingDir`, `subcommandResults`…), fuente de la regla (`flagSettings`, `userSettings`…) y texto libre.
+      // Solo se ENSEÑA: el contrato del CLI prohíbe a un host contestar nada por estos campos. Un valor de otra forma
+      // se ignora sin tumbar la petición.
+      decision_reason_type: z.string().optional().catch(undefined),
+      decision_reason_rule_source: z.string().optional().catch(undefined),
+      decision_reason: z.string().optional().catch(undefined),
     })
     .passthrough(),
 });
