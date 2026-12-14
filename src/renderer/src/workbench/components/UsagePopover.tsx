@@ -3,7 +3,7 @@ import { useWorkbenchStore } from '../workbenchStore';
 import { splitActiveRow, type AccountRow } from '../accountRows';
 import { accountNameOf } from '../accountsUsageView';
 import { weeklyThresholds } from '../usageAccountModel';
-import { SEVEN_DAY_WINDOW_MS, formatProjection, formatResetAbsolute, projectWindowExhaustion } from '../usageView';
+import { SEVEN_DAY_WINDOW_MS, formatProjection, formatWindowValue, projectWindowExhaustion } from '../usageView';
 import { useLiveAccountRows } from '../useLiveAccountRows';
 import { useT } from '../../i18n/uiLanguage';
 import { activeFormatLocale, formatInteger } from '../../i18n/format';
@@ -30,11 +30,13 @@ export function UsagePopover(): React.JSX.Element {
       data-usage-popover="true"
       role="group"
       aria-label={t('usage.popover.title')}
-      className="flex max-h-[min(70vh,560px)] w-[328px] flex-col overflow-y-auto rounded-mg-card border border-mg-border-pop bg-mg-popover text-ui-sm mg-shadow-pop"
+      className="flex max-h-[min(70vh,560px)] w-[328px] flex-col overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-popover text-ui-sm mg-shadow-pop"
     >
-      {active !== undefined && <AccountUsage row={active} info={usageByAccount[active.account.id] ?? null} now={now} active />}
-      {others.map((row) => <AccountUsage key={row.account.id} row={row} info={usageByAccount[row.account.id] ?? null} now={now} active={false} />)}
-      <footer className="sticky bottom-0 mt-auto flex border-t border-mg-border-subtle bg-mg-popover p-[8px_12px_9px]">
+      <div data-usage-popover-scroll="true" className="min-h-0 flex-1 overflow-y-auto">
+        {active !== undefined && <AccountUsage row={active} info={usageByAccount[active.account.id] ?? null} now={now} active />}
+        {others.map((row) => <AccountUsage key={row.account.id} row={row} info={usageByAccount[row.account.id] ?? null} now={now} active={false} />)}
+      </div>
+      <footer className="flex shrink-0 border-t border-mg-border-subtle bg-mg-popover p-[8px_12px_9px]">
         <button onClick={() => openAccountsUsage()} className="ml-auto flex items-center gap-[4px] rounded-mg-ctl px-[8px] py-[4px] text-ui-md text-mg-body2 transition-colors duration-90 ease-out hover:bg-mg-hover hover:text-mg-text">
           {t('usage.popover.openAccountsUsage')}
           <Icon name="chevron" size={11} />
@@ -59,7 +61,7 @@ function AccountUsage({ row, info, now, active }: AccountUsageProps): React.JSX.
       data-usage-account={account.alias}
       data-usage-account-id={account.id}
       data-usage-active={active ? 'true' : undefined}
-      className={`flex flex-col gap-[10px] p-[11px_14px_12px] ${active ? '' : 'border-t border-mg-border-subtle'}`}
+      className={`flex flex-col gap-[6px] p-[8px_12px_9px] ${active ? '' : 'border-t border-mg-border-subtle'}`}
     >
       <header className="flex items-center gap-[8px]">
         <AccountMonogram account={account} size="sm" />
@@ -77,14 +79,15 @@ function AccountWindows({ row, info, now, withProjection }: Omit<AccountUsagePro
   const { account, reading, cap } = row;
   if (account.apiBilled) return <p className="text-ui-md text-mg-ter">{apiLine(info, t)}</p>;
   if (reading.fiveHourPct === null && reading.weeklyPct === null) return <p className="text-ui-md text-mg-muted">{t('usage.popover.noData')}</p>;
-  const line = (pct: number, resetsAt: number | null, withWeekday: boolean): string => t('usage.popover.windowLine', { percent: pct, reset: formatResetAbsolute(resetsAt, now, withWeekday) });
   const projection = !withProjection || info === null ? null : formatProjection(projectWindowExhaustion(info.sevenDay.utilization, info.sevenDay.resetsAt, SEVEN_DAY_WINDOW_MS, now));
   return (
     <>
-      {reading.fiveHourPct !== null && <UsageBar windowId="5h" label="5 h" pct={reading.fiveHourPct} value={line(reading.fiveHourPct, reading.fiveHourResetsAt, false)} accent={account.accent.base} />}
-      {reading.weeklyPct !== null && (
-        <UsageBar windowId="7d" label="7 d" pct={reading.weeklyPct} value={line(reading.weeklyPct, reading.weeklyResetsAt, true)} accent={account.accent.base} thresholds={weeklyThresholds(cap)} cap={cap} />
-      )}
+      <div className="flex flex-col gap-[4px]">
+        {reading.fiveHourPct !== null && <UsageBar inline windowId="5h" label="5h" pct={reading.fiveHourPct} value={formatWindowValue(reading.fiveHourPct, reading.fiveHourResetsAt, now, false)} accent={account.accent.base} />}
+        {reading.weeklyPct !== null && (
+          <UsageBar inline windowId="7d" label="7d" pct={reading.weeklyPct} value={formatWindowValue(reading.weeklyPct, reading.weeklyResetsAt, now, true)} accent={account.accent.base} thresholds={weeklyThresholds(cap)} cap={cap} />
+        )}
+      </div>
       {projection !== null && <p data-usage-projection="true" className="text-ui-sm text-mg-muted">{projection}</p>}
     </>
   );

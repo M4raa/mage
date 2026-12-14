@@ -18,6 +18,7 @@ export const electronBrowserDeps: BrowserDeps = {
   isAllowedOutsideRoot: (realPath) => isUnderCliScratchpad(realpathSync.native(app.getPath('temp')), realPath),
   // Sin `bypassCustomProtocolHandlers` volvería al manejador `file` de la partición (bucle).
   serveFile: (realPath) => net.fetch(pathToFileURL(realPath).href, { bypassCustomProtocolHandlers: true }),
+  imageFromPng: (png) => nativeImage.createFromBuffer(png),
 };
 
 export const electronImageDeps: ImageDeps = {

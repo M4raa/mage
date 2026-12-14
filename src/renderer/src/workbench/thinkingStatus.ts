@@ -8,7 +8,7 @@ const STALL_THRESHOLD_MS = 25_000; // sin actividad del motor -> se avisa de pos
 
 export interface ThinkingStatus {
   readonly label: string; // verbo del turno (fijo mientras dura, elegido por la semilla)
-  readonly elapsedText: string; // "12 s" / "1 m 05 s"
+  readonly elapsedText: string | null; // "12 s" / "1 m 05 s"; null si no se sabe cuándo empezó el turno
   readonly stalled: boolean; // sin actividad reciente del motor (posible cuelgue)
   readonly sinceActivityText: string; // tiempo desde la ultima actividad (para mostrar cuando stalled)
 }
@@ -27,11 +27,11 @@ export function pickSpinnerVerb(seed: number, verbs: readonly string[]): string 
   return verbs[index]!;
 }
 
-export function computeThinkingStatus(elapsedMs: number, sinceActivityMs: number, seed: number, verbs: readonly string[]): ThinkingStatus {
-  const safeElapsed = Math.max(0, elapsedMs);
+// `elapsedMs` null = sin inicio conocido (pestaña que llegó a mitad de turno): mejor sin cifra que un «0 s» fijo.
+export function computeThinkingStatus(elapsedMs: number | null, sinceActivityMs: number, seed: number, verbs: readonly string[]): ThinkingStatus {
   return {
     label: pickSpinnerVerb(seed, verbs),
-    elapsedText: formatElapsed(safeElapsed),
+    elapsedText: elapsedMs === null ? null : formatElapsed(Math.max(0, elapsedMs)),
     stalled: sinceActivityMs >= STALL_THRESHOLD_MS,
     sinceActivityText: formatElapsed(sinceActivityMs),
   };

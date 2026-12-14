@@ -3,6 +3,7 @@ import { useWorkbenchStore, type DocumentTarget } from '../workbenchStore';
 import { useT } from '../../i18n/uiLanguage';
 import { usePaneTabId } from '../paneContext';
 import { anchorTextMatcher, indexDocumentAnchors } from '../planReferences';
+import { lineExists } from '../lineTarget';
 
 // Resaltado de la referencia: cuanto dura, cuanto se espera a que termine el despliegue del
 // visor (DISCLOSURE_VARIANTS, 0,18 s) antes de desplazar, cuanto vale un destino sin consumir y cuanto
@@ -41,6 +42,7 @@ export function useAnchorReveal(): {
   readonly rootRef: React.RefObject<HTMLDivElement | null>;
   readonly gone: boolean;
   readonly reveal: (docId: string, text: string, key: string) => void;
+  readonly revealLine: (text: string, line: number) => void;
 } {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const [gone, setGone] = useState(false);
@@ -74,7 +76,28 @@ export function useAnchorReveal(): {
     },
     [later],
   );
-  return { rootRef, gone, reveal };
+
+  // Lo mismo para una línea de un fichero de texto: la marca `data-file-line` la pone el visor. Si el visor no pinta líneas
+  // (un Markdown en modo documento, un CSV) no hay a dónde ir y se queda como estaba, sin aviso.
+  const revealLine = useCallback(
+    (text: string, line: number) => {
+      const found = lineExists(text, line);
+      setGone(!found);
+      if (!found) return later(() => setGone(false), GONE_NOTICE_MS);
+      later(() => {
+        const root = rootRef.current;
+        if (root === null || root.querySelector('[data-file-line]') === null) return;
+        const el = root.querySelector<HTMLElement>(`[data-file-line="${line}"]`);
+        if (el === null) return setGone(true);
+        el.scrollIntoView({ block: 'center' });
+        setHighlight(el, true);
+        highlighted.current = el;
+        later(() => setHighlight(el, false), ANCHOR_HIGHLIGHT_MS);
+      }, ANCHOR_SCROLL_DELAY_MS);
+    },
+    [later],
+  );
+  return { rootRef, gone, reveal, revealLine };
 }
 
 // Una referencia del chat apunta a este documento: se RELEE de disco (pudo cambiar desde que se abrio) y, con el
@@ -83,13 +106,13 @@ export function useAnchorReveal(): {
 export function useFileAnchorTarget(docId: string, text: string | null, reload: () => void): { readonly rootRef: React.RefObject<HTMLDivElement | null>; readonly gone: boolean } {
   const target = useDocumentTarget(docId);
   const clearDocumentTarget = useWorkbenchStore((s) => s.clearDocumentTarget);
-  const { rootRef, gone, reveal } = useAnchorReveal();
+  const { rootRef, gone, reveal, revealLine } = useAnchorReveal();
   const [awaiting, setAwaiting] = useState<DocumentTarget | null>(null);
   const hadContent = useRef(false);
   useEffect(() => {
     if (target === null) return;
     clearDocumentTarget();
-    if (target.key === '') return;
+    if (target.key === '' && target.line === null) return;
     if (Date.now() - target.at > TARGET_TTL_MS) return;
     if (hadContent.current) reload();
     setAwaiting(target);
@@ -98,8 +121,9 @@ export function useFileAnchorTarget(docId: string, text: string | null, reload: 
     hadContent.current = text !== null;
     if (awaiting === null || text === null) return;
     setAwaiting(null);
-    reveal(docId, text, awaiting.key);
-  }, [awaiting, text, docId, reveal]);
+    if (awaiting.line === null) reveal(docId, text, awaiting.key);
+    else revealLine(text, awaiting.line);
+  }, [awaiting, text, docId, reveal, revealLine]);
   return { rootRef, gone };
 }
 

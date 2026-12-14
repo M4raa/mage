@@ -46,6 +46,7 @@ export function adoptedTab(session: AdoptableSession, ids: AdoptedTabIds): Tab {
     accountPinned: true,
     resolvedConfigDir: session.configDir,
     ...(session.createdBy === null ? {} : { createdBy: session.createdBy }),
+    ...(session.projectId === undefined ? {} : { projectId: session.projectId }),
     ...(session.nativeId === null ? {} : { resumeSessionId: session.nativeId }),
     ...(session.effort === undefined ? {} : { effort: session.effort }),
     ...(session.permissionMode === undefined ? {} : { permissionMode: session.permissionMode }),

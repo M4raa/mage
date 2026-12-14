@@ -1,5 +1,41 @@
 import { describe, expect, it } from 'vitest';
-import { EXTERNAL_ACTION_ASK_RULES, mergeClaudeSettings, withExternalActionAsk } from './externalActionAsk';
+import { EXTERNAL_ACTION_ASK_RULES, includesExternalActionAsk, isExternalActionAskStale, mergeClaudeSettings, withExternalActionAsk } from './externalActionAsk';
+
+describe('includesExternalActionAsk', () => {
+  it('includesExternalActionAsk_bypass_false', () => {
+    expect(includesExternalActionAsk('bypassPermissions')).toBe(false);
+  });
+
+  it('includesExternalActionAsk_undefined_true', () => {
+    expect(includesExternalActionAsk(undefined)).toBe(true);
+  });
+
+  it('includesExternalActionAsk_auto_true', () => {
+    expect(includesExternalActionAsk('auto')).toBe(true);
+  });
+});
+
+describe('isExternalActionAskStale', () => {
+  it('isExternalActionAskStale_defaultToBypass_true', () => {
+    expect(isExternalActionAskStale('default', 'bypassPermissions')).toBe(true);
+  });
+
+  it('isExternalActionAskStale_bypassToAuto_true', () => {
+    expect(isExternalActionAskStale('bypassPermissions', 'auto')).toBe(true);
+  });
+
+  it('isExternalActionAskStale_autoToAcceptEdits_false', () => {
+    expect(isExternalActionAskStale('auto', 'acceptEdits')).toBe(false);
+  });
+
+  it('isExternalActionAskStale_bypassToBypass_false', () => {
+    expect(isExternalActionAskStale('bypassPermissions', 'bypassPermissions')).toBe(false);
+  });
+
+  it('isExternalActionAskStale_undefinedToUndefined_false', () => {
+    expect(isExternalActionAskStale(undefined, undefined)).toBe(false);
+  });
+});
 
 describe('withExternalActionAsk', () => {
   it('withExternalActionAsk_auto_añadeLasReglas', () => {
@@ -11,6 +47,24 @@ describe('withExternalActionAsk', () => {
     expect(result).toEqual({ ultracode: true, permissions: { ask: [...EXTERNAL_ACTION_ASK_RULES] } });
     expect(EXTERNAL_ACTION_ASK_RULES).toContain('Bash(git push:*)');
     expect(EXTERNAL_ACTION_ASK_RULES).toContain('Artifact');
+  });
+
+  it('EXTERNAL_ACTION_ASK_RULES_everyBashRule_hasPowerShellTwin', () => {
+    // Arrange
+    const bashRules = EXTERNAL_ACTION_ASK_RULES.filter((rule) => rule.startsWith('Bash('));
+    // Act
+    const twins = bashRules.map((rule) => rule.replace(/^Bash\(/, 'PowerShell('));
+    // Assert
+    expect(bashRules.length).toBeGreaterThan(0);
+    for (const twin of twins) expect(EXTERNAL_ACTION_ASK_RULES).toContain(twin);
+  });
+
+  it('withExternalActionAsk_auto_includesPowerShellRules', () => {
+    // Act
+    const ask = (withExternalActionAsk({}, 'auto').permissions as { ask: string[] }).ask;
+    // Assert
+    expect(ask).toContain('PowerShell(git push:*)');
+    expect(ask).toContain('PowerShell(gh pr create:*)');
   });
 
   it('withExternalActionAsk_modoSinDefinir_añadeLasReglas', () => {

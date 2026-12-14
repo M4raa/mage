@@ -44,6 +44,9 @@ las carpetas que autorices. Además toca cosas sensibles por diseño:
   «Abrir fuera» abre con la aplicación del sistema solo documentos de una lista blanca (imágenes, PDF, texto y datos,
   ofimática, audio y vídeo); cualquier otro fichero —programas, scripts, accesos directos como `.url`, páginas HTML o
   SVG, ficheros sin extensión y tipos desconocidos— se muestra en su carpeta, sin abrirlo.
+- El **uso de CPU y memoria** de los procesos de tus conversaciones (el agente y sus hijos), solo mientras ves el panel
+  de Contexto. En Windows lo lee un PowerShell auxiliar que solo consulta procesos (nombre, padre, tiempos y memoria) y
+  no lee su contenido; se para tras 30 s sin peticiones y al salir de Mage.
 - Un **servidor local en `127.0.0.1`**, solo mientras el runtime propio de Mage (los proveedores que das de alta tú)
   conecta o inicia sesión por OAuth en un servidor MCP remoto: recibe la redirección del navegador, solo acepta la que
   lleva el `state` de ese inicio de sesión y se cierra al terminar, al fallar o al caducar el plazo.
@@ -72,6 +75,14 @@ las carpetas que autorices. Además toca cosas sensibles por diseño:
 
 - Las dependencias de producción pasan `pnpm audit` en cada integración.
 - Dependabot propone actualizaciones de las dependencias y de las acciones de GitHub.
+- Quedan con aviso abierto dos paquetes de **desarrollo**, `tar` (7.x) y `glob` (7.x), que solo existen en las
+  herramientas que construyen el instalador (`electron-builder` y sus dependencias) y no viajan en él. Se aceptan
+  porque la versión que los arregla cambia la API que esas herramientas usan (`tar` 8 ya no devuelve un stream en
+  `extract`, que usa `node-gyp`; `glob` 14 dejó la API de callback que usan `@electron/asar` 3 y `rimraf` 2), y
+  forzarla rompería el empaquetado. Además, las rutas afectadas no se ejecutan al construir el instalador de
+  Windows: `tar` solo se usa en los destinos `tar.*` de Linux y macOS, al extraer descargas `.tar.gz` y al
+  reconstruir módulos nativos (Mage no tiene ninguno), y `glob` 7 solo en rutas de `@electron/asar` que
+  `electron-builder` no llama. Se revisan al actualizar `electron-builder`.
 - Cada release lleva su SBOM CycloneDX (`mage-<versión>-sbom.cdx.json`) (incluye también las dependencias de desarrollo).
 
 Mage **no envía telemetría** ni tiene servidor propio: no hay ningún sitio al que tu contenido viaje

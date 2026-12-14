@@ -25,11 +25,12 @@ export interface SendControlsProps {
 
 export function SendControls(props: SendControlsProps): React.JSX.Element {
   if (!props.running) return <SendButton canSend={props.canSend} onSend={props.onSend} />;
+  // Miden ≈20 px: van centrados en la ranura de 28 px de la última línea, como los botones cuadrados de la caja.
   return (
-    <>
+    <div className="flex h-[28px] shrink-0 items-center gap-[8px] self-end">
       <StopButton onInterrupt={props.onInterrupt} />
       <SplitSend {...props} />
-    </>
+    </div>
   );
 }
 
@@ -42,7 +43,7 @@ function StopButton({ onInterrupt }: { readonly onInterrupt: () => void }): Reac
       onClick={onInterrupt}
       data-tip={t('prompt.stop.tip')}
       aria-label={t('prompt.stop.ariaLabel')}
-      className="shrink-0 cursor-pointer self-end rounded-full border border-mg-danger-border bg-mg-danger-bg px-[9px] py-[2px] text-ui-sm font-semibold text-mg-danger hover:opacity-90"
+      className="shrink-0 cursor-pointer rounded-full border border-mg-danger-border bg-mg-danger-bg px-[9px] py-[2px] text-ui-sm font-semibold text-mg-danger hover:opacity-90"
     >
       <Icon name="stop" size={11} /> {t('prompt.stop.button')}
     </button>
@@ -91,7 +92,7 @@ function SplitSend(props: SendControlsProps): React.JSX.Element {
   };
   const menuTip = t('prompt.sendMenu.ariaLabel');
   return (
-    <div className="relative flex shrink-0 self-end" data-send-split="true" onKeyDown={closeOnEscape}>
+    <div className="relative flex shrink-0" data-send-split="true" onKeyDown={closeOnEscape}>
       <button
         data-send-queue="true"
         onClick={props.onSend}

@@ -1,7 +1,34 @@
 import { describe, expect, it } from 'vitest';
 import type { ConversationSummary } from '@shared/conversations';
 import type { ChatProject } from '@shared/settings';
-import { recentPlaces, recentProjects, splitNewChatPlaces, type RecentPlace, type RecentProjectsInput } from './recentProjects';
+import { keepExistingFolders, recentPlaces, recentProjects, splitNewChatPlaces, type RecentPlace, type RecentProjectsInput } from './recentProjects';
+
+describe('keepExistingFolders', () => {
+  const folders = [{ cwd: 'C:\\a' }, { cwd: 'C:\\borrada' }, { cwd: 'C:\\b' }, { cwd: 'C:\\c' }];
+  const cwdOf = (folder: { readonly cwd: string }): string => folder.cwd;
+  const exists = new Map([['C:\\a', true], ['C:\\borrada', false], ['C:\\b', true], ['C:\\c', true]]);
+
+  it('keepExistingFolders_carpetasBorradas_lasQuita', () => {
+    expect(keepExistingFolders(folders, cwdOf, exists, 10).map(cwdOf)).toEqual(['C:\\a', 'C:\\b', 'C:\\c']);
+  });
+
+  it('keepExistingFolders_masDeLasPedidas_cortaEnElLimite', () => {
+    expect(keepExistingFolders(folders, cwdOf, exists, 2).map(cwdOf)).toEqual(['C:\\a', 'C:\\b']);
+  });
+
+  it('keepExistingFolders_sinRespuestaParaUnaRuta_laQuita', () => {
+    expect(keepExistingFolders(folders, cwdOf, new Map([['C:\\b', true]]), 10).map(cwdOf)).toEqual(['C:\\b']);
+  });
+
+  it('keepExistingFolders_listaVacia_vacia', () => {
+    expect(keepExistingFolders([], cwdOf, exists, 10)).toEqual([]);
+  });
+
+  it('keepExistingFolders_limiteNegativoONoEntero_lanzaConElValor', () => {
+    expect(() => keepExistingFolders(folders, cwdOf, exists, -1)).toThrow(/-1/);
+    expect(() => keepExistingFolders(folders, cwdOf, exists, 1.5)).toThrow(/1\.5/);
+  });
+});
 
 function item(cwd: string, updatedAtMs: number, overrides: Partial<ConversationSummary> = {}): ConversationSummary {
   return {

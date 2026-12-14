@@ -21,6 +21,7 @@ import {
   UI_LANGUAGE_CHANGED_CHANNEL,
   VOICE_EVENT_CHANNEL,
   MODEL_CATALOG_CHANGED_CHANNEL,
+  ACCOUNT_LOGIN_CHANGED_CHANNEL,
   COMMAND_CATALOG_CHANGED_CHANNEL,
   GH_PR_UPDATE_CHANNEL,
   WINDOW_TAB_RECEIVED_CHANNEL,
@@ -32,6 +33,7 @@ import {
   type LaunchDelegatedParams,
 } from '@shared/ipc';
 import type { UpdateState } from '@shared/update';
+import type { AccountLoginChange } from '@shared/accounts';
 import { HOST_PAIR_REQUESTS_CHANNEL, type HostPairAnswer, type HostPairRequestView } from '@shared/hostClients';
 import type { ResolvedUiLanguage } from '@shared/i18n/language';
 import type { GhPrUpdate } from '@shared/gh';
@@ -55,6 +57,7 @@ import type {
   MageApi,
   NotifyParams,
   OpenTranscriptParams,
+  TranscriptLocationParams,
   ProviderApiKeySetParams,
   ProviderProbeParams,
   RuntimeProbeParams,
@@ -92,6 +95,7 @@ import { DebugChannel } from '@shared/debug';
 import type { LogEntry, MageDebugApi, RendererLogInput } from '@shared/debug';
 import type { PersistedTab, PersistedWorkspace } from '@shared/state';
 import type { AppSettings } from '@shared/settings';
+import type { InstallTask } from '@shared/installOptions';
 import type { PanelLayoutState } from '@shared/panelLayout';
 import type { DeleteConversationParams, MigrateConversationParams, MoveConversationParams } from '@shared/conversations';
 import { CONTENT_SEARCH_CHANNEL, type ContentSearchEvent, type ContentSearchParams } from '@shared/conversationSearch';
@@ -112,6 +116,7 @@ const api: MageApi = {
   rewindPlan: (params: RewindPlanParams) => ipcRenderer.invoke(IpcChannel.SessionRewindPlan, params),
   rewindApply: (params: RewindApplyParams) => ipcRenderer.invoke(IpcChannel.SessionRewindApply, params),
   keepAliveStats: () => ipcRenderer.invoke(IpcChannel.KeepAliveStats),
+  getProcessUsage: (sessionId) => ipcRenderer.invoke(IpcChannel.ProcessUsageGet, sessionId),
   divergeConversation: (params: DivergeParams) => ipcRenderer.invoke(IpcChannel.SessionDiverge, params),
   takeQueuedMessages: (sessionId: string) => ipcRenderer.invoke(IpcChannel.SessionQueueTake, sessionId),
   setModel: (params: SetModelParams) => ipcRenderer.invoke(IpcChannel.SessionSetModel, params),
@@ -136,6 +141,10 @@ const api: MageApi = {
   existsDirs: (paths: readonly string[]) => ipcRenderer.invoke(IpcChannel.FsExistsDirs, paths),
   isAgyInstalled: () => ipcRenderer.invoke(IpcChannel.AgyInstalled),
   probeProvider: (params: ProviderProbeParams) => ipcRenderer.invoke(IpcChannel.ProviderProbe, params),
+  getClaudeCliStatus: () => ipcRenderer.invoke(IpcChannel.ClaudeCliStatusGet),
+  recheckClaudeCli: () => ipcRenderer.invoke(IpcChannel.ClaudeCliStatusRecheck),
+  detectAgents: () => ipcRenderer.invoke(IpcChannel.AgentsDetect),
+  recheckAgents: () => ipcRenderer.invoke(IpcChannel.AgentsRecheck),
   probeRuntime: (params: RuntimeProbeParams) => ipcRenderer.invoke(IpcChannel.RuntimeProbe, params),
   openMcpLogin: (loginId: string) => ipcRenderer.invoke(IpcChannel.McpLoginOpen, loginId),
   setProviderApiKey: (params: ProviderApiKeySetParams) => ipcRenderer.invoke(IpcChannel.ProviderApiKeySet, params),
@@ -145,6 +154,9 @@ const api: MageApi = {
   openPath: (path: string) => ipcRenderer.invoke(IpcChannel.OpenPath, path),
   openExternal: (url: string) => ipcRenderer.invoke(IpcChannel.OpenExternal, url),
   setTitleBarOverlay: (colors: TitleBarOverlayColors) => ipcRenderer.invoke(IpcChannel.TitleBarOverlay, colors),
+  setWelcomeWindowMode: (on: boolean) => ipcRenderer.invoke(IpcChannel.WindowWelcomeMode, on),
+  getInstallOptions: () => ipcRenderer.invoke(IpcChannel.InstallOptionsGet),
+  applyInstallOptions: (tasks: readonly InstallTask[]) => ipcRenderer.invoke(IpcChannel.InstallOptionsApply, tasks),
   listAccounts: () => ipcRenderer.invoke(IpcChannel.AccountsList),
   refreshLogin: (configDir: string) => ipcRenderer.invoke(IpcChannel.AccountsRefreshLogin, configDir),
   reloadLogin: (configDir: string) => ipcRenderer.invoke(IpcChannel.AccountsReloadLogin, configDir),
@@ -208,6 +220,7 @@ const api: MageApi = {
     return () => ipcRenderer.removeListener(UI_LANGUAGE_CHANGED_CHANNEL, handler);
   },
   getAbout: () => ipcRenderer.invoke(IpcChannel.AboutGet),
+  openLogsFolder: () => ipcRenderer.invoke(IpcChannel.LogsFolderOpen),
   getStartupWarnings: () => ipcRenderer.invoke(IpcChannel.StartupWarningsGet),
   acquireConversationLock: (params: ConversationLockParams) => ipcRenderer.invoke(IpcChannel.ConversationLockAcquire, params),
   releaseConversationLock: (params: ConversationLockParams) => ipcRenderer.invoke(IpcChannel.ConversationLockRelease, params),
@@ -237,6 +250,7 @@ const api: MageApi = {
   openTranscript: (transcriptId: string, params: OpenTranscriptParams) => ipcRenderer.invoke(IpcChannel.TranscriptOpen, transcriptId, params),
   cancelTranscript: (transcriptId: string) => ipcRenderer.invoke(IpcChannel.TranscriptCancel, transcriptId),
   continueTranscript: (transcriptId: string) => ipcRenderer.invoke(IpcChannel.TranscriptContinue, transcriptId),
+  transcriptLocation: (params: TranscriptLocationParams) => ipcRenderer.invoke(IpcChannel.ConversationTranscriptLocation, params),
   onTranscriptBatch: (listener: (payload: TranscriptBatchPayload) => void) => {
     const handler = (_: unknown, payload: TranscriptBatchPayload) => listener(payload);
     ipcRenderer.on(TRANSCRIPT_BATCH_CHANNEL, handler);
@@ -382,6 +396,11 @@ const api: MageApi = {
     ipcRenderer.on(MODEL_CATALOG_CHANGED_CHANNEL, handler);
     return () => ipcRenderer.removeListener(MODEL_CATALOG_CHANGED_CHANNEL, handler);
   },
+  onAccountLoginChanged: (listener: (change: AccountLoginChange) => void) => {
+    const handler = (_: unknown, change: AccountLoginChange) => listener(change);
+    ipcRenderer.on(ACCOUNT_LOGIN_CHANGED_CHANNEL, handler);
+    return () => ipcRenderer.removeListener(ACCOUNT_LOGIN_CHANGED_CHANNEL, handler);
+  },
   onCommandCatalogChanged: (listener: (change: CommandCatalogChange) => void) => {
     const handler = (_: unknown, change: CommandCatalogChange) => listener(change);
     ipcRenderer.on(COMMAND_CATALOG_CHANGED_CHANNEL, handler);
@@ -420,9 +439,6 @@ const api: MageApi = {
   },
   installUpdate: () => ipcRenderer.invoke(IpcChannel.UpdateInstall),
   checkForUpdates: () => ipcRenderer.invoke(IpcChannel.UpdateCheck),
-  libraryView: () => ipcRenderer.invoke(IpcChannel.LibraryView),
-  libraryPreview: (target) => ipcRenderer.invoke(IpcChannel.LibraryPreview, target),
-  libraryApply: (params) => ipcRenderer.invoke(IpcChannel.LibraryApply, params),
   capabilitiesOverview: (accountDir) => ipcRenderer.invoke(IpcChannel.CapabilitiesOverview, accountDir),
   capabilitiesPluginCatalog: (accountDir) => ipcRenderer.invoke(IpcChannel.CapabilitiesPluginCatalog, accountDir),
   capabilitiesProviderPlugins: (params) => ipcRenderer.invoke(IpcChannel.CapabilitiesProviderPlugins, params),

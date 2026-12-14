@@ -19,22 +19,36 @@ export interface UsageBarProps {
   readonly thresholds?: UsageThresholds;
   // Tope de aviso: pinta su raya y marca la barra con `data-weekly-cap`.
   readonly cap?: number;
+  // Una sola fila: etiqueta, barra y valor a la derecha. Sin ella, nombre y valor arriba y la barra debajo.
+  readonly inline?: boolean;
 }
 
-export function UsageBar({ windowId, label, pct, value, accent, thresholds, cap }: UsageBarProps): React.JSX.Element {
+export function UsageBar({ windowId, label, pct, value, accent, thresholds, cap, inline = false }: UsageBarProps): React.JSX.Element {
   const t = useT();
   const shown = Number.isFinite(pct) ? Math.max(0, Math.min(FULL_PCT, Math.round(pct))) : 0;
   const severity = severityForPct(shown, thresholds);
+  const meter = (
+    <div role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={FULL_PCT} aria-valuenow={shown} aria-valuetext={t('accountsUsage.remaining.used', { pct: shown })} className={`relative h-[5px] rounded-full bg-mg-track ${inline ? 'min-w-0 flex-1' : ''}`}>
+      <div className="h-full min-w-[2px] rounded-full" style={{ width: `${shown}%`, background: SEVERITY_FILL[severity] ?? accent }} />
+      {cap !== undefined && <span aria-hidden="true" title={t('accountsUsage.ledger.cap', { pct: cap })} className="absolute -bottom-[3px] -top-[3px] w-[2px] -translate-x-1/2 rounded-[1px] bg-mg-text" style={{ left: `${cap}%` }} />}
+    </div>
+  );
+  if (inline) {
+    return (
+      <div data-usage-window={windowId} data-usage-severity={severity} data-weekly-cap={cap} className="flex min-w-0 items-center gap-[8px] text-ui-sm">
+        <span data-usage-label="true" className="w-[18px] shrink-0 tabular-nums text-mg-muted">{label}</span>
+        {meter}
+        <span data-usage-value="true" className="shrink-0 tabular-nums text-mg-text">{value}</span>
+      </div>
+    );
+  }
   return (
     <div data-usage-window={windowId} data-usage-severity={severity} data-weekly-cap={cap} className="flex min-w-0 flex-col gap-[5px]">
       <div className="flex items-baseline gap-[6px] text-ui-sm">
-        <span className="text-mg-muted">{label}</span>
-        <span className="ml-auto truncate tabular-nums text-mg-text">{value}</span>
+        <span data-usage-label="true" className="text-mg-muted">{label}</span>
+        <span data-usage-value="true" className="ml-auto truncate tabular-nums text-mg-text">{value}</span>
       </div>
-      <div role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={FULL_PCT} aria-valuenow={shown} aria-valuetext={t('accountsUsage.remaining.used', { pct: shown })} className="relative h-[5px] rounded-full bg-mg-track">
-        <div className="h-full min-w-[2px] rounded-full" style={{ width: `${shown}%`, background: SEVERITY_FILL[severity] ?? accent }} />
-        {cap !== undefined && <span aria-hidden="true" title={t('accountsUsage.ledger.cap', { pct: cap })} className="absolute -bottom-[3px] -top-[3px] w-[2px] -translate-x-1/2 rounded-[1px] bg-mg-text" style={{ left: `${cap}%` }} />}
-      </div>
+      {meter}
     </div>
   );
 }

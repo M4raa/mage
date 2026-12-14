@@ -16,11 +16,13 @@ import { assertPastedImages, base64ByteLength, sourcePathOf, validateAttachmentS
 import type { PromptEditorHandle } from './PromptEditor';
 import { Icon, type IconName } from './Icon';
 import { SendControls } from './SendControls';
-import { sendNowAvailability } from '../sendNow';
+import { sendNowAvailability, sendNowMode } from '../sendNow';
 import { providerLabel } from '../accountView';
 import { offersResumeOnReset } from '../resumeOnResetTab';
 import type { SendMode } from '@shared/coordination';
-import type { DraftDocument, ImageAttachment, PendingAttachment, PromptDraft } from '../types';
+import type { DraftDocument, DraftQuote, ImageAttachment, PendingAttachment, PromptDraft } from '../types';
+import { composeQuotedMessage, removeQuote } from '../quotedMessage';
+import { QuoteChips } from './QuoteChips';
 import { buildSlashCatalog, insertSlashCommand, slashQueryAt, slashSuggestionsAt, type SlashCommand } from '../slashCommands';
 import { useActiveAccountDir, useCachedCommandCatalog } from '../commandCatalogStore';
 import { mergeStaleSkills } from '../skillCatalogChanges';
@@ -44,9 +46,10 @@ import type { PermissionMode } from '@shared/ipc';
 import { describeError } from '../describeError';
 import { fileMentionOf, insertAtCursor, partitionAttachable, pathNoteText, type FileMention } from '../fileAttach';
 import { lookupCandidate } from '../useMentionSuggestions';
-import { addMention, applyResolution, failedMentions, insertMention, mentionQueryAt, mentionToken, reconcileMentions, removeMentionToken, type MentionFailure } from '../mentionDraft';
+import { addMention, applyResolution, failedMentions, insertMention, mentionQueryAt, mentionToken, mentionTokenSpan, reconcileMentions, removeMentionToken, restoreMentions, type MentionFailure } from '../mentionDraft';
 import { useMentionPreviews } from '../useMentionPreviews';
 import { MentionChips } from './MentionChips';
+import type { PromptTokenContext } from '../promptTokens';
 import { DocumentChips } from './DocumentChips';
 import { UsePathButton } from './UsePathButton';
 import { replaceByPath, type UsePathTarget } from '../usePath';
@@ -57,6 +60,7 @@ import { MentionPopover } from './MentionPopover';
 import { AnimatePresence, motion } from 'motion/react';
 import { menuVariantsFor } from '../motionPresets';
 import { MENU_ITEM_CLASS, MENU_ITEM_DISABLED_CLASS, MENU_PANEL_CLASS } from './menuSkin';
+import { PROMPT_BOX_BACKGROUND_CLASS, PROMPT_BOX_BORDER_CLASS, PROMPT_BOX_HALO_CLASS, PROMPT_BOX_TRANSITION_CLASS } from './promptBoxSkin';
 import { SNIFF_BYTES, type MentionCandidate } from '@shared/mentions';
 import { MicButton } from '../voice/MicButton';
 import { DictationPreview } from '../voice/DictationPreview';
@@ -88,10 +92,7 @@ const PERMISSION_MODE_ICON: Readonly<Record<PermissionMode, IconName>> = {
   bypassPermissions: 'warning',
 };
 
-// Caja del input: con el panel enfocado el borde se mezcla con el color de la cuenta de la pestaña (`--acct`, que pone
-// ChatPane) y suma un halo de 3 px; sin foco queda el borde de control.
-const PROMPT_BOX_CLASS =
-  'rounded-mg-card border border-mg-border-ctrl bg-mg-popover transition-[border-color,box-shadow] duration-90 ease-out group-data-[pane-focused=true]/pane:border-[color-mix(in_srgb,var(--acct)_55%,var(--color-mg-border-ctrl))] group-data-[pane-focused=true]/pane:shadow-[0_0_0_3px_color-mix(in_srgb,var(--acct)_12%,transparent)]';
+const PROMPT_BOX_CLASS = `rounded-mg-card ${PROMPT_BOX_BORDER_CLASS} ${PROMPT_BOX_BACKGROUND_CLASS} ${PROMPT_BOX_HALO_CLASS} ${PROMPT_BOX_TRANSITION_CLASS}`;
 
 // Neutro en Manual, ámbar en los que relajan permisos y rojo en «Omitir permisos» (mismo ciclo, con su aviso).
 function permissionChipSkin(mode: string): string {
@@ -138,7 +139,7 @@ async function readFileHead(file: File): Promise<Uint8Array | null> {
 
 // Referencia ESTABLE para "esta pestaña no tiene borrador": un objeto nuevo por render haria que el
 // selector de zustand viera un valor distinto siempre y repintara la barra en bucle.
-const EMPTY_DRAFT: PromptDraft = { text: '', attachments: [], mentions: [], documents: [] };
+const EMPTY_DRAFT: PromptDraft = { text: '', attachments: [], mentions: [], documents: [], quotes: [] };
 const NO_FAILURES: ReadonlyMap<string, MentionFailure> = new Map();
 
 // El aviso de un envio rechazado: una frase por ficha que falla, con el nombre del fichero.
@@ -147,6 +148,11 @@ function mentionFailureMessages(failures: ReadonlyMap<string, MentionFailure>, m
   return [...failures]
     .map(([relPath, failure]) => translate(failure === 'missing' ? 'errors.mentions.missing' : 'errors.mentions.outside', { name: names.get(relPath) ?? relPath }))
     .join('. ');
+}
+
+// ¿Hay algo que enviar? El texto, una imagen, un documento o una cita bastan: no hace falta escribir nada.
+function hasContent(text: string, draft: PromptDraft): boolean {
+  return text.trim().length > 0 || draft.attachments.length > 0 || draft.documents.length > 0 || draft.quotes.length > 0;
 }
 
 // Borrador ACTUAL de una pestaña, leido del store (no del render): lo usan los callbacks asincronos.
@@ -278,10 +284,22 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
   const setDraft = useWorkbenchStore((s) => s.setDraft);
   const text = draft.text;
   const attachments = draft.attachments;
+  // Menciones elegidas en el borrador de cada pestaña, también las que ya no tienen ficha: si deshacer o rehacer devuelve
+  // su token al texto, la ficha vuelve con él (`restoreMentions`). Se olvidan al enviar el borrador.
+  const knownMentionsRef = useRef(new Map<string, readonly MentionCandidate[]>());
+  const rememberMention = (tabId: string, candidate: MentionCandidate): void => {
+    knownMentionsRef.current.set(tabId, addMention(knownMentionsRef.current.get(tabId) ?? [], candidate));
+  };
+  const mentionsFor = (tabId: string, nextText: string, current: readonly MentionCandidate[]): readonly MentionCandidate[] =>
+    restoreMentions(nextText, reconcileMentions(nextText, current), knownMentionsRef.current.get(tabId) ?? []);
+  const clearDraft = (tabId: string): void => {
+    knownMentionsRef.current.delete(tabId);
+    setDraft(tabId, null);
+  };
   // Menciones y documentos se leen del store, no del cierre: una ficha puede haber llegado mientras se escribia.
   const setText = (next: string): void => {
     const latest = draftOf(activeTabId);
-    setDraft(activeTabId, { text: next, attachments: latest.attachments, mentions: reconcileMentions(next, latest.mentions), documents: latest.documents });
+    setDraft(activeTabId, { ...latest, text: next, mentions: mentionsFor(activeTabId, next, latest.mentions) });
   };
   // Autocompletado de comandos «/»: índice seleccionado y marca de descartado (Escape).
   const [slashIndex, setSlashIndex] = useState(0);
@@ -363,6 +381,14 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
     () => buildSlashCatalog(sessionSlashCommands.length > 0 ? mergeStaleSkills(sessionSlashCommands, cachedSlashCommands, skillChanges) : cachedSlashCommands),
     [sessionSlashCommands, cachedSlashCommands, skillChanges],
   );
+  // Lo que el input resalta como comando (con sus alias) y como mención (las que tienen ficha).
+  const highlightContext = useMemo(
+    (): PromptTokenContext => ({
+      slashNames: new Set(slashCatalog.flatMap((command) => [command.name, ...(command.aliases ?? [])])),
+      mentionPaths: draft.mentions.map((mention) => mention.relPath),
+    }),
+    [slashCatalog, draft.mentions],
+  );
   // Menciones `@`: el cursor lo avisa el editor; elegir una pone `@ruta ` en el texto y la ficha en el borrador.
   const [cursor, setCursor] = useState(0);
   // Sugerencias de comando "/" para el token `/` bajo el cursor (vacio si no procede). El popover se abre salvo
@@ -383,6 +409,7 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
     if (at === null) return;
     const inserted = insertMention(state.value, at, candidate.relPath);
     const latest = draftOf(activeTabId);
+    rememberMention(activeTabId, candidate);
     setDraft(activeTabId, { ...latest, text: inserted.text, mentions: addMention(latest.mentions, candidate) });
     editor.applyTextState({ value: inserted.text, selectionStart: inserted.cursor, selectionEnd: inserted.cursor });
   };
@@ -428,9 +455,10 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
   // `setText` (que es asincrono y llegaria tarde): lo usa el envio desde un item de lista vacio, que
   // manda el borrador SIN el marcador huerfano.
   const submit = (override?: string, mode: SendMode = 'queue'): void => {
-    const trimmed = (override ?? text).trim();
-    // Con adjuntos o documentos, un mensaje SIN texto es valido (mandar solo una imagen o un PDF es un caso real).
-    if ((trimmed.length === 0 && attachments.length === 0 && draft.documents.length === 0) || disabled || resolvingRef.current) return;
+    // Con adjuntos, documentos o citas, un mensaje SIN texto es valido (mandar solo una imagen, un PDF o una cita es un caso real).
+    if (!hasContent(override ?? text, draft) || disabled || resolvingRef.current) return;
+    // Las citas van detrás del texto ANTES de decidir el camino: las colas de fichero de las menciones se añaden después.
+    const trimmed = composeQuotedMessage((override ?? text).trim(), draft.quotes);
     const sent = attachments.map((a) => a.attachment);
     // Las rutas se quedan en el renderer (solo la burbuja las usa al copiar): no viajan con `sent`. Los documentos
     // viajan SOLO por su ruta y nombre: main los lee del disco al enviar.
@@ -439,7 +467,7 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
       void sendWithMentions(trimmed, sent, options);
       return;
     }
-    setDraft(activeTabId, null);
+    clearDraft(activeTabId);
     setError(null);
     setNotice(null);
     void sendActiveMessage(trimmed, sent, options);
@@ -466,7 +494,7 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
       }
       const merged = applyResolution({ text: trimmed, attachments: sent, documents: [] }, resolution);
       validateAttachmentSet([], merged.attachments.map((a) => ({ mediaType: a.mediaType, byteLength: base64ByteLength(a.data) })), activeFormatLocale());
-      setDraft(tabId, null);
+      clearDraft(tabId);
       // Los PDF y Office de las menciones viajan por su ruta (`documents`), delante de las fichas del borrador: main los lee
       // al enviar y los pone detrás de las imágenes, así que `attachmentPaths` sigue alineado por índice.
       void sendMessageToTab(tabId, merged.text, merged.attachments, { ...options, documents: [...merged.documents, ...(options.documents ?? [])] });
@@ -479,9 +507,18 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
     }
   };
 
+  // La ✕ borra el token por el editor, como un paso más del usuario: la reconciliación quita la ficha y Ctrl+Z devuelve
+  // los dos juntos. Sin editor (o sin token en el texto), directamente en el borrador.
   const removeMention = (mention: MentionCandidate): void => {
     const latest = draftOf(activeTabId);
-    setDraft(activeTabId, { ...latest, text: removeMentionToken(latest.text, mention.relPath), mentions: latest.mentions.filter((m) => m.absPath !== mention.absPath) });
+    const next = removeMentionToken(latest.text, mention.relPath);
+    const span = mentionTokenSpan(latest.text, mention.relPath);
+    const editor = editorRef.current;
+    if (editor === null || span === null) {
+      setDraft(activeTabId, { ...latest, text: next, mentions: latest.mentions.filter((m) => m.absPath !== mention.absPath) });
+      return;
+    }
+    editor.applyTextState({ value: next, selectionStart: span.from, selectionEnd: span.from }, { separateUndoStep: true });
   };
 
   const removeDocumentChip = (document: DraftDocument): void => {
@@ -489,18 +526,21 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
     setDraft(activeTabId, { ...latest, documents: removeDocument(latest.documents, document.path) });
   };
 
+  // Una cita no vive en el texto del editor: quitarla no se deshace con Ctrl+Z (se vuelve a citar).
+  const removeQuoteChip = (quote: DraftQuote): void => {
+    setDraft(activeTabId, removeQuote(draftOf(activeTabId), quote.id));
+  };
+
   // El botón de enviar hace lo mismo que Enter cuando Enter envía: el borrador entero y, si el cursor está en un
   // item de lista vacío, sin su marcador huérfano. Vacío o sin pestaña, no se puede pulsar.
-  const canSend = !disabled && !resolving && (text.trim().length > 0 || attachments.length > 0 || draft.documents.length > 0);
+  const canSend = !disabled && !resolving && hasContent(text, draft);
   // El borrador tal como lo mandaría Enter: entero y, si el cursor está en un item de lista VACÍO, sin su marcador huérfano.
   const draftToSend = (): string | undefined => {
     const state = currentTextState();
     return enterAction(state) === 'send' ? continueListOnNewline(state)?.value : undefined;
   };
-  // «Enviar ahora» (botón o atajo) entra en el turno si se puede; si no
-  // (en reposo, proveedor sin directo o turno review/compact) es el envío de siempre, que main pone en la cola.
   const sendFromButton = (): void => submit(draftToSend());
-  const sendNowFromUi = (): void => submit(draftToSend(), running && sendNow.enabled ? 'steer' : 'queue');
+  const sendNowFromUi = (): void => submit(draftToSend(), sendNowMode(running, sendNow));
 
   // Cambio de modelo en caliente + aviso de coste: el usuario ve que Opus gasta más bolsa que Sonnet y que el
   // cambio aplica al siguiente turno.
@@ -553,7 +593,7 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
   const removeDeletedImageAttachments = (value: string): void => {
     const latest = draftOf(activeTabId);
     const result = reconcileImageTokens(latest.text, value, latest.attachments);
-    setDraft(activeTabId, { ...latest, text: result.text, attachments: result.attachments, mentions: reconcileMentions(result.text, latest.mentions) });
+    setDraft(activeTabId, { ...latest, text: result.text, attachments: result.attachments, mentions: mentionsFor(activeTabId, result.text, latest.mentions) });
     const editor = editorRef.current;
     if (result.text === value || editor === null) return;
     const caret = Math.min(editor.getTextState().selectionStart, result.text.length);
@@ -784,6 +824,7 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
     const editor = editorRef.current;
     const end = latest.text.length;
     const next = insertAtCursor(editor?.getTextState() ?? { value: latest.text, selectionStart: end, selectionEnd: end }, outcome.kind === 'mention' ? `${mentionToken(outcome.candidate.relPath)} ` : pathNoteText(outcome.absPath));
+    if (outcome.kind === 'mention') rememberMention(tabId, outcome.candidate);
     const mentions = outcome.kind === 'mention' ? addMention(latest.mentions, outcome.candidate) : latest.mentions;
     setDraft(tabId, { ...latest, text: next.value, mentions });
     editor?.applyTextState(next);
@@ -869,6 +910,9 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
         />
       )}
 
+      {/* Citas del mensaje, apiladas encima de la tira de adjuntos. */}
+      <QuoteChips quotes={draft.quotes} onRemove={removeQuoteChip} />
+
       {/* Tira de adjuntos: las imágenes que se van a enviar con este mensaje. */}
       {(attachments.length > 0 || draft.mentions.length > 0 || draft.documents.length > 0) && (
         <div className="mb-[8px] flex flex-wrap items-center gap-[6px]">
@@ -901,7 +945,7 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
               </button>
             </div>
           ))}
-          <MentionChips mentions={draft.mentions} provider={providerId} failures={mentionFailures} previews={previews} onRemove={removeMention} onUsePath={(mention) => swapAttachmentForPath({ kind: 'mention', mention })} />
+          <MentionChips mentions={draft.mentions} provider={providerId} failures={mentionFailures} previews={previews} onRemove={removeMention} />
           <DocumentChips documents={draft.documents} onRemove={removeDocumentChip} onUsePath={(document) => swapAttachmentForPath({ kind: 'document', path: document.path })} />
         </div>
       )}
@@ -928,7 +972,7 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
             role="listbox"
             aria-label={t('prompt.slash.listLabel')}
             style={slashAnchor}
-            className={`absolute bottom-full left-0 mb-[6px] w-[300px] overflow-hidden ${MENU_PANEL_CLASS}`}
+            className={`absolute bottom-full left-0 z-20 mb-[6px] w-[300px] overflow-hidden ${MENU_PANEL_CLASS}`}
           >
             {slashSuggestions.map((command, i) => (
               <button
@@ -998,6 +1042,8 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
             onSelectionChange={setCursor}
             onKeyDown={onKeyDown}
             onPasteFiles={addPastedFiles}
+            highlightContext={highlightContext}
+            historyKey={activeTabId}
           />
         </Suspense>
         {dictation.available && <MicButton state={dictation.view.state} keys={dictateKeys} disabled={disabled} onToggle={dictation.toggle} />}

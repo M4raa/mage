@@ -38,6 +38,9 @@ export interface ManagedSession {
   stopTask(taskId: string): void;
   engineRequest?(requestId: string, request: EngineRequest): void;
   stop(): void;
+  // PID del proceso propio de la sesión (su CLI), o null si no está en marcha. Quien no lo implementa corre dentro de
+  // `main` (el runtime propio) y no tiene proceso que medir.
+  processId?(): number | null;
 }
 
 // Fabrica de sesiones inyectable: dado el proveedor, decide el runtime (su CLI o el propio, `sessionFactory.ts`).
@@ -202,6 +205,15 @@ export class SessionManager {
     this.owners.delete(from);
     if (owner !== undefined) this.owners.set(to, owner);
     return to;
+  }
+
+  // El proceso de una sesión, para medir su consumo: su PID; 'in-app' si corre dentro de `main`; null si la sesión no
+  // existe o su proceso no está en marcha.
+  processIdOf(sessionId: string): number | 'in-app' | null {
+    const session = this.sessions.get(sessionId);
+    if (session === undefined) return null;
+    if (session.processId === undefined) return 'in-app';
+    return session.processId();
   }
 
   // Detiene todas las sesiones (al cerrar la app).

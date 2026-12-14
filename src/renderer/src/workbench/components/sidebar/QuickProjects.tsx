@@ -14,7 +14,7 @@ export interface QuickProjectsProps {
   readonly onToggleFocus: (key: string) => void;
 }
 
-const ENTRY_CLASS = 'flex h-[26px] flex-none items-center gap-[6px] rounded-mg-ctl px-[8px] text-left text-mg-body2 hover:bg-mg-hover aria-pressed:bg-mg-sel aria-pressed:text-mg-sel-ink';
+const ENTRY_CLASS = 'flex h-[26px] flex-none items-center gap-[6px] rounded-mg-ctl px-[8px] text-left text-mg-body2 hover:bg-mg-hover aria-pressed:mg-sel-row';
 
 // Accesos rápidos a los proyectos, fijos sobre la lista: los fijados y después los más recientes (hasta cinco), y «Ver
 // todos» para la lista completa. Sin proyectos no se enseña.

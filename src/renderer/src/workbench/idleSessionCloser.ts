@@ -1,5 +1,5 @@
 import { useWorkbenchStore } from './workbenchStore';
-import { decideIdleClose, idleFactsOf, IDLE_SWEEP_INTERVAL_MS } from './idleSessions';
+import { decideIdleClose, idleFactsOf, IDLE_SWEEP_INTERVAL_MS, mainAllowsRelease } from './idleSessions';
 
 // Barrido de las pestañas con proceso vivo de ESTA ventana. Vive en el renderer porque la
 // visibilidad (hojas y pestaña activa) solo la conoce el store de cada ventana, y soltar el proceso dejando la pestaña
@@ -16,7 +16,7 @@ export async function sweepIdleSessions(nowMs: number, tabIds?: readonly string[
     if (!firstSeenBySession.has(sessionId)) firstSeenBySession.set(sessionId, nowMs);
     const facts = idleFactsOf(state, tabId, firstSeenBySession.get(sessionId) ?? nowMs);
     if (decideIdleClose(facts, state.settings.idleCloseMinutes, nowMs).kind !== 'close') continue;
-    if (!(await mainAllowsClose(sessionId))) continue;
+    if (!(await mainAllowsRelease(window.mage, sessionId))) continue;
     await useWorkbenchStore.getState().releaseIdleSession(tabId);
     closed.push(tabId);
   }
@@ -26,17 +26,6 @@ export async function sweepIdleSessions(nowMs: number, tabIds?: readonly string[
 function pruneFirstSeen(live: ReadonlySet<string>): void {
   for (const sessionId of [...firstSeenBySession.keys()]) {
     if (!live.has(sessionId)) firstSeenBySession.delete(sessionId);
-  }
-}
-
-// Sin respuesta de main no se suelta nada: se traza y se deja como está.
-async function mainAllowsClose(sessionId: string): Promise<boolean> {
-  try {
-    const idle = await window.mage.getSessionIdleState(sessionId);
-    return !idle.keepAliveActive && idle.otherClients === 0;
-  } catch (err) {
-    console.warn(`Inactividad: no se pudo leer el estado de ${sessionId}; no se suelta`, err);
-    return false;
   }
 }
 

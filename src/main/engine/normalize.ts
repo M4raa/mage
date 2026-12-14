@@ -1,4 +1,4 @@
-import type { BackgroundTaskInfo, MageEvent, ToolFileInfo, ToolUse } from '@shared/events';
+import type { BackgroundTaskInfo, MageEvent, PermissionReason, ToolFileInfo, ToolUse } from '@shared/events';
 import type { UsageWindowInfo } from '@shared/usage';
 import { localized } from '@shared/i18n/localizedText';
 // Se reutiliza el conversor de fechas del panel de Uso, el unico que distingue epoch en segundos de epoch en ms: el
@@ -22,6 +22,7 @@ import {
   BackgroundTasksChangedSchema,
   ToolResultBlockSchema,
   ToolResultUserSchema,
+  type CanUseToolEvent,
 } from './schemas';
 
 // Normaliza una linea cruda del stdout del CLI (ya parseada) a eventos de Mage. Devuelve [] para un tipo que no
@@ -211,6 +212,8 @@ function normalizeControlResponse(raw: Record<string, unknown>): MageEvent[] {
         totalTokens: usage.totalTokens,
         maxTokens: usage.maxTokens,
         percentage: usage.percentage,
+        ...(usage.autocompactSource === undefined ? {} : { autocompactSource: usage.autocompactSource }),
+        ...(usage.model === undefined ? {} : { model: usage.model }),
         categories: usage.categories.map((category) => ({
           name: category.name,
           tokens: category.tokens,
@@ -390,9 +393,18 @@ function normalizeControlRequest(raw: Record<string, unknown>): MageEvent[] {
         // La mayoria de las tools no traen estos campos: su ausencia significa «permiso normal», no «dato desconocido».
         requiresUserInteraction: parsed.request.requires_user_interaction ?? false,
         displayName: parsed.request.display_name ?? null,
+        ...permissionReasonOf(parsed.request),
       },
     },
   ];
+}
+
+// El motivo del CLI, solo si dice al menos su tipo.
+function permissionReasonOf(request: CanUseToolEvent['request']): { readonly reason?: PermissionReason } {
+  const type = request.decision_reason_type;
+  if (type === undefined) return {};
+  const { decision_reason_rule_source: ruleSource, decision_reason: text } = request;
+  return { reason: { type, ...(ruleSource === undefined ? {} : { ruleSource }), ...(text === undefined ? {} : { text }) } };
 }
 
 // Traduce un hook_callback a evento de seguimiento. `detail` recoge el dato util (mensaje de la Notification, tool);

@@ -15,7 +15,7 @@ import { isTurnOpen, stepNumbers, toggledManual, type ManualTurnState } from '..
 import { Icon } from './Icon';
 import { RotatingChevron } from './AnimatedIcon';
 import { JumpToEndButton } from './JumpToEndButton';
-import { ToolBody } from './ToolDetail';
+import { ToolRunDetail } from './ToolDetail';
 import { SubagentTranscriptView } from './SubagentTranscriptView';
 import type { Block } from '../types';
 import { conversationIdOfTab } from '../conversationId';
@@ -32,7 +32,7 @@ const LIVE_ICON_BOX_PX = 16;
 // El paso en marcha lleva el acento de la app muy diluido, que sirve igual en tema claro y oscuro; el elegido, la selección.
 const STEP_ROW_BASE = 'flex h-[28px] w-full items-center gap-[8px] px-[10px] text-left text-ui-lg';
 const STEP_ROW_RUNNING = 'bg-mg-primary/13';
-const STEP_ROW_SELECTED = 'relative bg-mg-sel text-mg-sel-ink before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark';
+const STEP_ROW_SELECTED = 'mg-sel-row';
 const STEP_ROW_IDLE = 'hover:bg-mg-hover';
 
 function stepToneClass(running: boolean, selected: boolean): string {
@@ -342,12 +342,7 @@ function StepDetailBody({ block }: { readonly block: Block }): React.JSX.Element
   const t = useT();
   switch (block.kind) {
     case 'tool':
-      return (
-        <div className="flex flex-col gap-[6px]">
-          <pre className="whitespace-pre-wrap break-all font-mono text-ui-sm text-mg-body2">{block.command}</pre>
-          <ToolBody block={block} />
-        </div>
-      );
+      return <ToolRunDetail block={block} />;
     case 'thinking': {
       const text = runsText(block.runs);
       // Una conversacion reanudada trae el pensamiento vacio (el CLI lo persiste con texto "").

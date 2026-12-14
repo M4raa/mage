@@ -28,10 +28,37 @@ describe('ensureMicrophoneAccess', () => {
     await expect(ensureMicrophoneAccess({ platform: 'darwin', systemPreferences })).resolves.toBe(false);
   });
 
-  it.each(['win32', 'linux'] as const)('ensureMicrophoneAccess_%s_trueSinPreguntar', async (platform) => {
+  it('ensureMicrophoneAccess_windowsDenegado_false', async () => {
+    const systemPreferences = preferences('denied', true);
+
+    await expect(ensureMicrophoneAccess({ platform: 'win32', systemPreferences })).resolves.toBe(false);
+  });
+
+  it('ensureMicrophoneAccess_windowsConcedido_true', async () => {
+    const systemPreferences = preferences('granted', false);
+
+    await expect(ensureMicrophoneAccess({ platform: 'win32', systemPreferences })).resolves.toBe(true);
+  });
+
+  it('ensureMicrophoneAccess_windowsDesconocido_true', async () => {
+    const systemPreferences = preferences('unknown', false);
+
+    await expect(ensureMicrophoneAccess({ platform: 'win32', systemPreferences })).resolves.toBe(true);
+  });
+
+  it('ensureMicrophoneAccess_windowsNoPregunta_noLlamaAAskForMediaAccess', async () => {
+    const systemPreferences = preferences('not-determined', true);
+
+    await ensureMicrophoneAccess({ platform: 'win32', systemPreferences });
+
+    expect(systemPreferences.getMediaAccessStatus).toHaveBeenCalledWith('microphone');
+    expect(systemPreferences.askForMediaAccess).not.toHaveBeenCalled();
+  });
+
+  it('ensureMicrophoneAccess_linux_true', async () => {
     const systemPreferences = preferences('denied', false);
 
-    await expect(ensureMicrophoneAccess({ platform, systemPreferences })).resolves.toBe(true);
+    await expect(ensureMicrophoneAccess({ platform: 'linux', systemPreferences })).resolves.toBe(true);
 
     expect(systemPreferences.getMediaAccessStatus).not.toHaveBeenCalled();
     expect(systemPreferences.askForMediaAccess).not.toHaveBeenCalled();

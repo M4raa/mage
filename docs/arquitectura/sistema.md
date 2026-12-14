@@ -50,7 +50,7 @@ termina en un fallback ciego (`claude`/`claude.exe`); el resto devuelve `null` y
 una vez en `testOnlyEnv` (`src/main/os/testOnlyEnv.ts`) y la aplica el `<cli>ResolverDeps(isPackaged)` de cada resolutor,
 que es obligatorio (los `find*`/`resolve*` no tienen dependencias por defecto). Main lo construye siempre con
 `app.isPackaged` en todas las vías: lanzar, sondeos de instalado y de Proveedores, versión de Claude (User-Agent del uso,
-dictado y artifacts), login, uso, borrar conversaciones, biblioteca de capacidades, git y gh. Con la app instalada se
+dictado y artifacts), login, uso, borrar conversaciones, plugins de Claude, git y gh. Con la app instalada se
 ignoran, sea un binario o un script; el adapter de Claude sin `resolveBinary` toma su `isPackaged` (por defecto,
 empaquetada) y los de Codex y agy sin lanzador inyectado (solo tests) nunca las miran. Antes de spawnear, el entorno del hijo pasa por `scrubAgentEnv`, y es el adapter
 quien añade después lo que sí debe llegar (la clave de una cuenta de API, la credencial MCP de la sesión).
@@ -75,10 +75,11 @@ puede tocar otra instancia (`mcp-common.json`, `settings-common.json`, el `mcp_c
 **Configuración compartida y MCP.**
 ```
 mcp-common.json ─┐                      ┌→ Claude: fichero --mcp-config generado por cuenta (0600) + --settings
-extensiones .mcpb ┼→ formato neutro ────┼→ Codex: `-c mcp_servers.<n>.<campo>=…` + variables de entorno
-biblioteca (clave)┘  (valores de la     └→ agy: `session/new.mcpServers` por ACP, por su stdin
+extensiones .mcpb ┴→ formato neutro ────┼→ Codex: `-c mcp_servers.<n>.<campo>=…` + variables de entorno
+ + MCP de Mage        (valores de la     └→ agy: `session/new.mcpServers` por ACP, por su stdin
 settings-common.json ─→ fragmento --settings (solo Claude)       bóveda ya resueltos)
 ```
+Solo lo del usuario (comunes y extensiones) y el MCP de Mage: Mage no añade ningún MCP de terceros por su cuenta.
 `SharedConfigService` lee los dos ficheros de `<userData>/shared-config/` frescos en cada lanzamiento; las referencias
 `{"$secret": …}` de los comunes se resuelven contra la bóveda (`src/main/secrets/`, ver [cuentas.md](cuentas.md)) al
 lanzar, nunca antes. `mcpResolved.ts` fija el formato neutro, `mcpProviderTranslate.ts` lo traduce a cada CLI y
@@ -185,6 +186,51 @@ arranque y cada 6 h; `nextUpdateState` calcula el estado que se difunde a todas 
   señaliza a todo el grupo del llamante, Mage incluido). `planKillProcessTree` lo convierte en `none`.
 - `killProcessTree` nunca lanza (se llama desde rutas de cierre donde un throw dejaría la limpieza a medias). El fallo de
   `taskkill` llega asíncrono por `error`, por eso el `try/catch` solo no basta y hay un segundo camino a la señal directa.
+- **No quedan huérfanos en Windows** (medido con `spike/process-tree-spike.mjs`, Claude Code 2.1.337): con un MCP que
+  ignora el cierre de su stdin y lanza un nieto que no termina nunca, no sobrevive nada a los 3 s en ningún caso: cierre
+  de sesión (`taskkill` asíncrono), salida de Mage a los 0, 100 y 300 ms del `taskkill`, Mage muerto de golpe, CLI
+  muerto de golpe y solo cerrar el stdin. Los hijos directos de Mage están en el Job Object de libuv y, por lo medido,
+  el CLI y el MCP de Node atan a los suyos igual. Por eso `before-quit` puede lanzar los `taskkill` sin esperarlos.
+- **Lo que se ve en el Administrador de tareas no son huérfanos:** el CLI se describe como «Claude Code» y Windows lo
+  agrupa como aplicación propia, aparte de «Mage», aunque sea hijo directo de `Mage.exe`. Ojo también con Claude
+  Desktop, otra aplicación cuyo ejecutable se llama igual (`claude.exe`). Un barrido de huérfanos por nombre al arrancar
+  queda descartado: mataría procesos de otras aplicaciones.
+
+### Consumo de una conversación
+- **Qué se mide.** La conversación es el hijo de su sesión (`AgentSession`, el CLI) y **todos** sus descendientes
+  (servidores MCP, `Bash`, hooks). CPU = tiempo de CPU (usuario + sistema) consumido entre dos muestras ÷ reloj ÷
+  núcleos lógicos (`os.availableParallelism()`): % del equipo entero, como el Administrador de tareas, en [0, 100]. La
+  primera muestra no tiene CPU. RAM = suma del conjunto de trabajo de cada proceso (Windows `WorkingSetSize`, Linux
+  `VmRSS`, macOS `rss`): lo compartido entre procesos cuenta dos veces. Un proceso que nace y muere entre dos muestras
+  no cuenta. Los proveedores del runtime propio corren dentro de `main` (`RuntimeSession` no implementa `processId`):
+  su consumo es el de la app y el panel lo dice.
+- **Dónde.** Lógica pura en `src/main/os/processUsage.ts` (árbol por padre con un índice padre → hijos, CPU, sumas y los
+  parseadores de frontera); lectores por SO tras `ProcessSource` en `src/main/os/processSnapshot.ts`; el canal
+  `processUsage:get` pide el PID a `SessionManager.processIdOf`. Un hijo que empezó **antes** que su padre se descarta: en
+  Windows un PID se reutiliza y un huérfano conserva el PID de un padre muerto que ya es otro proceso. Un tiempo de CPU
+  que baja, o un inicio distinto para el mismo PID, es otro proceso: sin dato.
+- **Linux:** `readdir('/proc')` + `stat` de cada PID (el nombre va entre paréntesis y puede llevar paréntesis: se corta
+  en el último `)`), `status` solo de los del árbol; un PID que desaparece entre lecturas se ignora. Los tiempos van en
+  ticks de `USER_HZ` = 100, fijo en el ABI de `/proc`. **macOS:** un `ps -A -o pid=,ppid=,rss=,time=,comm=` por muestra,
+  sin shell. Ninguno de los dos se ha medido en un equipo real: los fixtures de Linux salen de una línea real de WSL y
+  los de macOS de `man ps`.
+- **Windows: un PowerShell auxiliar VIVO.** Lanzar PowerShell cuesta segundos, así que no se lanza uno por muestra: se
+  arranca con la primera petición (`-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand`, sin ventana),
+  compila una vez con `Add-Type` una clase que solo usa APIs documentadas (Toolhelp32 para pid, padre y nombre de todos;
+  `OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION)` + `GetProcessTimes` + `K32GetProcessMemoryInfo` por PID) y contesta una
+  línea JSON por petición (`snap` o `stat pid,…`). Se para tras 30 s sin peticiones y en `before-quit`
+  (`killProcessTree`); si se cae, la siguiente petición lo relanza y tras 3 fallos seguidos queda «no disponible» hasta
+  reiniciar Mage, con el motivo en el log de `main`. Toda la lógica queda en TypeScript.
+- **Coste medido** (Windows 11, 16 núcleos, ~450 procesos): `Add-Type` 0,23–0,36 s una vez; `snap` + `stat` de 5 PID
+  118–136 ms de reloj y 120–137 ms de CPU de media. Descartados: CIM/WMI (`Win32_Process`, 3–5 s por consulta),
+  `tasklist` (3,3 s y sin padre), los contadores de rendimiento (sus nombres se traducen con el idioma de Windows: 0
+  muestras en uno en castellano), `NtQuerySystemInformation` (más rápido, pero su estructura no está documentada) y un
+  ejecutable propio (otro binario que firmar y empaquetar).
+- **Cuándo.** El renderer pide una muestra cada 5 s solo mientras la sección está montada (el panel de Contexto se ve:
+  `ZonePane` solo monta el panel activo), la ventana está visible y la pestaña activa tiene sesión viva
+  (`shouldSampleProcessUsage`). La siguiente se pide al llegar la anterior. `main` reutiliza una instantánea de hace
+  menos de 1 s, así que dos ventanas a la vez cuestan como mucho una por segundo. No va en la barra de estado: eso
+  obligaría a medir siempre.
 
 ### Ficheros y rutas
 - **Antes había cuatro copias de `tmp + rename`** y ninguna comprobaba si el fichero había cambiado: «el último que escribe
@@ -338,8 +384,7 @@ arranque y cada 6 h; `nextUpdateState` calcula el estado que se difunde a todas 
   y Codex (el fichero compartido, las extensiones y el MCP de Mage), traducido con `toAcpMcpServers`: stdio
   `{name, command, args, env: [{name, value}]}` y remotos `{type, name, url, headers: [{name, value}]}`, con los valores de la bóveda
   ya resueltos en `main`. Viaja por el stdin de agy, así que ningún valor queda en un fichero de agy ni en su línea de comandos. Un
-  stdio con `cwd` se omite (ACP no tiene carpeta de trabajo para el servidor) y la pestaña lo dice. La biblioteca de capacidades
-  (MCP con clave) sigue siendo solo de Claude y Codex.
+  stdio con `cwd` se omite (ACP no tiene carpeta de trabajo para el servidor) y la pestaña lo dice.
 - **Lo que exportó «Sincronizar con agy»** (versiones anteriores copiaban los comunes, en claro, al `~/.gemini/config/mcp_config.json`
   real) se ofrece quitar UNA vez desde Servidores (`agyExportCleanup.ts`): solo los nombres que Mage anotó como exportados en su
   `shared-config/agy-sync.json` y que siguen en el fichero; lo demás nunca se ofrece ni se toca. Sin la respuesta del usuario el
@@ -383,6 +428,44 @@ arranque y cada 6 h; `nextUpdateState` calcula el estado que se difunde a todas 
   pasa por `before-quit` (por eso el cierre no pregunta).
 - Techo asumido: sin opt-out del usuario, sin canal beta ni barra de progreso. Si una descarga se cuelga sin emitir nada,
   `checkInFlight` queda en `true` hasta reiniciar (mejora: plazo máximo al «en vuelo»).
+- Contrato con las versiones instaladas, que no se puede romper: el updater lee `latest.yml` del canal (`publish: github`),
+  descarga el `.exe` NSIS que nombra (`mage-${version}.exe`) y lo lanza con `--updated` (más `--force-run`, y `/S` si la
+  instalación es silenciosa). Lo decide el código de la versión INSTALADA: hasta la 0.1.9, `quitAndInstall(false, true)` (se ve la
+  ventanita del instalador); desde la 0.1.10, `quitAndInstall(true, true)` (ninguna ventana, Mage vuelve sola).
+
+### Instalador de Windows
+- El `.exe` es un NSIS **de un clic y por usuario** (`electron-builder.yml` › `nsis`): sin páginas ni cuadro de idioma, solo la
+  ventanita de extracción, y al acabar abre Mage, que enseña su bienvenida y aplica él las opciones (ver
+  [interfaz.md › Bienvenida](interfaz.md#bienvenida)). El `.msi` sigue asistido, para `msiexec /qn` y directivas.
+- `resources/brand/installer.nsh` solo hace lo que no puede hacer Mage: escribe el idioma del instalador (el del sistema, `es` o
+  `en`) en `installer-language` en una instalación nueva, y al desinstalar de verdad (no en `--updated`) saca del PATH la carpeta
+  del lanzador, la pusiera Mage o un instalador asistido anterior.
+- Pasar de asistido a un clic sobre instalaciones existentes: la plantilla lee `InstallLocation` de `HKCU\Software\<GUID del
+  appId>` y reinstala AHÍ, también una carpeta no estándar elegida con el asistido. El asistido usa el `productName` para la
+  carpeta por defecto y el de un clic el `name` del paquete; en Mage son `Mage` y `mage`, la misma carpeta en Windows.
+- **Prueba de punta a punta** (`scripts/update-test.mjs`, solo Windows, sin publicar nada): `build` construye la versión del
+  paquete y la siguiente (parche + 1) como otra app (`MageUpdateTest`: otro appId, carpeta, userData y accesos, así que la Mage
+  instalada no se toca), `build-from <árbol>` el instalador de otro árbol (un `git worktree` de un tag, en una ruta corta: makensis
+  no abre rutas de más de 260 caracteres), `serve` sirve la siguiente en 127.0.0.1:8765, `launch` abre la app instalada con un
+  perfil de usuario temporal y `drive <acción>` la maneja por CDP (puerto 9275): `state`, `complete-onboarding`, `wait-ready`,
+  `install-update`, `accounts`, `welcome path=1 desktopShortcut=0 openAtLogin=1 --shots=<carpeta>` y `login-off`.
+- **La app de prueba arranca con un perfil temporal.** `launch` crea una carpeta temporal y abre la app con `USERPROFILE`, `HOME`, `APPDATA`
+  y `LOCALAPPDATA` dentro de ella (`scripts/lib/updateTestProfile.mjs`): antes comprueba que `os.homedir()` del ejecutable
+  empaquetado (como node, con `ELECTRON_RUN_AS_NODE`) da esa carpeta y, ya abierta, que todas las cuentas que lista cuelgan de
+  ella. Cuando no queda ningún proceso de la prueba (ni de la carpeta de instalación ni del perfil) durante 15 s, borra la carpeta.
+- **La app de prueba no vuelve sola tras actualizar.** La plantilla NSIS de un clic relanza la app con `explorer.exe` y el
+  entorno REAL (medido: volvía con el `userData` y las cuentas reales), y `runAfterFinish: false` no basta: Mage llama a
+  `quitAndInstall(…, true)`, electron-updater pasa `--force-run` y la plantilla lo respeta siempre. Así que la build `to`
+  de la prueba (solo ella; la Mage real sigue volviendo sola) lleva un `installer.nsh` derivado del de Mage que termina tras
+  `customInstall` sin abrir la app (`installerWithoutRelaunch`). `launch` ve la versión nueva instalada, reabre la app con
+  el mismo perfil temporal y comprueba por CDP que dice esa versión. Al acabar comprueba que en el perfil real no queda
+  nada de la prueba (`realProfileLeftovers`): solo admite, y borra, lo que deja el instalador `from`, que se ejecuta fuera
+  de `launch` con el entorno real (medido): `installer-language` en `%APPDATA%\MageUpdateTest` y la copia de sí mismo
+  (`installer.exe`) que la plantilla NSIS guarda en `%LOCALAPPDATA%\mage-update-test-updater`.
+- **AppUserModelID.** Las notificaciones y el inicio con sesión van a nombre del AppUserModelID, que es el `appId` con el que se
+  empaquetó: el hook `afterPack` (`scripts/after-pack.mjs`) lo escribe en `resources/app-id` y main lo lee al arrancar
+  (`src/main/os/appUserModelId.ts`; sin empaquetar, el ejecutable). Mage es `com.m4raa.mage` y no puede cambiar (rompería lo ya
+  registrado); la app de prueba lleva el suyo (`com.m4raa.mage.updatetest`) y no pisa el inicio con sesión de Mage.
 
 ### Idioma, notificaciones, estado y avisos
 - El instalador de Windows deja `es` o `en` en `installer-language` (userData) como preferencia inicial mientras no haya otra en

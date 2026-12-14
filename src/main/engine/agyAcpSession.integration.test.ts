@@ -227,7 +227,8 @@ describe('AgentSession + AgyAdapter por ACP (servidor falso)', () => {
     expect(ofKind(harness.events, 'error')).toEqual([]);
   });
 
-  // Tras rendirse el reinicio no hay proceso ni lo habra: un mensaje da el error de siempre en vez de perderse.
+  // Tras rendirse el reinicio no hay proceso ni lo habra: un mensaje da el error de «no esta activa», con como murio,
+  // en vez de perderse.
   it('acpSession_messageAfterRestartGaveUp_throwsSessionNotActive', async () => {
     const harness = startHarness({ ...FAST_RESTART, maxAttempts: 0 });
     await waitFor(() => ofKind(harness.events, 'session_init').length === 1, 'session_init');
@@ -235,7 +236,7 @@ describe('AgentSession + AgyAdapter por ACP (servidor falso)', () => {
     await waitFor(() => ofKind(harness.events, 'error').length === 1, 'aviso de reinicio abandonado');
 
     expect(() => harness.session.sendUserMessage('nadie')).toThrow(
-      expect.objectContaining({ localized: { key: 'errors.engine.sessionNotActive', values: { sessionId: 'acp-it' } } }),
+      expect.objectContaining({ localized: expect.objectContaining({ key: 'errors.engine.sessionNotActiveBecause', values: expect.objectContaining({ sessionId: 'acp-it' }) }) }),
     );
   });
 

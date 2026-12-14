@@ -1,7 +1,5 @@
 import { findImageTokens, removeImageToken } from '@shared/imageRefs';
-import type { MentionCandidate } from '@shared/mentions';
 import { insertAtCursor, pathNoteText } from './fileAttach';
-import { mentionTokenSpan } from './mentionDraft';
 import type { TextState } from './promptEditing';
 import type { PromptDraft } from './types';
 
@@ -10,7 +8,6 @@ import type { PromptDraft } from './types';
 
 export type UsePathTarget =
   | { readonly kind: 'image'; readonly index: number }
-  | { readonly kind: 'mention'; readonly mention: MentionCandidate }
   | { readonly kind: 'document'; readonly path: string };
 
 export interface UsePathResult {
@@ -61,12 +58,6 @@ function swapImage(draft: PromptDraft, index: number, cursor: TextState): UsePat
   return { draft: { ...draft, text: state.value, attachments: draft.attachments.filter((_, i) => i !== index) }, state };
 }
 
-function swapMention(draft: PromptDraft, mention: MentionCandidate, cursor: TextState): UsePathResult {
-  const span = mentionTokenSpan(draft.text, mention.relPath);
-  const state = span === null ? insertPath(draft.text, mention.absPath, cursor) : replaceSpan(draft.text, span, mention.absPath, (piece) => piece);
-  return { draft: { ...draft, text: state.value, mentions: draft.mentions.filter((m) => m.absPath !== mention.absPath) }, state };
-}
-
 function swapDocument(draft: PromptDraft, path: string, cursor: TextState): UsePathResult {
   if (!draft.documents.some((document) => document.path === path)) throw new Error(`El documento no está en el borrador: ${JSON.stringify(path)}`);
   const state = insertPath(draft.text, path, cursor);
@@ -77,7 +68,6 @@ function swapDocument(draft: PromptDraft, path: string, cursor: TextState): UseP
 export function replaceByPath(draft: PromptDraft, target: UsePathTarget, cursor: TextState): UsePathResult {
   switch (target.kind) {
     case 'image': return swapImage(draft, target.index, cursor);
-    case 'mention': return swapMention(draft, target.mention, cursor);
     case 'document': return swapDocument(draft, target.path, cursor);
   }
 }

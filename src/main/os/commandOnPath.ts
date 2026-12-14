@@ -15,8 +15,14 @@ export interface PathLookupDeps {
 }
 
 export function isOnPath(bin: string, deps: PathLookupDeps): boolean {
+  return pathMatches(bin, deps).length > 0;
+}
+
+// Todas las rutas `<carpeta del PATH>/<bin>` que existen y son ejecutables, en el orden del PATH. Una carpeta del
+// PATH que ya no existe no aporta nada.
+export function pathMatches(bin: string, deps: PathLookupDeps): readonly string[] {
   const dirs = (deps.env['PATH'] ?? '').split(delimiter).filter((dir) => dir.length > 0);
-  return dirs.some((dir) => deps.isExecutableFile(join(dir, bin)));
+  return dirs.map((dir) => join(dir, bin)).filter((candidate) => deps.isExecutableFile(candidate));
 }
 
 // Comprobación real de «existe y es ejecutable». Solo «no existe» o «sin permiso» significan que no; cualquier otro

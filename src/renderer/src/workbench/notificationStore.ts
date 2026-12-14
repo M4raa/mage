@@ -13,7 +13,8 @@ import { describeError } from './describeError';
 import { t } from '../i18n/uiLanguage';
 
 // Store propio de las notificaciones de Mage, aparte del `workbenchStore`. Por ventana (cada ventana es
-// su renderer) y en memoria: el centro no se persiste. `notify()` es funcion de modulo para poder
+// su renderer) y en memoria: el centro no se persiste (sus acciones no sobreviven al proceso y los cuerpos de
+// error pueden llevar rutas y salidas de comandos). `notify()` es funcion de modulo para poder
 // llamarla desde stores y componentes sin hooks.
 export const useNotificationStore = create<NotificationsState>(() => EMPTY_NOTIFICATIONS);
 

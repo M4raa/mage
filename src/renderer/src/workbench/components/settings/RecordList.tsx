@@ -108,7 +108,7 @@ export interface RecordListSpec<T, D> {
 
 const UNDO_WINDOW_MS = 6_000;
 const SKELETON_WIDTHS = [70, 55, 62, 48] as const;
-const SELECTED_ROW_CLASS = 'relative bg-mg-sel text-mg-sel-ink before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark';
+const SELECTED_ROW_CLASS = 'mg-sel-row';
 const DOT_CLASS: Readonly<Record<Exclude<RecordDot, 'none'>, string>> = {
   ok: 'bg-mg-diff-add',
   warn: 'bg-mg-warn',

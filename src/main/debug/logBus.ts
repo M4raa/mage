@@ -22,8 +22,12 @@ export class LogBus {
   private readonly listeners = new Set<LogListener>();
   private readonly buffer: LogEntry[] = [];
 
-  // now: reloj inyectable; por defecto ISO 8601 UTC.
-  constructor(private readonly now: Clock = () => new Date().toISOString()) {}
+  // now: reloj inyectable; por defecto ISO 8601 UTC. persist: sumidero en disco; recibe `info`, `warn` y `error` ya
+  // redactados y NO cuenta como suscriptor, asi que un `debug` sin ventana de depuracion sigue sin clonarse.
+  constructor(
+    private readonly now: Clock = () => new Date().toISOString(),
+    private readonly persist?: LogListener,
+  ) {}
 
   // Publica una entrada. `data` se redacta y se congela dentro de la entrada resultante.
   publish(source: LogSource, level: LogLevel, message: string, data?: unknown): LogEntry {
@@ -48,6 +52,7 @@ export class LogBus {
     this.buffer.push(entry);
     if (this.buffer.length > MAX_HISTORY) this.buffer.shift();
     for (const listener of this.listeners) listener(entry);
+    if (level !== 'debug') this.persist?.(entry);
     return entry;
   }
 

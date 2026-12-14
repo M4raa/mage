@@ -25,6 +25,7 @@ import {
   UI_SCALE_MAX,
   UI_SCALE_MIN,
   ACCOUNT_ALIAS_MAX,
+  ACCOUNT_FOLDER_NAME_MAX,
   PLAN_PRICE_MAX_MICRO_USD,
   WEEKLY_WARN_MAX_PCT,
   WEEKLY_WARN_MIN_PCT,
@@ -134,6 +135,18 @@ const chatProjectSchema = (report: DiscardReport) => z.object({
   sessionIds: list(report, 'chatProjects.sessionIds', NON_EMPTY),
 });
 
+// Un sitio de la barra de cuentas. Una carpeta con el nombre vacío o demasiado largo se descarta entera: sus cuentas
+// vuelven al final de la barra. Las repetidas no se tocan aquí, se resuelven al pintar.
+const accountLayoutItemSchema = (report: DiscardReport) => z.union([
+  z.object({ kind: z.literal('account'), accountId: NON_EMPTY }),
+  z.object({
+    kind: z.literal('folder'),
+    folderId: NON_EMPTY,
+    name: z.string().trim().min(1).max(ACCOUNT_FOLDER_NAME_MAX),
+    accountIds: list(report, 'accountLayout.accountIds', NON_EMPTY),
+  }),
+]);
+
 // Reglas de «Siempre» (alwaysRules.ts) donde la denegada gana a la permitida. Perder una denegación podría dejar pasar
 // lo que negaba (una herramienta exacta bajo un comodín permitido, una subcarpeta de una carpeta permitida): si se
 // descarta alguna, se olvidan también las permitidas y se vuelve a preguntar. Perder una permitida solo vuelve a preguntar.
@@ -237,6 +250,7 @@ const appSettingsSchema = (report: DiscardReport) => z.object({
   weeklyWarnPctByAccount: record(report, 'weeklyWarnPctByAccount', z.number().int().min(WEEKLY_WARN_MIN_PCT).max(WEEKLY_WARN_MAX_PCT)),
   adminMode: z.boolean().catch(false),
   hiddenAccounts: list(report, 'hiddenAccounts', NON_EMPTY),
+  accountLayout: list(report, 'accountLayout', accountLayoutItemSchema(report)),
   // Conectores de claude.ai apagados por cuenta. Ausente o basura da [] (encendidos).
   claudeAiConnectorsOff: list(report, 'claudeAiConnectorsOff', NON_EMPTY),
   // Contestar permisos desde la terminal. Ausente o basura da false, el lado que no deja contestar.

@@ -1,5 +1,5 @@
-// Estado de la biblioteca: qué paquetes instaló Mage, en qué cuenta y si están activos, con una COPIA del
-// paquete instalado para poder quitarlo o restaurarlo aunque el catálogo de una versión nueva ya no lo tenga.
+// Estado de la biblioteca: qué paquetes instalaron las versiones de Mage que traían catálogo, en qué cuenta y si están
+// activos, con una COPIA del paquete instalado: es lo que permite quitarlo ahora que no hay catálogo.
 // El esquema es ESTRICTO, como el de ownership.json: un estado mal leído podría hacer que Mage quite algo que no
 // instaló, así que uno corrupto lanza y nunca se sustituye por uno vacío.
 import { isAbsolute, join, resolve } from 'node:path';
@@ -106,12 +106,6 @@ function isKey(record: LibraryKey, key: LibraryKey, caseInsensitive: boolean): b
 
 export function findInstall(state: LibraryState, key: LibraryKey, caseInsensitive: boolean): LibraryInstallRecord | null {
   return state.installs.find((r) => isKey(r, key, caseInsensitive)) ?? null;
-}
-
-export function withInstall(state: LibraryState, record: LibraryInstallRecord, caseInsensitive: boolean): LibraryState {
-  const index = state.installs.findIndex((r) => isKey(r, record, caseInsensitive));
-  if (index === -1) return { ...state, installs: [...state.installs, record] };
-  return { ...state, installs: state.installs.map((r, i) => (i === index ? record : r)) };
 }
 
 export function withoutInstall(state: LibraryState, key: LibraryKey, caseInsensitive: boolean): LibraryState {

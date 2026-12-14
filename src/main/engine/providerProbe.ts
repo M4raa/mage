@@ -1,15 +1,13 @@
-import { existsSync } from 'node:fs';
 import { z } from 'zod';
 import type { ProviderProbeParams, ProviderProbeResult } from '@shared/ipc';
 import type { ProviderModel } from '@shared/providers';
 import { localized, UserFacingError, wrapError, type LocalizedText } from '@shared/i18n/localizedText';
 import { AGY_PROVIDER_ID, BUILT_IN_PROVIDERS, CODEX_PROVIDER_ID, modelsUrl } from '@shared/providers';
-import { claudeResolverDeps, resolveClaudeBinary } from '../os/claudeBinaryResolver';
+import { claudeResolverDeps, findClaudeBinary, resolveClaudeBinary } from '../os/claudeBinaryResolver';
 import { findClaudeVersion, parseClaudeVersion } from '../os/claudeVersion';
 import { scrubAgentEnv } from '../os/agentEnv';
 import { agyResolverDeps, findAgyBinary } from '../os/agyBinaryResolver';
 import { codexResolverDeps, findCodexBinary } from '../os/codexBinaryResolver';
-import { isCommandOnPath } from '../os/commandOnPath';
 import { execCapturingStdout } from '../os/execCapture';
 
 // Sondeo de un proveedor para «Proveedores y modelos» de Ajustes: a donde apunta (binario detectado o URL del
@@ -195,7 +193,7 @@ export function defaultProbeDeps(
   return {
     loadClaudeModels,
     readCustomApiKey,
-    findClaudeBinary: () => findInstalledClaudeBinary(claudeBinary()),
+    findClaudeBinary: () => findClaudeBinary(claudeResolverDeps(isPackaged))?.path ?? null,
     findAgyBinary: () => findAgyBinary(agyResolverDeps(isPackaged)),
     findCodexBinary: () => findCodexBinary(codexResolverDeps(isPackaged)),
     runCli: runCliCapturingStdout,
@@ -210,13 +208,6 @@ export function defaultProbeDeps(
 async function readCliVersionOutput(bin: string): Promise<string | null> {
   const stdout = await execCapturingStdout(bin, ['--version'], { timeoutMs: VERSION_TIMEOUT_MS, env: scrubAgentEnv(process.env) });
   return parseClaudeVersion(stdout);
-}
-
-// `resolveClaudeBinary` nunca devuelve null (su ultimo recurso es el PATH) y la UI necesita poder decir «no lo
-// encuentro»: aqui se comprueba que sea una ruta que existe; el nombre pelado se busca en el PATH.
-function findInstalledClaudeBinary(resolved: string): string | null {
-  if (existsSync(resolved)) return resolved;
-  return isCommandOnPath(resolved) ? resolved : null;
 }
 
 // Ejecuta un CLI y devuelve su stdout. Lanza (con el mensaje del propio proceso) si falla o tarda mas de CLI_TIMEOUT_MS.

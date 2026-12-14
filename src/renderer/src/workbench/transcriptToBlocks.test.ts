@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { TranscriptEntry } from '@shared/transcripts';
 import type { Block } from './types';
 import { nativeIdOf, transcriptToBlocks } from './transcriptToBlocks';
+import { panelEntries } from './planReferences';
 import { makeEntry } from '@testing/transcriptEntry';
 
 // Construye una entrada normalizada minima: solo `kind`, `index`, `raw` (y lo que se sobrescriba)
@@ -584,5 +585,24 @@ describe('transcriptToBlocks — bloque document', () => {
 
     expect(blocks).toHaveLength(1);
     expect(blocks[0]).toMatchObject({ kind: 'user', text: 'lee el pdf' });
+  });
+});
+
+// Líneas con la forma que emite main al reabrir una conversación de agy (sus herramientas nativas ya traducidas).
+describe('hilo de agy reabierto', () => {
+  it('panelEntries_hiloDeAgyReabierto_listaLeidoCreadoYEditado', () => {
+    const entries = [
+      userMsg('Lee c, edita a y crea b', 0),
+      assistantToolUse('call1', 'Read', { file_path: 'C:/proyecto/c.txt' }, 1),
+      toolResult('call1', 'tres', 2),
+      assistantToolUse('call2', 'Edit', { file_path: 'C:/proyecto/a.txt', old_string: 'uno', new_string: 'dos' }, 3),
+      toolResult('call2', 'ok', 4),
+      assistantToolUse('call3', 'Write', { file_path: 'C:/proyecto/b.txt', content: 'nuevo' }, 5),
+      toolResult('call3', 'ok', 6),
+    ];
+
+    const listed = panelEntries(transcriptToBlocks(entries), 'C:/proyecto').map((entry) => (entry.kind === 'file' ? `${entry.section}:${entry.docId}` : entry.docId));
+
+    expect(listed).toEqual(['created:C:/proyecto/b.txt', 'edited:C:/proyecto/a.txt', 'read:C:/proyecto/c.txt']);
   });
 });

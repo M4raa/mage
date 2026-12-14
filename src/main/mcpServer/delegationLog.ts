@@ -16,6 +16,11 @@ import type { CreatedBy, PublicMessage, SessionState } from './types';
 export const MAX_MESSAGES_PER_SESSION = 500;
 export const MAX_DELEGATIONS = 200;
 export const MAX_ANNOUNCED_TEXT_CHARS = 4000;
+export const MAX_PENDING_RESULTS_PER_CREATOR = 50;
+// Textos del resultado de un turno que no dio respuesta normal; los lee el modelo de la creadora.
+export const TURN_ERROR_TEXT = 'El turno terminó con un error: ';
+export const LAST_TEXT_BEFORE_ERROR = '\n\nÚltimo texto antes del error: ';
+export const EMPTY_TURN_TEXT = 'El turno terminó sin texto de respuesta.';
 
 export interface DelegatedSession {
   readonly sessionId: string;
@@ -53,9 +58,11 @@ export interface DelegationView {
   readonly retired?: boolean;
 }
 export interface DelegationLogDeps {
-  readonly coordinator: Pick<SessionCoordinator, 'subscribe' | 'snapshot' | 'announce' | 'ownerOf' | 'send'>;
+  readonly coordinator: Pick<SessionCoordinator, 'subscribe' | 'snapshot' | 'announce' | 'ownerOf' | 'send' | 'liveSessionOfConversation'>;
   readonly now: () => number;
-  // Acabó un turno de una delegada; `resultDelivered` = su resultado ya está en manos de la creadora.
+  readonly log?: (level: 'warn', message: string, data: Readonly<Record<string, unknown>>) => void;
+  // Acabó un turno de una delegada; `resultDelivered` = dio un resultado y ya está entregado (a la creadora, o a nadie si
+  // ya no existe).
   readonly onTurnDone?: (child: DelegatedSession, resultDelivered: boolean) => void;
 }
 interface Entry {
@@ -68,6 +75,10 @@ interface Entry {
   closed: boolean;
   retired: boolean;
   lastAssistant: string | null;
+  // Error del turno en marcha (`turnErrorOf`); se limpia al entregar su resultado.
+  turnError: string | null;
+  // El último turno acabó con error: `interrupted` hasta que empiece otro.
+  lastTurnFailed: boolean;
   // Secuencia del último mensaje del asistente y hasta dónde lo leyó ya la creadora con mage_read_result:
   // si ya lo leyó, el aviso de fin de turno sobra (le abría un turno de más).
   lastAssistantSeq: number;
@@ -80,12 +91,30 @@ interface Entry {
 // Un evento de estos DESPUÉS del result del turno que preguntó es un turno nuevo: la pregunta queda contestada.
 const TURN_START_KINDS: ReadonlySet<MageEvent['kind']> = new Set(['request_started', 'stream_delta', 'thinking_delta', 'tool_use', 'assistant_text', 'queued_message_sent']);
 
+// Lo que la creadora ve del error de un turno: el detalle del error de Mage (la API cortó la respuesta, p. ej.) o el
+// aviso de límite. null si el evento no es un error.
+export function turnErrorOf(event: MageEvent): string | null {
+  if (event.kind === 'rate_limit') return event.summary;
+  if (event.kind !== 'error') return null;
+  const detail = event.localized.values?.detail;
+  return detail === undefined || detail === '' ? event.localized.key : String(detail);
+}
+
+// El resultado que recibe la creadora al acabar un turno. null: nada que entregar (preguntó a su creadora y no dijo más).
+export function turnResultText(turn: { readonly text: string | null; readonly error: string | null; readonly awaitingCreator: boolean }): string | null {
+  const { text, error, awaitingCreator } = turn;
+  if (error !== null) return text === null ? `${TURN_ERROR_TEXT}${error}` : `${TURN_ERROR_TEXT}${error}${LAST_TEXT_BEFORE_ERROR}${text}`;
+  if (text !== null) return text;
+  return awaitingCreator ? null : EMPTY_TURN_TEXT;
+}
+
 export function mcpStateOf(input: {
   readonly snapshot: ConversationSnapshot | null; readonly closed: boolean; readonly turnCount: number; readonly awaitingCreator?: boolean;
-  readonly retired?: boolean;
+  readonly retired?: boolean; readonly lastTurnFailed?: boolean;
 }): McpState {
-  const { snapshot, closed, turnCount, awaitingCreator, retired } = input;
-  if (closed || snapshot === null) return retired === true ? 'done' : 'interrupted';
+  const { snapshot, closed, turnCount, awaitingCreator, retired, lastTurnFailed } = input;
+  const failed = lastTurnFailed === true;
+  if (closed || snapshot === null) return retired === true && !failed ? 'done' : 'interrupted';
   if (snapshot.pending.some(isQuestionRequest)) return 'waiting_answer';
   if (snapshot.pending.length > 0) return 'permission_pending';
   if (awaitingCreator === true) return 'waiting_answer';
@@ -93,8 +122,12 @@ export function mcpStateOf(input: {
     case 'running': case 'starting': case 'restarting': return 'working';
     case 'requires_action': return 'permission_pending';
     case 'error': return 'interrupted';
-    case 'idle': return turnCount > 0 ? 'done' : 'working';
+    case 'idle': return idleState(turnCount, failed);
   }
+}
+function idleState(turnCount: number, lastTurnFailed: boolean): McpState {
+  if (turnCount === 0) return 'working';
+  return lastTurnFailed ? 'interrupted' : 'done';
 }
 function isQuestionRequest(pending: ConversationSnapshot['pending'][number]): boolean {
   // Una elicitation (Codex pide así la aprobación de cada herramienta MCP) la contesta el usuario, no la creadora: es un permiso.
@@ -105,6 +138,9 @@ function isQuestionRequest(pending: ConversationSnapshot['pending'][number]): bo
 export class DelegationLog {
   private readonly entries = new Map<string, Entry>();
   private readonly byConversation = new Map<string, Entry>();
+  // Resultados que no encontraron a su creadora (sin proceso): por la conversación de la creadora, en orden de llegada.
+  // Solo en memoria: un reinicio de Mage los pierde y queda `mage_read_result`.
+  private readonly pendingByCreator = new Map<string, string[]>();
 
   constructor(private readonly deps: DelegationLogDeps) {}
 
@@ -139,7 +175,7 @@ export class DelegationLog {
     const entry: Entry = {
       child, ...carried, lastEventAt: new Date(this.deps.now()).toISOString(),
       state: mcpStateOf({ snapshot: subscription.snapshot, closed: false, turnCount: carried.turnCount }), closed: false, retired: false, lastAssistant: null,
-      awaiting: null, unsubscribe: subscription.unsubscribe,
+      turnError: null, lastTurnFailed: false, awaiting: null, unsubscribe: subscription.unsubscribe,
     };
     holder.entry = entry;
     return entry;
@@ -156,14 +192,15 @@ export class DelegationLog {
     this.push(this.require(sessionId), 'user', text);
   }
 
-  // La delegada pregunta a su creadora. Sin creadora viva no se registra nada.
-  recordQuestion(sessionId: string, text: string): 'recorded' | 'creator_closed' {
+  // La delegada pregunta a su creadora. Sin creadora viva la pregunta es para el usuario (`to_user`): la pestaña de la
+  // delegada queda esperando igual y lo que el usuario escriba allí la contesta (el turno siguiente la da por contestada).
+  recordQuestion(sessionId: string, text: string): 'recorded' | 'to_user' {
     const entry = this.require(sessionId);
-    if (this.deps.coordinator.ownerOf(entry.child.creatorSessionId) === undefined) return 'creator_closed';
     this.push(entry, 'question', text);
+    const creatorAlive = this.deps.coordinator.ownerOf(entry.child.creatorSessionId) !== undefined;
     this.announceToCreator(entry, { kind: 'delegation_message', fromId: entry.child.conversationId, toId: entry.child.creatorConversationId, messageKind: 'question', text: text.slice(0, MAX_ANNOUNCED_TEXT_CHARS) });
     this.setAwaiting(entry, { turnEnded: false });
-    return 'recorded';
+    return creatorAlive ? 'recorded' : 'to_user';
   }
 
   // La creadora contesta (mage_send). true si había una pregunta esperando: entonces es su respuesta, y ya no espera.
@@ -208,7 +245,12 @@ export class DelegationLog {
     entry.lastEventAt = new Date(payload.at).toISOString();
     const { event } = payload;
     if (entry.awaiting?.turnEnded === true && TURN_START_KINDS.has(event.kind)) this.setAwaiting(entry, null);
+    if (TURN_START_KINDS.has(event.kind)) entry.lastTurnFailed = false;
+    const turnError = turnErrorOf(event);
+    if (turnError !== null) entry.turnError = turnError;
     if (event.kind === 'assistant_text') {
+      // Texto DESPUÉS del error: el CLI reintentó y el turno se recuperó.
+      entry.turnError = null;
       this.push(entry, 'assistant', event.text);
       entry.lastAssistant = event.text;
       entry.lastAssistantSeq = entry.nextSeq - 1;
@@ -231,33 +273,69 @@ export class DelegationLog {
 
   private onResult(entry: Entry): void {
     entry.turnCount += 1;
+    entry.lastTurnFailed = entry.turnError !== null;
     const delivered = this.deliverResult(entry);
     // Una que espera la respuesta de su creadora (`mage_ask_creator`) no ha terminado: no se cierra.
     this.deps.onTurnDone?.(entry.child, delivered && entry.awaiting === null);
   }
 
-  // true si el resultado del turno ya está en manos de la creadora (se le entrega ahora, o ya lo había leído).
+  // Cada turno da un resultado (`turnResultText`): su texto, su error o el aviso de turno vacío. Se entrega a la creadora
+  // salvo que ya leyera ese texto. Con la creadora sin proceso cuenta como entregado (queda pendiente hasta que vuelva): si
+  // no, la delegada no se cerraba nunca sola y seguía ocupando un CLI. false solo si preguntó a su creadora y no dijo más.
   private deliverResult(entry: Entry): boolean {
-    if (entry.lastAssistant === null) return false;
-    const text = entry.lastAssistant.slice(0, MAX_ANNOUNCED_TEXT_CHARS);
+    const { lastAssistant, turnError } = entry;
     entry.lastAssistant = null;
+    entry.turnError = null;
+    const result = turnResultText({ text: lastAssistant, error: turnError, awaitingCreator: entry.awaiting !== null });
+    if (result === null) return false;
+    if (turnError !== null) this.push(entry, 'error', turnError);
+    const text = result.slice(0, MAX_ANNOUNCED_TEXT_CHARS);
     this.announceToCreator(entry, { kind: 'delegation_message', fromId: entry.child.conversationId, toId: entry.child.creatorConversationId, messageKind: 'result', text });
-    const alreadyRead = entry.readUpTo >= entry.lastAssistantSeq;
+    const alreadyRead = turnError === null && lastAssistant !== null && entry.readUpTo >= entry.lastAssistantSeq;
     if (!alreadyRead) this.deliverToCreator(entry, text);
-    return alreadyRead || this.deps.coordinator.ownerOf(entry.child.creatorSessionId) !== undefined;
+    return true;
   }
 
   // La respuesta de la delegada le llega a la creadora como MENSAJE (a la cola si está trabajando; si no,
-  // abre turno), así continúa sola en vez de quedarse «esperando» hasta que el usuario escriba. Con la creadora
-  // cerrada no hay a quién.
+  // abre turno), así continúa sola en vez de quedarse «esperando» hasta que el usuario escriba. La creadora puede
+  // haber vuelto con otro id de sesión (Codex relanzado); sin proceso, el mensaje espera a que vuelva.
   private deliverToCreator(entry: Entry, text: string): void {
+    const message = sessionResultMessage({ title: entry.child.title, conversationId: entry.child.launchId ?? entry.child.conversationId, text });
+    const target = this.liveCreatorSession(entry.child);
+    if (target === undefined) {
+      this.keepPending(entry.child.creatorConversationId, message);
+      return;
+    }
+    this.deps.coordinator.send({ sessionId: target, text: message, announce: true });
+  }
+
+  private liveCreatorSession(child: DelegatedSession): string | undefined {
     const { coordinator } = this.deps;
-    if (coordinator.ownerOf(entry.child.creatorSessionId) === undefined) return;
-    coordinator.send({
-      sessionId: entry.child.creatorSessionId,
-      text: sessionResultMessage({ title: entry.child.title, conversationId: entry.child.launchId ?? entry.child.conversationId, text }),
-      announce: true,
-    });
+    if (coordinator.ownerOf(child.creatorSessionId) !== undefined) return child.creatorSessionId;
+    return coordinator.liveSessionOfConversation(child.creatorConversationId);
+  }
+
+  private keepPending(creatorConversationId: string, message: string): void {
+    const queue = this.pendingByCreator.get(creatorConversationId) ?? [];
+    queue.push(message);
+    if (queue.length > MAX_PENDING_RESULTS_PER_CREATOR) {
+      queue.shift();
+      this.deps.log?.('warn', 'Resultado pendiente descartado: la creadora acumula demasiados', { creatorConversationId, max: MAX_PENDING_RESULTS_PER_CREATOR });
+    }
+    this.pendingByCreator.set(creatorConversationId, queue);
+  }
+
+  // La conversación `conversationId` vuelve a tener proceso en `sessionId`: recibe sus resultados pendientes, en orden y una vez.
+  deliverPending(conversationId: string, sessionId: string): void {
+    const queue = this.pendingByCreator.get(conversationId);
+    if (queue === undefined) return;
+    this.pendingByCreator.delete(conversationId);
+    for (const text of queue) this.deps.coordinator.send({ sessionId, text, announce: true });
+  }
+
+  // La creadora se borró: sus pendientes ya no tienen a quién llegar.
+  discardPending(conversationId: string): void {
+    this.pendingByCreator.delete(conversationId);
   }
 
   private onClosed(entry: Entry): void {
@@ -279,7 +357,9 @@ export class DelegationLog {
 
   private refreshState(entry: Entry, closed: boolean): void {
     const snapshot = closed ? null : this.deps.coordinator.snapshot(entry.child.sessionId);
-    const state = mcpStateOf({ snapshot, closed, turnCount: entry.turnCount, awaitingCreator: entry.awaiting !== null, retired: entry.retired });
+    const state = mcpStateOf({
+      snapshot, closed, turnCount: entry.turnCount, awaitingCreator: entry.awaiting !== null, retired: entry.retired, lastTurnFailed: entry.lastTurnFailed,
+    });
     if (state === entry.state) return;
     entry.state = state;
     this.announceToCreator(entry, { kind: 'delegation_state', childId: entry.child.conversationId, state });

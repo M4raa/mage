@@ -30,7 +30,7 @@ import { CloseRunningTabDialog } from './workbench/components/CloseRunningTabDia
 // spinner mientras carga el chunk seria un parpadeo donde antes no habia nada.
 const NewTabDialog = lazy(() => import('./workbench/components/NewTabDialog').then((m) => ({ default: m.NewTabDialog })));
 const AccountSwitchDialog = lazy(() => import('./workbench/components/AccountSwitchDialog').then((m) => ({ default: m.AccountSwitchDialog })));
-import { OnboardingWizard } from './workbench/components/OnboardingWizard';
+import { WelcomeFlow } from './workbench/components/WelcomeFlow';
 
 const SettingsView = lazy(() => import('./workbench/components/SettingsView').then((m) => ({ default: m.SettingsView })));
 const AccountsUsagePane = lazy(() => import('./workbench/components/AccountsUsageView').then((m) => ({ default: m.AccountsUsagePane })));
@@ -324,10 +324,9 @@ export function App(): React.JSX.Element {
         <UpdateReadyDialog />
       </Suspense>
       <TrustFolderDialog />
-      {/* Asistente de primer arranque: se monta SIEMPRE y el decide si hay algo que enseñar (solo
-          mientras `onboardingCompletedVersion` este por detras de la version del asistente). Va por
-          encima del resto de dialogos: es lo primero que ve alguien con una instalacion limpia. */}
-      <OnboardingWizard />
+      {/* Bienvenida y compuerta sin IA: se monta SIEMPRE y decide si hay algo que enseñar. Tapa la ventana entera;
+          el workbench sigue montado debajo. */}
+      <WelcomeFlow />
       <CloseMageDialog />
       <CloseRunningTabDialog />
       <HostPairDialog />

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { retryLoginResultKey } from './retryLoginResult';
+import { refreshLoginResultKey, retryLoginResultKey } from './retryLoginResult';
 
 describe('retryLoginResultKey', () => {
   it('retryLoginResultKey_sigueSinSesionTrasComprobar_avisaDeSinSesion', () => {
@@ -22,5 +22,18 @@ describe('retryLoginResultKey', () => {
   it('retryLoginResultKey_elEstadoCambioDespuesDeComprobar_noEnseñaLaLineaVieja', () => {
     // Se comprobó con la sesión vigente y más tarde caducó: esa comprobación no dice nada de la caducada.
     expect(retryLoginResultKey('expired', 'logged_in')).toBeNull();
+  });
+});
+
+describe('refreshLoginResultKey', () => {
+  it.each([
+    ['renewed', 'accountsUsage.refreshLoginResult.renewed'],
+    ['fresh', 'accountsUsage.refreshLoginResult.fresh'],
+    ['rejected', 'accountsUsage.refreshLoginResult.rejected'],
+    ['unavailable', 'accountsUsage.refreshLoginResult.unavailable'],
+    ['no-session', 'accountsUsage.refreshLoginResult.noSession'],
+    ['off', 'accountsUsage.refreshLoginResult.off'],
+  ] as const)('refreshLoginResultKey_cadaResultado_devuelveSuClave (%s)', (outcome, key) => {
+    expect(refreshLoginResultKey(outcome)).toBe(key);
   });
 });

@@ -123,6 +123,11 @@ function serveConnection(socket, record, scenario) {
     sendJson({ type: 'TranscriptEndpoint' });
     setTimeout(() => closeWith(1000), CLOSE_DELAY_MS);
   };
+  // Tras el upgrade el servidor HTTP ya no escucha los errores del socket: un cliente que cancela y corta la conexión
+  // (ECONNRESET) tumbaría el proceso de la tanda. Se anota en la conexión, como el código de cierre.
+  socket.on('error', (error) => {
+    record.socketError = error.code ?? error.message;
+  });
   socket.on('data', frameReader((frame) => {
     if (frame.opcode === OP.binary) {
       record.audioBytes += frame.payload.length;
@@ -147,6 +152,7 @@ function newRecord(req) {
     keepAlives: 0,
     closeStream: false,
     closeCode: null,
+    socketError: null,
   };
 }
 

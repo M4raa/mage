@@ -53,6 +53,15 @@ describe('fake-anthropic-messages', () => {
     expect('cache_creation' in body.usage).toBe(false);
   });
 
+  it('startFakeAnthropic_toolRepliesConTextoExacto_contestaConSuToolUse', async () => {
+    fake = await startFakeAnthropic({ cwd: process.cwd(), toolReplies: { 'Responde solo: ok': { name: 'Bash', input: { command: 'echo hola' } } } });
+
+    await postMessage(fake.url, 'Responde solo: ok');
+    await postMessage(fake.url, 'Responde solo: ok, gracias');
+
+    expect(fake.requests.map((request) => request.reply)).toEqual(['tool:Bash', 'text:ECO: Responde solo: ok, gracias']);
+  });
+
   it('startFakeAnthropic_rutaDesconocida_responde404', async () => {
     fake = await startFakeAnthropic({ cwd: process.cwd() });
 

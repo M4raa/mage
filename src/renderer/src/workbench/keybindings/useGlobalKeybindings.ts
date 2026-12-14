@@ -15,6 +15,7 @@ import type { KeyEventLike } from './keyParser';
 import { isMacPlatform } from './platform';
 import { focusSidebarSearch, revealSidebarPanel } from '../sidebarFocus';
 import { requestChatFind } from '../useChatSearch';
+import { QUOTE_SELECTION_ACTION_ID, requestQuoteSelection } from '../quoteRequest';
 import { hasPendingQuestion } from '../engineBlocks';
 import { hasOpenLocalPopover } from '../localPopovers';
 import { notify, reportActionError } from '../notificationStore';
@@ -114,6 +115,9 @@ function runGlobalAction(actionId: string): void {
     }
     case 'chat.find':
       requestChatFind(store.activeTabId);
+      return;
+    case QUOTE_SELECTION_ACTION_ID:
+      requestQuoteSelection(store.activeTabId);
       return;
     case 'permission.allow':
       store.answerActivePermission({ behavior: 'allow' });

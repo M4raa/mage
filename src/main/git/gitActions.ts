@@ -5,8 +5,8 @@ import { foreignText, localized, localizedWithParts, UserFacingError } from '@sh
 import { branchNameError, gitFailureText, publishRemote, switchTargetError } from './gitParse';
 import { gateGit, memoizeBin, type GitRunner, type GitService, type GitServiceDeps } from './gitService';
 
-// Escrituras de git en la carpeta de una conversacion: fetch, pull, publicar, nueva rama, cambiar de rama y
-// seguir una remota. El renderer manda una `GitAction` y main la valida contra lo que ACABA de leer de git
+// Escrituras de git en la carpeta de una conversacion: fetch, pull, publicar, subir, nueva rama, cambiar de rama
+// y seguir una remota. El renderer manda una `GitAction` y main la valida contra lo que ACABA de leer de git
 // (estado, ramas, remotos): nunca se construyen argumentos con texto del renderer, salvo el nombre de la
 // rama, que pasa antes por `check-ref-format`.
 //
@@ -16,12 +16,15 @@ import { gateGit, memoizeBin, type GitRunner, type GitService, type GitServiceDe
 
 const MAX_REF_CHARS = 255;
 const MS_PER_SECOND = 1000;
+const BRANCH_REF_PREFIX = 'refs/heads/';
+const CONFIG_KEY_MISSING = 1;
 
 const refName = z.string().min(1).max(MAX_REF_CHARS);
 const actionSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('fetch') }),
   z.object({ kind: z.literal('pull') }),
   z.object({ kind: z.literal('publish') }),
+  z.object({ kind: z.literal('push') }),
   z.object({ kind: z.literal('createBranch'), name: refName }),
   z.object({ kind: z.literal('switch'), name: refName }),
   z.object({ kind: z.literal('trackRemote'), ref: refName }),
@@ -118,6 +121,8 @@ class RepoGitActions implements GitActions {
         return this.pull(ctx);
       case 'publish':
         return this.publish(ctx);
+      case 'push':
+        return this.push(ctx);
       case 'createBranch':
         return this.createBranch(ctx, action.name);
       case 'switch':
@@ -167,6 +172,47 @@ class RepoGitActions implements GitActions {
     if (remote === null) throw new UserFacingError(localized('errors.git.publishNoRemote'));
     // Siempre `refs/heads/<rama>` (un nombre no puede colar un `+` inicial) y nunca `--force`.
     await this.exec(ctx, ['push', '--porcelain', '--set-upstream', remote, `refs/heads/${status.branch}`], 'network');
+  }
+
+  // Sube la rama a la de su upstream. Con commits por traer no se intenta (el remoto lo rechazaria) y nunca se
+  // fuerza: si alguien subio entre medias, el rechazo del remoto sale como cualquier fallo de red.
+  private async push(ctx: ActionContext): Promise<void> {
+    const status = await this.freshStatus(ctx);
+    if (status.branch === null) throw new UserFacingError(localized('chat.git.detachedAction'));
+    if (status.upstream === null) throw new UserFacingError(localized('chat.git.noUpstreamAction'));
+    if (status.upstreamGone) throw new UserFacingError(localized('chat.git.upstreamGone'));
+    if (status.ahead === 0) throw new UserFacingError(localized('errors.git.pushNothing', { upstream: status.upstream }));
+    if (status.behind > 0) throw new UserFacingError(localized('errors.git.pushBehind', { behind: status.behind }));
+    const target = await this.pushTarget(ctx, status.branch);
+    await this.exec(ctx, ['push', '--porcelain', target.remote, `refs/heads/${status.branch}:${target.merge}`], 'network');
+  }
+
+  // El destino sale de la configuracion de la rama, no del texto `origin/x` del upstream: un remoto puede llevar
+  // `/` en el nombre. `git push` a secas tampoco: con `push.default=matching` subiria otras ramas.
+  private async pushTarget(ctx: ActionContext, branch: string): Promise<{ readonly remote: string; readonly merge: string }> {
+    const remoteKey = `branch.${branch}.remote`;
+    const mergeKey = `branch.${branch}.merge`;
+    const remote = await this.readConfig(ctx, remoteKey);
+    const { remotes } = await this.deps.reads.refs(ctx.cwd, ctx.accountDir);
+    // Un remoto que empezara por `-` lo leeria git como una opcion.
+    if (remote === null || remote.startsWith('-') || !remotes.includes(remote)) {
+      throw new UserFacingError(localized('errors.git.pushTargetInvalid', { key: remoteKey, value: remote ?? '' }));
+    }
+    const merge = await this.readConfig(ctx, mergeKey);
+    if (merge === null || !merge.startsWith(BRANCH_REF_PREFIX) || merge.length === BRANCH_REF_PREFIX.length) {
+      throw new UserFacingError(localized('errors.git.pushTargetInvalid', { key: mergeKey, value: merge ?? '' }));
+    }
+    return { remote, merge };
+  }
+
+  // Medido: `git config --get` sale con 1 si la clave no existe; cualquier otra salida es un fallo de verdad.
+  private async readConfig(ctx: ActionContext, key: string): Promise<string | null> {
+    try {
+      return (await this.spawn(ctx, ['config', '--local', '--get', key], 'local')).trim();
+    } catch (err) {
+      if (readProcessFailure(err).exitCode === CONFIG_KEY_MISSING) return null;
+      throw this.failure(err, 'local');
+    }
   }
 
   private async createBranch(ctx: ActionContext, name: string): Promise<void> {

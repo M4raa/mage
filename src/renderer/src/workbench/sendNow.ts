@@ -1,5 +1,5 @@
 import { localized, type LocalizedText } from '@shared/i18n/localizedText';
-import type { MessageDelivery } from '@shared/coordination';
+import type { MessageDelivery, SendMode } from '@shared/coordination';
 import { supportsSteer } from '@shared/providers';
 
 // «Enviar ahora», como funciones PURAS: si se puede con un turno en marcha y qué avisos deja el
@@ -19,6 +19,12 @@ export function sendNowAvailability(input: SendNowInput): SendNowAvailability {
   if (!supportsSteer(input.provider)) return { enabled: false, reason: localized('prompt.sendNow.providerUnsupported', { provider: input.providerLabel }) };
   if (input.notSteerable !== null) return { enabled: false, reason: notSteerableText(input.notSteerable) };
   return { enabled: true };
+}
+
+// Cómo sale un «Enviar ahora»: entra en el turno en marcha si se puede; si no (en reposo, proveedor sin directo o turno
+// review/compact), es el envío de siempre, que main pone en la cola.
+export function sendNowMode(running: boolean, availability: SendNowAvailability): SendMode {
+  return running && availability.enabled ? 'steer' : 'queue';
 }
 
 export function notSteerableText(turnKind: string): LocalizedText {

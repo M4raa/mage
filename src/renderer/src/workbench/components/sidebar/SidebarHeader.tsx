@@ -94,7 +94,7 @@ export function SidebarHeader(props: SidebarHeaderProps): React.JSX.Element {
 
 function scopeClass(on: boolean): string {
   return `flex h-[24px] min-w-0 flex-1 items-center justify-center gap-[4px] rounded-[5px] text-ui-md transition-colors duration-90 ease-out hover:text-mg-body ${
-    on ? 'bg-mg-sel text-mg-sel-ink relative before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark' : 'text-mg-sec'
+    on ? 'bg-mg-sel text-mg-sel-ink' : 'text-mg-sec'
   }`;
 }
 

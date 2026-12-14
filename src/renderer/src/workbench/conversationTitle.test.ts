@@ -1,8 +1,26 @@
 import { describe, expect, it } from 'vitest';
 import { deriveTitleFromPrompt, displayTitle, isSlashCommandText, latestCliTitle, renamedTitleFrom, typedRenameTitle } from './conversationTitle';
+import { composeQuotedMessage } from './quotedMessage';
+import type { DraftQuote } from './types';
 import { createTranslator } from '@shared/i18n/translator';
 import { scheduledTaskMessage, sessionResultMessage } from '@shared/systemWrappers';
 import { makeEntry } from '@testing/transcriptEntry';
+
+describe('deriveTitleFromPrompt con citas', () => {
+  const cited = (text: string, reply = ''): DraftQuote => ({ id: 'q', text, reply, from: 'assistant' });
+
+  it('deriveTitleFromPrompt_textWithQuotes_firstLineOfText', () => {
+    expect(deriveTitleFromPrompt(composeQuotedMessage('explícame esto\nsegunda línea', [cited('lo citado', 'ok')]))).toBe('explícame esto');
+  });
+
+  it('deriveTitleFromPrompt_onlyQuotesWithReply_reply', () => {
+    expect(deriveTitleFromPrompt(composeQuotedMessage('', [cited('lo citado', 'por qué falla')]))).toBe('por qué falla');
+  });
+
+  it('deriveTitleFromPrompt_onlyQuoteNoReply_quoteText', () => {
+    expect(deriveTitleFromPrompt(composeQuotedMessage('', [cited('lo citado\notra línea')]))).toBe('lo citado');
+  });
+});
 
 describe('deriveTitleFromPrompt tarea programada', () => {
   it('deriveTitleFromPrompt_tareaProgramada_suNombre', () => {

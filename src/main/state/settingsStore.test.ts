@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { DEFAULT_APP_SETTINGS, DEFAULT_DELEGATION, DEFAULT_KEEP_ALIVE } from '@shared/settings';
+import { ACCOUNT_FOLDER_NAME_MAX, DEFAULT_APP_SETTINGS, DEFAULT_DELEGATION, DEFAULT_KEEP_ALIVE } from '@shared/settings';
 import type { AppSettings } from '@shared/settings';
 import { SettingsStore, type SettingsStoreDeps } from './settingsStore';
 
@@ -46,6 +46,10 @@ const VALID: AppSettings = {
   weeklyWarnPctByAccount: { 'C:/cuentas/.claude-p': 60 },
   adminMode: true,
   hiddenAccounts: ['C:/cuentas/.claude-x'],
+  accountLayout: [
+    { kind: 'account', accountId: 'C:/cuentas/.claude-p' },
+    { kind: 'folder', folderId: 'f1', name: 'Trabajo', accountIds: ['C:/cuentas/.claude-x'] },
+  ],
   claudeAiConnectorsOff: ['C:/Users/u/.claude-p'],
   hostPermissionAnswers: false,
   linksOpenExternally: false,
@@ -970,5 +974,43 @@ describe('SettingsStore — permisos desde la terminal', () => {
     const store = new SettingsStore(deps({ readFile: () => JSON.stringify({ ...VALID, hostPermissionAnswers: true }) }));
 
     expect(store.load().hostPermissionAnswers).toBe(true);
+  });
+});
+
+describe('SettingsStore — orden de la barra de cuentas', () => {
+  const ACCOUNT = { kind: 'account', accountId: 'C:/a' };
+  const FOLDER = { kind: 'folder', folderId: 'f1', name: '  Trabajo  ', accountIds: ['C:/b', 'C:/c'] };
+
+  it('load_accountLayoutConElementoRoto_descartaSoloEse', () => {
+    // Arrange
+    const warn = vi.fn();
+    const layout = [ACCOUNT, { kind: 'account', accountId: '' }, { kind: 'otra' }, FOLDER];
+    const store = new SettingsStore(deps({ readFile: () => JSON.stringify({ ...VALID, accountLayout: layout }), warn }));
+    // Act
+    const loaded = store.load();
+    // Assert
+    expect(loaded.accountLayout).toEqual([ACCOUNT, { ...FOLDER, name: 'Trabajo' }]);
+    expect(loaded.theme).toBe('light');
+    expect(String(warn.mock.calls[0]?.[0])).toContain('accountLayout');
+  });
+
+  it('load_accountLayoutAusente_listaVacia', () => {
+    // Arrange
+    const { accountLayout: _omitted, ...withoutField } = VALID;
+    const store = new SettingsStore(deps({ readFile: () => JSON.stringify(withoutField) }));
+    // Act
+    const loaded = store.load();
+    // Assert
+    expect(loaded.accountLayout).toEqual([]);
+  });
+
+  it('load_nombreDeCarpetaMasLargoQueElTope_descartaLaCarpeta', () => {
+    // Arrange
+    const tooLong = { ...FOLDER, name: 'x'.repeat(ACCOUNT_FOLDER_NAME_MAX + 1) };
+    const store = new SettingsStore(deps({ readFile: () => JSON.stringify({ ...VALID, accountLayout: [ACCOUNT, tooLong] }), warn: vi.fn() }));
+    // Act
+    const loaded = store.load();
+    // Assert
+    expect(loaded.accountLayout).toEqual([ACCOUNT]);
   });
 });

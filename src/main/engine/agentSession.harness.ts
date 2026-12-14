@@ -90,7 +90,7 @@ export interface Harness {
 }
 
 // `custom` permite inyectar otro adapter (p.ej. uno que interrumpe por corte) sin duplicar el arnes entero.
-export function harness(custom?: { readonly adapter: ProviderAdapter; readonly plans: LaunchParams[] }, log?: AgentSessionDeps['log'], extraParams: Partial<LaunchParams> = {}): Harness {
+export function harness(custom?: { readonly adapter: ProviderAdapter; readonly plans: LaunchParams[] }, log?: AgentSessionDeps['log'], extraParams: Partial<LaunchParams> = {}, extraDeps: Pick<AgentSessionDeps, 'hasPersistedConversation'> = {}): Harness {
   const { adapter, plans } = custom ?? fakeAdapter();
   const events: MageEvent[] = [];
   const children: FakeChild[] = [];
@@ -126,6 +126,7 @@ export function harness(custom?: { readonly adapter: ProviderAdapter; readonly p
     },
     clearTimer: (handle) => cleared.push(handle),
     now: () => clock,
+    ...extraDeps,
   });
 
   return {

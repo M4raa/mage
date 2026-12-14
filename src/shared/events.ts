@@ -66,6 +66,14 @@ export interface PermissionRequest {
   readonly allowScopes?: readonly PermissionScope[];
   // La regla que se guardaría (p. ej. `Bash(npm test *)`), para el aviso de «Permitir siempre». Solo para mostrar.
   readonly rule?: string;
+  // Solo Claude: por qué pregunta el CLI (`decision_reason_*`). Solo para mostrar; nunca decide nada.
+  readonly reason?: PermissionReason;
+}
+
+export interface PermissionReason {
+  readonly type: string;
+  readonly ruleSource?: string;
+  readonly text?: string;
 }
 
 // Uso de una llamada a tool ya emitida por el asistente (para render de tool calls).
@@ -125,9 +133,13 @@ export interface BackgroundTaskInfo {
 
 export interface ContextUsage {
   readonly totalTokens: number;
+  // En Claude, la ventana de COMPACTADO (puede ser menor que la del modelo); en el resto, la del modelo.
   readonly maxTokens: number;
   readonly percentage: number;
   readonly categories: readonly ContextCategory[];
+  // Solo Claude: de dónde sale `maxTokens` (`model-default` = es la del modelo) y el modelo que la midió.
+  readonly autocompactSource?: string;
+  readonly model?: string;
 }
 
 // Comando "/" descubierto en el arranque, con su descripcion real cuando el CLI la da.
@@ -210,6 +222,8 @@ export type MageEvent =
       readonly model: string | null;
       readonly effort: string | null;
       readonly models: readonly LaunchModelOption[];
+      // Una conversación independiente: lanzada, la tarjeta enlaza a su pestaña.
+      readonly detached: boolean;
     }
   // Delegacion: el usuario contesto la tarjeta. Lanzada lleva lo elegido y el id real de la conversacion.
   | { readonly kind: 'delegation_launch_settled'; readonly childId: string; readonly outcome: LaunchOutcome }

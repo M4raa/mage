@@ -61,11 +61,3 @@ export async function runNativeCommand(ctx: NativeRunContext, command: NativeCom
   if (result.exitCode !== 0) throw new NativeCommandError(command, result);
   return result.stdout;
 }
-
-// En serie y en orden. Un plugin a medias (marketplace añadido, instalación fallida) se queda así; el error lleva la
-// salida del CLI para enseñársela al usuario.
-export async function runNativeCommands(ctx: NativeRunContext, commands: readonly NativeCommand[]): Promise<readonly string[]> {
-  const outputs: string[] = [];
-  for (const command of commands) outputs.push(await runNativeCommand(ctx, command));
-  return outputs;
-}

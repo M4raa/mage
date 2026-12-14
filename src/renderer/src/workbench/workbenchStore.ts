@@ -4,12 +4,14 @@ import type { PersistedTab } from '@shared/state';
 import { disposeTranscriptStore, transcriptStoreForTab } from './transcriptStore';
 import type { ContextUsage, MageEvent, McpServerStatus, PermissionDecision, PermissionRequest, SlashCommandInfo, SubagentInfo, TurnUsage } from '@shared/events';
 import { buildUpdatedInput, parseAskUserQuestion } from '@shared/askUserQuestion';
-import type { AdoptableSession, CloseAnswer, DivergeResult, DocumentRef, NotificationTarget, PermissionMode, PermissionModesByProviderView, RewindAction, RewindPlan, RewindPointRef, SessionEventPayload } from '@shared/ipc';
+import { nextTurnStart } from '@shared/turnClock';
+import type { AdoptableSession, AgentDetection, CloseAnswer, DivergeResult, DocumentRef, LocalServer, NotificationTarget, PermissionMode, PermissionModesByProviderView, RewindAction, RewindPlan, RewindPointRef, SessionEventPayload } from '@shared/ipc';
 import type { TranscriptBatch } from '@shared/transcripts';
 import { divergeTitle, rewindPointOf } from './rewindActions';
 import { discardedBranchOf } from './discardedBranch';
 import { TRANSCRIPT_BLOCK_ID_PREFIX, transcriptToBlocks } from './transcriptToBlocks';
 import { stoppedTurnExpired, stoppedTurnVerdict } from './stoppedTurn';
+import { EarlyEventBuffer } from './earlySessionEvents';
 import { defaultModeOf, hasPermissionModes, permissionCycleForProvider } from './stepSliderModel';
 import { IDLE_UPDATE_STATE, type UpdateState } from '@shared/update';
 import { isPermissionMode, MAIN_WINDOW_ID, PERMISSION_MODES } from '@shared/ipc';
@@ -65,9 +67,12 @@ export interface DocumentTarget {
   readonly tabId: string;
   readonly docId: string;
   readonly key: string;
+  // Línea (1-based) a la que ir en un fichero de texto; null = sin línea.
+  readonly line: number | null;
   readonly at: number;
 }
 import { mergeIntoDraft, type QueuedMessage } from './messageQueue';
+import { draftPartsOf } from './quotedMessage';
 import { documentRefsOf, draftDocumentsOf, sentDocumentsOf, type SentDocuments } from './documentDraft';
 import type { ConversationSnapshot, SendMode, SendReceipt } from '@shared/coordination';
 import {
@@ -90,7 +95,7 @@ import type { Account, AccountSwitchPrompt, Block, ChatStatus, ContextInfo, Imag
 import type { ConversationSummary, MigrateConversationParams, MigrationEstimate } from '@shared/conversations';
 import { planOpenConversation, tabFromConversation } from './conversationList';
 import { hasConversationBlocks, modelForReassignedTab, planAccountSwitch } from './accountSwitch';
-import { accumulateProviderUsage, type ProviderUsageTotals } from './providerUsage';
+import { accumulateProviderUsage, countsAsLastTurn, type ProviderUsageTotals } from '@shared/providerUsage';
 import {
   AUTO_CONTINUE_POLL_MS,
   AUTO_CONTINUE_TEXT,
@@ -109,6 +114,7 @@ import {
   nextBackgroundState,
   tabCloseDecision,
   tabMoveBlockedReason,
+  endsBackgroundEntry,
   type BackgroundSession,
 } from './backgroundWork';
 import type { DropZone, SplitPath, TabDropSide } from './splitLayout';
@@ -151,24 +157,27 @@ import type {
   AccountAvatarsPlacement,
   SeparatorContrast,
 } from '@shared/settings';
-import { DEFAULT_APP_SETTINGS, type KeepAliveSettings, type ProviderFilter, type RuntimeShell } from '@shared/settings';
+import { DEFAULT_APP_SETTINGS, type AccountLayoutItem, type KeepAliveSettings, type ProviderFilter, type RuntimeShell } from '@shared/settings';
 import type { UiLanguagePreference } from '@shared/i18n/language';
 import type { ToolAccessRule } from '@shared/toolAccess';
 import type { AgyCommandVerdict } from '@shared/agyRules';
 import { AGY_PROVIDER_ID, CLAUDE_PROVIDER_ID, CODEX_PROVIDER_ID, isAcceptableModelId, ownsConversation, runsOnMageRuntime, writesClaudeTranscript, type CustomProvider, type ProviderModel } from '@shared/providers';
+import { isExternalActionAskStale } from '@shared/externalActionAsk';
+import { decideStaleLaunchRelease, idleFactsOf, mainAllowsRelease } from './idleSessions';
 import { applyThemeFromSettings, findActiveImportedTheme, resolveTheme, systemPrefersDark } from './theme';
 import { toWidgetSnapshot } from './widgetView';
 import { deriveTitleFromPrompt, displayTitle, isSlashCommandText, renamedTitleFrom, typedRenameTitle } from './conversationTitle';
 import { isPlaceholderTitle } from '@shared/conversationTitle';
 import { resolveDefaultModel } from './modelDefaults';
-import { reopenedProviderModel, resolveReopenedTabPrefs, toConversationPrefs } from './conversationPrefs';
+import { reopenedProviderModel, resolveReopenedTabPrefs, seedSavedProviderUsage, toConversationPrefs } from './conversationPrefs';
 import type { ConversationPrefs } from '@shared/conversationIndex';
 import type { MageApi } from '@shared/ipc';
-import type { AccountProviderId } from '@shared/accounts';
+import type { AccountLoginChange, AccountProviderId, RefreshLoginOutcome } from '@shared/accounts';
 import type { ElicitationAnswer, ElicitationRequest } from '@shared/elicitation';
 import type { GitAction, GitActionKind, GitCommit, GitParams, GitRefs, GitSnapshot } from '@shared/git';
 import { gitActionRefusal } from './gitActionsModel';
 import { recentProjects, RECENT_PROJECTS_LIMIT } from './recentProjects';
+import { usableConversationFolder } from './folderExistence';
 import { isInside } from './chatInfoView';
 import { projectForRow } from './chatProjects';
 import { isWindowsPlatform } from './keybindings/platform';
@@ -177,7 +186,7 @@ import { shouldCloseWindowAfterMove } from './windowAfterMove';
 import { localized, renderLocalized } from '@shared/i18n/localizedText';
 import { t } from '../i18n/uiLanguage';
 import { applyLaunchEvent, launchCardIpc, launchParamsOf, patchLaunchCard } from './launchCards';
-import type { LaunchCards } from './launchCards';
+import type { LaunchCards, LaunchRequest } from './launchCards';
 import { mergeBackgroundTasks, type BackgroundTaskRow } from './backgroundTasks';
 import { formatClockTime } from '../i18n/format';
 
@@ -225,6 +234,11 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   releaseNotesVersion: string | null;
   // Versión de Mage instalada ('' hasta que el arranque la pregunta a main).
   appVersion: string;
+  // Las IAs del equipo que midió main (null hasta que contesta) y si hay una recomprobación en curso. Solo la ventana
+  // principal las pide: la bienvenida no sale en una secundaria.
+  isMainWindow: boolean;
+  agentDetection: AgentDetection | null;
+  agentsChecking: boolean;
   // Se carga en init(); valores por defecto hasta entonces.
   readonly settings: AppSettings;
   // Modos de permiso que expone cada CLI; null hasta leerlos (o si no contestan).
@@ -412,6 +426,8 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   // `false` si main ya no la sigue (se cerró sola): quita la entrada y recarga el historial, donde queda su
   // conversación. Lanza solo si no hay entrada con sesión (error de programación).
   openDelegatedSession: (sessionId: string) => Promise<boolean>;
+  // Tarjeta «Lanzar» de una conversación independiente ya lanzada: lleva a su pestaña (o la reabre del historial).
+  openLaunchedConversation: (conversationId: string) => Promise<void>;
   // Tarjeta «Lanzar»: arranca la delegada con lo elegido («» = el de la cuenta) o la descarta. Un fallo queda en la tarjeta.
   launchDelegated: (childId: string, choice: { readonly model: string; readonly effort: string }) => Promise<void>;
   cancelDelegatedLaunch: (childId: string) => Promise<void>;
@@ -443,7 +459,10 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   focusPrompt: () => void;
   // Abre el panel Ficheros en el documento de la referencia y fija el destino.
   openDocumentAnchor: (tabId: string, anchor: DocAnchor) => void;
-  openFileInPanel: (tabId: string, docId: string) => void;
+  openFileInPanel: (tabId: string, docId: string, line?: number | null) => void;
+  // Lo que se ha pedido abrir en Ficheros desde el hilo, por pestaña y sin repetir: Ficheros lo lista aunque ninguna
+  // herramienta lo haya tocado (una ruta en código del modelo). Sin persistir.
+  readonly openedFromChatByChat: Readonly<Record<string, readonly string[]>>;
   clearDocumentTarget: () => void;
   // Clic en una notificación del SO: lleva a su pestaña y al prompt o, si la pestaña ya no está, RESALTA su fila del
   // historial (reabrirla cortaría la sesión viva en segundo plano).
@@ -457,10 +476,12 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   // --- Shell (cuentas y pestañas reales) ---
   init: () => void;
   refreshAccounts: () => Promise<void>;
-  // Renueva el token caducado de una cuenta de Claude con su CLI, sin turno, y relee su estado.
-  refreshLogin: (accountId: string) => Promise<void>;
-  // Relee del disco el login de una cuenta de Claude por suscripción, sin renovar nada («Reintentar», fin de turno).
+  // Renueva el token caducado de una cuenta de Claude (main, sin turno), relee su estado y dice cómo fue.
+  refreshLogin: (accountId: string) => Promise<RefreshLoginOutcome>;
+  // Relee del disco el login de una cuenta de Claude por suscripción («Reintentar», fin de turno).
   reloadLogin: (accountId: string) => Promise<void>;
+  // Estado de login que main publica tras renovar o intentar renovar una sesión. Cuenta desconocida: nada.
+  applyAccountLoginChange: (change: AccountLoginChange) => void;
   // Guarda un acento (el menos usado) para cada cuenta que aún no tiene uno. Solo con los ajustes ya cargados: antes,
   // persistir pisaría los colores elegidos a mano.
   assignAccountAccents: () => void;
@@ -494,6 +515,10 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   // El alta de cuenta vive en Ajustes › Cuentas: abrirla es abrir Ajustes allí con el alta abierta.
   openAddAccount: () => void;
   openSettings: (section?: string, intent?: SettingsIntent) => void;
+  // Pide a main si esta es la ventana principal y, si lo es, la detección de IAs (la que ya midió al arrancar) / la
+  // vuelve a medir. Un fallo se registra y no cambia nada.
+  loadAgentDetection: () => Promise<void>;
+  recheckAgents: () => Promise<void>;
   // «Cuentas y consumo» es una vista del centro: abrirla es activar su pestaña, y se cierra con `closeTab`. Con una
   // cuenta, abre su página (sin ella se queda la que estaba elegida).
   openAccountsUsage: (accountId?: string) => void;
@@ -553,6 +578,8 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   setWeeklyWarnPct: (accountId: string, pct: number | null) => void;
   setAdminMode: (enabled: boolean) => void;
   setAccountHidden: (accountId: string, hidden: boolean) => void;
+  // Orden y carpetas de la barra de cuentas, ya calculados con las operaciones de accountLayout.ts.
+  setAccountLayout: (layout: readonly AccountLayoutItem[]) => void;
   // MCP de Mage en todas las conversaciones: aplica a las que se lancen o reabran después.
   setMageMcpEnabled: (enabled: boolean) => void;
   // «Mantener activo» de las tareas programadas: se guarda al momento (main sincroniza el bloqueo de suspensión).
@@ -595,6 +622,8 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   // validados por validateCustomProviderDraft. La clave va aparte, a la bóveda de main, ANTES de tocar el estado: si
   // main la rechaza (sin cifrado), la promesa rechaza y el proveedor no se guarda como si la tuviera.
   saveCustomProvider: (provider: CustomProvider, apiKeyUpdate?: ApiKeyUpdate) => Promise<void>;
+  // Da de alta como proveedor un servidor local detectado, con los modelos que listó.
+  registerLocalServer: (server: LocalServer) => Promise<void>;
   removeCustomProvider: (id: string) => void;
   // Temas Open VSX: añade y activa un tema YA descargado y mapeado por la UI (que necesita los colores para pintar la
   // miniatura, así que no hace falta volver a bajar el .vsix).
@@ -851,17 +880,18 @@ function applyBackgroundEvent(
     set((s) => ({ backgroundSessions: { ...s.backgroundSessions, [sessionId]: patched } }));
     return;
   }
-  // Caducada en main: main la para; su fila desaparece y el historial se refresca.
-  if (event.kind === 'background_expired') {
+  // Caducada o cerrada por main, que la para: su fila desaparece y el historial se refresca.
+  if (endsBackgroundEntry(event)) {
     set((s) => ({ backgroundSessions: without(s.backgroundSessions, sessionId) }));
     void get().loadConversationHistory();
     return;
   }
   // La notificación va ANTES del corte por «estado sin cambio»: las reglas del usuario se disparan con eventos que no
   // cambian el estado de segundo plano. Main solo la enseña con la ventana sin foco; el título es el que tenía la pestaña al cerrar.
-  const content = notificationForEvent(event, { tabTitle: displayTitle(entry.title), rules: get().settings.notificationRules });
+  const isSubsession = (entry.hostSession?.createdBy ?? null) !== null;
+  const content = notificationForEvent(event, { tabTitle: displayTitle(entry.title), rules: get().settings.notificationRules, isSubsession });
   if (content !== null) void mage.notify(toNotifyParams(content, { sessionId })).catch(() => undefined);
-  toastIfHidden(get, event, { tabId: null, tabTitle: displayTitle(entry.title), target: { sessionId } });
+  toastIfHidden(get, event, { tabId: null, tabTitle: displayTitle(entry.title), target: { sessionId }, isSubsession });
   const state = nextBackgroundState(entry.state, event);
   if (state === entry.state) return;
   set((s) => ({ backgroundSessions: { ...s.backgroundSessions, [sessionId]: { ...entry, state } } }));
@@ -889,6 +919,21 @@ function recordPublishedArtifacts(
       .recordArtifact({ url, record: { accountDir, title, favicon, publishedAtMs: Date.now() } })
       .catch((err: unknown) => console.warn('No se pudo registrar el artifact:', describeError(err)));
   }
+}
+
+// Uso de Codex o agy que Mage guardó con la conversación de una pestaña restaurada (el CLI no lo guarda en su historial).
+// La pestaña puede haberse cerrado mientras se leía: entonces no se siembra nada.
+async function seedSavedUsageOfRestoredTab(
+  mage: MageClient,
+  get: () => WorkbenchState,
+  set: (partial: (s: WorkbenchState) => Partial<WorkbenchState>) => void,
+  tab: Tab,
+): Promise<void> {
+  const conversationId = conversationIdOfTab(tab, undefined);
+  if (!ownsConversation(tab.provider) || conversationId === undefined) return;
+  const saved = (await loadConversationPrefsSafely(mage, conversationId))?.providerUsage;
+  if (saved === undefined || !get().tabs.some((t) => t.id === tab.id)) return;
+  set((s) => seedSavedProviderUsage(s, tab.id, saved));
 }
 
 // Lee el índice de preferencias sin dejar que un fallo impida abrir la conversación: sin ellas se abre con los valores por defecto.
@@ -978,9 +1023,15 @@ function isInsideScratch(state: WorkbenchState, cwd: string): boolean {
 }
 
 function resolveNewConversationCwd(mage: MageClient, state: WorkbenchState, folder: ConversationFolderChoice): Promise<string> {
-  if (folder.cwd !== undefined) return Promise.resolve(folder.cwd);
+  if (folder.cwd !== undefined) return existingOrScratch(mage, folder.cwd);
   if (folder.scratch === true) return mage.getScratchDir();
   return newConversationCwd(mage, state);
+}
+
+// La carpeta pedida (la de un proyecto o una elegida) si existe; si ya no, la temporal con un aviso, y la conversación
+// conserva su proyecto (lo pone quien llama).
+async function existingOrScratch(mage: MageClient, cwd: string): Promise<string> {
+  return (await usableConversationFolder(cwd, (paths) => mage.existsDirs(paths))) ? cwd : mage.getScratchDir();
 }
 
 // Carpeta de «Nuevo chat». Con 'lastProject', la del proyecto más reciente del historial que siga existiendo; si no
@@ -1112,6 +1163,40 @@ const sessionCreationInFlight = new Map<string, Promise<string>>();
 // con la pestaña ya ligada y el turno en marcha, y lo apagarían. Se descartan los de `seq <= startSeq`; en cuanto llega
 // uno posterior no puede venir ninguno más (los eventos van en orden) y la entrada se retira.
 const startSeqBySession = new Map<string, number>();
+
+// Modo de permiso con el que arrancó cada sesión (el que se pasó a `createSession`; undefined si no se pasó ninguno).
+// Decide si su proceso lleva las reglas de acciones externas que no tocan (`isExternalActionAskStale`). Una sesión sin
+// entrada (adoptada del host, que nunca arranca en «Omitir permisos») cuenta como arrancada sin modo.
+const launchModeBySession = new Map<string, string | undefined>();
+
+// La suelta en curso del proceso desfasado de una pestaña: los envíos que llegan detrás la esperan y salen en orden.
+const staleReleaseByTab = new Map<string, Promise<void>>();
+
+// Apunta el modo de arranque de una sesión recién creada y olvida el de las que ya no tiene ninguna pestaña. Se llama
+// justo antes de ligarla, sin espera por medio: ninguna otra creación en vuelo tiene aún entrada.
+function rememberLaunchMode(state: WorkbenchState, sessionId: string, launchMode: string | undefined): void {
+  const live = new Set(Object.values(state.sessionIdByChat));
+  for (const known of [...launchModeBySession.keys()]) {
+    if (!live.has(known)) launchModeBySession.delete(known);
+  }
+  launchModeBySession.set(sessionId, launchMode);
+}
+
+// `/clear` deja el mismo proceso con otro id de sesión: su modo de arranque sigue siendo el mismo.
+function carryLaunchMode(fromSessionId: string, toSessionId: string): void {
+  if (!launchModeBySession.has(fromSessionId)) return;
+  launchModeBySession.set(toSessionId, launchModeBySession.get(fromSessionId));
+  launchModeBySession.delete(fromSessionId);
+}
+
+// Eventos de sesiones sin pestaña ni entrada de segundo plano mientras hay alguna creación en vuelo: pueden ser de la
+// que se está creando, que se liga al volver `createSession` (ver `earlySessionEvents.ts`).
+const earlyEvents = new EarlyEventBuffer();
+
+// Reproduce, ya ligada la pestaña, lo que llegó de su sesión antes; `handleEvent` sigue descartando lo de arranque.
+function replayEarlyEvents(get: () => WorkbenchState, sessionId: string): void {
+  for (const { event, seq } of earlyEvents.take(sessionId, Date.now())) get().handleEvent(sessionId, event, seq);
+}
 
 function isStartupEvent(sessionId: string, seq: number | undefined): boolean {
   const startSeq = startSeqBySession.get(sessionId);
@@ -1355,7 +1440,7 @@ export function isTurnLive(status: string | undefined): boolean {
 function insertPromptIntoDraft(get: () => WorkbenchState, tabId: string, prompt: string): void {
   const draft = get().draftByChat[tabId];
   const text = draft === undefined || draft.text.trim().length === 0 ? prompt : `${draft.text.trimEnd()}\n\n${prompt}`;
-  get().setDraft(tabId, { text, attachments: draft?.attachments ?? [], mentions: draft?.mentions ?? [], documents: draft?.documents ?? [] });
+  get().setDraft(tabId, { text, attachments: draft?.attachments ?? [], mentions: draft?.mentions ?? [], documents: draft?.documents ?? [], quotes: draft?.quotes ?? [] });
 }
 
 // Arranca (o reanuda) la sesión del CLI de una pestaña y deja su id en el estado. Está fuera de la acción
@@ -1379,6 +1464,7 @@ async function createSessionFor(
     const taskId = taskIdByTab.get(tabId);
     // Claude: un nombre puesto sin sesión viva sale con el arranque (`-n`, que con `--resume` también lo escribe).
     const launchTitle = tab.provider === CLAUDE_PROVIDER_ID ? tab.pendingCliTitle : undefined;
+    const launchMode = isPermissionMode(tab.permissionMode) ? tab.permissionMode : undefined;
     const { sessionId, configDir, workspaceWarning, startSeq } = await mage.createSession({
       accountDir: tab.accountId,
       model: tab.model,
@@ -1389,18 +1475,20 @@ async function createSessionFor(
       ...(tab.provider === 'claude' && tab.ultracode === true ? { ultracode: true } : {}),
       ...(offersResumeOnReset(tab, get().accounts) && tab.resumeOnReset === true ? { resumeOnReset: true } : {}),
       ...(tab.maxBudgetUsdCents === undefined ? {} : { maxBudgetUsdCents: tab.maxBudgetUsdCents }),
-      ...(isPermissionMode(tab.permissionMode) ? { permissionMode: tab.permissionMode } : {}),
+      ...(launchMode === undefined ? {} : { permissionMode: launchMode }),
       ...(projectId === undefined ? {} : { projectId }),
       ...(forkFrom === undefined ? {} : { forkFrom }),
       ...(taskId === undefined ? {} : { taskId }),
       ...(launchTitle === undefined ? {} : { title: launchTitle }),
     });
     startSeqBySession.set(sessionId, startSeq);
+    rememberLaunchMode(get(), sessionId, launchMode);
     forkFromByTab.delete(tabId);
     taskIdByTab.delete(tabId);
   // La pestaña puede haberse CERRADO mientras iba la creación de la sesión: sin esta guarda se resucitaba
   // `sessionIdByChat` de una pestaña que ya no existe y el CLI se quedaba sin nadie que lo parase.
   if (get().tabs.find((t) => t.id === tabId) === undefined) {
+    earlyEvents.take(sessionId, Date.now());
     await mage.stop(sessionId).catch(() => undefined);
     throw new Error(`La pestana se cerro mientras arrancaba su sesion: ${tabId}`);
   }
@@ -1410,6 +1498,7 @@ async function createSessionFor(
       sessionIdByChat: { ...s.sessionIdByChat, [tabId]: sessionId },
       tabs: s.tabs.map((t) => (t.id === tabId ? launchedTab(t, configDir, launchTitle) : t)),
     }));
+    replayEarlyEvents(get, sessionId);
     if (workspaceWarning !== undefined) patchBlocks(set, tabId, blocks => [...blocks, { kind: 'system', id: nextBlockId(), text: renderLocalized(t, workspaceWarning) }]);
     // Runtime propio: el nombre puesto antes de que hubiera sesion se manda ahora por el control (Claude lo llevó en `-n`).
     const pendingTitle = get().tabs.find((t) => t.id === tabId)?.pendingCliTitle;
@@ -1536,11 +1625,44 @@ async function adoptLiveSessionInto(mage: MageClient, get: () => WorkbenchState,
     else set((s) => ({ sessionIdByChat: without(s.sessionIdByChat, tabId) }));
     return;
   }
-  set((s) => ({ statusByChat: { ...s.statusByChat, [tabId]: chatStatusOf(snapshot.state) } }));
+  // El turno en marcha cuenta desde cuando lo vio empezar main; sin ese dato (main anterior), la línea no da cifra.
+  const status = chatStatusOf(snapshot.state);
+  const turnStart = isTurnLive(status) ? (snapshot.turnStartedAtMs ?? null) : null;
+  set((s) => ({ statusByChat: { ...s.statusByChat, [tabId]: status }, turnStartByChat: withTurnStart(s.turnStartByChat, tabId, turnStart) }));
   for (const event of snapshotEvents(snapshot)) get().handleEvent(session.sessionId, event);
   // El nombre que dio la creadora: en Claude el CLI ya nació con él (`-n`), así que solo es el título local.
   if (isNew && session.title !== undefined) get().renameTab(tabId, session.title);
+  placeAdoptedTab(get, session, tabId);
   schedulePersist(mage, get);
+}
+
+// Una conversación independiente entra en su proyecto (sin id de conversación todavía, en Codex y agy, lo apunta su
+// `session_init`) y, si la lanzó el usuario desde su tarjeta, queda enfocada con su cuenta.
+function placeAdoptedTab(get: () => WorkbenchState, session: AdoptableSession, tabId: string): void {
+  const tab = get().tabs.find((candidate) => candidate.id === tabId);
+  if (tab === undefined) return;
+  if (session.projectId !== undefined) get().assignChatProject(conversationIdOfTab(tab, session.sessionId), tabId, session.projectId);
+  if (session.focus === true) activateTabWithAccount(get, tab);
+}
+
+function activateTabWithAccount(get: () => WorkbenchState, tab: Tab): void {
+  if (get().activeAccountId !== tab.accountId) get().setActiveAccount(tab.accountId);
+  get().setActiveTab(tab.id);
+}
+
+// «Abrir conversación» de una tarjeta lanzada: su pestaña si sigue abierta; si se cerró, se reabre desde el historial.
+async function openLaunchedConversationInto(get: () => WorkbenchState, conversationId: string): Promise<void> {
+  const { tabs, sessionIdByChat } = get();
+  const tab = tabs.find((candidate) => conversationIdOfTab(candidate, sessionIdByChat[candidate.id]) === conversationId);
+  if (tab !== undefined) {
+    activateTabWithAccount(get, tab);
+    return;
+  }
+  try {
+    await openConversationById(get, conversationId);
+  } catch (err: unknown) {
+    reportActionError(t('errors.workbench.openLaunchedFailed'), err, 'chat');
+  }
 }
 
 // Una subsesión del MCP no abre pestaña: la ventana se engancha a su sesión para recibir sus eventos y la apunta en
@@ -1569,14 +1691,14 @@ async function trackDelegatedSession(mage: MageClient, get: () => WorkbenchState
 
 // Una subsesión sin pestaña pasa a pestaña ACTIVA enganchada a su sesión viva. La instantánea repone permisos y
 // preguntas pendientes. Nunca crea otra sesión ni corta la que hay.
-// Contesta una tarjeta «Lanzar»: la deja ocupada mientras main responde y, si falla, guarda el motivo en ella.
-async function answerLaunchCard(set: SetFn, childId: string, call: () => Promise<void>): Promise<void> {
-  set((s) => ({ launchCards: patchLaunchCard(s.launchCards, childId, { busy: true, error: null }) }));
+// Contesta una tarjeta «Lanzar»: apunta lo pedido hasta que llegue su resultado y, si main falla, la devuelve al
+// formulario con el motivo.
+async function answerLaunchCard(set: SetFn, childId: string, request: { readonly kind: LaunchRequest; readonly call: () => Promise<void> }): Promise<void> {
+  set((s) => ({ launchCards: patchLaunchCard(s.launchCards, childId, { requested: request.kind, error: null }) }));
   try {
-    await call();
-    set((s) => ({ launchCards: patchLaunchCard(s.launchCards, childId, { busy: false }) }));
+    await request.call();
   } catch (err: unknown) {
-    set((s) => ({ launchCards: patchLaunchCard(s.launchCards, childId, { busy: false, error: t('chat.launchCard.failed', { reason: describeError(err) }) }) }));
+    set((s) => ({ launchCards: patchLaunchCard(s.launchCards, childId, { requested: null, error: t('chat.launchCard.failed', { reason: describeError(err) }) }) }));
   }
 }
 
@@ -1656,6 +1778,9 @@ export function createWorkbenchStore(mage: MageClient) {
     settingsIntent: null,
     releaseNotesVersion: null,
     appVersion: '',
+    isMainWindow: false,
+    agentDetection: null,
+    agentsChecking: false,
     settings: DEFAULT_APP_SETTINGS,
     promptFocusToken: 0,
     documentTarget: null,
@@ -1693,6 +1818,7 @@ export function createWorkbenchStore(mage: MageClient) {
     extensionsByChat: {},
     activitySubagentByChat: {},
     discardedBranchByChat: {},
+    openedFromChatByChat: {},
     highlightedSessionId: null,
     locatedTabId: null,
     gitByCwd: {},
@@ -1849,6 +1975,7 @@ export function createWorkbenchStore(mage: MageClient) {
     // PR y CI: estado y acciones en `prActions.ts`.
     prByTab: {},
     ghRunsByTab: {},
+    ciFixOfferByTab: {},
     ...createPrActions({
       mage,
       get,
@@ -1948,6 +2075,7 @@ export function createWorkbenchStore(mage: MageClient) {
           extensionsByChat: without(s.extensionsByChat, tabId),
           activitySubagentByChat: without(s.activitySubagentByChat, tabId),
           discardedBranchByChat: without(s.discardedBranchByChat, tabId),
+          openedFromChatByChat: without(s.openedFromChatByChat, tabId),
           draftByChat: without(s.draftByChat, tabId),
           queuedByChat: without(s.queuedByChat, tabId),
           steeringByChat: without(s.steeringByChat, tabId),
@@ -1960,6 +2088,7 @@ export function createWorkbenchStore(mage: MageClient) {
           unseenTurnByChat: clearUnseenTurn(s.unseenTurnByChat, tabId),
           prByTab: without(s.prByTab, tabId),
           ghRunsByTab: without(s.ghRunsByTab, tabId),
+          ciFixOfferByTab: without(s.ciFixOfferByTab, tabId),
           // Cerrar la vista con su ✕ olvida lo que el usuario había elegido en ella.
           viewStates: withoutViewState(s.viewStates, tabId),
         };
@@ -2055,12 +2184,13 @@ export function createWorkbenchStore(mage: MageClient) {
     },
 
     openDelegatedSession: (sessionId) => openDelegatedSessionInto(mage, get, set, sessionId),
-    launchDelegated: (childId, choice) => answerLaunchCard(set, childId, () => launchCardIpc.launch(launchParamsOf(childId, choice))),
+    openLaunchedConversation: (conversationId) => openLaunchedConversationInto(get, conversationId),
+    launchDelegated: (childId, choice) => answerLaunchCard(set, childId, { kind: 'launch', call: () => launchCardIpc.launch(launchParamsOf(childId, choice)) }),
     // Descartar no espera al aviso de main: la línea «No lanzada» sale en cuanto main lo acepta.
-    cancelDelegatedLaunch: (childId) => answerLaunchCard(set, childId, async () => {
+    cancelDelegatedLaunch: (childId) => answerLaunchCard(set, childId, { kind: 'cancel', call: async () => {
       await launchCardIpc.cancel(childId);
       set((s) => ({ launchCards: patchLaunchCard(s.launchCards, childId, { outcome: { launched: false } }) }));
-    }),
+    } }),
 
     movePaneTab: (draggedTabId, targetPath, zone) => {
       set((s) => ({ activeTabId: draggedTabId, splitLayout: applyDrop(s.splitLayout, draggedTabId, targetPath, zone) }));
@@ -2123,12 +2253,18 @@ export function createWorkbenchStore(mage: MageClient) {
     toggleInspector: () => void import('./panelLayoutStore').then((m) => m.usePanelLayoutStore.getState().togglePanelById('permissions')),
     focusPrompt: () => set((s) => ({ promptFocusToken: s.promptFocusToken + 1 })),
     openDocumentAnchor: (tabId, anchor) => {
-      set({ documentTarget: { tabId, docId: anchor.docId, key: anchor.key, at: Date.now() } });
+      set({ documentTarget: { tabId, docId: anchor.docId, key: anchor.key, line: null, at: Date.now() } });
       void import('./panelLayoutStore').then((m) => m.usePanelLayoutStore.getState().revealPanelById('files'));
     },
-    // Abre un fichero entero en Ficheros (ficha del chat): `key` vacía = sin punto que buscar.
-    openFileInPanel: (tabId, docId) => {
-      set({ documentTarget: { tabId, docId, key: '', at: Date.now() } });
+    // Abre un fichero en Ficheros (ficha del chat): `key` vacía = sin punto que buscar; con `line`, va a esa línea.
+    openFileInPanel: (tabId, docId, line = null) => {
+      set((s) => {
+        const opened = s.openedFromChatByChat[tabId] ?? [];
+        return {
+          documentTarget: { tabId, docId, key: '', line, at: Date.now() },
+          openedFromChatByChat: opened.includes(docId) ? s.openedFromChatByChat : { ...s.openedFromChatByChat, [tabId]: [...opened, docId] },
+        };
+      });
       void import('./panelLayoutStore').then((m) => m.usePanelLayoutStore.getState().revealPanelById('files'));
     },
     clearDocumentTarget: () => set({ documentTarget: null }),
@@ -2276,11 +2412,9 @@ export function createWorkbenchStore(mage: MageClient) {
       // El sondeo de modelos de arranque termina cuando el selector ya está pintado.
       mage.onModelCatalogChanged(({ configDir, models }) => {
         set((s) => ({ modelCatalogByAccount: { ...s.modelCatalogByAccount, [configDir]: models } }));
-        // El sondeo de arranque también renueva el token de una cuenta expirada: se relee su estado.
-        if (get().accounts.some((account) => account.id === configDir && account.loginStatus === 'expired')) {
-          void get().refreshAccounts().catch((err: unknown) => console.warn('No se pudo releer las cuentas:', err));
-        }
       });
+      // Main renovó una sesión (detección, «Refrescar sesión», uso, voz o artifacts), en esta ventana o en otra.
+      mage.onAccountLoginChanged((change) => get().applyAccountLoginChange(change));
       // Una skill añadida o quitada desde Mage, en esta ventana o en otra.
       mage.onCommandCatalogChanged((change) => {
         set((s) => ({ skillChangesByAccount: { ...s.skillChangesByAccount, [change.configDir]: applySkillChange(s.skillChangesByAccount[change.configDir], change) } }));
@@ -2372,6 +2506,7 @@ export function createWorkbenchStore(mage: MageClient) {
       }));
       // Los PR vinculados se vuelven a vigilar al arrancar, estén o no a la vista.
       for (const tab of tabs) if (tab.prNumber !== undefined) void get().refreshPr(tab.id);
+      for (const tab of tabs) void seedSavedUsageOfRestoredTab(mage, get, set, tab);
     },
 
     ...createAccountsActions({
@@ -2475,7 +2610,7 @@ export function createWorkbenchStore(mage: MageClient) {
     setDraft: (tabId, draft) => {
       if (tabId.length === 0) return;
       // Un borrador VACÍO se borra en vez de guardarse: cada pestaña por la que se pasa dejaría una entrada muerta.
-      const vacio = draft === null || (draft.text.length === 0 && draft.attachments.length === 0 && draft.mentions.length === 0 && draft.documents.length === 0);
+      const vacio = draft === null || (draft.text.length === 0 && draft.attachments.length === 0 && draft.mentions.length === 0 && draft.documents.length === 0 && draft.quotes.length === 0);
       set((s) => ({ draftByChat: vacio ? without(s.draftByChat, tabId) : { ...s.draftByChat, [tabId]: draft } }));
     },
 
@@ -2645,6 +2780,7 @@ export function createWorkbenchStore(mage: MageClient) {
         ...(readOnly ? {} : { activeAccountId: accountId }),
         splitLayout: addTabToLeaf(s.splitLayout, paneForNewTab(s), pinned.id),
         newTabAnchorTabId: null,
+        ...seedSavedProviderUsage(s, pinned.id, ownsConversation(pinned.provider) ? indexPrefs?.providerUsage : undefined),
         // El historial se antepone al hidratarse: el aviso queda después, junto al prompt.
         ...(model === null || model.replaced === null ? {} : withBlocks(s, pinned.id, appendSystemBlock(EMPTY_BLOCKS, t('chat.reopen.modelReplaced', { saved: model.replaced, model: model.model }), nextBlockId()))),
       }));
@@ -2808,6 +2944,26 @@ export function createWorkbenchStore(mage: MageClient) {
     openAddAccount: () => set({ settingsOpen: true, settingsSection: 'accounts', settingsIntent: { kind: 'addAccount' } }),
     openSettings: (section, intent) => set({ settingsOpen: true, settingsSection: section ?? null, settingsIntent: intent ?? null }),
     closeSettings: () => set({ settingsOpen: false, settingsIntent: null }),
+    loadAgentDetection: async () => {
+      try {
+        const isMainWindow = (await mage.listWindows()).find((w) => w.isCurrent)?.windowId === MAIN_WINDOW_ID;
+        set({ isMainWindow });
+        if (isMainWindow) set({ agentDetection: await mage.detectAgents() });
+      } catch (err) {
+        console.warn('No se pudieron comprobar las IAs del equipo:', describeError(err));
+      }
+    },
+    recheckAgents: async () => {
+      if (get().agentsChecking) return;
+      set({ agentsChecking: true });
+      try {
+        set({ agentDetection: await mage.recheckAgents() });
+      } catch (err) {
+        console.warn('No se pudieron volver a comprobar las IAs del equipo:', describeError(err));
+      } finally {
+        set({ agentsChecking: false });
+      }
+    },
     openAccountsUsage: (accountId) => {
       if (accountId !== undefined) get().patchViewState(ACCOUNTS_USAGE_TAB_ID, { accountId });
       get().setActiveTab(ACCOUNTS_USAGE_TAB_ID);
@@ -2979,6 +3135,10 @@ export function createWorkbenchStore(mage: MageClient) {
       if (get().tabs.find((t) => t.id === tabId)?.pendingCliTitle !== undefined && /^\/rename\b/.test(trimmed)) {
         set((s) => ({ tabs: s.tabs.map((t) => (t.id === tabId ? withoutPendingCliTitle(t) : t)) }));
       }
+      // Un proceso que arrancó al otro lado de «Omitir permisos» se suelta ANTES de pintar nada: así la burbuja y el
+      // envío van ya a la sesión relanzada (`ensureSession`), y la suelta encuentra la pestaña en reposo.
+      const staleRelease = staleReleaseByTab.get(tabId) ?? releaseStaleLaunch(mage, get, set, tabId);
+      if (staleRelease !== undefined) await staleRelease;
       // Main decide si sale ya o espera en su cola. Aquí solo se ADELANTA lo que se ve: con un turno en marcha no hay
       // burbuja ni reloj nuevo (la cola se pinta con `queue_changed`); sin él, la burbuja sale al instante. Si main
       // decide otra cosa, `reconcileReceipt` lo corrige.
@@ -3261,10 +3421,11 @@ export function createWorkbenchStore(mage: MageClient) {
         return;
       }
       const tabId = tabIdForSession(get(), sessionId);
-      // Sin pestaña: o es una sesión en SEGUNDO PLANO (se cerró con trabajo en vuelo y sigue viva) o es un evento
-      // rezagado de una sesión ya parada, que se ignora.
+      // Sin pestaña: una sesión en SEGUNDO PLANO (se cerró con trabajo en vuelo y sigue viva), la que se está creando
+      // y aún no volvió de `createSession`, o un evento rezagado de una sesión ya parada, que se ignora.
       if (tabId === null) {
-        applyBackgroundEvent(mage, get, set, sessionId, event);
+        if (get().backgroundSessions[sessionId] === undefined && sessionCreationInFlight.size > 0) earlyEvents.hold(sessionId, { event, seq, atMs: Date.now() });
+        else applyBackgroundEvent(mage, get, set, sessionId, event);
         return;
       }
       if (consumedByStoppedTurn(get, set, tabId, event)) return;
@@ -3273,14 +3434,20 @@ export function createWorkbenchStore(mage: MageClient) {
       // mismo parche que el reductor.
       const activeAt = Date.now();
       const blocksBefore = get().blocksByChat[tabId] ?? EMPTY_BLOCKS;
-      // Un turno que abre el CLI solo (sin mensaje del usuario) arranca su reloj aquí.
-      const opensTurn = event.kind === 'request_started' && (get().statusByChat[tabId] ?? 'idle') === 'idle';
-      set((s) => ({
-        ...reduceEvent(s, tabId, event, activeAt),
-        lastActivityByChat: { ...s.lastActivityByChat, [tabId]: activeAt },
-        ...(opensTurn ? { turnStartByChat: { ...s.turnStartByChat, [tabId]: activeAt } } : {}),
-        ...unseenTurnPatch(s, tabId, event.kind === 'result', opensTurn),
-      }));
+      set((s) => {
+        const reduced = reduceEvent(s, tabId, event, activeAt);
+        // Un turno que abre el CLI solo (sin mensaje del usuario) arranca su reloj con el evento que lo pone vivo, sea
+        // `request_started`, `session_state` o la primera salida tras un error.
+        const wasLive = isTurnLive(s.statusByChat[tabId]);
+        const isLive = isTurnLive((reduced.statusByChat ?? s.statusByChat)[tabId]);
+        const turnStart = nextTurnStart({ previous: s.turnStartByChat[tabId] ?? null, wasLive, isLive, nowMs: activeAt });
+        return {
+          ...reduced,
+          lastActivityByChat: { ...s.lastActivityByChat, [tabId]: activeAt },
+          turnStartByChat: withTurnStart(s.turnStartByChat, tabId, turnStart),
+          ...unseenTurnPatch(s, tabId, event.kind === 'result', isLive && !wasLive),
+        };
+      });
       // El registro de artifacts vive AQUÍ y no dentro de `reduceEvent`: el reductor es PURO y llamar al IPC desde
       // dentro lo haría mentir (y reventaría en Vitest, donde no hay `window`). Solo en `tool_result`, el único evento
       // en el que una escritura puede haber TERMINADO o `applyToolResult` puede completar la publicación de un
@@ -3320,6 +3487,7 @@ export function createWorkbenchStore(mage: MageClient) {
       }
       // El título que generó el CLI tras el primer turno (Claude): la pestaña lo toma como su nombre.
       if (event.kind === 'session_title') get().renameTab(tabId, event.title);
+      if (event.kind === 'conversation_reset') carryLaunchMode(sessionId, event.newSessionId);
       // La propia sesión activó o quitó «Continuar al restablecerse» por el MCP: el interruptor del menú «+» lo refleja.
       if (event.kind === 'resume_on_reset_changed') set((s) => ({ tabs: s.tabs.map((t) => (t.id === tabId ? withResumeOnReset(t, event.enabled) : t)) }));
       // Main sacó de su cola el primero como turno propio: se pinta como si se acabara de enviar. Si no pudo
@@ -3348,9 +3516,10 @@ export function createWorkbenchStore(mage: MageClient) {
       // cuerpo; los eventos de ruido devuelven null (no se notifica). Un permiso que main contestó solo (una regla) no
       // llega aquí como petición: no avisa.
       if (tab !== undefined) {
-        const content = notificationForEvent(event, { tabTitle: displayTitle(tab.title), rules: get().settings.notificationRules });
+        const isSubsession = tab.createdBy !== undefined;
+        const content = notificationForEvent(event, { tabTitle: displayTitle(tab.title), rules: get().settings.notificationRules, isSubsession });
         if (content !== null) void mage.notify(toNotifyParams(content, { tabId, sessionId })).catch(() => undefined);
-        toastIfHidden(get, event, { tabId, tabTitle: displayTitle(tab.title), target: { tabId, sessionId } });
+        toastIfHidden(get, event, { tabId, tabTitle: displayTitle(tab.title), target: { tabId, sessionId }, isSubsession });
       }
     },
   }));
@@ -3370,13 +3539,15 @@ function unseenTurnPatch(s: WorkbenchState, tabId: string, turnEnded: boolean, t
 // Si el envío falla, lo enviado vuelve a la caja para reintentar sin reescribirlo. Solo si la caja sigue vacía: lo que
 // el usuario haya empezado a escribir después no se pisa.
 // Los documentos por ruta vuelven como fichas: main los lee al enviar, asi que un documento que falla (ya no existe, es
-// demasiado grande…) deja el mensaje sin salir y el usuario lo corrige sin volver a adjuntarlo todo.
+// demasiado grande…) deja el mensaje sin salir y el usuario lo corrige sin volver a adjuntarlo todo. Las citas vuelven como
+// fichas, no como etiquetas en el texto.
 function restoreDraftAfterFailedSend(set: SetFn, tabId: string, sent: { readonly text: string; readonly attachments: readonly ImageAttachment[]; readonly attachmentPaths?: readonly (string | null)[]; readonly documents?: readonly DocumentRef[] }): void {
-  const { text, attachments } = sent;
+  const { attachments } = sent;
   set((s) => {
     if (s.draftByChat[tabId] !== undefined) return {};
+    const { text, quotes } = draftPartsOf(sent.text);
     const restored = attachments.map((attachment, index) => ({ attachment, byteLength: base64ByteLength(attachment.data), sourcePath: sent.attachmentPaths?.[index] ?? null }));
-    return { draftByChat: { ...s.draftByChat, [tabId]: { text, attachments: restored, mentions: [], documents: draftDocumentsOf(sent.documents ?? []) } } };
+    return { draftByChat: { ...s.draftByChat, [tabId]: { text, attachments: restored, mentions: [], documents: draftDocumentsOf(sent.documents ?? []), quotes } } };
   });
 }
 
@@ -3535,6 +3706,31 @@ async function releaseIdleTabSession(mage: MageClient, get: () => WorkbenchState
   await closeSessionInMain(mage, live);
 }
 
+// Suelta el proceso de una pestaña de Claude que arrancó al otro lado de «Omitir permisos» que su modo actual: el envío
+// que viene detrás lo relanza (`ensureSession` con `--resume`) con las reglas de acciones externas que tocan. undefined
+// si no hay nada que soltar, y el envío sigue sin esperar. Con turno, permisos abiertos, cola o trabajo en segundo
+// plano no se suelta: el mensaje va al proceso de siempre y se vuelve a mirar en el siguiente envío.
+function releaseStaleLaunch(mage: MageClient, get: () => WorkbenchState, set: SetFn, tabId: string): Promise<void> | undefined {
+  const state = get();
+  const tab = state.tabs.find((t) => t.id === tabId);
+  const sessionId = state.sessionIdByChat[tabId];
+  if (tab?.provider !== CLAUDE_PROVIDER_ID || sessionId === undefined) return undefined;
+  if (!isExternalActionAskStale(launchModeBySession.get(sessionId), tab.permissionMode)) return undefined;
+  if (decideStaleLaunchRelease(idleFactsOf(state, tabId, Date.now())).kind !== 'close') return undefined;
+  const release = releaseIfMainAllows(mage, get, set, { tabId, sessionId }).finally(() => staleReleaseByTab.delete(tabId));
+  staleReleaseByTab.set(tabId, release);
+  return release;
+}
+
+// Main tiene la última palabra (keep-alive, otros clientes). Mientras contesta pudo empezar algo (la cola de main, un
+// mensaje inyectado) o cambiar la sesión: entonces no se suelta.
+async function releaseIfMainAllows(mage: MageClient, get: () => WorkbenchState, set: SetFn, target: { readonly tabId: string; readonly sessionId: string }): Promise<void> {
+  if (!(await mainAllowsRelease(mage, target.sessionId))) return;
+  if (get().sessionIdByChat[target.tabId] !== target.sessionId) return;
+  if (decideStaleLaunchRelease(idleFactsOf(get(), target.tabId, Date.now())).kind !== 'close') return;
+  await releaseIdleTabSession(mage, get, set, target.tabId);
+}
+
 // La pestaña de la conversación migrada ocupa el sitio exacto de la vieja, con su título, su borrador, su proyecto y su
 // chincheta; después la vieja se cierra como «movida» (sin sesión y fuera del árbol: no colapsa ningún panel ni archiva
 // el worktree). La migrada tiene otro id, y el proyecto y las fijadas van por id: el nuevo sustituye al viejo.
@@ -3612,8 +3808,7 @@ function asAccountProvider(id: string): AccountProviderId {
 }
 
 function lastTurnUsagePatch(state: WorkbenchState, tabId: string, usage: TurnUsage | undefined): Partial<WorkbenchState> {
-  // Un `result` sin tokens (comando local, directo absorbido) no es el último turno: se conserva el anterior.
-  if (usage === undefined || usage.totalTokens === 0) return {};
+  if (usage === undefined || !countsAsLastTurn(usage)) return {};
   return { lastTurnUsageByChat: { ...state.lastTurnUsageByChat, [tabId]: usage } };
 }
 
@@ -3754,6 +3949,7 @@ export function reduceEvent(state: WorkbenchState, tabId: string, event: MageEve
                   summary: view.summary,
                   allowScopes: view.allowScopes,
                   rule: view.rule,
+                  ...(event.request.reason === undefined ? {} : { reason: event.request.reason }),
                 })
               : appendQuestionBlock(blocks, { id: nextBlockId(), requestId: event.request.requestId, questions }),
           );
@@ -4019,7 +4215,7 @@ function isTurnRunning(status: ChatStatus | undefined): boolean {
   return status === 'streaming' || status === 'needs_permission';
 }
 
-const NO_DRAFT: PromptDraft = { text: '', attachments: [], mentions: [], documents: [] };
+const NO_DRAFT: PromptDraft = { text: '', attachments: [], mentions: [], documents: [], quotes: [] };
 
 // Al acabar un turno sale el PRIMERO de la cola; el siguiente espera a que acabe ese.
 // Vinculación del PR (`prBinding.ts`): la URL del `gh pr create` o la marca `<pr-created>`.
@@ -4097,12 +4293,13 @@ interface HiddenConversationContext {
   readonly tabId: string | null;
   readonly tabTitle: string;
   readonly target: NotificationTarget;
+  readonly isSubsession: boolean;
 }
 
 function toastIfHidden(get: () => WorkbenchState, event: MageEvent, context: HiddenConversationContext): void {
   if (typeof document === 'undefined' || !document.hasFocus()) return;
   if (context.tabId !== null && visibleTabIds(get().splitLayout).includes(context.tabId)) return;
-  const notice = inAppNoticeForEvent(event, { tabTitle: context.tabTitle, rules: get().settings.notificationRules });
+  const notice = inAppNoticeForEvent(event, { tabTitle: context.tabTitle, rules: get().settings.notificationRules, isSubsession: context.isSubsession });
   if (notice === null) return;
   const target: NotificationTarget = notice.content.opensActivity === true ? { ...context.target, opensActivity: true } : context.target;
   notify({
@@ -4130,23 +4327,30 @@ function beginTurnLocally(mage: MageClient, get: () => WorkbenchState, set: SetF
   return blockId;
 }
 
-// Marca el inicio de un turno en la pestaña: estado, reloj y actividad.
+// Marca el inicio de un turno en la pestaña: estado, reloj y actividad. Con el turno ya vivo (un inyectado, un
+// encolado o un recibo que el renderer no esperaba) el reloj sigue donde estaba.
 function startTurnClock(mage: MageClient, get: () => WorkbenchState, set: SetFn, tabId: string): void {
+  const wasLive = isTurnLive(get().statusByChat[tabId]);
   setStatus(set, tabId, 'streaming');
   // El aviso de límite se retira al escribir: o la ventana ya se restableció, o el CLI lo volverá a mandar en este
-  // mismo turno; dejarlo puesto ofrecería mudarse de cuenta por un límite caducado. Se marca también el inicio del
-  // turno y la actividad (reloj de «pensando» y detección de cuelgue). ESCRIBIR es lo que sube la conversación al
-  // principio del lateral (abrirla no).
+  // mismo turno; dejarlo puesto ofrecería mudarse de cuenta por un límite caducado. Se marca también la actividad
+  // (detección de cuelgue). ESCRIBIR es lo que sube la conversación al principio del lateral (abrirla no).
   const startedAt = Date.now();
   set((s) => ({
     rateLimitByChat: without(s.rateLimitByChat, tabId),
-    turnStartByChat: { ...s.turnStartByChat, [tabId]: startedAt },
+    turnStartByChat: withTurnStart(s.turnStartByChat, tabId, nextTurnStart({ previous: s.turnStartByChat[tabId] ?? null, wasLive, isLive: true, nowMs: startedAt })),
     lastActivityByChat: { ...s.lastActivityByChat, [tabId]: startedAt },
     // Un turno nuevo (el mensaje que main saca de la cola también) deja de ser «Tu turno».
     unseenTurnByChat: clearUnseenTurn(s.unseenTurnByChat, tabId),
     tabs: s.tabs.map((t) => (t.id === tabId ? { ...t, lastMessageAtMs: startedAt } : t)),
   }));
   schedulePersist(mage, get);
+}
+
+// El mismo mapa si el inicio no cambia: con miles de deltas por turno, un mapa nuevo en cada uno no sirve de nada.
+function withTurnStart(starts: Readonly<Record<string, number>>, tabId: string, start: number | null): Readonly<Record<string, number>> {
+  if (start === null) return tabId in starts ? without(starts, tabId) : starts;
+  return starts[tabId] === start ? starts : { ...starts, [tabId]: start };
 }
 
 interface ReceiptContext {
@@ -4427,7 +4631,7 @@ async function applyRewind(mage: MageClient, get: () => WorkbenchState, set: Set
   adoptProjection(set, tabId, result.projection);
   // En `rewind` el mensaje vuelve al cuadro de texto; en `retry` ya salió, salvo que main no pudiera enviarlo
   // (`retried` null): entonces su texto también vuelve, para no perderlo.
-  if (action === 'rewind' || result.retried === null) get().setDraft(tabId, { text: result.draft, attachments: pendingAttachmentsOf(attachments), mentions: [], documents: draftDocumentsOf(documentRefs) });
+  if (action === 'rewind' || result.retried === null) get().setDraft(tabId, { ...draftPartsOf(result.draft), attachments: pendingAttachmentsOf(attachments), mentions: [], documents: draftDocumentsOf(documentRefs) });
   returnMessagesToDraft(get, tabId, result.returnedQueue);
   if (result.retried === null) return;
   // `reconcileReceipt` pinta la burbuja del reintento (y el reloj del turno) si el recibo es `accepted`: no se

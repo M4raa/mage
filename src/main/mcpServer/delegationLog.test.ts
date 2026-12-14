@@ -3,7 +3,10 @@ import type { ConversationSnapshot, CoordinatedState, PendingRequest } from '@sh
 import type { MageEvent, PermissionRequest } from '@shared/events';
 import { sessionResultMessage } from '@shared/systemWrappers';
 import type { SequencedSessionEvent, SessionListener } from '../coordination/sessionCoordinator';
-import { DelegationLog, MAX_ANNOUNCED_TEXT_CHARS, MAX_MESSAGES_PER_SESSION, mcpStateOf } from './delegationLog';
+import {
+  DelegationLog, EMPTY_TURN_TEXT, LAST_TEXT_BEFORE_ERROR, MAX_ANNOUNCED_TEXT_CHARS, MAX_MESSAGES_PER_SESSION, MAX_PENDING_RESULTS_PER_CREATOR, mcpStateOf,
+  TURN_ERROR_TEXT, turnErrorOf,
+} from './delegationLog';
 import type { DelegatedSession } from './delegationLog';
 
 const QUESTION_INPUT = { questions: [{ question: '¿Rojo o azul?', header: 'Color', options: [{ label: 'Rojo', description: '' }], multiSelect: false }] };
@@ -19,7 +22,8 @@ const CHILD: DelegatedSession = {
   accountId: 'a', projectId: 'p', createdBy: { conversationId: 'conv-parent', requestId: '11111111-1111-4111-8111-111111111111', at: '2026-11-03T10:00:00.000Z' }, creatorChain: ['conv-parent'],
 };
 
-function setup(options: { creatorAlive?: boolean; onTurnDone?: (child: DelegatedSession, resultDelivered: boolean) => void } = {}) {
+function setup(options: { creatorAlive?: boolean; liveCreatorSession?: string; onTurnDone?: (child: DelegatedSession, resultDelivered: boolean) => void } = {}) {
+  const warnings: string[] = [];
   let current = snap('idle');
   let listener: SessionListener | null = null;
   let unsubscribed = 0;
@@ -32,14 +36,15 @@ function setup(options: { creatorAlive?: boolean; onTurnDone?: (child: Delegated
     snapshot: () => current,
     announce: (id: string, event: MageEvent) => { announced.push(event); announcedTo.push({ sessionId: id, event }); },
     ownerOf: () => (options.creatorAlive === false ? undefined : 1),
+    liveSessionOfConversation: () => options.liveCreatorSession,
   };
-  const log = new DelegationLog({ coordinator, now: () => Date.parse('2026-11-03T10:00:00.000Z'), ...(options.onTurnDone === undefined ? {} : { onTurnDone: options.onTurnDone }) });
+  const log = new DelegationLog({ coordinator, now: () => Date.parse('2026-11-03T10:00:00.000Z'), log: (_level, message) => { warnings.push(message); }, ...(options.onTurnDone === undefined ? {} : { onTurnDone: options.onTurnDone }) });
   const emit = (event: MageEvent, next?: ConversationSnapshot) => {
     if (next !== undefined) current = next;
     const payload: SequencedSessionEvent = { sessionId: 'child', event, conversationId: 'conv-child', seq: 1, at: Date.parse('2026-11-03T10:05:00.000Z') };
     listener?.sink(payload);
   };
-  return { log, emit, announced, announcedTo, sent, close: () => listener?.onClosed(), unsubscribed: () => unsubscribed };
+  return { log, emit, announced, announcedTo, sent, warnings, close: () => listener?.onClosed(), unsubscribed: () => unsubscribed };
 }
 const result = { kind: 'result', result: {} } as unknown as MageEvent;
 
@@ -162,11 +167,15 @@ describe('DelegationLog: onTurnDone', () => {
   it('onTurnDone_resultadoEntregadoALaCreadora_true', () => {
     expect(run()).toEqual([true]);
   });
-  it('onTurnDone_turnoSinTexto_false', () => {
-    expect(run({ text: null })).toEqual([false]);
+  it('onTurnDone_turnoSinTexto_entregaElAvisoYTrue', () => {
+    expect(run({ text: null })).toEqual([true]);
   });
-  it('onTurnDone_creadoraCerradaYSinLeer_false', () => {
-    expect(run({ creatorAlive: false })).toEqual([false]);
+  it('onTurnDone_preguntoASuCreadoraSinTexto_false', () => {
+    expect(run({ text: null, question: true })).toEqual([false]);
+  });
+  it('onTurnDone_creadoraCerradaYSinLeer_entregadoANadie_true', () => {
+    // Sin creadora no hay a quién entregar: si contara como no entregado, la subsesión no se cerraría nunca sola.
+    expect(run({ creatorAlive: false })).toEqual([true]);
   });
   it('onTurnDone_creadoraYaLoLeyo_true', () => {
     expect(run({ creatorAlive: false, read: true })).toEqual([true]);
@@ -179,6 +188,123 @@ describe('DelegationLog: onTurnDone', () => {
     log.watch(CHILD);
     emit({ kind: 'assistant_text', text: 'hecho' }, snap('running'));
     expect(() => emit(result, snap('idle'))).not.toThrow();
+  });
+});
+
+describe('DelegationLog: turnos cortados por un error de la API', () => {
+  const apiError = { kind: 'error', localized: { key: 'events.cli.apiError', values: { detail: 'safeguards stopped the response' } } } as MageEvent;
+  const toolUse = { kind: 'tool_use', tool: {} } as unknown as MageEvent;
+  const resultOf = (text: string) => sessionResultMessage({ title: 't', conversationId: 'conv-child', text });
+  const cutTurn = (h: ReturnType<typeof setup>, text?: string) => {
+    if (text !== undefined) h.emit({ kind: 'assistant_text', text }, snap('running'));
+    else h.emit({ kind: 'request_started' }, snap('running'));
+    h.emit(apiError, snap('error'));
+    h.emit(result, snap('idle'));
+  };
+  it('secuencia427_tresTurnosCortados_tresResultadosConElError', () => {
+    // Arrange
+    const turns: boolean[] = [];
+    const h = setup({ onTurnDone: (_child, delivered) => { turns.push(delivered); } });
+    h.log.watch(CHILD);
+    // Act: turno 1 con texto y herramienta, cortado; luego un queue y un direct, cortados los dos.
+    h.emit({ kind: 'assistant_text', text: 'Cierre: tanda completa de tests.' }, snap('running'));
+    h.emit(toolUse, snap('running'));
+    h.emit(apiError, snap('error'));
+    h.emit(result, snap('idle'));
+    h.log.recordInstruction('child', 'sigue (queue)');
+    h.emit({ kind: 'request_started' }, snap('running'));
+    h.emit(apiError, snap('error'));
+    h.emit(result, snap('idle'));
+    h.log.recordInstruction('child', 'sigue (direct)');
+    h.emit({ kind: 'request_started' }, snap('running'));
+    h.emit(apiError, snap('error'));
+    h.emit(result, snap('idle'));
+    // Assert
+    const onlyError = `${TURN_ERROR_TEXT}safeguards stopped the response`;
+    expect(h.sent.map((s) => s.text)).toEqual([
+      resultOf(`${onlyError}${LAST_TEXT_BEFORE_ERROR}Cierre: tanda completa de tests.`),
+      resultOf(onlyError),
+      resultOf(onlyError),
+    ]);
+    expect(turns).toEqual([true, true, true]);
+    expect(h.log.get('conv-child')).toMatchObject({ state: 'interrupted', turnCount: 3 });
+  });
+  it('onResult_turnoConErrorTrasTexto_entregaElErrorYElUltimoTexto', () => {
+    const h = setup();
+    h.log.watch(CHILD);
+    cutTurn(h, 'voy por la mitad');
+    expect(h.sent.map((s) => s.text)).toEqual([resultOf(`${TURN_ERROR_TEXT}safeguards stopped the response${LAST_TEXT_BEFORE_ERROR}voy por la mitad`)]);
+    expect(h.log.messagesAfter('conv-child', 0)).toEqual([
+      { seq: 1, role: 'assistant', text: 'voy por la mitad' },
+      { seq: 2, role: 'error', text: 'safeguards stopped the response' },
+    ]);
+  });
+  it('onResult_turnoSoloConError_entregaElError', () => {
+    const h = setup();
+    h.log.watch(CHILD);
+    cutTurn(h);
+    expect(h.sent.map((s) => s.text)).toEqual([resultOf(`${TURN_ERROR_TEXT}safeguards stopped the response`)]);
+  });
+  it('onResult_turnoSinTextoNiError_entregaAvisoDeTurnoVacio', () => {
+    const h = setup();
+    h.log.watch(CHILD);
+    h.emit({ kind: 'request_started' }, snap('running'));
+    h.emit(result, snap('idle'));
+    expect(h.sent.map((s) => s.text)).toEqual([resultOf(EMPTY_TURN_TEXT)]);
+    expect(h.log.get('conv-child')).toMatchObject({ state: 'done' });
+  });
+  it('onResult_turnoConError_armaElCierre', () => {
+    const turns: boolean[] = [];
+    const h = setup({ onTurnDone: (_child, delivered) => { turns.push(delivered); } });
+    h.log.watch(CHILD);
+    cutTurn(h, 'x');
+    expect(turns).toEqual([true]);
+  });
+  it('onResult_errorYLuegoTexto_elTurnoSeRecuperoYEntregaElTexto', () => {
+    const h = setup();
+    h.log.watch(CHILD);
+    h.emit(apiError, snap('error'));
+    h.emit({ kind: 'assistant_text', text: 'reintentado' }, snap('running'));
+    h.emit(result, snap('idle'));
+    expect(h.sent.map((s) => s.text)).toEqual([resultOf('reintentado')]);
+    expect(h.log.get('conv-child')).toMatchObject({ state: 'done' });
+  });
+  it('onResult_limiteDeUso_entregaSuResumenComoError', () => {
+    const h = setup();
+    h.log.watch(CHILD);
+    h.emit({ kind: 'rate_limit', summary: 'Límite de 5 h alcanzado', resetsAtMs: null }, snap('running'));
+    h.emit(result, snap('idle'));
+    expect(h.sent.map((s) => s.text)).toEqual([resultOf(`${TURN_ERROR_TEXT}Límite de 5 h alcanzado`)]);
+  });
+  it('mcpStateOf_ultimoTurnoConError_interrupted', () => {
+    const h = setup();
+    h.log.watch(CHILD);
+    cutTurn(h, 'x');
+    expect(h.log.get('conv-child')!.state).toBe('interrupted');
+    expect(mcpStateOf({ snapshot: snap('idle'), closed: false, turnCount: 1, lastTurnFailed: true })).toBe('interrupted');
+    expect(mcpStateOf({ snapshot: null, closed: true, turnCount: 1, retired: true, lastTurnFailed: true })).toBe('interrupted');
+  });
+  it('mcpStateOf_turnoSiguienteSinError_done', () => {
+    const h = setup();
+    h.log.watch(CHILD);
+    cutTurn(h, 'x');
+    h.emit({ kind: 'request_started' }, snap('running'));
+    expect(h.log.get('conv-child')!.state).toBe('working');
+    h.emit({ kind: 'assistant_text', text: 'ya' }, snap('running'));
+    h.emit(result, snap('idle'));
+    expect(h.log.get('conv-child')!.state).toBe('done');
+  });
+});
+
+describe('turnErrorOf', () => {
+  it.each([
+    ['errorConDetalle', { kind: 'error', localized: { key: 'events.cli.apiError', values: { detail: 'corte' } } }, 'corte'],
+    ['errorSinDetalle', { kind: 'error', localized: { key: 'events.cli.processDied' } }, 'events.cli.processDied'],
+    ['errorDetalleVacio', { kind: 'error', localized: { key: 'events.cli.apiError', values: { detail: '' } } }, 'events.cli.apiError'],
+    ['limite', { kind: 'rate_limit', summary: 'tope', resetsAtMs: null }, 'tope'],
+    ['texto', { kind: 'assistant_text', text: 'hola' }, null],
+  ] as const)('turnErrorOf_%s_asSpecified', (_name, event, expected) => {
+    expect(turnErrorOf(event as unknown as MageEvent)).toBe(expected);
   });
 });
 
@@ -244,6 +370,69 @@ describe('DelegationLog', () => {
     emit({ kind: 'assistant_text', text: 'x' }, snap('running'));
     emit(result, snap('idle'));
     expect(sent).toEqual([]);
+  });
+  const finishTurn = (emit: ReturnType<typeof setup>['emit'], text: string) => {
+    emit({ kind: 'assistant_text', text }, snap('running'));
+    emit(result, snap('idle'));
+  };
+  const resultFor = (text: string) => sessionResultMessage({ title: 't', conversationId: 'conv-child', text });
+  it('deliverResult_sinCreadoraViva_guardaPendiente', () => {
+    // Arrange
+    const { log, emit, sent } = setup({ creatorAlive: false });
+    log.watch(CHILD);
+    // Act
+    finishTurn(emit, 'uno');
+    log.deliverPending('conv-parent', 'parent-2');
+    // Assert
+    expect(sent).toEqual([{ sessionId: 'parent-2', text: resultFor('uno'), announce: true }]);
+  });
+  it('deliverResult_creadoraVueltaConOtroId_seLeEntregaALaViva', () => {
+    const { log, emit, sent } = setup({ creatorAlive: false, liveCreatorSession: 'parent-2' });
+    log.watch(CHILD);
+    finishTurn(emit, 'uno');
+    expect(sent).toEqual([{ sessionId: 'parent-2', text: resultFor('uno'), announce: true }]);
+  });
+  it('creadoraVuelveConProceso_recibePendientesEnOrden', () => {
+    // Arrange
+    const { log, emit, sent } = setup({ creatorAlive: false });
+    log.watch(CHILD);
+    finishTurn(emit, 'uno');
+    finishTurn(emit, 'dos');
+    // Act
+    log.deliverPending('conv-parent', 'parent-2');
+    log.deliverPending('conv-parent', 'parent-2');
+    // Assert
+    expect(sent.map((s) => s.text)).toEqual([resultFor('uno'), resultFor('dos')]);
+  });
+  it('creadoraVuelveConProceso_otraConversacion_noRecibeNada', () => {
+    const { log, emit, sent } = setup({ creatorAlive: false });
+    log.watch(CHILD);
+    finishTurn(emit, 'uno');
+    log.deliverPending('conv-otra', 'otra');
+    expect(sent).toEqual([]);
+  });
+  it('creadoraCerrada_descartaPendientes', () => {
+    // Arrange
+    const { log, emit, sent } = setup({ creatorAlive: false });
+    log.watch(CHILD);
+    finishTurn(emit, 'uno');
+    // Act
+    log.discardPending('conv-parent');
+    log.deliverPending('conv-parent', 'parent-2');
+    // Assert
+    expect(sent).toEqual([]);
+  });
+  it('pendientes_pasaDelTope_descartaElMasViejo', () => {
+    // Arrange
+    const { log, emit, sent, warnings } = setup({ creatorAlive: false });
+    log.watch(CHILD);
+    // Act
+    for (let i = 0; i <= MAX_PENDING_RESULTS_PER_CREATOR; i += 1) finishTurn(emit, `r${i}`);
+    log.deliverPending('conv-parent', 'parent-2');
+    // Assert
+    expect(sent).toHaveLength(MAX_PENDING_RESULTS_PER_CREATOR);
+    expect(sent[0]?.text).toBe(resultFor('r1'));
+    expect(warnings).toHaveLength(1);
   });
   it('watch_question_waitingAnswerAndQuestionAnnounced', () => {
     const { log, emit, announced } = setup();
@@ -327,13 +516,15 @@ describe('DelegationLog', () => {
       expect(log.get('conv-child')!.state).toBe('waiting_answer');
       expect(announced).toContainEqual({ kind: 'delegation_state', childId: 'conv-child', state: 'waiting_answer' });
     });
-    it('recordQuestion_creatorClosed_returnsCreatorClosedAndRecordsNothing', () => {
+    it('recordQuestion_creatorClosed_laPreguntaEsParaElUsuarioYLaPestanaEspera', () => {
       const { log, announcedTo } = setup({ creatorAlive: false });
       log.watch(CHILD);
       const outcome = log.recordQuestion('child', '¿Cuál?');
-      expect(outcome).toBe('creator_closed');
-      expect(log.messagesAfter('conv-child', 0).filter((m) => m.role === 'question')).toEqual([]);
-      expect(waitingOf(announcedTo)).toEqual([]);
+      expect(outcome).toBe('to_user');
+      expect(log.messagesAfter('conv-child', 0).filter((m) => m.role === 'question').map((m) => m.text)).toEqual(['¿Cuál?']);
+      expect(waitingOf(announcedTo)).toEqual([true]);
+      expect(log.get('conv-child')!.state).toBe('waiting_answer');
+      expect(announcedTo.filter((entry) => entry.sessionId !== 'child')).toEqual([]);
     });
     it('recordQuestion_unknownSession_throwsWithValue', () => {
       expect(() => setup().log.recordQuestion('nope', 'x')).toThrow('nope');

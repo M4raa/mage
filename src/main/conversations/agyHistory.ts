@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ConversationSummary } from '@shared/conversations';
 import type { LogFn } from '../debug/logBus';
+import { agyNativeTool } from '../engine/agyNativeTools';
 import { collectTexts, messageAt, parseProtobuf, textAt, type WireField } from './protobufWire';
 
 // Historial de agy: cada conversación es una base SQLite `<perfil>/.gemini/antigravity-cli/conversations/<id>.db`
@@ -11,6 +12,7 @@ import { collectTexts, messageAt, parseProtobuf, textAt, type WireField } from '
 //   15  respuesta del modelo       → texto en el campo 20.1 (los pasos de 15 sin texto solo lanzan herramientas)
 //   *   paso de herramienta        → metadatos 5.4 = {1: id de la llamada, 2: nombre, 3: argumentos JSON}; la
 //                                    salida cae en el campo propio del tipo de paso, que cambia con la herramienta
+//                                    (en 1.5.29, el tipo 132 con `read_file`, `write_file`, `edit_file`, `run_command`…)
 //   23, 98, 101, ...               → contabilidad y avisos del sistema: fuera
 
 const STEP_USER_INPUT = 14;
@@ -39,24 +41,36 @@ function timestampOf(fields: readonly WireField[]): string | undefined {
   return seconds?.kind === 'varint' ? new Date(seconds.value * 1000).toISOString() : undefined;
 }
 
+// Una herramienta nativa conocida (`read_file`, `edit_file`…) sale con el nombre y la entrada de Mage, como en vivo: así
+// el hilo reabierto tiene las mismas tarjetas, diffs y entradas de Ficheros. El resto conserva su nombre nativo.
 function toolCallOf(fields: readonly WireField[]): { readonly id: string; readonly name: string; readonly input: unknown } | null {
   const id = textAt(fields, [5, 4, 1]);
   const name = textAt(fields, [5, 4, 2]);
   if (id === null || name === null) return null;
-  return { id, name, input: toolInput(textAt(fields, [5, 4, 3])) };
+  const json = textAt(fields, [5, 4, 3]);
+  const args = parseToolArgs(json);
+  const native = args === null ? null : agyNativeTool(name, args);
+  if (native !== null) return { id, name: native.toolName, input: native.input };
+  return { id, name, input: toolInput(json, args) };
 }
 
-// Los argumentos van como JSON con dos claves de presentación (`toolAction`, `toolSummary`) que sobran.
-function toolInput(json: string | null): unknown {
-  if (json === null) return {};
+// Los argumentos van como JSON; null si no son un objeto.
+function parseToolArgs(json: string | null): Record<string, unknown> | null {
+  if (json === null) return null;
   try {
     const parsed: unknown = JSON.parse(json);
-    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return { arguments: json };
-    const { toolAction: _action, toolSummary: _summary, ...rest } = parsed as Record<string, unknown>;
-    return rest;
+    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : null;
   } catch {
-    return { arguments: json };
+    return null;
   }
+}
+
+// Sin traducción, la entrada nativa sin sus dos claves de presentación (`toolAction`, `toolSummary`), que sobran.
+function toolInput(json: string | null, args: Record<string, unknown> | null): unknown {
+  if (json === null) return {};
+  if (args === null) return { arguments: json };
+  const { toolAction: _action, toolSummary: _summary, ...rest } = args;
+  return rest;
 }
 
 function toolOutputOf(fields: readonly WireField[]): string {

@@ -11,7 +11,7 @@
 // de esa cadena arrastraria a todas las siguientes. Aqui el proceso es nuestro y el perfil esta
 // aislado, asi que la multiventana se puede verificar sin efectos colaterales.
 //
-// Uso: `pnpm dist:win` o `pnpm dist:linux`, luego `pnpm smoke:packaged`.
+// Uso: `pnpm dist:win` o `pnpm dist:linux`, luego `pnpm smoke:packaged` (`MAGE_SMOKE_CDP_PORT=9262` cambia el puerto CDP).
 // `--executable=/ruta/mage` comprueba tambien la instalacion .deb o un AppImage real.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs';
@@ -19,9 +19,26 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { chromium } from 'playwright-core';
 
-const CDP_PORT = 9333;
+const DEFAULT_CDP_PORT = 9333;
+const MIN_CDP_PORT = 1024;
+const MAX_CDP_PORT = 65535;
+
+// Puerto de depuración (CDP): `MAGE_SMOKE_CDP_PORT` o 9333, para convivir con otras copias de trabajo a la vez.
+function resolveCdpPort(raw) {
+  if (raw === undefined || raw === '') return DEFAULT_CDP_PORT;
+  const port = /^\d+$/.test(raw) ? Number(raw) : Number.NaN;
+  if (!Number.isInteger(port) || port < MIN_CDP_PORT || port > MAX_CDP_PORT) {
+    throw new Error(`MAGE_SMOKE_CDP_PORT no es un puerto valido (entero entre ${MIN_CDP_PORT} y ${MAX_CDP_PORT}): "${raw}"`);
+  }
+  return port;
+}
+
+const CDP_PORT = resolveCdpPort(process.env.MAGE_SMOKE_CDP_PORT);
 const ARRANQUE_MAX_S = 40;
 const PROPAGACION_MAX_MS = 10_000;
+// La ventana principal en modo bienvenida (src/main/windows/welcomeWindowMode.ts) y la holgura del redondeo con escalado.
+const WELCOME_WINDOW_SIZE = { width: 760, height: 480 };
+const WELCOME_SIZE_TOLERANCE_PX = 2;
 
 const explicitExe = process.argv.find((arg) => arg.startsWith('--executable='))?.slice('--executable='.length);
 const packagedPaths = { win32: ['win-unpacked', 'Mage.exe'], linux: ['linux-unpacked', 'mage'] };
@@ -48,7 +65,9 @@ function noticeFilesNextTo(executable) {
 const paginasReales = (ctx) => (ctx?.pages() ?? []).filter((p) => !p.url().startsWith('devtools://'));
 
 const perfil = mkdtempSync(join(tmpdir(), 'mage-smoke-'));
-const proc = spawn(exe, [`--remote-debugging-port=${CDP_PORT}`, `--user-data-dir=${perfil}`], {
+// El dispositivo de audio falso de Chromium pone un micrófono aunque la máquina no tenga ninguno, y la petición sigue
+// pasando por el handler de permisos de Mage. `--use-fake-ui-for-media-stream` no: se salta el permiso y no mediría nada.
+const proc = spawn(exe, [`--remote-debugging-port=${CDP_PORT}`, `--user-data-dir=${perfil}`, '--use-fake-device-for-media-stream'], {
   stdio: ['ignore', 'pipe', 'pipe'],
   env: { ...process.env, MAGE_SKIP_MODEL_PROBE: '1' },
   detached: process.platform !== 'win32',
@@ -101,6 +120,19 @@ try {
   }
   console.log('OK version y licencias:', JSON.stringify({ versions: about.versions, avisos }));
 
+  // El perfil es limpio: la ventana principal nace en modo bienvenida, a su tamaño fijo, con la bienvenida por encima
+  // del workbench (que sigue montado debajo: el `tablist` de arriba ya lo ha encontrado).
+  await page.waitForSelector('[data-welcome="full"]', { state: 'visible', timeout: 30_000 });
+  // El viewport: con `titleBarStyle: 'hidden'` el contenido ocupa la ventana entera (`outerWidth` suma el borde invisible de
+  // Windows). El perfil limpio está a la escala del 100 %.
+  const bienvenida = await page.evaluate(() => ({ ancho: window.innerWidth, alto: window.innerHeight }));
+  const fuera = (medido, esperado) => Math.abs(medido - esperado) > WELCOME_SIZE_TOLERANCE_PX;
+  if (fuera(bienvenida.ancho, WELCOME_WINDOW_SIZE.width) || fuera(bienvenida.alto, WELCOME_WINDOW_SIZE.height)) {
+    throw new Error(`La ventana de la bienvenida no mide ${WELCOME_WINDOW_SIZE.width} × ${WELCOME_WINDOW_SIZE.height}: ${JSON.stringify(bienvenida)}`);
+  }
+  await page.screenshot({ path: join(outDir, 'bienvenida.png') });
+  console.log('OK bienvenida:', JSON.stringify(bienvenida));
+
   // --- 2. Multiventana --------------------------------------------------------------------------
   const ventanasAntes = paginasReales(ctx).length;
   await page.evaluate(() => window.mage.openWindow());
@@ -152,6 +184,28 @@ try {
   await page.evaluate((s) => window.mage.saveSettings(s), previas);
   await segunda.screenshot({ path: join(outDir, 'segunda-ventana.png') });
   console.log('OK multiventana:', JSON.stringify({ ventanas: paginas.length, fondoSegunda, pestanas }));
+
+  // --- 3. Micrófono en la ventana principal ----------------------------------------------------
+  // El permiso del dictado solo se concede a la página del renderer EMPAQUETADA dentro del asar: dev no lo mide.
+  const microfono = await page.evaluate(async () => {
+    const href = location.href;
+    const asarAt = href.indexOf('app.asar');
+    const url = { scheme: location.protocol, fromAsar: asarAt === -1 ? null : href.slice(asarAt) };
+    const query = (await navigator.permissions.query({ name: 'microphone' })).state;
+    const audioInputs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput').length;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const tracks = stream.getAudioTracks().length;
+      stream.getTracks().forEach((track) => track.stop());
+      return { url, query, audioInputs, stream: true, tracks };
+    } catch (error) {
+      return { url, query, audioInputs, stream: false, name: error?.name ?? null, message: error?.message ?? String(error) };
+    }
+  });
+  if (microfono.query !== 'granted' || !microfono.stream) {
+    throw new Error(`La ventana principal empaquetada no obtiene el micrófono: ${JSON.stringify(microfono)}`);
+  }
+  console.log('OK micrófono:', JSON.stringify(microfono));
   console.log('Capturas:', outDir);
 } finally {
   await browser?.close().catch(() => undefined);

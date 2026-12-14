@@ -1,9 +1,11 @@
+import type { MageApi } from '@shared/ipc';
 import type { WorkbenchState } from './workbenchStore';
 import { visibleTabIds } from './splitLayout';
 import { conversationIdOfTab } from './conversationId';
 import { isSubagentRunning } from './engineBlocks';
 
-// Si se suelta el PROCESO de una pestaña inactiva (nunca la pestaña). PURO: el barrido lo ejecuta.
+// Si se suelta el PROCESO de una pestaña inactiva (nunca la pestaña). Las decisiones son PURAS: el barrido y el envío
+// las ejecutan.
 export const IDLE_SWEEP_INTERVAL_MS = 60_000;
 const MS_PER_MINUTE = 60_000;
 
@@ -24,17 +26,44 @@ export type IdleStateSlice = Pick<WorkbenchState, 'tabs' | 'activeTabId' | 'spli
 
 const skip = (reason: IdleSkipReason): IdleDecision => ({ kind: 'skip', reason });
 
-// Primera condición que lo impide, en orden; si ninguna, se suelta.
-export function decideIdleClose(facts: IdleTabFacts, idleCloseMinutes: number, nowMs: number): IdleDecision {
-  if (idleCloseMinutes === 0) return skip('disabled');
-  if (facts.visible) return skip('visible');
+const CLOSE: IdleDecision = { kind: 'close' };
+
+// Lo que impide soltar el proceso sin perder nada (turno, permisos abiertos, cola o trabajo en segundo plano), o null.
+function blockingWork(facts: IdleTabFacts): IdleDecision | null {
   if (facts.status !== 'idle') return skip('busy');
   if (!facts.hasConversation) return skip('no_conversation');
   if (facts.pending > 0) return skip('pending');
   if (facts.queued > 0) return skip('queue');
   if (facts.backgroundWork) return skip('background');
+  return null;
+}
+
+// Primera condición que lo impide, en orden; si ninguna, se suelta.
+export function decideIdleClose(facts: IdleTabFacts, idleCloseMinutes: number, nowMs: number): IdleDecision {
+  if (idleCloseMinutes === 0) return skip('disabled');
+  if (facts.visible) return skip('visible');
+  const blocked = blockingWork(facts);
+  if (blocked !== null) return blocked;
   if (nowMs - facts.idleSinceMs < idleCloseMinutes * MS_PER_MINUTE) return skip('recent');
-  return { kind: 'close' };
+  return CLOSE;
+}
+
+// Si se suelta, antes de enviar, un proceso que arrancó al otro lado de «Omitir permisos» (el envío lo relanza con
+// las reglas que tocan). A diferencia del barrido, la pestaña visible sí: es la que escribe.
+export function decideStaleLaunchRelease(facts: IdleTabFacts): IdleDecision {
+  return blockingWork(facts) ?? CLOSE;
+}
+
+// Lo que solo sabe main: un keep-alive u otro cliente atado a la sesión impiden soltarla. Sin respuesta de main no se
+// suelta nada: se traza y se deja como está.
+export async function mainAllowsRelease(mage: Pick<MageApi, 'getSessionIdleState'>, sessionId: string): Promise<boolean> {
+  try {
+    const idle = await mage.getSessionIdleState(sessionId);
+    return !idle.keepAliveActive && idle.otherClients === 0;
+  } catch (err) {
+    console.warn(`Inactividad: no se pudo leer el estado de ${sessionId}; no se suelta`, err);
+    return false;
+  }
 }
 
 // Los hechos de una pestaña, leídos del store. `firstSeenMs` mide una sesión que aún no tuvo ninguna actividad.

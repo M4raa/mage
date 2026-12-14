@@ -41,6 +41,34 @@ describe('notificationForEvent', () => {
     expect(content).toEqual({ title: 'Error en la conversación', body: 'proj: boom' });
   });
 
+  const SUB = { tabTitle: 'sub', isSubsession: true };
+  const okResult: MageEvent = { kind: 'result', result: { isError: false, subtype: 'success', numTurns: 1 } };
+  const errorResult: MageEvent = { kind: 'result', result: { isError: true, subtype: 'error_during_execution', numTurns: 1 } };
+
+  it('notificationForEvent_resultCorrectoDeSubsesion_sinAviso', () => {
+    expect(notificationForEvent(okResult, SUB)).toBeNull();
+    expect(inAppNoticeForEvent(okResult, SUB)).toBeNull();
+  });
+
+  it('notificationForEvent_resultConErrorDeSubsesion_avisaError', () => {
+    expect(notificationForEvent(errorResult, SUB)).toEqual({ title: 'Turno completado', body: 'sub' });
+    expect(inAppNoticeForEvent(errorResult, SUB)?.level).toBe('error');
+  });
+
+  it('notificationForEvent_errorDeSubsesion_avisaError', () => {
+    const event = { kind: 'error', localized: foreignText('boom') } as MageEvent;
+    expect(notificationForEvent(event, SUB)).toEqual({ title: 'Error en la conversación', body: 'sub: boom' });
+  });
+
+  it('notificationForEvent_resultDeConversacionNormal_turnoCompletado', () => {
+    expect(notificationForEvent(okResult, { tabTitle: 'proj', isSubsession: false })).toEqual({ title: 'Turno completado', body: 'proj' });
+  });
+
+  it('notificationForEvent_permisoDeSubsesion_avisa', () => {
+    const event = { kind: 'permission_request', request: { requestId: 'r1', toolUseId: 'u1', toolName: 'Bash', input: {}, description: null } } as MageEvent;
+    expect(notificationForEvent(event, SUB)).toEqual({ title: 'Permiso requerido', body: 'sub: Bash' });
+  });
+
   it('eventosDeRuido_devuelvenNull', () => {
     expect(notificationForEvent({ kind: 'stream_delta', text: 'x' } as MageEvent, { tabTitle: 'proj' })).toBeNull();
     expect(notificationForEvent({ kind: 'tool_result' } as MageEvent, { tabTitle: 'proj' })).toBeNull();

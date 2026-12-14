@@ -27,6 +27,11 @@ export function findClaudeVersion(binary: () => string): string | null {
   return resolved.version;
 }
 
+// Olvida la versión cacheada: tras instalar o reinstalar Claude Code con Mage abierto («Volver a comprobar»).
+export function resetClaudeVersionCache(): void {
+  resolved = null;
+}
+
 // La misma, o DEFAULT_CLI_VERSION si no se pudo resolver. No lanza: el User-Agent debe existir siempre.
 export function resolveClaudeVersion(binary: () => string): string {
   return findClaudeVersion(binary) ?? DEFAULT_CLI_VERSION;

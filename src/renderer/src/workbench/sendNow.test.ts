@@ -1,9 +1,25 @@
 import { describe, expect, it } from 'vitest';
 import { localized, renderLocalized } from '@shared/i18n/localizedText';
 import { createTranslator } from '@shared/i18n/translator';
-import { deliveryNotices, notSteerableText, sendNowAvailability } from './sendNow';
+import { deliveryNotices, notSteerableText, sendNowAvailability, sendNowMode } from './sendNow';
 
 const FREE = { notSteerable: null } as const;
+
+describe('sendNowMode', () => {
+  const unsupported = sendNowAvailability({ provider: 'agy', providerLabel: 'agy', ...FREE });
+
+  it('sendNowMode_runningAndSteerable_steer', () => {
+    expect(sendNowMode(true, { enabled: true })).toBe('steer');
+  });
+
+  it('sendNowMode_idle_queue', () => {
+    expect(sendNowMode(false, { enabled: true })).toBe('queue');
+  });
+
+  it('sendNowMode_runningButProviderWithoutSteer_queue', () => {
+    expect(sendNowMode(true, unsupported)).toBe('queue');
+  });
+});
 
 describe('sendNowAvailability', () => {
   it('sendNowAvailability_claudeSinBloqueo_habilitado', () => {

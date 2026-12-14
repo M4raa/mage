@@ -3,6 +3,7 @@ import type { BackgroundSession } from './backgroundWork';
 import type { BackgroundTaskRow } from './backgroundTasks';
 import { conversationIdOfTab } from './conversationId';
 import { isSubagentRunning } from './engineBlocks';
+import type { SubsessionStatus } from './sessionResultView';
 import type { WorkbenchState } from './workbenchStore';
 
 // Pestañas de encima del input: una por elemento vivo (cada subagente en marcha, cada subsesión viva que creó esta
@@ -16,6 +17,8 @@ export interface ComposerTab {
   readonly id: string;
   readonly name: string;
   readonly arrivedAtMs: number;
+  // Testigo de una subsesión; null en subagentes y tareas.
+  readonly status: SubsessionStatus | null;
 }
 
 export type SubagentBlock = Extract<Block, { kind: 'subagent' }>;
@@ -32,6 +35,8 @@ export interface ComposerTabsContext {
   readonly nowMs: number;
   // Nombre de un subagente sin descripción ni tipo.
   readonly subagentFallback: string;
+  // Estado de cada subsesión (`liveSubsessionStatus` con el estado del store).
+  readonly statusOf: (ref: SubsessionRef) => SubsessionStatus;
 }
 
 export interface ComposerTabsFitInput {
@@ -74,9 +79,9 @@ export function runningSubagents(blocks: readonly Block[]): readonly SubagentBlo
 export function composerTabs(sources: ComposerTabSources, context: ComposerTabsContext): readonly ComposerTab[] {
   const arrival = (kind: ComposerTabKind, id: string, known: number = context.nowMs): number => context.firstSeen.get(composerTabKey({ kind, id })) ?? known;
   const tabs: ComposerTab[] = [
-    ...sources.subagents.map((block) => ({ kind: 'subagent' as const, id: block.toolUseId, name: block.description ?? block.agentType ?? context.subagentFallback, arrivedAtMs: arrival('subagent', block.toolUseId) })),
-    ...sources.subsessions.map((ref) => ({ kind: 'subsession' as const, id: ref.sessionId, name: ref.title, arrivedAtMs: arrival('subsession', ref.sessionId) })),
-    ...sources.tasks.map((row) => ({ kind: 'task' as const, id: row.taskId, name: row.description, arrivedAtMs: arrival('task', row.taskId, row.sinceMs) })),
+    ...sources.subagents.map((block) => ({ kind: 'subagent' as const, id: block.toolUseId, name: block.description ?? block.agentType ?? context.subagentFallback, arrivedAtMs: arrival('subagent', block.toolUseId), status: null })),
+    ...sources.subsessions.map((ref) => ({ kind: 'subsession' as const, id: ref.sessionId, name: ref.title, arrivedAtMs: arrival('subsession', ref.sessionId), status: context.statusOf(ref) })),
+    ...sources.tasks.map((row) => ({ kind: 'task' as const, id: row.taskId, name: row.description, arrivedAtMs: arrival('task', row.taskId, row.sinceMs), status: null })),
   ];
   const invalid = tabs.find((tab) => !Number.isFinite(tab.arrivedAtMs));
   if (invalid !== undefined) throw new Error(`Hora de llegada no válida de ${composerTabKey(invalid)}: ${invalid.arrivedAtMs}`);

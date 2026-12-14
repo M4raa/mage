@@ -5,6 +5,7 @@ import { CopyButton } from './CopyButton';
 import { firstImageOf } from '../clipboardContent';
 import { withImagePaths } from '@shared/imageRefs';
 import { Icon, type IconName } from './Icon';
+import { ToolRunDetail } from './ToolDetail';
 import { RotatingChevron } from './AnimatedIcon';
 import { JumpToEndButton } from './JumpToEndButton';
 import { RewindDialog } from './RewindDialog';
@@ -39,6 +40,8 @@ import { fileCardFrom } from '../fileCardView';
 import { ChatMedia } from './ChatMedia';
 import { FileCard } from './FileCard';
 import { SentAttachmentCards } from './SentAttachmentCards';
+import { SentQuoteCards } from './QuoteChips';
+import { splitQuotes } from '../quotedMessage';
 import { splitSentAttachments } from '../sentAttachments';
 import { chatRows, currentTurnSummary, runsText, stickResetKey, type ChatRow } from '../chatVisibility';
 import { currentThinkingTurn, liveThinkingKey, thinkingElapsedMs, type ThinkingBlock } from '../threadThinking';import { usePaneTabId, usePaneTranscriptStore } from '../paneContext';
@@ -57,6 +60,7 @@ import { RecentProjects } from './RecentProjects';
 import { newConversationInProject } from '../chatProjects';
 import type { ChatProject } from '@shared/settings';
 import { reportActionError } from '../notificationStore';
+import { usableConversationFolder } from '../folderExistence';
 import { conversationIdOfTab } from '../conversationId';
 import { useT } from '../../i18n/uiLanguage';
 import { DIALOG_BUTTON_BASE_CLASS } from './dialogSkin';
@@ -861,11 +865,15 @@ function WorkingFolder(): React.JSX.Element | null {
     if (tab.projectId !== undefined) assignChatProject(undefined, activeTabId, null);
     setActiveCwd(cwd, activeTabId);
   };
-  // Un proyecto: la conversación pasa a ser suya, en su carpeta si la tiene y, si no, en el scratchpad.
+  // Un proyecto: la conversación pasa a ser suya, en su carpeta si la tiene y existe y, si no, en el scratchpad.
   const pickProject = (project: ChatProject): void => {
     assignChatProject(undefined, activeTabId, project.id);
-    if (project.cwd !== null) setActiveCwd(project.cwd, activeTabId);
-    else backToScratch();
+    const projectCwd = project.cwd;
+    if (projectCwd === null) {
+      backToScratch();
+      return;
+    }
+    void usableConversationFolder(projectCwd, (paths) => window.mage.existsDirs(paths)).then((usable) => (usable ? setActiveCwd(projectCwd, activeTabId) : backToScratch()));
   };
   return (
     <ProjectPicker
@@ -1022,7 +1030,7 @@ function ThinkingIndicator({
     return () => clearInterval(id);
   }, []);
   const verbs = useMemo(() => parseSpinnerVerbs(t('chat.thinking.verbs')), [t]);
-  const status = computeThinkingStatus(now - (turnStart ?? now), now - (lastActivity ?? now), turnStart ?? 0, verbs);
+  const status = computeThinkingStatus(turnStart === undefined ? null : now - turnStart, now - (lastActivity ?? now), turnStart ?? 0, verbs);
   // Con una tool en curso se dice QUE esta haciendo; si no, el verbo del turno (uno fijo, como el CLI).
   const label = tool === null ? status.label : t('chat.thinking.runningTool', { tool });
   // Es un CONMUTADOR: despliega encima de la línea el pensamiento del turno. Actividad, donde está cada paso, queda en el botón de icono.
@@ -1075,9 +1083,11 @@ function TurnStatusSummary({
       <span className="h-[7px] w-[7px] flex-none rounded-full mg-pulse" style={{ background: accent }} />
       <span>{label}…</span>
       <span className="text-ui-sm text-mg-muted">· {t('chat.thinking.steps', { count: steps })}</span>
-      <span className="font-mono text-ui-sm text-mg-muted" style={{ fontVariantNumeric: 'tabular-nums' }}>
-        · {status.elapsedText}
-      </span>
+      {status.elapsedText !== null && (
+        <span data-turn-elapsed="true" className="font-mono text-ui-sm text-mg-muted" style={{ fontVariantNumeric: 'tabular-nums' }}>
+          · {status.elapsedText}
+        </span>
+      )}
       {capability !== null && <TurnCapabilityChip capability={capability} />}
       {errors > 0 && <span className="text-ui-sm font-semibold text-mg-danger">· {t('chat.thinking.errors', { count: errors })}</span>}
       {status.stalled && <span className="text-ui-sm text-mg-warn-text">· {t('chat.thinking.stalled', { since: status.sinceActivityText })}</span>}
@@ -1154,18 +1164,55 @@ function ChatRowView({ row }: { readonly row: ChatRow }): React.JSX.Element {
   return <SubagentsLine blocks={row.blocks} />;
 }
 
+// Alto del fallo desplegado en el hilo: una salida larga hace scroll dentro y no empuja media conversación.
+const TOOL_FAILURE_DETAIL_MAX_PX = 320;
+
+// «Bash falló ›»: conmuta debajo el comando y su salida, como los pensamientos; el icono de al lado abre Actividad. El
+// detalle va fuera del botón: un bloque dentro de un `<button>` no es HTML válido y no deja seleccionar la salida.
 function ToolFailedLine({ block }: { readonly block: Extract<Block, { kind: 'tool' }> }): React.JSX.Element {
   const paneTabId = usePaneTabId();
   const openActivity = useWorkbenchStore((s) => s.openActivity);
+  const { isExpanded, setExpanded } = useExpandedRows();
+  const open = isExpanded(block.id);
   const t = useT();
   return (
     <div className="shrink-0" data-block="tool-failed">
-      <button
-        onClick={() => openActivity(paneTabId, null)}
-        className="flex items-center gap-[6px] rounded-mg-ctl px-[4px] py-[2px] text-ui-lg text-mg-danger hover:bg-mg-hover"
-      >
-        <Icon name="warning" size={12} /> {t('chat.toolFailed.line', { tool: block.tool })}
-      </button>
+      <div className="flex w-fit items-center gap-[2px]">
+        <button
+          type="button"
+          onClick={() => setExpanded(block.id, !open)}
+          data-tool-failed-toggle="true"
+          aria-expanded={open}
+          className="flex items-center gap-[6px] rounded-mg-ctl px-[4px] py-[2px] text-ui-lg text-mg-danger hover:bg-mg-hover"
+        >
+          <Icon name="warning" size={12} />
+          <span>{t('chat.toolFailed.line', { tool: block.tool })}</span>
+          <span aria-hidden="true" className="text-mg-icon"><RotatingChevron open={open} size={10} /></span>
+        </button>
+        <button
+          type="button"
+          onClick={() => openActivity(paneTabId, null)}
+          data-tool-failed-activity="true"
+          aria-label={t('chat.thinking.openActivity')}
+          data-tip={t('chat.thinking.openActivity')}
+          className="flex items-center rounded-[5px] p-[4px] text-mg-muted hover:bg-mg-hover hover:text-mg-body2"
+        >
+          <Icon name="external" size={12} />
+        </button>
+      </div>
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div key={block.id} variants={DISCLOSURE_VARIANTS} initial="initial" animate="animate" exit="exit" className="overflow-hidden">
+            <div
+              data-tool-failed-body={block.id}
+              className="ml-[4px] overflow-auto border-l-[1.5px] border-mg-border-ctrl pb-[6px] pl-[10px] pr-[4px] pt-[2px]"
+              style={{ maxHeight: TOOL_FAILURE_DETAIL_MAX_PX }}
+            >
+              <ToolRunDetail block={block} />
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
@@ -1321,13 +1368,16 @@ function UserBlock({ block }: { readonly block: Extract<Block, { kind: 'user' }>
   // se pintan ya los quita `transcriptToBlocks`.
   const wrapper = useMemo(() => classifySystemWrapper(block.text), [block.text]);
   const sent = useMemo(() => splitSentAttachments(block.text), [block.text]);
+  const quoted = useMemo(() => splitQuotes(sent.body), [sent.body]);
   const t = useT();
   const tabId = usePaneTabId();
   const rewindActions = useRewindOffer(tabId, block);
   const [rewindAction, setRewindAction] = useState<RewindAction | null>(null);
-  if (wrapper.kind === 'command' && block.attachments.length === 0) return <CommandChip command={wrapper.command} />;
+  // Un mensaje con citas es siempre una burbuja: su texto puede empezar por `/comando`, pero lo que se ve es el mensaje.
+  const hasQuotes = quoted.quotes.length > 0;
+  if (!hasQuotes && wrapper.kind === 'command' && block.attachments.length === 0) return <CommandChip command={wrapper.command} />;
   // En directo el comando llega tal cual se tecleó: mismo chip que al reabrir.
-  if (block.attachments.length === 0 && isSlashCommandText(block.text)) return <CommandChip command={block.text.trim()} />;
+  if (!hasQuotes && block.attachments.length === 0 && isSlashCommandText(block.text)) return <CommandChip command={block.text.trim()} />;
   if (wrapper.kind === 'scheduled-task') return <ScheduledTaskCard id={block.id} name={wrapper.name} body={wrapper.body} />;
   if (wrapper.kind === 'mage-session-result') return <SessionResultCard id={block.id} name={wrapper.name} conversationId={wrapper.conversationId} body={wrapper.body} />;
   const copiedImage = firstImageOf(block.attachments);
@@ -1342,11 +1392,14 @@ function UserBlock({ block }: { readonly block: Extract<Block, { kind: 'user' }>
         {/* Sin cabecera «TU»: el lado, el ancho y el fondo ya dicen de quién es la burbuja. */}
         {/* El mensaje del usuario también es Markdown, con el mismo render que el del agente; `Markdown`
             conserva los saltos de línea dentro del párrafo. */}
-        <Collapsible stateKey={block.id} maxHeightPx={USER_MESSAGE_MAX_HEIGHT_PX} expandLabel={t('chat.collapsible.showFullMessage')}>
-          <div className="min-w-0 break-words text-mg-text">
-            <Markdown text={sent.body} />
-          </div>
-        </Collapsible>
+        {hasQuotes && <SentQuoteCards quotes={quoted.quotes} />}
+        {(!hasQuotes || quoted.body.trim().length > 0) && (
+          <Collapsible stateKey={block.id} maxHeightPx={USER_MESSAGE_MAX_HEIGHT_PX} expandLabel={t('chat.collapsible.showFullMessage')}>
+            <div data-quotable="user" className="min-w-0 break-words text-mg-text">
+              <Markdown text={quoted.body} />
+            </div>
+          </Collapsible>
+        )}
         {sent.files.length > 0 && <SentAttachmentCards files={sent.files} />}
         {block.attachments.length > 0 && <UserAttachments attachments={block.attachments} />}
         {block.documents !== undefined && block.documents.length > 0 && <UserDocuments documents={block.documents} />}
@@ -1621,7 +1674,10 @@ function AgentBlock({ block }: { readonly block: Extract<Block, { kind: 'agent' 
           <ProviderGlyph providerId={provider.id} label={provider.label} size={PROVIDER_GLYPH_SIZE_PX} brand />
         </span>
         <div className="min-w-0 flex-1 text-mg-body">
-          <Markdown text={text} streaming={block.streaming} />
+          {/* Solo el texto del mensaje es citable (ver `quoteSelection.ts`): ni el cursor, ni los medios, ni la hora. */}
+          <div data-quotable="assistant">
+            <Markdown text={text} streaming={block.streaming} />
+          </div>
           {block.streaming && (
             <span className="mg-blink ml-[3px] inline-block h-[14px] w-[8px] translate-y-[2px] bg-mg-focus" />
           )}

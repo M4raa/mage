@@ -125,7 +125,7 @@ describe('registerCapabilitiesIpc', () => {
 
   it('parseSkillFileParams_carpetaValida_laConserva', () => {
     const { skill, skillFile } = setup();
-    const arg = { accountDir: KNOWN, name: 'tdd-workflow', origin: 'user', folder: 'ecc-tdd-workflow' };
+    const arg = { accountDir: KNOWN, name: 'tdd-workflow', origin: 'user', folder: 'my-tdd-workflow' };
 
     skill(arg);
 

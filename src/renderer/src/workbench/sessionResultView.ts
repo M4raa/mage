@@ -32,6 +32,28 @@ const CHAT_STATUS: Readonly<Record<ChatStatus, SubsessionStatus>> = {
   error: 'error',
 };
 const BACKGROUND_STATUS: Readonly<Record<BackgroundState, SubsessionStatus>> = { working: 'working', needs_action: 'needs_action', done: 'done' };
+
+// Etiqueta de cada estado: la ficha de la respuesta y la pestaña de encima del input dicen lo mismo.
+export const SUBSESSION_STATUS_LABEL = {
+  working: 'chat.sessionResult.status.working',
+  needs_action: 'chat.sessionResult.status.needsAction',
+  done: 'chat.sessionResult.status.done',
+  error: 'chat.sessionResult.status.error',
+  closed: 'chat.sessionResult.status.closed',
+} as const satisfies Readonly<Record<SubsessionStatus, string>>;
+
+// Estado de una subsesión VIVA de la que ya se sabe dónde está: su pestaña o su entrada de segundo plano (`sessionId`).
+// Una que espera la respuesta de su creadora cuenta como «esperando». Sin ninguna de las dos, cerrada.
+export function liveSubsessionStatus(
+  ref: { readonly sessionId: string; readonly tabId: string | null },
+  lookup: Pick<SubsessionLookup, 'statusByChat' | 'backgroundSessions'>,
+): SubsessionStatus {
+  if (ref.tabId !== null) return CHAT_STATUS[lookup.statusByChat[ref.tabId] ?? 'idle'];
+  const background = lookup.backgroundSessions[ref.sessionId];
+  if (background === undefined) return 'closed';
+  if (background.awaitingCreator === true) return 'needs_action';
+  return BACKGROUND_STATUS[background.state];
+}
 // El historial de Claude no lleva proveedor (ausente = Claude).
 const DEFAULT_HISTORY_PROVIDER = 'claude';
 

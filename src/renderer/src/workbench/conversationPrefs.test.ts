@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { reopenedProviderModel, resolveReopenedTabPrefs, toConversationPrefs } from './conversationPrefs';
+import { reopenedProviderModel, resolveReopenedTabPrefs, seedSavedProviderUsage, toConversationPrefs } from './conversationPrefs';
 
 const BASE = { accountDefaultModel: 'sonnet', providerDefaultModel: null } as const;
 
@@ -135,5 +135,31 @@ describe('toConversationPrefs', () => {
 
   it('toConversationPrefs_withAccount_keepsAccountId', () => {
     expect(toConversationPrefs({ model: 'opus', accountId: 'acc-2' }).accountId).toBe('acc-2');
+  });
+});
+
+describe('seedSavedProviderUsage', () => {
+  const EMPTY_MAPS = { contextUsageByChat: {}, providerUsageByChat: {}, lastTurnUsageByChat: {} };
+  const CONTEXT = { totalTokens: 13023, maxTokens: 1048576, percentage: 1.24, categories: [] };
+  const TOTALS = { turns: 1, inputTokens: 100, cachedTokens: 0, outputTokens: 5, thinkingTokens: 0, lastInputTokens: 100 };
+  const TURN = { inputTokens: 100, outputTokens: 5, totalTokens: 105, thinkingTokens: null, cacheReadTokens: null };
+
+  it('seedSavedProviderUsage_conUsoGuardado_siembraLosTresMapas', () => {
+    expect(seedSavedProviderUsage(EMPTY_MAPS, 't1', { context: CONTEXT, totals: TOTALS, lastTurn: TURN })).toEqual({
+      contextUsageByChat: { t1: CONTEXT },
+      providerUsageByChat: { t1: TOTALS },
+      lastTurnUsageByChat: { t1: TURN },
+    });
+  });
+
+  it('seedSavedProviderUsage_conDatoVivo_noLoPisa', () => {
+    const live = { ...EMPTY_MAPS, providerUsageByChat: { t1: { ...TOTALS, turns: 9 } } };
+
+    expect(seedSavedProviderUsage(live, 't1', { context: CONTEXT, totals: TOTALS })).toEqual({ contextUsageByChat: { t1: CONTEXT } });
+  });
+
+  it('seedSavedProviderUsage_sinNadaGuardado_vacio', () => {
+    expect(seedSavedProviderUsage(EMPTY_MAPS, 't1', undefined)).toEqual({});
+    expect(seedSavedProviderUsage(EMPTY_MAPS, 't1', {})).toEqual({});
   });
 });

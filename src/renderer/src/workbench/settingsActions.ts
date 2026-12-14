@@ -16,7 +16,8 @@ import { setAgyCommandVerdict } from '@shared/agyRules';
 import { setAccountRuleVerdict } from '@shared/alwaysRules';
 import { applyAccentOverrides, applyAccountOverrides } from './accountView';
 import { ACCOUNT_ALIAS_MAX, PLAN_PRICE_MAX_MICRO_USD, WEEKLY_WARN_MAX_PCT, WEEKLY_WARN_MIN_PCT } from '@shared/settings';
-import { effortSettingKey } from './models';
+import { effortSettingKey, nextCustomProviderId } from './models';
+import { BUILT_IN_PROVIDERS } from '@shared/providers';
 import { applyBackgroundOpacity, applyThemeFromSettings, systemPrefersDark } from './theme';
 import type { WorkbenchState } from './workbenchStore';
 import { describeError } from './describeError';
@@ -43,6 +44,7 @@ export type SettingsActionName =
   | 'setWeeklyWarnPct'
   | 'setAdminMode'
   | 'setAccountHidden'
+  | 'setAccountLayout'
   | 'setAgyCommandVerdict'
   | 'setCodexAlwaysVerdict'
   | 'setDefaultProvider'
@@ -70,6 +72,7 @@ export type SettingsActionName =
   | 'resetKeybinding'
   | 'resetAllKeybindings'
   | 'saveCustomProvider'
+  | 'registerLocalServer'
   | 'removeCustomProvider';
 
 export type SettingsActions = Pick<WorkbenchState, SettingsActionName>;
@@ -244,6 +247,11 @@ export function createSettingsActions(deps: SettingsDeps): SettingsActions {
         const rest = s.settings.hiddenAccounts.filter((id) => id !== accountId);
         return { settings: { ...s.settings, hiddenAccounts: hidden ? [...rest, accountId] : rest } };
       });
+      deps.persistSettings();
+    },
+
+    setAccountLayout: (layout) => {
+      set((s) => ({ settings: { ...s.settings, accountLayout: layout } }));
       deps.persistSettings();
     },
 
@@ -460,6 +468,18 @@ export function createSettingsActions(deps: SettingsDeps): SettingsActions {
       await deps.saveSettingsConfirmed();
     },
 
+    // El id, como el de un alta a mano: derivado de la etiqueta y sin chocar con uno de serie ni del usuario.
+    registerLocalServer: async (server) => {
+      const taken = [...BUILT_IN_PROVIDERS.map((provider) => provider.id), ...get().settings.customProviders.map((provider) => provider.id)];
+      const provider = {
+        id: nextCustomProviderId(server.label, taken),
+        label: server.label,
+        baseUrl: server.baseUrl,
+        hasApiKey: false,
+        models: server.models.map((id) => ({ id, label: id })),
+      };
+      await get().saveCustomProvider(provider);
+    },
     // Elimina un proveedor y, con él, su modelo por defecto: dejar la clave huérfana en `defaultModelByProvider` haría
     // que volver a crear un proveedor con el mismo id heredara ese modelo.
     removeCustomProvider: (id) => {

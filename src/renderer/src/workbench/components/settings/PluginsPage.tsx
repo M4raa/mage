@@ -2,12 +2,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { CapabilitiesOverview, DiscoverPluginView, InstalledPluginView, PluginAction, PluginCatalogView } from '@shared/capabilities';
 import type { MessageKey } from '@shared/i18n/messageKeys.generated';
 import type { Translate } from '@shared/i18n/translator';
-import type { LibraryKind } from '@shared/ipc';
 import { useT } from '../../../i18n/uiLanguage';
 import { describeError } from '../../describeError';
 import type { Account } from '../../types';
 import { accountChoice, useClaudeAccountChoice, type CapabilityChoice } from './useClaudeAccountChoice';
-import { CatalogList } from './CatalogList';
 import { ProviderPluginsGroup } from './ProviderCapabilityGroups';
 import { NothingForProvider, useProviderFilter } from './ProviderFilterBar';
 import { showsProvider } from './providerFilterModel';
@@ -35,7 +33,6 @@ const SORT_LABELS = {
   installs: 'capabilities.plugins.sort.installs',
   name: 'capabilities.plugins.sort.name',
 } as const satisfies Record<DiscoverSort, MessageKey>;
-const PLUGIN_LIBRARY_KINDS: readonly LibraryKind[] = ['plugin'];
 const TABS = [
   { id: 'mine', label: 'settings.plugins.tab.installed' },
   { id: 'discover', label: 'settings.plugins.tab.discover' },
@@ -272,20 +269,7 @@ interface TabProps {
 
 function InstalledTab({ accounts, accountDir, onAccount, data, action }: TabProps): React.JSX.Element {
   const t = useT();
-  const [catalog, setCatalog] = useState(false);
-  if (catalog) {
-    const back = (): void => {
-      setCatalog(false);
-      data.reload();
-    };
-    return <CatalogList kinds={PLUGIN_LIBRARY_KINDS} preferredAccountDir={accountDir} backLabel={t('settings.plugins.backToInstalled')} onBack={back} />;
-  }
-  const head = (
-    <>
-      <HeadSelect choice={accountChoice(t, accounts, accountDir, onAccount)} />
-      <button type="button" data-plugins-catalog="true" data-setting-label="settings.plugins.addFromCatalog" onClick={() => setCatalog(true)} className={BUTTON_CLASS}>{t('settings.plugins.addFromCatalog')}</button>
-    </>
-  );
+  const head = <HeadSelect choice={accountChoice(t, accounts, accountDir, onAccount)} />;
   const spec = installedListSpec({
     t,
     plugins: data.overview?.plugins ?? [],
@@ -448,6 +432,7 @@ function PluginTabs({ tab, onTab, counts }: { readonly tab: PluginTab; readonly 
           aria-selected={tab === item.id}
           tabIndex={tab === item.id ? 0 : -1}
           data-capability-tab={item.id}
+          data-setting-label={item.label}
           onClick={() => onTab(item.id)}
           className={`-mb-px border-b-2 px-[10px] py-[5px] text-ui-lg ${tab === item.id ? 'border-mg-focus font-semibold text-mg-body' : 'border-transparent text-mg-sec hover:text-mg-body'}`}
         >

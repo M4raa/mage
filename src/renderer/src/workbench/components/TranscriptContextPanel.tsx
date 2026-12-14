@@ -11,6 +11,7 @@ import {
   buildContextSizeSeries,
   countCompactBoundaries,
   currentContextTokens,
+  providerUsageCategoryTotals,
   resolveContext,
   toTokenCategoryShares,
   type ContextUsageAdvice,
@@ -21,9 +22,12 @@ import { ContextEvolutionChart } from './ContextEvolutionChart';
 import { ContextBreakdown } from './ContextBreakdown';
 import { Hint } from './TranscriptHint';
 import { AGY_PROVIDER_ID, CODEX_PROVIDER_ID } from '@shared/providers';
-import { providerUsageCategoryTotals } from '../providerUsage';
-import { formatInteger } from '../../i18n/format';
+import { formatDecimal, formatInteger } from '../../i18n/format';
 import { turnUsageCounters } from '../engineBlocks';
+import type { ProcessUsage } from '@shared/ipc';
+import { useProcessUsage } from '../useProcessUsage';
+import { PROCESS_USAGE_POLL_MS, cpuFractionDigits } from '../processUsageView';
+import { formatSize } from '../conversationList';
 
 // Color fijo por categoría (orden fijo, nunca por rango). Tokens `dataviz` slots 1-4 como variables CSS del tema
 // (conmutan claro/oscuro): cada barra además lleva su etiqueta, así que la identidad nunca es solo el color.
@@ -71,7 +75,16 @@ export function TranscriptContextPanel(): React.JSX.Element {
   // Codex y agy no dejan una transcripción de Claude ni dan el desglose de su contexto: el panel se alimenta del uso
   // que informa cada turno (y, en Codex, del tamaño de su ventana), con o sin sesión abierta.
   if (provider === CODEX_PROVIDER_ID || provider === AGY_PROVIDER_ID) return <ProviderContextPanel provider={provider} />;
-  if (!hasSession) return <Hint text={t('chat.context.emptyHint')} />;
+  if (!hasSession) {
+    return (
+      <div className="flex flex-col">
+        <Hint text={t('chat.context.emptyHint')} />
+        <div className="px-[14px] pb-[14px] text-ui-md">
+          <ProcessUsageSection />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-[16px] p-[14px] text-ui-md">
@@ -89,6 +102,7 @@ export function TranscriptContextPanel(): React.JSX.Element {
         <div className="text-ui-2xs font-medium text-mg-ter">{t('chat.context.windowTitle')}</div>
         <ContextBreakdown usage={context.estimated ? undefined : usage} context={context.info} estimated={context.estimated} />
       </section>
+      <ProcessUsageSection />
       <ConsumedTokens entries={entries.length} isFinal={isFinal} errorMessage={errorMessage} refresh={refresh} totalTokens={totals.totalTokens}>
         {shares.map((share) => (
           <CategoryBar key={share.key} share={share} />
@@ -118,8 +132,8 @@ function LastTurnUsageRow(): React.JSX.Element | null {
   );
 }
 
-// Panel de Contexto de una pestaña de Codex o agy: ocupación de la ventana (solo Codex la informa) y tokens acumulados
-// desde que Mage abrió la conversación.
+// Panel de Contexto de una pestaña de Codex o agy: ocupación de la ventana y tokens acumulados que Mage ha visto de la
+// conversación (los guarda con ella; el CLI no los guarda en su historial).
 function ProviderContextPanel({ provider }: { readonly provider: string }): React.JSX.Element {
   const t = useT();
   const tabId = useWorkbenchStore((s) => s.activeTabId);
@@ -145,8 +159,9 @@ function ProviderContextPanel({ provider }: { readonly provider: string }): Reac
             {t('chat.context.windowSizeUnknown', { name })}
           </div>
         )}
-        {context === null && totals === undefined && <div className="text-mg-ter">{t('chat.context.noTurnsYetProvider', { name })}</div>}
+        {context === null && totals === undefined && <div className="text-mg-ter">{t('chat.context.noSavedUsageProvider', { name })}</div>}
       </section>
+      <ProcessUsageSection />
       <section className="flex flex-col gap-[10px] border-t border-mg-border-subtle pt-[12px]">
         <div className="flex items-center justify-between">
           <span className="text-ui-2xs font-medium text-mg-ter">{t('chat.context.consumedTitle')}</span>
@@ -156,8 +171,8 @@ function ProviderContextPanel({ provider }: { readonly provider: string }): Reac
             </span>
           )}
         </div>
-        {totals === undefined ? <div className="text-ui-sm text-mg-ter">{t('chat.context.noTurnsYet')}</div> : shares.map((share) => <CategoryBar key={share.key} share={share} />)}
-        <div className="text-ui-xs text-mg-muted">{t('chat.context.sinceOpened')}</div>
+        {totals === undefined ? <div className="text-ui-sm text-mg-ter">{t('chat.context.noSavedUsage')}</div> : shares.map((share) => <CategoryBar key={share.key} share={share} />)}
+        <div className="text-ui-xs text-mg-muted">{t('chat.context.seenByMage')}</div>
       </section>
     </div>
   );
@@ -281,4 +296,61 @@ function CompactionNote({ count }: { readonly count: number }): React.JSX.Elemen
       {t('chat.context.compactionsDetected', { count })}
     </div>
   );
+}
+
+const NO_VALUE = '—';
+const MS_PER_SECOND = 1000;
+const NOT_RUNNING: ProcessUsage = { status: 'no-process', reason: 'not-running' };
+
+// CPU y RAM del agente de la pestaña activa y de sus hijos. Se mide solo mientras esta sección está montada (el panel
+// se ve) y la ventana está visible; sin sesión viva no hay nada que medir.
+function ProcessUsageSection(): React.JSX.Element {
+  const t = useT();
+  const sessionId = useWorkbenchStore((s) => s.sessionIdByChat[s.activeTabId]);
+  const sampled = useProcessUsage(sessionId);
+  const usage = sessionId === undefined ? NOT_RUNNING : sampled;
+  return (
+    <section data-process-usage={usage?.status ?? 'measuring'} className="flex flex-col gap-[8px] border-t border-mg-border-subtle pt-[12px]">
+      <div className="text-ui-2xs font-medium text-mg-ter" data-tip={t('chat.context.processUsage.tooltip', { seconds: PROCESS_USAGE_POLL_MS / MS_PER_SECOND })}>
+        {t('chat.context.processUsage.title')}
+      </div>
+      <ProcessUsageBody usage={usage} />
+    </section>
+  );
+}
+
+function ProcessUsageBody({ usage }: { readonly usage: ProcessUsage | null }): React.JSX.Element {
+  const t = useT();
+  if (usage === null) return <div className="text-ui-sm text-mg-ter">{t('chat.context.processUsage.measuring')}</div>;
+  if (usage.status === 'unavailable') return <div className="text-ui-sm text-mg-ter" data-tip={usage.reason}>{t('chat.context.processUsage.unavailable')}</div>;
+  if (usage.status === 'no-process') {
+    return <div className="text-ui-sm text-mg-ter">{t(usage.reason === 'in-app' ? 'chat.context.processUsage.inApp' : 'chat.context.processUsage.notRunning')}</div>;
+  }
+  return (
+    <div className="flex flex-col gap-[6px] text-ui-sm" style={{ fontVariantNumeric: 'tabular-nums' }}>
+      <div className="flex items-center gap-[12px] text-mg-body">
+        <span><span className="text-mg-ter">{t('chat.context.processUsage.cpu')}</span> <span data-process-usage-cpu="true">{formatCpu(usage.cpuPct, t)}</span></span>
+        <span><span className="text-mg-ter">{t('chat.context.processUsage.memory')}</span> <span data-process-usage-memory="true">{formatSize(usage.memoryBytes)}</span></span>
+      </div>
+      <details data-process-usage-list="true">
+        <summary className="cursor-pointer text-mg-body2" data-process-usage-count={usage.processes.length}>
+          {t('chat.context.processUsage.processCount', { count: usage.processes.length })}
+        </summary>
+        <ul className="mt-[4px] flex flex-col gap-[2px]">
+          {usage.processes.map((proc) => (
+            <li key={proc.pid} data-process-usage-pid={proc.pid} className="flex items-center gap-[8px] text-ui-xs text-mg-body2">
+              <span className="min-w-0 flex-1 truncate" title={`${proc.name} · PID ${proc.pid}`}>{proc.name}</span>
+              <span>{formatCpu(proc.cpuPct, t)}</span>
+              <span className="w-[64px] text-right">{proc.memoryBytes === null ? NO_VALUE : formatSize(proc.memoryBytes)}</span>
+            </li>
+          ))}
+        </ul>
+      </details>
+    </div>
+  );
+}
+
+function formatCpu(pct: number | null, t: Translate): string {
+  if (pct === null) return NO_VALUE;
+  return t('chat.context.processUsage.cpuValue', { pct: formatDecimal(pct, cpuFractionDigits(pct)) });
 }

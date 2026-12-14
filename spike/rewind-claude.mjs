@@ -1,10 +1,14 @@
 // Spike: rewind, Reintentar, Divergir y keep-alive de Claude con el código REAL de
 // Mage (spike/rewind-claude-entry.ts, empaquetado aquí con esbuild) contra el CLI REAL de Claude y un servidor Anthropic FALSO.
 //   node spike/rewind-claude.mjs --build-only       solo empaqueta la entrada (comprueba que compila; sin CLI)
-//   node spike/rewind-claude.mjs [--out <fichero>]  lanza `claude` varias veces contra el servidor falso
+//   node spike/rewind-claude.mjs [--out <fichero>] [--only c9,c9b,c12]  lanza `claude` varias veces contra el servidor falso
 // Mide (c1-c8): rewind de la conversación tras dos turnos con herramienta (regla de `last_seen`, sin `stale_target`), con ficheros, con
 // Bash (que no se restaura), con el turno en marcha, Reintentar, Divergir con id elegido por Mage, reabrir tras un rewind (dato, no
 // fallo) y un keep-alive de mentira (el reloj salta una hora); y, como dato, cuánto crece `<configDir>/file-history` (t1Disco).
+// c9-c12, por qué un keep-alive no se retira (cada uno con su código de rechazo): c9/c9b el «modelo» contesta al keep-alive con
+// un tool_use y Mage lo interrumpe (con permisos normales y omitiéndolos), c9c con una herramienta que pide permiso (denegado)
+// y c9d con una lenta interrumpida a mitad; c10 con un hook Stop lento; c11 varios seguidos con el
+// rewind en cuanto llega el `result`; c12 reabrir con `--resume` tras retirarlo. Medido con Claude Code 2.1.337.
 // Diseñado con Claude Code 2.1.314. Turnos REALES: 0 (clave falsa, servidor local, config dir y carpetas temporales `mage-k-*`
 // que se borran al terminar). Sin pasos previos del usuario. Sale con 0 si todo da lo esperado y con 1 si no; el JSON de salida
 // va a --out (por defecto, en el directorio temporal) y solo lleva booleanos, recuentos y nombres de campo.
@@ -56,8 +60,21 @@ function failures(out) {
     // Medido 03-11: tras el rewind del keep-alive el CLI vuelve a contar el contexto (context_usage, mismo valor); nada más sale a la pestaña.
     ['c8.oyenteSinEventos', (c.c8KeepAliveFalso?.eventKindsDuringKa ?? ['?']).every((kind) => kind === 'context_usage')], ['c8.unaPeticionDeKa', c.c8KeepAliveFalso?.fakeReceivedKa === 1],
     ['c8.siguienteSinKa', c.c8KeepAliveFalso?.afterRequestHasKa === false], ['c8.contador', c.c8KeepAliveFalso?.totalsCount === 1],
+    // c9-c12 miden por qué un keep-alive no se retira: se exige que cada uno llegue a registrarse sin apagarse, salvo
+    // con permisos omitidos, donde Mage ya no lo manda.
+    ['c9.registrado', c.c9KeepAliveConHerramienta?.recorded === true], ['c9.noApaga', c.c9KeepAliveConHerramienta?.disabled === false],
+    ['c9b.noSeManda', c.c9bKeepAliveConHerramientaOmitiendoPermisos?.timerRegistered === false],
+    ['c9c.registrado', c.c9cKeepAliveConPermisoDenegado?.recorded === true], ['c9c.noApaga', c.c9cKeepAliveConPermisoDenegado?.disabled === false],
+    ['c9d.noSeManda', c.c9dKeepAliveConHerramientaLenta?.timerRegistered === false],
+    ['c10.registrado', c.c10KeepAliveConHookStop?.recorded === true], ['c10.noApaga', c.c10KeepAliveConHookStop?.disabled === false],
+    ['c11.registrados', c.c11KeepAliveSinEspera?.recorded === c.c11KeepAliveSinEspera?.repeats],
+    ['c11.retirados', c.c11KeepAliveSinEspera?.rewound === c.c11KeepAliveSinEspera?.repeats],
+    ['c12.registrado', c.c12ReabrirTrasKeepAlive?.recorded === true], ['c12.sinKaTrasReabrir', c.c12ReabrirTrasKeepAlive?.resumeHasKa === false],
   ];
-  return checks.filter(([, passed]) => !passed).map(([name]) => name);
+  // Con --only solo cuentan las comprobaciones de los casos medidos.
+  const idOf = (name) => /^[a-z]\d+[a-d]?/.exec(name)?.[0] ?? name;
+  const measured = new Set(Object.keys(c).map(idOf));
+  return checks.filter(([name, passed]) => measured.has(idOf(name)) && !passed).map(([name]) => name);
 }
 
 const expected = (out) => failures(out).length === 0;
@@ -70,7 +87,8 @@ try {
   } else {
     const spike = createRequire(import.meta.url)(bundle);
     console.log(`claude: ${spike.claudeBinary()}`);
-    const out = await spike.run();
+    const only = option('only');
+    const out = await spike.run(only === undefined ? null : only.split(','));
     const failed = failures(out);
     const ok = expected(out);
     // c7 es un dato para dirección: si el --resume NO sigue el corte, se marca como hallazgo (no cambia el código de salida).

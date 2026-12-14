@@ -112,6 +112,10 @@ describe('parseGitAction', () => {
     expect(parseGitAction({ kind: 'switch', name: 'a' })).toEqual({ kind: 'switch', name: 'a' });
     expect(parseGitAction({ kind: 'trackRemote', ref: 'origin/a' })).toEqual({ kind: 'trackRemote', ref: 'origin/a' });
   });
+
+  it('parseGitAction_push_loAcepta', () => {
+    expect(parseGitAction({ kind: 'push', force: true })).toEqual({ kind: 'push' });
+  });
 });
 
 describe('createGitActions.run (comun)', () => {
@@ -322,6 +326,95 @@ describe('createGitActions.run (publish)', () => {
     expect(await rejection(h.actions.run('/r', '/acc', { kind: 'publish' }))).toEqual(
       localizedWithParts('errors.git.remoteFailed', {}, { detail: foreignText('!\trefs/heads/otra:refs/heads/otra\t[rejected] (fetch first)\nerror: failed to push some refs to x') }),
     );
+  });
+});
+
+describe('createGitActions.run (push)', () => {
+  const PUSH: GitAction = { kind: 'push' };
+  const AHEAD = withState({ ahead: 2 });
+  // `git config --get` con la configuracion dada: una clave que falta sale con 1, como el git real.
+  const configRun =
+    (config: Readonly<Record<string, string>>): GitRunner =>
+    async (_bin, args) => {
+      if (args[0] !== 'config') return '';
+      const value = config[args[3] ?? ''];
+      return value === undefined ? Promise.reject(processError('', { code: 1 })) : `${value}\n`;
+    };
+  const TRACKING = { 'branch.main.remote': 'origin', 'branch.main.merge': 'refs/heads/main' };
+
+  it('run_pushSinUpstream_lanzaSinEjecutarGit', async () => {
+    const h = harness({ status: withState({ upstream: null, ahead: 2 }) });
+
+    expect(await rejection(h.actions.run('/r', '/acc', PUSH))).toEqual(localized('chat.git.noUpstreamAction'));
+    expect(h.run).not.toHaveBeenCalled();
+  });
+
+  it('run_pushDetachedOUpstreamBorrado_lanzaSinEjecutarGit', async () => {
+    const detached = harness({ status: withState({ branch: null, detached: true, ahead: 2 }) });
+    const gone = harness({ status: withState({ upstreamGone: true, ahead: 2 }) });
+
+    expect(await rejection(detached.actions.run('/r', '/acc', PUSH))).toEqual(localized('chat.git.detachedAction'));
+    expect(await rejection(gone.actions.run('/r', '/acc', PUSH))).toEqual(localized('chat.git.upstreamGone'));
+    expect(detached.run).not.toHaveBeenCalled();
+    expect(gone.run).not.toHaveBeenCalled();
+  });
+
+  it('run_pushSinNadaQueSubir_lanzaPushNothing', async () => {
+    const h = harness({ status: withState({ ahead: 0, behind: 3 }) });
+
+    expect(await rejection(h.actions.run('/r', '/acc', PUSH))).toEqual(localized('errors.git.pushNothing', { upstream: 'origin/main' }));
+    expect(h.run).not.toHaveBeenCalled();
+  });
+
+  it('run_pushConCommitsPorTraer_lanzaPushBehind', async () => {
+    const h = harness({ status: withState({ ahead: 1, behind: 2 }) });
+
+    expect(await rejection(h.actions.run('/r', '/acc', PUSH))).toEqual(localized('errors.git.pushBehind', { behind: 2 }));
+    expect(h.run).not.toHaveBeenCalled();
+  });
+
+  it('run_push_usaRemotoYMergeDeLaConfigYNuncaForce', async () => {
+    const config = { 'branch.main.remote': 'team/fork', 'branch.main.merge': 'refs/heads/trunk' };
+    const h = harness({ status: withState({ upstream: 'team/fork/trunk', ahead: 2 }), refs: { ...REFS, remotes: ['origin', 'team/fork'] }, run: configRun(config) });
+
+    await h.actions.run('/r', '/acc', PUSH);
+
+    expect(argsOf(h)).toEqual([
+      ['config', '--local', '--get', 'branch.main.remote'],
+      ['config', '--local', '--get', 'branch.main.merge'],
+      ['push', '--porcelain', 'team/fork', 'refs/heads/main:refs/heads/trunk'],
+    ]);
+    expect(argsOf(h).flat().some((arg) => arg.startsWith('--force') || arg.startsWith('+'))).toBe(false);
+    expect(h.run.mock.calls[2]?.[2]).toMatchObject({ timeoutMs: NETWORK_MS });
+  });
+
+  it('run_pushConMergeQueNoEsUnaRama_lanzaConElValor', async () => {
+    const h = harness({ status: AHEAD, run: configRun({ ...TRACKING, 'branch.main.merge': 'refs/tags/v1' }) });
+
+    expect(await rejection(h.actions.run('/r', '/acc', PUSH))).toEqual(localized('errors.git.pushTargetInvalid', { key: 'branch.main.merge', value: 'refs/tags/v1' }));
+    expect(argsOf(h).some((args) => args[0] === 'push')).toBe(false);
+  });
+
+  it('run_pushConRemotoDesconocidoOAusente_lanzaConElValor', async () => {
+    const unknown = harness({ status: AHEAD, run: configRun({ ...TRACKING, 'branch.main.remote': '.' }) });
+    const missing = harness({ status: AHEAD, run: configRun({ 'branch.main.merge': 'refs/heads/main' }) });
+
+    expect(await rejection(unknown.actions.run('/r', '/acc', PUSH))).toEqual(localized('errors.git.pushTargetInvalid', { key: 'branch.main.remote', value: '.' }));
+    expect(await rejection(missing.actions.run('/r', '/acc', PUSH))).toEqual(localized('errors.git.pushTargetInvalid', { key: 'branch.main.remote', value: '' }));
+    expect(argsOf(unknown).some((args) => args[0] === 'push')).toBe(false);
+  });
+
+  it('run_pushConfigFallaDeVerdad_localFailed', async () => {
+    const h = harness({ status: AHEAD, run: async () => Promise.reject(processError('fatal: bad config line 3', { code: 128 })) });
+
+    expect((await rejection(h.actions.run('/r', '/acc', PUSH))).key).toBe('errors.git.localFailed');
+  });
+
+  it('run_pushRechazadoPorElRemoto_remoteFailed', async () => {
+    const config = configRun(TRACKING);
+    const h = harness({ status: AHEAD, run: async (bin, args, options) => (args[0] === 'push' ? Promise.reject(processError('! [rejected] main -> main (fetch first)', { code: 1 })) : config(bin, args, options)) });
+
+    expect((await rejection(h.actions.run('/r', '/acc', PUSH))).key).toBe('errors.git.remoteFailed');
   });
 });
 

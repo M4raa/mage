@@ -36,6 +36,13 @@ export const APP_SETTINGS_VERSION = 1;
 
 // Largo máximo de un alias de cuenta: cabe en la barra de cuentas y en la sublínea.
 export const ACCOUNT_ALIAS_MAX = 40;
+// Largo máximo del nombre de una carpeta de cuentas de la barra, por la misma razón que el alias.
+export const ACCOUNT_FOLDER_NAME_MAX = 40;
+
+// Un sitio de la barra de cuentas: una cuenta suelta o una carpeta con las suyas en orden.
+export type AccountLayoutItem =
+  | { readonly kind: 'account'; readonly accountId: string }
+  | { readonly kind: 'folder'; readonly folderId: string; readonly name: string; readonly accountIds: readonly string[] };
 // Tope del precio del plan que se acepta (10 000 $ al mes en micro-USD): por encima es un error de teclado.
 export const PLAN_PRICE_MAX_MICRO_USD = 10_000_000_000;
 // Tope de aviso de la ventana semanal por cuenta, en %: el valor sin elegir y el rango y el paso del control.
@@ -237,6 +244,10 @@ export interface AppSettings {
   // Cuentas ocultas: fuera de la barra de cuentas, del selector y del popover de uso; su sesión,
   // conversaciones y ficheros no se tocan. Se reactivan desde Ajustes › Cuentas.
   readonly hiddenAccounts: readonly string[];
+  // Orden de la barra de cuentas, con sus carpetas. Solo lo cambia el usuario; una cuenta que no está en la lista va al
+  // final en el orden de descubrimiento, y un id que no es de ninguna cuenta se conserva (puede faltar un arranque).
+  // Ver docs/arquitectura/cuentas.md. Solo lo lee el renderer.
+  readonly accountLayout: readonly AccountLayoutItem[];
   // Cuentas de Claude (config dir) con los conectores de claude.ai APAGADOS: sus sesiones se lanzan con
   // `ENABLE_CLAUDEAI_MCP_SERVERS=false` (medido en 2.1.285: 0 conectores). No se escribe nada en su
   // config dir. Default []: todas los usan, como siempre.
@@ -374,6 +385,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   weeklyWarnPctByAccount: {},
   adminMode: false,
   hiddenAccounts: [],
+  accountLayout: [],
   claudeAiConnectorsOff: [],
   ghNoticeDismissed: false,
   autoArchiveOnPrClose: false,

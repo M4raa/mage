@@ -10,6 +10,7 @@ import {
   currentContextTokens,
   formatTokensShort,
   occupiedCategories,
+  providerUsageCategoryTotals,
   resolveContext,
   ringDashFor,
   ringToneFor,
@@ -208,6 +209,14 @@ describe('contextWindowForModel', () => {
     expect(contextWindowForModel('claude-fable-5-1')).toBe(1_000_000);
   });
 
+  it('contextWindowForModel_haiku55_1M', () => {
+    expect(contextWindowForModel('claude-haiku-5-5')).toBe(1_000_000);
+  });
+
+  it('contextWindowForModel_haiku45_200k', () => {
+    expect(contextWindowForModel('claude-haiku-4-5')).toBe(200_000);
+  });
+
   it('haikuODesconocido_devuelve200k', () => {
     expect(contextWindowForModel('haiku')).toBe(200_000);
     expect(contextWindowForModel('gpt-4o')).toBe(200_000);
@@ -248,7 +257,7 @@ describe('contextInfoFromUsage / occupiedCategories', () => {
   };
 
   it('contextInfoFromUsage_desgloseReal_usaLaVentanaEfectivaYNoLaAdivinada', () => {
-    const info = contextInfoFromUsage(REAL_USAGE, 1_234);
+    const info = contextInfoFromUsage(REAL_USAGE, 1_234, 'opus');
 
     // 967k -> "967k" (ni "200k" ni "1M", que es lo que daria adivinar por el nombre del modelo).
     expect(info.maxTokens).toBe('967k');
@@ -258,12 +267,43 @@ describe('contextInfoFromUsage / occupiedCategories', () => {
   });
 
   it('contextInfoFromUsage_porcentajeFueraDeRango_seAcota', () => {
-    expect(contextInfoFromUsage({ ...REAL_USAGE, percentage: 130 }, 0).usedPct).toBe(100);
-    expect(contextInfoFromUsage({ ...REAL_USAGE, percentage: -5 }, 0).usedPct).toBe(0);
+    expect(contextInfoFromUsage({ ...REAL_USAGE, percentage: 130 }, 0, 'opus').usedPct).toBe(100);
+    expect(contextInfoFromUsage({ ...REAL_USAGE, percentage: -5 }, 0, 'opus').usedPct).toBe(0);
   });
 
   it('contextInfoFromUsage_ventanaInvalida_lanza', () => {
-    expect(() => contextInfoFromUsage({ ...REAL_USAGE, maxTokens: 0 }, 0)).toThrow(/ventana de contexto invalida.*: 0$/i);
+    expect(() => contextInfoFromUsage({ ...REAL_USAGE, maxTokens: 0 }, 0, 'opus')).toThrow(/ventana de contexto invalida.*: 0$/i);
+  });
+
+  // Medido con el CLI 2.1.337 (spike/context-window-spike.mjs): sin nada configurado, `model-default` y 1M; con
+  // `CLAUDE_CODE_AUTO_COMPACT_WINDOW=400000`, `env` y 400k para un modelo de 1M.
+  const live = (over: Partial<ContextUsage>): ContextUsage => ({ totalTokens: 36_000, maxTokens: 1_000_000, percentage: 4, categories: [], ...over });
+
+  it('contextInfoFromUsage_modelDefault1M_ventana1MSinCompactado', () => {
+    const info = contextInfoFromUsage(live({ autocompactSource: 'model-default', model: 'claude-opus-5-5' }), 0, 'opus');
+
+    expect(info.maxTokens).toBe('1M');
+    expect(info.compactWindow).toBeUndefined();
+  });
+
+  it('contextInfoFromUsage_env400kOpus_ventana1MYCompacta400k', () => {
+    const info = contextInfoFromUsage(live({ maxTokens: 400_000, percentage: 9, autocompactSource: 'env', model: 'claude-opus-5-5' }), 0, 'haiku');
+
+    expect(info).toMatchObject({ usedTokens: '36,0k', maxTokens: '1M', usedPct: 9, compactWindow: '400k' });
+  });
+
+  it('contextInfoFromUsage_sinFuente_ventanaEsMaxTokens', () => {
+    // Codex, agy y el runtime propio no dan fuente: su `maxTokens` es la ventana del modelo, aunque el nombre diga otra.
+    const info = contextInfoFromUsage(live({ maxTokens: 258_400 }), 0, 'claude-opus-5-5');
+
+    expect(info.maxTokens).toBe('258k');
+    expect(info.compactWindow).toBeUndefined();
+  });
+
+  it('contextInfoFromUsage_envSinModeloDelCli_usaElDeLaPestana', () => {
+    expect(contextInfoFromUsage(live({ maxTokens: 400_000, autocompactSource: 'env' }), 0, 'claude-haiku-4-5')).toEqual(expect.not.objectContaining({ compactWindow: expect.anything() }));
+    expect(contextInfoFromUsage(live({ maxTokens: 400_000, autocompactSource: 'env' }), 0, 'claude-haiku-4-5').maxTokens).toBe('400k');
+    expect(contextInfoFromUsage(live({ maxTokens: 400_000, autocompactSource: 'env' }), 0, 'opus')).toMatchObject({ maxTokens: '1M', compactWindow: '400k' });
   });
 
   it('occupiedCategories_conFreeSpaceYDeferred_lasExcluye', () => {
@@ -409,5 +449,14 @@ describe('ringToneFor', () => {
     expect(ringToneFor(94)).toBe('warn');
     expect(ringToneFor(95)).toBe('danger');
     expect(ringToneFor(100)).toBe('danger');
+  });
+});
+
+describe('providerUsageCategoryTotals', () => {
+  it('providerUsageCategoryTotals_separaLaCacheDeLaEntradaYLasCategoriasSumanElTotal', () => {
+    const totals = providerUsageCategoryTotals({ turns: 1, inputTokens: 18778, cachedTokens: 11008, outputTokens: 13, thinkingTokens: 0, lastInputTokens: 18778 });
+
+    expect(totals).toEqual({ inputTokens: 7770, outputTokens: 13, cacheCreationInputTokens: 0, cacheReadInputTokens: 11008, totalTokens: 18791 });
+    expect(totals.inputTokens + totals.outputTokens + totals.cacheReadInputTokens).toBe(totals.totalTokens);
   });
 });

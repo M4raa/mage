@@ -2,6 +2,7 @@ import { usePanelLayoutStore } from '../panelLayoutStore';
 import { Icon } from './Icon';
 import { PermissionDecisionButtons } from './PermissionDecisionButtons';
 import { usePermissionKeys } from './usePermissionKeys';
+import { permissionReasonText } from './permissionReason';
 import type { Block } from '../types';
 import { useT } from '../../i18n/uiLanguage';
 
@@ -23,6 +24,7 @@ export function PermissionCard({ block }: { readonly block: Extract<Block, { kin
   const resuelto = ESTADO[block.state];
   const t = useT();
   const keys = usePermissionKeys();
+  const reasonText = permissionReasonText(block.reason, t);
 
   return (
     <div
@@ -41,6 +43,16 @@ export function PermissionCard({ block }: { readonly block: Extract<Block, { kin
         <span>{t('chat.permission.title')}</span>
         {resuelto !== undefined && <span className={`font-normal ${resuelto.clase}`}>· {t(resuelto.texto)}</span>}
       </div>
+      {reasonText !== null && (
+        <div
+          data-permission-reason={block.reason?.type}
+          data-permission-reason-source={block.reason?.type === 'rule' ? block.reason.ruleSource : undefined}
+          title={reasonText}
+          className="-mt-[3px] mb-[6px] truncate text-ui-sm text-mg-ter"
+        >
+          {reasonText}
+        </div>
+      )}
 
       <div className="text-ui-base leading-[1.5] text-mg-body2">{block.prompt}</div>
       <div className="mt-[6px] overflow-x-auto rounded-mg-ctl bg-mg-code p-[7px_10px] font-mono text-ui-md text-mg-body">

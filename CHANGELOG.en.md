@@ -2,6 +2,68 @@
 
 What changes from one version to the next, written for the people who use the app. The most recent version is at the top. Mage shows these same notes in its what's-new tab after an update, and in Settings › Versions.
 
+## 0.1.10 — 2026-12-14
+
+### Added
+- **New welcome.** It replaces the wizard: Welcome → Options → Your AIs → Preparing → Done. "Your AIs" checks Claude Code, Codex and Gemini by itself and, if there is none, looks for a local AI (Ollama, LM Studio or another OpenAI-compatible server) and lets you "Add" it. For what's missing it shows the official command with "Copy the install command" and "Official guide": Mage doesn't install any AI on its own. If no Claude account is signed in, "Done" says so with "Go to Accounts".
+- **Mage needs at least one AI.** With none usable, Mage opens only "Your AIs" ("Mage needs at least one AI") and doesn't let you continue until you have one; it checks again by itself when you come back to the window and with "Check again", and "Use a server…" takes you to Providers and models.
+- **Missing Claude Code notice.** A Claude tab without Claude Code installed, or with one that doesn't respond, says so with the official command to copy and "Check again", instead of failing when you send. Settings › Accounts shows which Claude Code Mage uses: path, version and origin (official installer, npm or PATH).
+- **Quote.** Selecting text in a message brings up "Quote": you write your reply (optional) and the quote is added with Enter or sent right away with Ctrl+Enter. Quotes stack above the prompt, each with its reply on hover, and in the sent message they show as cards.
+- **"Push changes".** With unpushed commits, the PR bar shows "Push changes ↑N" (also in the branch menu and the Git panel): it pushes the branch to its target in one click and without forcing, and it is disabled, saying why, when there are commits to pull.
+- **Usage on this computer.** The Context panel shows the conversation's CPU and RAM: its agent and everything under it, with the list of processes.
+- **Folders and order of accounts on the home bar.** The avatars in the account bar are reordered by dragging or from their menu; dropping one on another creates a folder, which opens, can be renamed and ungrouped ("Create folder", "Remove from folder", "Ungroup folder"). "Visible on the home bar" (in Settings › Accounts) and "Hide from the home bar" (in the avatar's menu) take an account off the bar without touching it.
+- **Why each permission is asked.** Claude's permission card says why it asks: an "ask" rule, the permission mode, the Auto mode classifier, a hook…
+- **Paths that open.** A path in code in an answer opens the file in Files and, with `path:line`, at that line, highlighted.
+- **Where the conversation is saved.** Below the input, "Conversation file" tells the path of its transcript and shows it in its folder.
+- **The prompt highlights** links, "/" commands and mentions as you type.
+- **Search in Artifacts**, by title or type.
+- **Logs.** Settings › About › "Open the logs folder": what happened in Mage, to attach to a bug report, with no credentials and none of your messages' text.
+
+### Changed
+- **One-click installer (Windows).** It installs for your user with no screens and opens Mage when it's done. The options (adding `mage` to the PATH, a desktop shortcut and opening Mage when you sign in, which on Windows starts in the tray) move to the welcome's "Options" step.
+- **Silent update.** Mage closes, updates without showing the installer and opens again.
+- **The Library no longer has its own catalog.** Mage doesn't bring third-party skills, plugins or MCP, and "Add from the catalog" is gone from Skills, Plugins and MCP and connectors: what you see is what you install. If you installed Exa or Firecrawl with an earlier version, they are kept as your own common MCP, only in the account and engine where you installed them and with their key, and that's where you see and remove them. Everything else the catalog installed stays in Settings and is removed like any other.
+- **The CI fix is offered, not launched.** "Auto-fix" becomes "Offer a fix": with CI broken or a conflict, the PR bar shows "CI failed" (or "Conflict with…") with "Try to fix it", and only that click asks the agent for the fix, which commits without pushing: nothing is sent or pushed without your click.
+- **"Bypass permissions" doesn't ask.** When you switch to "Bypass permissions" or leave it, Mage reopens the conversation before the next message, so in "Bypass" it no longer asks you about a `git push`, and outside it it does again.
+- **Detached conversation in its project.** A detached conversation launched from another opens its tab focused, in its project and with its instructions, and the launched card brings "Open conversation".
+- **"Launch" card.** It stays in place: "Launching…" while it starts and, when done, a tick with the card dimmed.
+- **Turn time.** It counts from sending and doesn't go back to zero mid-turn because of the queue; a reloaded tab no longer shows a fixed "0 s".
+- **Gemini when reopened.** A reopened Gemini conversation shows its context, and Files lists what it read, wrote or edited; in the thread, an edit comes with its diff. Codex's context is also saved with the conversation.
+- **Compact usage popover.** One line per window ("5h ▬ 30 % · 14:32"), without the word "reset"; only the list of accounts scrolls and the footer stays put.
+- **Notification center.** It keeps the latest 100, and the bell says "99+" above 99.
+- **Conversations sidebar.** The list loads more as you scroll down, without page buttons.
+- **Context window.** The Inspector and the ring tell apart the model's window and the point where it compacts, and they update when you change model.
+- **Subsessions.** They stay usable with their creator closed: if they ask, the question goes to you, and their result reaches the creator when it comes back. They only notify if they fail, and their chips show their status and open the conversation even if it's already closed.
+- **"Refresh session"** always says how it ended, and an expired session is renewed by itself when detected. The red notice in Chats only shows for an account without a session and leads to "Go to Accounts".
+- **Microphone notices.** They say the cause: no microphone, it's busy or the system doesn't allow it.
+- **A single selection mark**, centered, only on list rows.
+- A mention's chip no longer has "Use the path"; each tab has its own undo, and undo brings the mention back with its chip.
+- A tool's failure unfolds in the thread.
+- Clicking in the thread puts the focus on the input; Stop and "Queue" are centered with the box's other buttons, and the tabs above the prompt share its border and background.
+- File cards use the thread's font.
+- A word with a dot (like `console.log`) is no longer a path unless it has a known file extension.
+
+### Fixed
+- Mage finds Claude Code installed with npm and no longer uses the copy that comes with Claude Desktop.
+- A Claude conversation that died before being saved no longer keeps retrying; if Claude Code can't find it, it says so, and "not active" says why the process ended.
+- The error of an agent that never starts is no longer lost.
+- A subsession that Mage closes no longer counts as open and with "Your turn", and the creator receives the error of a cut-off turn.
+- The browser capture works with Mage minimized or covered, and the browser opens the `.html` files of trusted folders.
+- The "/" sees skills installed outside Mage.
+- New chat no longer suggests folders that no longer exist and warns about a project without a folder.
+- The welcome no longer flashes for an instant when you reopen Mage.
+- The message that keeps the cache warm is no longer sent with "Bypass permissions" or with live background tasks.
+
+### Security
+- The rules that ask permission for external actions (like `git push` or `gh pr create`) also apply through PowerShell, not only through Bash.
+- No push goes out without your click: neither the CI fix nor "Push changes", which never forces.
+- Mage no longer adds to your sessions MCP you didn't install yourself.
+
+### Known limitations
+- Usage on this computer hasn't been checked on Linux or macOS.
+- "Push changes" relies on the last Fetch: if the remote moved on since, the push is rejected (without forcing anything).
+- Gemini and Codex conversations from before this version don't have their context saved: they will from their next turn.
+
 ## 0.1.9 — 2026-12-07
 
 ### Added

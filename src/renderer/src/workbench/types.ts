@@ -4,7 +4,7 @@
 
 import type { AskQuestion } from '@shared/askUserQuestion';
 import type { ProviderSegment } from '@shared/conversationIndex';
-import type { PermissionScope, SessionPlugin } from '@shared/events';
+import type { PermissionReason, PermissionScope, SessionPlugin } from '@shared/events';
 import type { ArtifactDraft, ArtifactPublication } from '@shared/artifacts';
 import type { DelegationCard, DelegationDraft } from '@shared/delegationCards';
 import type { MentionCandidate } from '@shared/mentions';
@@ -277,6 +277,8 @@ export type Block =
       // Ver PermissionView.allowScopes y .rule; ausentes = ninguno.
       readonly allowScopes?: readonly PermissionScope[];
       readonly rule?: string | null;
+      // Por qué pregunta el CLI (solo Claude lo dice); ausente = no lo dijo.
+      readonly reason?: PermissionReason;
       readonly state: 'pending' | 'allowed' | 'denied' | 'cancelled';
     }
   | { readonly kind: 'error'; readonly id: string; readonly message: string }
@@ -307,6 +309,8 @@ export interface ContextInfo {
   readonly maxTokens: string; // "200k"
   readonly usedPct: number; // 64
   readonly tokensOut: string; // "22,1k"
+  // Ventana a la que compacta el CLI cuando es menor que la del modelo ("400k"); ausente si compacta al llenarla.
+  readonly compactWindow?: string;
 }
 
 // Límite de uso alcanzado en una conversación. `summary` es el texto TAL CUAL del CLI («You've hit your session limit ·
@@ -340,6 +344,17 @@ export interface PromptDraft {
   // Documentos de fuera de la carpeta (PDF, Office, texto): solo su ruta; main los lee al enviar. OBLIGATORIO y
   // posiblemente vacio, para que el compilador encuentre cada constructor de borrador.
   readonly documents: readonly DraftDocument[];
+  // Citas de mensajes de la conversación, apiladas encima del campo: viajan detrás del texto (ver `quotedMessage.ts`). OBLIGATORIO
+  // y posiblemente vacio, por el mismo motivo que `documents`.
+  readonly quotes: readonly DraftQuote[];
+}
+
+// Una cita del borrador: el texto citado, de quién era y, si el usuario la comenta, su respuesta (vacia = sin respuesta).
+export interface DraftQuote {
+  readonly id: string;
+  readonly text: string;
+  readonly reply: string;
+  readonly from: 'assistant' | 'user';
 }
 
 // Ficha de un documento del borrador. `bytes` solo sirve para el tooltip y el prechequeo de tamaño (0 = no se sabe, p. ej.

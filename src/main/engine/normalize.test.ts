@@ -77,6 +77,38 @@ describe('normalizeRawEvent: el turno', () => {
     });
   });
 
+  const bashPushRequest = (extra: Record<string, unknown>) => ({
+    type: 'control_request',
+    request_id: 'r2',
+    request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'git push' }, tool_use_id: 'u2', ...extra },
+  });
+
+  it('normalizeControlRequest_canUseToolWithRuleReason_carriesTypeAndSource', () => {
+    // Arrange
+    const raw = bashPushRequest({ decision_reason_type: 'rule', decision_reason_rule_source: 'flagSettings', decision_reason: 'Bash(git push:*)' });
+    // Act
+    const [event] = normalizeRawEvent(raw);
+    // Assert
+    expect(event).toMatchObject({ kind: 'permission_request', request: { reason: { type: 'rule', ruleSource: 'flagSettings', text: 'Bash(git push:*)' } } });
+  });
+
+  it('normalizeControlRequest_canUseToolWithoutReason_noReason', () => {
+    // Act
+    const [event] = normalizeRawEvent(bashPushRequest({}));
+    // Assert
+    expect(event?.kind === 'permission_request' && 'reason' in event.request).toBe(false);
+  });
+
+  it('normalizeControlRequest_reasonWrongType_ignoredNotThrown', () => {
+    // Arrange
+    const raw = bashPushRequest({ decision_reason_type: 7, decision_reason_rule_source: { x: 1 }, decision_reason: null });
+    // Act
+    const [event] = normalizeRawEvent(raw);
+    // Assert
+    expect(event).toMatchObject({ kind: 'permission_request', request: { toolName: 'Bash' } });
+    expect(event?.kind === 'permission_request' && 'reason' in event.request).toBe(false);
+  });
+
   it('normalize_controlResponseDeOtroSubtype_noProduceEvento', () => {
     // La respuesta a set_model/interrupt no aporta nada que pintar: su efecto se ve por otros mensajes.
     const raw = { type: 'control_response', response: { subtype: 'success', request_id: 'r1', response: {} } };

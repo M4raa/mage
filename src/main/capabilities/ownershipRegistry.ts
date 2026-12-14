@@ -1,7 +1,7 @@
-// Registro de propiedad de los ficheros que Mage escribe por su cuenta (decisión de diseño): qué ficheros
-// son de qué paquete, con el hash que tenían al escribirlos. Es la única forma de borrar solo lo propio y de
-// detectar colisiones antes de escribir. El esquema es ESTRICTO: es nuestro propio fichero y un registro mal leído
-// acabaría borrando ficheros ajenos, así que un registro corrupto lanza y nunca se sustituye por uno vacío.
+// Registro de propiedad de los ficheros que Mage escribió por su cuenta (las skills que copiaba la biblioteca): qué
+// ficheros son de qué paquete, con el hash que tenían al escribirlos. Es la única forma de borrar solo lo propio. El
+// esquema es ESTRICTO: es nuestro propio fichero y un registro mal leído acabaría borrando ficheros ajenos, así que un
+// registro corrupto lanza y nunca se sustituye por uno vacío.
 import { isAbsolute, join } from 'node:path';
 import { z } from 'zod';
 import { writeAtomic, type AtomicWriteDeps } from '../os/atomicFile';

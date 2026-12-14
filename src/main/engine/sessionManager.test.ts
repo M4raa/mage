@@ -423,6 +423,36 @@ describe('SessionManager: directo', () => {
   });
 });
 
+describe('SessionManager.processIdOf', () => {
+  it('processIdOf_sesionDeAgente_suPid', () => {
+    const h = harness();
+    const id = h.manager.create(params(), h.sink);
+    h.created[0]!.session.processId = () => 4242;
+
+    expect(h.manager.processIdOf(id)).toBe(4242);
+  });
+
+  it('processIdOf_agenteSinProcesoEnMarcha_null', () => {
+    const h = harness();
+    const id = h.manager.create(params(), h.sink);
+    h.created[0]!.session.processId = () => null;
+
+    expect(h.manager.processIdOf(id)).toBeNull();
+  });
+
+  // El runtime propio no implementa `processId`: corre dentro de main.
+  it('processIdOf_sesionDelRuntime_inApp', () => {
+    const h = harness();
+    const id = h.manager.create(params(), h.sink);
+
+    expect(h.manager.processIdOf(id)).toBe('in-app');
+  });
+
+  it('processIdOf_sesionDesconocida_null', () => {
+    expect(harness().manager.processIdOf('nope')).toBeNull();
+  });
+});
+
 describe('SessionManager.engineRequest', () => {
   it('engineRequest_sessionWithout_throws', () => {
     const h = harness();

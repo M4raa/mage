@@ -24,7 +24,8 @@ qué entorno se explica en [motor.md](motor.md) y [sistema.md](sistema.md); el u
 
 **Login y estado de sesión:**
 - `src/main/accounts/cliLoginService.ts` — `CliLoginService`: orquesta `claude auth login` (URL, *code*, verificación con `auth status --json`).
-- `src/main/accounts/refreshAccountLogin.ts` — «Refrescar sesión»: relee el disco y, si hace falta, deja que el CLI renueve al sondear modelos.
+- `src/main/accounts/loginRenewal.ts` — `LoginRenewal`: único camino con el que Mage renueva una sesión caducada, al
+  detectarla y con «Refrescar sesión»; recuerda las rechazadas por el servidor.
 - `src/main/accounts/loginStatusTracker.ts` — `LoginStatusTracker`: describe solo los cambios de estado de login para `auth.log`.
 
 **Otros proveedores (Codex y agy) y el registro de cuentas no-Claude:**
@@ -40,6 +41,15 @@ qué entorno se explica en [motor.md](motor.md) y [sistema.md](sistema.md); el u
 - `src/main/secrets/vaultBootstrap.ts` — ensambla `assessVault` con lo que da el sistema (lo usan `index.ts` y la sonda de `spike/`).
 - `src/main/secrets/linuxKeyring.ts` y `dbusSend.ts` — diagnóstico acotado del Secret Service de Linux por D-Bus (`dbus-send`).
 - `src/main/secrets/providerSecrets.ts` — costura entre los proveedores del usuario y la bóveda (id de cada clave, `hasApiKey`, migración de claves en claro).
+
+**Barra de cuentas (renderer):**
+- `src/renderer/src/workbench/accountLayout.ts` — orden y carpetas de la barra (`AppSettings.accountLayout`): qué se
+  pinta y las operaciones que lo cambian. Ver [Orden de la barra de cuentas](#orden-de-la-barra-de-cuentas).
+- `src/renderer/src/workbench/components/AccountSwitcher.tsx` — la barra (cabecera o raíl), con el arrastre de avatares;
+  `AccountFolder.tsx` — las carpetas (el botón y la carpeta abierta); `accountBarParts.tsx` — lo que comparten los dos
+  (mime y store del arrastre, línea de inserción, punto de login); `AccountMenu.tsx` — los menús contextuales de una
+  cuenta (mover, carpeta, ocultar del inicio, gestionar) y de una carpeta (renombrar, deshacer, mover). Ver
+  [Carpetas del inicio](#carpetas-del-inicio).
 
 ## Cómo funciona
 
@@ -75,10 +85,9 @@ destino con `copyCredentialsFile` (`index.ts`: fichero temporal de nombre único
 **Renovar sesión.** El panel de uso y los artifacts consultan endpoints con el token de la cuenta, y la cuenta
 que interesa consultar suele ser la inactiva, con el token caducado. `TokenRefreshService.refresh` hace el
 refresh grant, valida la respuesta con Zod, fusiona el bloque nuevo con `toRefreshedOauth` y lo escribe con
-`writeCredentials` (temporal con permisos 0600 y `rename`). En desarrollo (`isDev`) esta renovación se desactiva
-para no añadir un segundo renovador sobre los tokens del `HOME` compartido con el Claude Code instalado.
-«Refrescar sesión» (`refreshAccountLogin`) es el otro camino: si el disco ya tiene una sesión vigente con más
-de 5 minutos de margen no lanza nada; si no, el sondeo de modelos del CLI la renueva.
+`writeCredentials` (temporal con permisos 0600 y `rename`). La misma renovación la usa `LoginRenewal` cuando Mage lee
+una cuenta caducada y cuando se pulsa «Refrescar sesión»; cada renovación avisa a todas las ventanas. Los detalles,
+en [Renovar sesión](#renovar-sesión).
 
 **Codex y agy.** Codex: `codex app-server` con `CODEX_HOME` propio, `account/login/start` de tipo `chatgpt`,
 abrir la `authUrl` y esperar `account/login/completed`. El estado de login se confirma con `account/read`
@@ -177,9 +186,37 @@ pero `.credentials.json` nunca: una cuenta puede *adoptar* la sesión de otra co
   en qué cuenta se pega el código.
 - **`readLoginStatus` solo lee disco**: no renueva ni habla con endpoints, y así recoge una sesión que otra
   instalación escribió después de la última lectura.
-- **«Refrescar sesión»**: el margen de 5 minutos existe porque con el token a punto de caducar el CLI lo
-  renovaría igual y saltarlo dejaría la cuenta caducada al soltar el botón. `LoginStatusTracker` registra solo
-  cambios de estado, la primera observación incluida.
+- `LoginStatusTracker` registra en `auth.log` solo cambios de estado, la primera observación incluida.
+
+### Renovar sesión
+
+`expired` no es «sin sesión»: solo ha caducado el token de acceso (dura unas 8 horas) y el de renovación sigue en el
+fichero. Por eso el aviso rojo de Chats sale solo con `logged_out` y lleva a la ficha de la cuenta en Ajustes › Cuentas.
+
+- **Un único camino.** `LoginRenewal` renueva sobre `TokenRefreshService`, el mismo refresh grant del uso, la voz y
+  los artifacts, con una sola renovación en vuelo por cuenta la pida quien la pida. Lo usan dos disparadores: la
+  **detección** (`listAllAccounts` y la relectura de una cuenta pasan cada cuenta de Claude por suscripción por
+  `observe`; si está caducada, se renueva en segundo plano, como mucho una vez cada 5 minutos) y el **botón**
+  «Refrescar sesión», que dice siempre cómo acabó: renovada, ya vigente, rechazada, sin conexión o desactivada. Cada
+  intento deja una línea «Renovar sesión de …» en `auth.log` con el disparador y el resultado, nunca un token.
+- **Aviso a la interfaz.** Tras renovar, main publica el estado releído por `accounts:login-changed` a todas las
+  ventanas (también cuando renueva el uso, la voz o los artifacts, por `onRenewed`): la ficha deja de estar en rojo
+  sin esperar al foco ni al fin de turno. Una cuenta que vuelve con sesión sondea entonces sus modelos.
+- **El arranque de una sesión no renueva desde Mage.** El CLI renueva al arrancar (medido con el CLI 2.1.319,
+  `spike/token-refresh-spike.mjs`) y el servidor rota el refresh token en cada renovación: dos renovadores a la vez
+  sobre el mismo token pueden dejar a uno con un token gastado y el fichero vaciado. El arranque comparte la regla y la
+  relectura de fin de turno, no un segundo renovador.
+- **Al arrancar Mage**, el sondeo de modelos solo incluye las cuentas con sesión: una caducada la renueva la
+  detección, y sondearla a la vez pondría su CLI a renovar en paralelo.
+- **Rechazada es «sin sesión».** Si el servidor rechaza el refresh token (400 o 401), `LoginRenewal` recuerda en
+  memoria el `expiresAt` de ese fichero y, mientras no cambie, informa la cuenta como `logged_out` y no reintenta sola.
+  Cualquier otro fallo (red, 5xx, 429, 403, esquema, escritura) es «no disponible»: la cuenta sigue `expired` y se
+  reintenta en la siguiente detección pasado el plazo.
+- **Margen de 5 minutos.** Con el token a punto de caducar se renueva igual: saltarlo dejaría la cuenta caducada al
+  soltar el botón.
+- **En desarrollo sin HOME de prueba la renovación está desactivada** (el botón lo dice) para no añadir un renovador
+  sobre los tokens del `HOME` compartido con la instalada; el uso, la voz y los artifacts tampoco renuevan en
+  desarrollo. Con el HOME de prueba de verify:gui corre contra la red cerrada y acaba en «no disponible».
 
 ### Cuentas de API, Codex y agy
 
@@ -242,6 +279,64 @@ pero `.credentials.json` nunca: una cuenta puede *adoptar* la sesión de otra co
 - **Migración de la 0.1.1** (`migrateLegacyProviderKeys`): las claves que `app-settings.json` guardaba en claro
   pasan a la bóveda antes de reescribir nada; si la bóveda lanza, el fichero sigue teniendo las claves.
 
+### Orden de la barra de cuentas
+
+La barra de cuentas (`AccountSwitcher`, en la cabecera o en el raíl según Ajustes › Apariencia) es el único sitio
+donde los avatares eligen la cuenta activa. Su orden y sus carpetas son preferencias de interfaz y viven en
+`AppSettings.accountLayout`, no en `provider-accounts.json` (que es el registro de cuentas y lo escribe otro
+servicio). Una sola lista: cada elemento es una cuenta suelta (`{ kind: 'account', accountId }`) o una carpeta
+(`{ kind: 'folder', folderId, name, accountIds }`), así que una cuenta no puede estar a la vez suelta y en una
+carpeta. Lo lee y lo escribe solo el renderer, con el módulo puro `src/renderer/src/workbench/accountLayout.ts`.
+
+- **Lectura tolerante** (`settingsStore.ts`): un elemento con forma rota se descarta y se avisa; una carpeta con el
+  nombre vacío o de más de `ACCOUNT_FOLDER_NAME_MAX` caracteres se descarta entera (sus cuentas vuelven al final).
+- **Al pintar** (`resolveAccountLayout`): un id que no es de ninguna cuenta conocida se ignora pero **no se borra**
+  (una cuenta puede faltar un arranque, p. ej. una carpeta en una unidad que no está); una cuenta repetida sale en
+  su primer sitio; una cuenta nueva, que no está en la lista, va al final en el orden de descubrimiento; una oculta
+  no sale, tampoco dentro de una carpeta, salvo la activa; una carpeta sin ninguna visible no se pinta.
+- **Al cambiar el orden**, primero `materializeLayout` (las cuentas que faltan, al final) y después la operación:
+  si no, reordenar con una cuenta nueva la perdería. Las operaciones (`moveLayoutItem`, `createFolder`,
+  `mergeIntoFolder`, `removeFromFolder`, `renameFolder`, `dissolveFolder`) nombran los elementos por clave
+  (`a:<accountId>`, `f:<folderId>`), lanzan con la clave si no existe y devuelven un layout normalizado: cada
+  cuenta en un solo sitio y sin carpetas vacías (una carpeta se deshace al vaciarse; con una sola cuenta sigue).
+  Los ids de carpeta los da quien llama, para que las funciones sigan siendo puras.
+- **«Visible en el inicio»** (Ajustes › Cuentas y «Ocultar del inicio» en el menú del avatar) es `hiddenAccounts`
+  con el sentido al revés: no hay un segundo ajuste. Oculta, la cuenta no sale en la barra ni en «Cambiar a» del
+  menú del avatar (`quickMenuEntries`), pero sigue en Ajustes, en Uso y en sus conversaciones. La activa no se puede
+  ocultar: la cabecera se quedaría sin la píldora que abre el menú del avatar.
+- **«Cambiar a», Uso y Ajustes** siguen ordenando como antes: el orden propio es solo de la barra.
+
+El arrastre de los avatares es el de los iconos laterales: ver
+[interfaz.md › Invariantes y trampas](interfaz.md#invariantes-y-trampas).
+
+### Carpetas del inicio
+
+Una carpeta de la barra se pinta como las de iOS: un cuadrado del tamaño de un avatar, translúcido, con las cuatro
+primeras cuentas en miniatura (solo su color: a 9 px una letra no se lee). Su nombre va en el tooltip y como título de
+la carpeta abierta, porque la cabecera mide 32 px y no cabe debajo. No lleva `aria-pressed`: no es una cuenta que se
+elija.
+
+- **Se crea** soltando una cuenta en el **centro** de otra (`dropZoneOf`, `dragGeometry.ts`: la mitad central del
+  icono; el 25 % de cada borde sigue siendo reordenar) o con clic derecho › «Crear carpeta», que la abre con el nombre
+  en edición. Una cuenta soltada en el centro de una carpeta entra en ella; una carpeta soltada en un centro reordena
+  por la mitad, porque una carpeta nunca entra en otra. Qué hace cada suelta lo deciden `dropActionFor` y
+  `layoutAfterDrop` (`accountLayout.ts`), puros y probados. El nombre por defecto es el del proveedor si todas sus
+  cuentas son del mismo (`defaultFolderName`).
+- **Se deshace** sola al quedarse vacía (lo garantizan las operaciones de `accountLayout.ts`) o con «Deshacer carpeta»,
+  que deja sus cuentas sueltas en su sitio y en su orden. Con una sola cuenta sigue siendo carpeta, como en iOS. Una
+  cuenta sale arrastrando su mosaico a la barra o con «Sacar de la carpeta», que la deja justo detrás de la carpeta.
+- **La píldora de la activa sigue fuera.** En la cabecera la cuenta en uso es la píldora que abre el menú del avatar;
+  si la activa está en una carpeta, la píldora se pinta justo delante de ella y la carpeta lleva el aro de la activa.
+  Esconderla dentro dejaría la cabecera sin acceso al menú del avatar. En el raíl no hay píldora: basta con el aro.
+- **La carpeta abierta no se desmonta durante un arrastre.** Arrastrar un mosaico fuera de la carpeta abierta es
+  arrastrar desde una capa flotante; quitar o mover el origen del arrastre mientras dura mata el gesto en Chromium
+  (la misma trampa de los iconos laterales). Mientras se arrastra, la capa se vuelve transparente a los clics y baja su
+  opacidad para dejar ver la barra; se cierra al acabar el arrastre, se suelte donde se suelte.
+- **Renombrar**: el campo guarda con Enter o al perder el foco y deja el nombre de antes con Escape o con el texto
+  vacío o igual. Perder el foco se confirma en el tick siguiente: en desarrollo (`StrictMode`) los efectos se montan
+  dos veces y `useDialogA11y` devuelve el foco a quien abrió la carpeta y lo recupera en el mismo tick; sin esa espera,
+  ese ir y volver cerraba la edición recién abierta (medido con `verify:gui`).
+
 ## Cómo se prueba
 
 - **Descubrimiento, alta, baja, semilla y adopción:** `src/main/accounts/accountService.test.ts` (mocks de FS) y
@@ -249,14 +344,21 @@ pero `.credentials.json` nunca: una cuenta puede *adoptar* la sesión de otra co
   que cubre es justo del FS real: `rename` destruyendo enlaces y *junctions* convertidos en directorios).
 - **Credenciales:** `credentialsConvergence.test.ts`, `credentialsStore.test.ts`, `oauthFlow.test.ts`,
   `tokenRefreshService.test.ts`, `claudeOauthAccounts.test.ts`.
-- **Login y estado:** `cliLoginService.test.ts`, `refreshAccountLogin.test.ts`, `loginStatusTracker.test.ts`,
+- **Login y estado:** `cliLoginService.test.ts`, `loginRenewal.test.ts`, `loginStatusTracker.test.ts`,
   `agyLoginService.test.ts`, `agyConsoleInput.test.ts`, `codexAccountProbe.test.ts`, `codexAccountCatalog.test.ts`,
   `codexAccountBoundary.test.ts` y `src/main/accounts/codexLoginService.test.ts`.
 - **Registro de cuentas no-Claude:** `src/main/accounts/providerAccounts.test.ts`.
 - **Bóveda:** `src/main/secrets/secretStore.test.ts`, `secretStore.audit.test.ts`, `vaultGate.test.ts`,
   `linuxKeyring.test.ts`, `dbusSend.test.ts` y `providerSecrets.test.ts`.
 - **El invariante de que la clave de API solo llega al hijo de su cuenta:** `src/main/engine/apiKeyInvariant.test.ts`.
+- **Orden de la barra de cuentas:** `src/renderer/src/workbench/accountLayout.test.ts` y, para la lectura tolerante,
+  `src/main/state/settingsStore.test.ts`; la zona central de las sueltas, `src/renderer/src/workbench/dragGeometry.test.ts`.
+  En `verify:gui`, «Cuentas: los avatares se reordenan arrastrando…», «Ajustes › Cuentas: «Visible en el inicio»
+  quita la cuenta…», «Cuentas: soltar una cuenta sobre otra crea una carpeta de iOS…» (deja las capturas
+  `cuentas-carpeta-cerrada.png` y `cuentas-carpeta-abierta.png`) y «Cuentas: clic derecho › Crear carpeta y Deshacer
+  carpeta…».
 - **`pnpm verify:gui`** (`scripts/verify-gui.mjs`): el alta de cuenta («el alta de cuenta pide nombre y email, y
   ya no ofrece ventana embebida» y la matriz fabricante × forma de pago), la pestaña «Factura API», eliminar
-  cuentas con confirmación, «Volver a comprobar» una cuenta sin sesión o caducada, y que los secretos de MCP
+  cuentas con confirmación, «Volver a comprobar» y «Refrescar sesión» (contra la red cerrada) una cuenta sin sesión
+  o caducada, el aviso de Chats que lleva a Cuentas, y que los secretos de MCP
   van a `secrets.json` y no vuelven al DOM.

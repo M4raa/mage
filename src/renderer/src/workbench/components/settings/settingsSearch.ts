@@ -104,6 +104,7 @@ const DETAILS: Readonly<Partial<Record<PlainKey, EntryDetails>>> = {
   'capabilities.org.thisComputer': { detailKeys: ['capabilities.org.managed.mdmNote'] },
   'settings.about.group.thisCopy': { detailKeys: ['settings.about.license'] },
   'settings.about.onboarding': { detailKeys: ['settings.about.onboardingHint', 'settings.about.reopenOnboarding'] },
+  'settings.about.logs': { detailKeys: ['settings.about.logsHint', 'settings.about.openLogs'], detailTexts: ['main.log'] },
   'settings.about.packages': { detailKeys: ['settings.about.thirdPartyTitle', 'settings.about.licensesLink'] },
 };
 
@@ -152,7 +153,7 @@ export const SEARCH_ENTRIES: readonly SearchEntry[] = [
   ]),
   ...entries('accounts', ['accounts.add.title']),
   ...entries('providers', ['settings.providers.addProvider', 'settings.providers.shell.label', 'settings.providers.shell.field']),
-  ...entries('skills', ['settings.skills.addFromCatalog']),
+  ...entries('skills', ['capabilities.account.aria']),
   ...entries('mcp', [
     'settings.mcpServer.mageLabel',
     'mcp.tabs.servers',
@@ -160,7 +161,7 @@ export const SEARCH_ENTRIES: readonly SearchEntry[] = [
     'mcp.tabs.extensions',
     'mcp.serverDialog.addTitle',
   ]),
-  ...entries('plugins', ['settings.plugins.addFromCatalog']),
+  ...entries('plugins', ['settings.plugins.tab.installed', 'settings.plugins.tab.discover']),
   ...entries('hooksPermissions', ['settings.permissions.tab.rules', 'settings.permissions.tab.hooks', 'settings.permissions.tab.clients', 'settings.permissions.codex.title', 'settings.permissions.agy.title']),
   ...entries('trustedFolders', ['settings.trustedFolders.addLabel']),
   ...entries('organization', ['capabilities.org.thisComputer', 'capabilities.org.restrictions', 'capabilities.org.defaults']),
@@ -170,6 +171,7 @@ export const SEARCH_ENTRIES: readonly SearchEntry[] = [
     'settings.about.version',
     'settings.about.engine',
     'settings.about.onboarding',
+    'settings.about.logs',
     'settings.about.thirdPartyTitle',
     'settings.about.packages',
   ]),

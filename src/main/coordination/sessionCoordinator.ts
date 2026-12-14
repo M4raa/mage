@@ -1,12 +1,14 @@
 import type { CreateSessionParams, SendMessageParams, SessionEventPayload, SessionIdleState } from '@shared/ipc';
-import type { MageEvent, PermissionDecision, PermissionRequest } from '@shared/events';
+import type { ContextUsage, MageEvent, PermissionDecision, PermissionRequest } from '@shared/events';
 import { foreignText, localized, localizedFromError, UserFacingError } from '@shared/i18n/localizedText';
 import { z } from 'zod';
 import { isUuid } from '@shared/sessionInput';
+import { nextTurnStart } from '@shared/turnClock';
 import type { ElicitationAnswer } from '@shared/elicitation';
 import type { AnswerReceipt, CloseReceipt, ConversationId, ConversationSnapshot, CoordinatedState, MessageDelivery, NativeSessionRef, PendingRequest, QueuedMessage, SendReceipt } from '@shared/coordination';
 import { enqueueMessage, removeQueuedMessage, takeNextMessage, updateQueuedMessage } from '@shared/messageQueue';
-import { supportsSteer, writesClaudeTranscript } from '@shared/providers';
+import { ownsConversation, supportsSteer, writesClaudeTranscript } from '@shared/providers';
+import type { ProviderUsageUpdate } from '@shared/providerUsage';
 import type { KeepAliveSettings } from '@shared/settings';
 import { automaticAnswer, automaticDecision, type AutomaticAnswer } from '@shared/permissionPolicy';
 import type { SessionManager } from '../engine/sessionManager';
@@ -55,6 +57,7 @@ export interface SessionSubscription {
 export interface ConversationIdentityIndex {
   resolveConversation(ref: NativeSessionRef): { readonly conversationId: ConversationId; readonly lastSeq: number };
   recordLastSeq(conversationId: ConversationId, seq: number): void;
+  recordProviderUsage(conversationId: ConversationId, updates: readonly ProviderUsageUpdate[]): void;
 }
 
 export type CoordinatedSessions = Pick<SessionManager,
@@ -98,6 +101,9 @@ export interface SessionCoordinatorDeps {
   readonly onSessionEvent?: (sessionId: string, event: MageEvent) => void;
   // Un envio aceptado (de quien sea: el usuario, la creadora de una delegada o el propio main) a la sesion, con su texto.
   readonly onSend?: (sessionId: string, text: string) => void;
+  // La sesion queda ligada a su conversacion (al crearla con su id nativo o con su `session_init`): esa conversacion
+  // vuelve a tener proceso. Se llama aplazado (`defer`), fuera de la creacion y del reparto del evento.
+  readonly onConversationBound?: (sessionId: string, conversationId: ConversationId) => void;
 }
 
 export interface ConversationHold {
@@ -129,7 +135,10 @@ const KEEP_ALIVE_TOOL_DENIED = 'El mantenimiento de la caché no usa herramienta
 const REWIND_RESULT_SCHEMA = z.object({ rewound: z.boolean().optional() }).passthrough();
 
 // Eventos tras los que puede cambiar el plazo o la elegibilidad del keep-alive.
-const KEEP_ALIVE_RESCHEDULE_EVENTS: ReadonlySet<MageEvent['kind']> = new Set(['result', 'context_usage', 'queue_changed']);
+const KEEP_ALIVE_RESCHEDULE_EVENTS: ReadonlySet<MageEvent['kind']> = new Set(['result', 'context_usage', 'queue_changed', 'permission_mode', 'background_tasks']);
+
+// Modo «Omitir permisos» de Claude: el keep-alive no se manda con él.
+const BYPASS_PERMISSIONS_MODE = 'bypassPermissions';
 
 // Tipo de turno que rechaza directos cuando el motor no lo dice.
 const UNKNOWN_TURN_KIND = 'unknown';
@@ -175,10 +184,18 @@ interface Tracked {
   lastRealRequestStartMs: number | null;
   cacheTtlMs: number | null;
   contextTokens: number | null;
+  // Modo de permiso vigente (el del arranque y luego el que diga el CLI) y tareas en segundo plano vivas: con permisos
+  // omitidos o con tareas vivas no se manda keep-alive.
+  permissionMode: string | null;
+  backgroundTaskCount: number;
   // Último coste ACUMULADO (el CLI suma desde que arrancó el proceso) que dio un `result`. Con él sale lo que costó un keep-alive.
   lastCumulativeCostMicroUsd: number | null;
   // «Continuar al restablecerse»: el único sitio donde vive el booleano de la sesión (lo programado vive en `ResumeOnReset`).
   resumeOnReset: boolean;
+  // Inicio del turno en marcha (null sin turno): lo cambia solo `setState`.
+  turnStartedAtMs: number | null;
+  // Última ocupación de Codex o agy aún sin guardar en el índice: se guarda con el turno (`result`) o al soltar la sesión.
+  pendingContext: ContextUsage | null;
 }
 
 // Lo que necesita el rewind de una sesion viva (`rewindContext`).
@@ -207,6 +224,7 @@ export class SessionCoordinator {
       queue: [], receipts: new Map(), pending: new Map(), steering: new Map(), notSteerable: null, cancelExpiry: null, ownerId: ownerId ?? null,
       listeners: new Set([{ sink, onClosed: () => undefined }]), historyMode: null, engineWaiters: new Map(), idleWaiters: new Set(), emit: () => undefined,
       keepAlive: null, keepAliveDisabled: false, cancelKeepAlive: null, lastRequestStartMs: null, lastRealRequestStartMs: null, cacheTtlMs: null, contextTokens: null, lastCumulativeCostMicroUsd: null, resumeOnReset: false,
+      permissionMode: params.permissionMode ?? null, backgroundTaskCount: 0, turnStartedAtMs: null, pendingContext: null,
     };
     tracked.emit = (event) => this.relay(tracked, { sessionId: tracked.sessionId, event });
     const sessionId = this.deps.sessions.create(params, (payload) => this.relay(tracked, payload), ownerId);
@@ -266,11 +284,18 @@ export class SessionCoordinator {
 
   snapshot(sessionId: string): ConversationSnapshot {
     const tracked = this.require(sessionId);
-    const { sessionId: id, provider, conversationId, nativeRef, lastSeq, state, queue } = tracked;
+    const { sessionId: id, provider, conversationId, nativeRef, lastSeq, state, queue, turnStartedAtMs } = tracked;
     return {
       sessionId: id, provider, conversationId, nativeRef, lastSeq, state, queue, pending: [...tracked.pending.values()], background: tracked.cancelExpiry !== null,
       ...(tracked.resumeOnReset ? { resumeOnReset: true } : {}),
+      ...(turnStartedAtMs === null ? {} : { turnStartedAtMs }),
     };
+  }
+
+  // El único sitio que cambia el estado: el inicio del turno va con él (la regla es la del contador de la pestaña).
+  private setState(tracked: Tracked, next: CoordinatedState): void {
+    tracked.turnStartedAtMs = nextTurnStart({ previous: tracked.turnStartedAtMs, wasLive: isBusy(tracked.state), isLive: isBusy(next), nowMs: this.deps.now() });
+    tracked.state = next;
   }
 
   // Cierra la conversacion de un cliente. Con trabajo en vuelo NO se corta: queda en segundo plano (la cola se
@@ -460,6 +485,12 @@ export class SessionCoordinator {
     return this.tracked.get(sessionId)?.conversationId ?? null;
   }
 
+  // Sesion viva de una conversacion (la inversa de `conversationIdOf`), o undefined si ahora no tiene proceso.
+  liveSessionOfConversation(conversationId: ConversationId): string | undefined {
+    for (const tracked of this.tracked.values()) if (tracked.conversationId === conversationId) return tracked.sessionId;
+    return undefined;
+  }
+
   stop(sessionId: string): void {
     this.deps.sessions.stop(sessionId);
     this.release(sessionId);
@@ -504,13 +535,14 @@ export class SessionCoordinator {
     if (event.kind === 'session_init' && event.sessionId !== tracked.nativeRef?.nativeId) this.bind(tracked, event.sessionId);
     trackPending(tracked.pending, event);
     const previousState = tracked.state;
-    tracked.state = nextState(tracked.state, event, tracked.pending.size);
+    this.setState(tracked, nextState(tracked.state, event, tracked.pending.size));
     this.trackKeepAliveFacts(tracked, event);
     if (event.kind === 'thread_history') tracked.historyMode = event.mode;
     if (isAtRest(tracked.state)) this.releaseIdleWaiters(tracked);
     tracked.lastSeq += 1;
     this.fanOut(tracked, { ...payload, conversationId: tracked.conversationId, seq: tracked.lastSeq, at: this.deps.now() });
     this.observe(tracked, 'onSessionEvent', () => this.deps.onSessionEvent?.(tracked.sessionId, event));
+    this.trackProviderUsage(tracked, event);
     if (event.kind === 'conversation_reset') this.rebind(tracked, event.newSessionId);
     if (event.kind === 'result') {
       tracked.notSteerable = null;
@@ -534,6 +566,8 @@ export class SessionCoordinator {
       tracked.cacheTtlMs = ttlSeconds === null ? null : ttlSeconds * MS_PER_SECOND;
     }
     if (event.kind === 'context_usage') tracked.contextTokens = event.usage.totalTokens;
+    if (event.kind === 'permission_mode') tracked.permissionMode = event.mode;
+    if (event.kind === 'background_tasks') tracked.backgroundTaskCount = event.tasks.length;
     if (event.kind === 'result' && event.result.costMicroUsd !== undefined) tracked.lastCumulativeCostMicroUsd = event.result.costMicroUsd;
     if (event.kind === 'session_restarting') tracked.lastCumulativeCostMicroUsd = null;
   }
@@ -589,7 +623,7 @@ export class SessionCoordinator {
     const rewound = await this.rewindKeepAlive(tracked, run.uuid);
     const { usage, costMicroUsd } = step;
     tracked.keepAlive = null;
-    tracked.state = 'idle';
+    this.setState(tracked, 'idle');
     if (!rewound) this.disableKeepAlive(tracked);
     // El `result` trae el acumulado; el keep-alive cuesta la diferencia con el último.
     const turnCost = costMicroUsd === null ? null : turnCostMicroUsd(tracked.lastCumulativeCostMicroUsd ?? undefined, costMicroUsd);
@@ -600,13 +634,21 @@ export class SessionCoordinator {
     this.scheduleKeepAlive(tracked);
   }
 
+  // Cualquier fallo deja su motivo en el log: el código de rechazo del CLI, lo que contestó si no rebobinó, o la
+  // excepción; con los ms desde el `result` del keep-alive (un rechazo justo al acabar el turno apunta a `turn_running`).
   private async rewindKeepAlive(tracked: Tracked, uuid: string): Promise<boolean> {
+    const resultAtMs = this.deps.now();
+    const logFailure = (reason: Record<string, unknown>): false => {
+      this.deps.log('error', 'No se pudo retirar el mensaje del keep-alive', { sessionId: tracked.sessionId, ...reason, msSinceResult: this.deps.now() - resultAtMs });
+      return false;
+    };
     try {
       const response = await this.engineRequest(tracked.sessionId, { kind: 'rewind_conversation', targetUuid: uuid, lastSeenUuid: uuid }, ENGINE_REQUEST_TIMEOUT_MS);
-      return response.ok && REWIND_RESULT_SCHEMA.parse(response.result).rewound === true;
+      if (!response.ok) return logFailure({ error: response.error });
+      if (REWIND_RESULT_SCHEMA.parse(response.result).rewound !== true) return logFailure({ result: response.result });
+      return true;
     } catch (err) {
-      this.deps.log('error', 'No se pudo retirar el mensaje del keep-alive', { sessionId: tracked.sessionId, error: describe(err) });
-      return false;
+      return logFailure({ error: describe(err) });
     }
   }
 
@@ -640,7 +682,8 @@ export class SessionCoordinator {
     return decideKeepAlive({
       settings, provider: tracked.provider, isApiKeyAccount: this.deps.isApiKeyAccount?.(tracked.accountDir) ?? false,
       hasClient: tracked.cancelExpiry === null, busy: tracked.state !== 'idle', queueLength: tracked.queue.length, pendingCount: tracked.pending.size,
-      steeringCount: tracked.steering.size, running: tracked.keepAlive !== null, disabled: tracked.keepAliveDisabled, contextTokens: tracked.contextTokens,
+      steeringCount: tracked.steering.size, bypassPermissions: tracked.permissionMode === BYPASS_PERMISSIONS_MODE, backgroundTaskCount: tracked.backgroundTaskCount,
+      running: tracked.keepAlive !== null, disabled: tracked.keepAliveDisabled, contextTokens: tracked.contextTokens,
       lastRequestStartMs: tracked.lastRequestStartMs, lastRealRequestStartMs: tracked.lastRealRequestStartMs, cacheTtlMs: tracked.cacheTtlMs, nowMs: this.deps.now(),
     });
   }
@@ -658,12 +701,12 @@ export class SessionCoordinator {
   private sendKeepAlive(tracked: Tracked): void {
     const uuid = this.deps.newId();
     tracked.keepAlive = { uuid, interrupted: false };
-    tracked.state = 'running';
+    this.setState(tracked, 'running');
     try {
       this.deps.sessions.sendMessage(tracked.sessionId, KEEP_ALIVE_PROMPT, [], uuid);
     } catch (err) {
       tracked.keepAlive = null;
-      tracked.state = 'idle';
+      this.setState(tracked, 'idle');
       this.deps.log('warn', 'No se pudo enviar el keep-alive', { sessionId: tracked.sessionId, error: describe(err) });
       return;
     }
@@ -739,7 +782,7 @@ export class SessionCoordinator {
   // Al motor. Si lanza, el estado no cambia y el error llega a quien envio.
   private deliver(tracked: Tracked, commandId: string, params: SendMessageParams): SendReceipt {
     this.deps.sessions.sendMessage(tracked.sessionId, params.text, params.attachments ?? [], messageIdOf(commandId));
-    tracked.state = 'running';
+    this.setState(tracked, 'running');
     this.notifyUserMessageSent(tracked);
     if (params.announce === true) tracked.emit({ kind: 'injected_message_sent', text: params.text });
     return { status: 'accepted', commandId };
@@ -754,7 +797,7 @@ export class SessionCoordinator {
     tracked.queue = rest;
     try {
       this.deps.sessions.sendMessage(tracked.sessionId, next.text, next.attachments, messageIdOf(next.id));
-      tracked.state = 'running';
+      this.setState(tracked, 'running');
       this.notifyUserMessageSent(tracked);
       tracked.emit({ kind: 'queued_message_sent', message: next });
     } catch (err) {
@@ -814,7 +857,7 @@ export class SessionCoordinator {
         // la sesión ocupada sin ningún evento por llegar (turno fantasma de 0 tokens).
         if (event.inferred === true) return { into: 'new_turn', late: true, turnKind: null, turnClosed: true };
         // Claude abrio un turno propio para el directo tras el `result` del anterior.
-        tracked.state = 'running';
+        this.setState(tracked, 'running');
         return { into: 'new_turn', late: true, turnKind: null };
       case 'not_steerable':
         tracked.notSteerable = event.turnKind ?? UNKNOWN_TURN_KIND;
@@ -883,7 +926,19 @@ export class SessionCoordinator {
       tracked.lastSeq = Math.max(tracked.lastSeq, lastSeq);
     } catch (err) {
       this.deps.log('warn', 'No se pudo ligar la sesion a su conversacion', { sessionId: tracked.sessionId, nativeId, error: describe(err) });
+      return;
     }
+    this.notifyBound(tracked);
+  }
+
+  private notifyBound(tracked: Tracked): void {
+    const onBound = this.deps.onConversationBound;
+    const conversationId = tracked.conversationId;
+    if (onBound === undefined || conversationId === null) return;
+    this.deps.defer(() => {
+      if (this.tracked.get(tracked.sessionId) !== tracked) return;
+      this.observe(tracked, 'onConversationBound', () => onBound(tracked.sessionId, conversationId));
+    });
   }
 
   private expire(tracked: Tracked): void {
@@ -920,10 +975,35 @@ export class SessionCoordinator {
 
   private persist(tracked: Tracked): void {
     if (tracked.conversationId === null) return;
+    this.saveProviderUsage(tracked, []);
     try {
       this.deps.index.recordLastSeq(tracked.conversationId, tracked.lastSeq);
     } catch (err) {
       this.deps.log('warn', 'No se pudo guardar la secuencia de la conversacion', { conversationId: tracked.conversationId, error: describe(err) });
+    }
+  }
+
+  // Codex y agy no guardan su uso en el historial: Mage guarda con la conversación el que ve, para enseñarlo al
+  // reabrirla. Una escritura por turno: la ocupación llega varias veces por turno y espera al `result`.
+  // ver docs/arquitectura/motor.md#invariantes-y-trampas
+  private trackProviderUsage(tracked: Tracked, event: MageEvent): void {
+    if (!ownsConversation(tracked.provider)) return;
+    if (event.kind === 'context_usage') tracked.pendingContext = event.usage;
+    if (event.kind !== 'result') return;
+    this.saveProviderUsage(tracked, event.result.usage === undefined ? [] : [{ kind: 'turn', usage: event.result.usage }]);
+  }
+
+  // Guarda la ocupación pendiente y `turns`. Sin conversación todavía, la ocupación sigue pendiente. Un fallo del índice
+  // no corta los eventos: queda trazado.
+  private saveProviderUsage(tracked: Tracked, turns: readonly ProviderUsageUpdate[]): void {
+    const conversationId = tracked.conversationId;
+    const context: readonly ProviderUsageUpdate[] = tracked.pendingContext === null ? [] : [{ kind: 'context', usage: tracked.pendingContext }];
+    if (conversationId === null || context.length + turns.length === 0) return;
+    tracked.pendingContext = null;
+    try {
+      this.deps.index.recordProviderUsage(conversationId, [...context, ...turns]);
+    } catch (err) {
+      this.deps.log('warn', 'No se pudo guardar el uso de la conversacion', { conversationId, error: describe(err) });
     }
   }
 

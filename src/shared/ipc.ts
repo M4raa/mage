@@ -11,7 +11,7 @@ import type { WorktreeCreateParams, WorktreeMergeBaseParams, WorktreeRemoveResul
 import type { PrCatalogEntry, PrCatalogLinkParams, PrCatalogUnlinkParams, PrDetail, PrListParams, PrListResult, PrMigrateParams, PrReadParams, PrWriteParams, PrWriteResult } from './pr';
 import type { GhAutoMergeParams, GhPrUpdate, GhRunActionParams, GhRunsParams, GhRunsSnapshot, GhSnapshot, GhWatchParams } from './gh';
 import type { DesktopScheduledTaskFile, TaskDraft, TaskRecord } from './tasks';
-import type { AccountCreateParams, AccountInfo, AccountLoginState, AccountProviderId, AgyLoginStart, CliLoginStart, CodexLoginOutcome, EmbeddedLoginResult } from './accounts';
+import type { AccountCreateParams, AccountInfo, AccountLoginChange, AccountLoginState, AccountProviderId, AgyLoginStart, CliLoginStart, CodexLoginOutcome, EmbeddedLoginResult, RefreshLoginOutcome } from './accounts';
 import type { ProviderModel } from './providers';
 import type { AgyUsageSnapshot } from './usage';
 import type { MageEvent, PermissionDecision, SlashCommandInfo } from './events';
@@ -29,6 +29,7 @@ import type { CachedProviderPlugins, ProviderAccountParams, ProviderHooksView, P
 import type { ContentSearchEvent, ContentSearchParams } from './conversationSearch';
 import type { ConversationSummary, DeleteConversationParams, MigrateConversationParams, MigrateConversationResult, MigrationEstimate, MoveConversationParams, MoveConversationResult } from './conversations';
 import type { PersistedWorkspace } from './state';
+import type { InstallOptionsInfo, InstallTask, InstallTaskResult } from './installOptions';
 import type { AppSettings } from './settings';
 import type { ElicitationAnswer } from './elicitation';
 import type { UpdateState } from './update';
@@ -97,7 +98,43 @@ export interface ProviderProbeResult {
   readonly version?: string;
 }
 
+// De dónde sale el Claude Code que usa Mage: el instalador oficial, npm, el PATH o la variable de desarrollo.
+export type ClaudeCliSource = 'override' | 'native' | 'npm' | 'path';
+
+// Salud de Claude Code: `missing` = no hay binario; `broken` = lo hay pero `--version` falla, se pasa de plazo o no
+// imprime una versión (`detail`, el motivo en crudo).
+export type ClaudeCliStatus =
+  | { readonly state: 'ok'; readonly path: string; readonly source: ClaudeCliSource; readonly version: string }
+  | { readonly state: 'missing' }
+  | { readonly state: 'broken'; readonly path: string; readonly source: ClaudeCliSource; readonly detail: string };
+
+// Salud de agy o Codex, con la misma regla que Claude: binario + `--version` con versión.
+export type AgentCliStatus =
+  | { readonly state: 'ok'; readonly path: string; readonly version: string }
+  | { readonly state: 'missing' }
+  | { readonly state: 'broken'; readonly path: string; readonly detail: string };
+
+// Un servidor OpenAI-compatible que contesta en un puerto conocido sin estar dado de alta como proveedor.
+export interface LocalServer {
+  readonly label: string;
+  readonly baseUrl: string;
+  readonly models: readonly string[];
+}
+
+// Las IAs que Mage encuentra en el equipo. `localServers` es null si no se sondeó: solo se sondea cuando no hay ningún
+// CLI utilizable ni ningún proveedor propio dado de alta.
+export interface AgentDetection {
+  readonly claude: ClaudeCliStatus;
+  readonly agy: AgentCliStatus;
+  readonly codex: AgentCliStatus;
+  readonly localServers: readonly LocalServer[] | null;
+}
+
 // --- Canales renderer -> main (request/response via ipcRenderer.invoke) -----------------------
+
+// Cuantas rutas acepta `FsExistsDirs` de una vez: el tope impide que un mensaje IPC ponga a main a hacer stat de miles de
+// rutas. Quien tenga más las parte en trozos de este tamaño.
+export const EXISTS_DIRS_MAX = 64;
 
 export const IpcChannel = {
   SessionCreate: 'session:create',
@@ -134,6 +171,10 @@ export const IpcChannel = {
   FsExistsDirs: 'fs:existsDirs',
   AgyInstalled: 'engine:agyInstalled',
   ProviderProbe: 'engine:providerProbe',
+  ClaudeCliStatusGet: 'engine:claudeCliStatus',
+  ClaudeCliStatusRecheck: 'engine:claudeCliRecheck',
+  AgentsDetect: 'agents:detect',
+  AgentsRecheck: 'agents:recheck',
   RuntimeProbe: 'runtime:probe',
   McpLoginOpen: 'runtime:mcpLoginOpen',
   // No hay canal para LEER la clave de un proveedor: el renderer solo sabe si existe (`CustomProvider.hasApiKey`).
@@ -146,6 +187,9 @@ export const IpcChannel = {
   OpenFileOutside: 'openWith:fileOutside',
   OpenExternal: 'openWith:external',
   TitleBarOverlay: 'window:titleBarOverlay',
+  WindowWelcomeMode: 'window:welcomeMode',
+  InstallOptionsGet: 'install:optionsGet',
+  InstallOptionsApply: 'install:optionsApply',
   AccountsList: 'accounts:list',
   AccountsRefreshLogin: 'accounts:refresh-login',
   AccountsReloadLogin: 'accounts:reload-login',
@@ -175,6 +219,7 @@ export const IpcChannel = {
   UiLanguageGet: 'i18n:language',
   // Bajo demanda: el texto de los avisos de terceros son ~124 kB que no pinta nadie hasta abrir la sección.
   AboutGet: 'app:about',
+  LogsFolderOpen: 'app:logs-folder-open',
   StartupWarningsGet: 'app:startup-warnings',
   ConversationLockAcquire: 'conversation-lock:acquire',
   ConversationLockRelease: 'conversation-lock:release',
@@ -182,6 +227,7 @@ export const IpcChannel = {
   TranscriptOpen: 'transcript:open',
   TranscriptCancel: 'transcript:cancel',
   TranscriptContinue: 'transcript:continue',
+  ConversationTranscriptLocation: 'conversation:transcriptLocation',
   MemoryRead: 'memory:read',
   // Lectura y escritura con la ruta validada contra el cwd en main: es la única vía por la que el
   // renderer puede escribir un fichero del proyecto.
@@ -316,9 +362,7 @@ export const IpcChannel = {
   UpdateInstall: 'update:install',
   UpdateCheck: 'update:check',
   KeepAliveStats: 'keepAlive:stats',
-  LibraryView: 'library:view',
-  LibraryPreview: 'library:preview',
-  LibraryApply: 'library:apply',
+  ProcessUsageGet: 'processUsage:get',
   CapabilitiesOverview: 'capabilities:overview',
   CapabilitiesPluginCatalog: 'capabilities:pluginCatalog',
   CapabilitiesProviderPlugins: 'capabilities:providerPlugins',
@@ -591,6 +635,14 @@ export interface OpenTranscriptParams {
   readonly resumeFrom?: TranscriptTailPosition;
 }
 
+// La conversación de una pestaña. Ausente `provider` = Claude o el runtime propio.
+export interface TranscriptLocationParams {
+  readonly provider?: AccountProviderId;
+  readonly accountDir: string;
+  readonly cwd: string;
+  readonly sessionId: string;
+}
+
 // Un hilo de Codex de una cuenta: main resuelve el CODEX_HOME por la cuenta, nunca una ruta del renderer.
 export interface CodexThreadParams {
   readonly accountDir: string;
@@ -720,6 +772,10 @@ export interface AdoptableSession {
   readonly origin: 'terminal' | 'mcp';
   // Lo rellena el MCP; `sessionId` es el VIVO de la creadora. null también en una del MCP creada con `detached`.
   readonly createdBy: { readonly conversationId: string; readonly sessionId: string } | null;
+  // Solo una del MCP con `detached`: el proyecto en que entra su pestaña y, si la lanzó el usuario desde su tarjeta,
+  // que la pestaña se enfoque.
+  readonly projectId?: string;
+  readonly focus?: true;
 }
 
 export interface SessionEventPayload {
@@ -935,6 +991,8 @@ export const WINDOW_TAB_RECEIVED_CHANNEL = 'windows:tabReceived';
 // main -> TODAS las ventanas: el catálogo de modelos de un config dir cambió. Llega del sondeo de arranque,
 // que termina cuando la ventana ya está pintada.
 export const MODEL_CATALOG_CHANGED_CHANNEL = 'modelCatalog:changed';
+// main -> TODAS las ventanas: main renovó (o intentó renovar) la sesión de una cuenta (`AccountLoginChange`).
+export const ACCOUNT_LOGIN_CHANGED_CHANNEL = 'accounts:login-changed';
 // main -> TODAS las ventanas: se añadió o se quitó una skill desde Mage en un config dir (`CommandCatalogChange`).
 // Releen la caché del catálogo «/» de esa cuenta y Ajustes › Skills su lista.
 export const COMMAND_CATALOG_CHANGED_CHANNEL = 'commandCatalog:changed';
@@ -1004,6 +1062,22 @@ export interface KeepAliveStats {
   readonly costMicroUsd: number;
 }
 
+// Un proceso de la conversación. `cpuPct` es null sin muestra anterior suya; `memoryBytes`, si no se pudo leer.
+export interface ProcessUsageEntry {
+  readonly pid: number;
+  readonly name: string;
+  readonly cpuPct: number | null;
+  readonly memoryBytes: number | null;
+}
+
+// Consumo del proceso del agente de una conversación y de todos sus descendientes. CPU en % del equipo entero
+// (0–100), null en la primera muestra; memoria = suma del conjunto de trabajo de cada proceso. `processes` va con el
+// del agente primero y el resto por memoria. ver docs/arquitectura/sistema.md#consumo-de-una-conversación
+export type ProcessUsage =
+  | { readonly status: 'ok'; readonly cpuPct: number | null; readonly memoryBytes: number; readonly processes: readonly ProcessUsageEntry[] }
+  | { readonly status: 'no-process'; readonly reason: 'in-app' | 'not-running' }
+  | { readonly status: 'unavailable'; readonly reason: string };
+
 export interface MageApi {
   // ¿Corre este renderer en el sandbox de Chromium? (`process.sandboxed` del preload). Solo lo lee verify:gui.
   readonly sandboxed: boolean;
@@ -1025,6 +1099,8 @@ export interface MageApi {
   rewindPlan(params: RewindPlanParams): Promise<RewindPlan>;
   rewindApply(params: RewindApplyParams): Promise<RewindApplyResult>;
   keepAliveStats(): Promise<KeepAliveStats>;
+  // CPU y memoria del agente de la sesión y de sus hijos (el renderer la pide solo mientras se ve el panel de Contexto).
+  getProcessUsage(sessionId: string): Promise<ProcessUsage>;
   divergeConversation(params: DivergeParams): Promise<DivergeResult>;
   // Vacía la cola de main y devuelve sus mensajes.
   takeQueuedMessages(sessionId: string): Promise<readonly QueuedMessage[]>;
@@ -1059,6 +1135,12 @@ export interface MageApi {
   isAgyInstalled(): Promise<boolean>;
   // Nunca rechaza por un fallo DEL PROVEEDOR: eso viaja en `error` para que la UI lo diga en vez de inventarse una lista.
   probeProvider(params: ProviderProbeParams): Promise<ProviderProbeResult>;
+  // Salud de Claude Code, cacheada en main; `recheckClaudeCli` la vuelve a medir (tras instalarlo con Mage abierto).
+  getClaudeCliStatus(): Promise<ClaudeCliStatus>;
+  recheckClaudeCli(): Promise<ClaudeCliStatus>;
+  // Las IAs del equipo, cacheadas en main; `recheckAgents` vuelve a medir las cuatro.
+  detectAgents(): Promise<AgentDetection>;
+  recheckAgents(): Promise<AgentDetection>;
   probeRuntime(params: RuntimeProbeParams): Promise<RuntimeProbeResult>;
   // Abre en el navegador el login OAuth pendiente de un servidor MCP del runtime propio.
   openMcpLogin(loginId: string): Promise<void>;
@@ -1069,6 +1151,8 @@ export interface MageApi {
   setUiScale(percent: number): void;
   // Se pide al abrir la sección, no al arrancar.
   getAbout(): Promise<AboutInfo>;
+  // La carpeta de los registros en disco (`main.log`, `auth.log`), con la aplicación del SO. Main decide la ruta.
+  openLogsFolder(): Promise<void>;
   getStartupWarnings(): Promise<readonly StartupWarning[]>;
   // `tabId` identifica a la pestaña que sujeta la conversación.
   acquireConversationLock(params: ConversationLockParams): Promise<ConversationLockStatus>;
@@ -1084,6 +1168,13 @@ export interface MageApi {
   openExternal(url: string): Promise<void>;
   // No-op donde la plataforma no soporta `titleBarOverlay` (macOS/Linux).
   setTitleBarOverlay(colors: TitleBarOverlayColors): Promise<void>;
+  // La ventana principal pasa a 760 × 480 fija mientras se enseña la bienvenida, y vuelve a como estaba. Desde una
+  // secundaria no hace nada.
+  setWelcomeWindowMode(on: boolean): Promise<void>;
+  // Lo que ofrece la bienvenida de esta instalación (carpeta y opciones); vacío sin empaquetar.
+  getInstallOptions(): Promise<InstallOptionsInfo>;
+  // Aplica las tareas en orden y devuelve una por tarea, también las que fallan. Main rechaza una opción no ofrecida.
+  applyInstallOptions(tasks: readonly InstallTask[]): Promise<readonly InstallTaskResult[]>;
   // Devuelve la función que quita el oyente.
   onSessionEvent(listener: (payload: SessionEventPayload) => void): () => void;
   // Sesiones del host sin ventana que esta ventana puede adoptar.
@@ -1096,8 +1187,8 @@ export interface MageApi {
   cancelDelegatedLaunch(conversationId: string): Promise<void>;
   onSessionAdoptable(listener: (session: AdoptableSession) => void): () => void;
   listAccounts(): Promise<readonly AccountInfo[]>;
-  // El CLI de la cuenta renueva su token de acceso con el de renovación, sin gastar un turno.
-  refreshLogin(configDir: string): Promise<void>;
+  // Main renueva el token de acceso con el de renovación, sin gastar un turno, y dice cómo fue.
+  refreshLogin(configDir: string): Promise<RefreshLoginOutcome>;
   // Relee del disco el estado de login de una cuenta de Claude por suscripción (no renueva nada).
   reloadLogin(configDir: string): Promise<AccountLoginState>;
   confirmCodexAccounts(): Promise<readonly AccountInfo[]>;
@@ -1187,6 +1278,8 @@ export interface MageApi {
   // Tras recibir y pintar la COLA de una lectura entera (lote `tail`), pide lo anterior: main no lo envía antes para que
   // ese lote grande no se procese en el renderer antes del primer pintado.
   continueTranscript(transcriptId: string): Promise<void>;
+  // Ruta del fichero donde el proveedor guarda la conversación, o null si aún no existe.
+  transcriptLocation(params: TranscriptLocationParams): Promise<string | null>;
   onTranscriptBatch(listener: (payload: TranscriptBatchPayload) => void): () => void;
   // Ficheros .md crudos (el parseo va en el renderer); [] si el proyecto no tiene memoria.
   readMemory(params: ReadMemoryParams): Promise<readonly MemoryFile[]>;
@@ -1390,6 +1483,8 @@ export interface MageApi {
   onSettingsChanged(listener: (settings: AppSettings) => void): () => void;
   // Sondeo de arranque o sesión.
   onModelCatalogChanged(listener: (change: ModelCatalogChange) => void): () => void;
+  // Main renovó o intentó renovar la sesión de una cuenta (`ACCOUNT_LOGIN_CHANGED_CHANNEL`).
+  onAccountLoginChanged(listener: (change: AccountLoginChange) => void): () => void;
   // Una skill añadida o quitada desde Mage (`COMMAND_CATALOG_CHANGED_CHANNEL`).
   onCommandCatalogChanged(listener: (change: CommandCatalogChange) => void): () => void;
   onTabReceived(listener: (tab: PersistedTab) => void): () => void;
@@ -1415,9 +1510,6 @@ export interface MageApi {
   // El resultado llega por `onUpdateState`.
   checkForUpdates(): Promise<void>;
 
-  libraryView(): Promise<LibraryView>;
-  libraryPreview(target: LibraryTarget): Promise<LibraryPreviewView>;
-  libraryApply(params: LibraryApplyParams): Promise<LibraryActionResult>;
   capabilitiesOverview(accountDir: string): Promise<CapabilitiesOverview>;
   capabilitiesPluginCatalog(accountDir: string): Promise<PluginCatalogView>;
   // Plugins y hooks de una cuenta de Codex o agy, en solo lectura (cada uno en su formato, sin traducir).
@@ -1430,7 +1522,7 @@ export interface MageApi {
   capabilitiesPluginAction(params: PluginActionParams): Promise<void>;
   capabilitiesSkillFile(params: SkillFileParams): Promise<SkillFileView>;
   // Borra la carpeta de una skill propia o de proyecto (nunca la de una organización ni la de un plugin). No se puede deshacer.
-  // Una del catálogo editada a mano devuelve `modifiedByUser` sin tocar nada, salvo con `discardChanges`.
+  // Una que copió la biblioteca y se editó a mano devuelve `modifiedByUser` sin tocar nada, salvo con `discardChanges`.
   capabilitiesUninstallSkill(params: SkillUninstallParams): Promise<SkillUninstallResult>;
   browserList(): Promise<readonly BrowserEntryState[]>;
   browserOpen(sessionId: string): Promise<readonly BrowserEntryState[]>;
@@ -1476,40 +1568,3 @@ export interface MageApi {
   listDesktopScheduledTasks(): Promise<readonly DesktopScheduledTaskFile[]>;
   onTasksDue(listener: () => void): () => void;
 }
-
-// --- Biblioteca de capacidades ---------------------------------------------------------------------
-// Lo que viaja por IPC entre el servicio de la biblioteca (main) y su pantalla. Solo strings, números y booleanos.
-export type LibraryEngine = 'claude' | 'codex';
-export type LibraryKind = 'skill' | 'agent' | 'mcp' | 'hook' | 'plugin';
-export type LibraryBlock = 'engineNotDeclared' | 'platformUnsupported' | 'needsSecrets' | 'kindNotInstallable';
-export type LibraryAction = 'install' | 'enable' | 'disable' | 'update' | 'remove';
-export interface LibraryTarget { readonly packageId: string; readonly engine: LibraryEngine; readonly accountDir: string }
-export interface LibraryApplyParams extends LibraryTarget { readonly action: LibraryAction; readonly secrets?: Readonly<Record<string, string>> }
-export interface LibraryComponentView { readonly engine: LibraryEngine | 'both'; readonly kind: LibraryKind | 'command'; readonly count: number | null; readonly names: readonly string[] }
-export interface LibraryEntryView {
-  readonly id: string; readonly title: string; readonly summary: string; readonly publisher: string;
-  readonly kind: LibraryKind; readonly version: string; readonly engines: readonly LibraryEngine[];
-  readonly platforms: readonly string[]; readonly scopes: readonly ('user' | 'project')[];
-  readonly provenance: { readonly repo: string; readonly ref: string; readonly commit: string | null; readonly path: string | null; readonly retrievedAt: string };
-  readonly license: { readonly spdx: string; readonly url: string };
-  readonly distribution: 'copied' | 'linked'; readonly runsCode: boolean;
-  readonly components: readonly LibraryComponentView[];
-  readonly requiresCommands: readonly string[]; readonly missingCommands: readonly string[]; readonly requiresSecrets: readonly string[];
-  readonly blocks: { readonly claude: LibraryBlock | null; readonly codex: LibraryBlock | null };
-}
-export interface LibraryInstallView { readonly packageId: string; readonly engine: LibraryEngine; readonly accountDir: string; readonly version: string; readonly enabled: boolean; readonly inCatalog: boolean; readonly updateAvailable: boolean; readonly keyed: boolean }
-export interface LibraryAccountView { readonly accountDir: string; readonly engine: LibraryEngine; readonly label: string }
-export interface LibraryView { readonly platform: string; readonly accounts: readonly LibraryAccountView[]; readonly entries: readonly LibraryEntryView[]; readonly installs: readonly LibraryInstallView[] }
-export interface LibraryPreviewView {
-  readonly packageId: string; readonly version: string; readonly engine: LibraryEngine; readonly accountDir: string;
-  readonly block: LibraryBlock | null; readonly route: 'native' | 'ownedFiles' | 'mageMcp' | null;
-  readonly files: readonly { readonly absPath: string; readonly bytes: number; readonly sha256: string }[];
-  readonly commands: readonly string[]; readonly envVar: 'CLAUDE_CONFIG_DIR' | 'CODEX_HOME';
-  readonly components: readonly LibraryComponentView[]; readonly runsCode: boolean;
-  readonly requiresCommands: readonly string[]; readonly requiresSecrets: readonly string[];
-}
-export type LibraryActionResult =
-  | { readonly status: 'done'; readonly appliesOnNextSession: true }
-  | { readonly status: 'collision'; readonly items: readonly string[] }
-  | { readonly status: 'modifiedByUser'; readonly items: readonly string[] }
-  | { readonly status: 'rolledBack'; readonly detail: string };

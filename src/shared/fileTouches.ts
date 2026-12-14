@@ -11,8 +11,9 @@ export interface FileTouch {
   readonly action: FileTouchAction;
 }
 
-// Herramientas de un solo fichero: la clave de su entrada que lleva la ruta y lo que hacen con él. Las de agy, con los
-// nombres y claves de su stream (medidos en sus registros: `TargetFile` al escribir/editar, `AbsolutePath` al leer).
+// Herramientas de un solo fichero: la clave de su entrada que lleva la ruta y lo que hacen con él. Las de agy son las de
+// su época stream-json (1.2.x: `TargetFile` al escribir/editar, `AbsolutePath` al leer) y quedan para los historiales
+// viejos; las de 1.5.x (`read_file`, `edit_file`…) llegan ya traducidas a las de Mage desde main (`agyNativeTools.ts`).
 const SINGLE_FILE_TOOLS: ReadonlyMap<string, { readonly key: string; readonly action: FileTouchAction }> = new Map([
   ['Write', { key: 'file_path', action: 'created' }],
   ['Edit', { key: 'file_path', action: 'edited' }],

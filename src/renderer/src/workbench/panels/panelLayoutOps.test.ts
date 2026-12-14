@@ -349,6 +349,13 @@ describe('resolveDropBeforeId', () => {
   it('resolveDropBeforeId_idDesconocido_esNull', () => {
     expect(resolveDropBeforeId(ids, 'x', true)).toBeNull();
   });
+
+  it('resolveDropBeforeId_idsDeCuenta_mismaRegla', () => {
+    const keys = ['a:A', 'f:f', 'a:B'];
+    expect(resolveDropBeforeId(keys, 'f:f', true)).toBe('f:f');
+    expect(resolveDropBeforeId(keys, 'f:f', false)).toBe('a:B');
+    expect(resolveDropBeforeId(keys, 'a:B', false)).toBeNull();
+  });
 });
 
 describe('movePanelToZone con beforeId', () => {

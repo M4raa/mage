@@ -8,7 +8,7 @@ import { SessionCoordinator, type ConversationHold, type ConversationIdentityInd
 const ACCOUNT = '/home/u/.claude';
 
 // Gestor de sesiones falso: guarda el sumidero de cada sesion para emitir eventos a mano.
-function harness(options: { index?: Partial<ConversationIdentityIndex>; emitOnStart?: MageEvent; rules?: Record<string, readonly string[]>; hold?: ConversationHold; onReleased?: (sessionId: string) => void } = {}) {
+function harness(options: { index?: Partial<ConversationIdentityIndex>; emitOnStart?: MageEvent; rules?: Record<string, readonly string[]>; hold?: ConversationHold; onReleased?: (sessionId: string) => void; onConversationBound?: (sessionId: string, conversationId: string) => void } = {}) {
   const sinks = new Map<string, (payload: SessionEventPayload) => void>();
   let next = 0;
   const sessions: CoordinatedSessions = {
@@ -33,6 +33,7 @@ function harness(options: { index?: Partial<ConversationIdentityIndex>; emitOnSt
   const index: ConversationIdentityIndex = {
     resolveConversation: vi.fn((ref: NativeSessionRef) => ({ conversationId: `conv-${ref.nativeId}`, lastSeq: saved.get(`conv-${ref.nativeId}`) ?? 0 })),
     recordLastSeq: vi.fn((id: string, seq: number) => { saved.set(id, seq); }),
+    recordProviderUsage: vi.fn(),
     ...options.index,
   };
   const log = vi.fn();
@@ -51,6 +52,7 @@ function harness(options: { index?: Partial<ConversationIdentityIndex>; emitOnSt
     sessions, index, now: () => ++clock, log, newId: () => `cmd-${++ids}`, alwaysAllowTools, defer: (fn) => deferred.push(fn), setTimer,
     ...(options.hold === undefined ? {} : { conversationHold: options.hold }),
     ...(options.onReleased === undefined ? {} : { onReleased: options.onReleased }),
+    ...(options.onConversationBound === undefined ? {} : { onConversationBound: options.onConversationBound }),
   });
   const flush = () => { while (deferred.length > 0) deferred.shift()!(); };
   const received: SequencedSessionEvent[] = [];
@@ -103,6 +105,46 @@ describe('SessionCoordinator — secuencia e identidades', () => {
     expect(h.coordinator.conversationIdOf(id)).toBe('conv-thread-7');
   });
 
+  it('create_reanudada_avisaAplazadoDeQueSuConversacionTieneProceso', () => {
+    // Arrange
+    const onConversationBound = vi.fn();
+    const h = harness({ onConversationBound });
+    // Act
+    const id = h.create({ provider: 'codex', resumeSessionId: 'thread-7' });
+    const beforeFlush = onConversationBound.mock.calls.length;
+    h.flush();
+    // Assert
+    expect(beforeFlush).toBe(0);
+    expect(onConversationBound).toHaveBeenCalledWith(id, 'conv-thread-7');
+  });
+
+  it('sessionInit_codexNueva_avisaConSuConversacion', () => {
+    const onConversationBound = vi.fn();
+    const h = harness({ onConversationBound });
+    const id = h.create({ provider: 'codex' });
+    h.emit(id, init('thread-9'));
+    h.flush();
+    expect(onConversationBound.mock.calls).toEqual([[id, 'conv-thread-9']]);
+  });
+
+  it('bind_sesionParadaAntesDelAviso_noAvisa', () => {
+    const onConversationBound = vi.fn();
+    const h = harness({ onConversationBound });
+    const id = h.create({ provider: 'codex', resumeSessionId: 'thread-7' });
+    h.coordinator.stop(id);
+    h.flush();
+    expect(onConversationBound).not.toHaveBeenCalled();
+  });
+
+  it('liveSessionOfConversation_vivaYParada_idYLuegoUndefined', () => {
+    const h = harness();
+    const id = h.create({ provider: 'codex', resumeSessionId: 'thread-7' });
+    expect(h.coordinator.liveSessionOfConversation('conv-thread-7')).toBe(id);
+    h.coordinator.stop(id);
+    expect(h.coordinator.liveSessionOfConversation('conv-thread-7')).toBeUndefined();
+    expect(h.coordinator.liveSessionOfConversation('conv-otra')).toBeUndefined();
+  });
+
   it('bind_conversacionConSecuenciaGuardada_continuaDesdeEsa', () => {
     const h = harness();
     h.saved.set('conv-abc', 40);
@@ -144,6 +186,34 @@ describe('SessionCoordinator — secuencia e identidades', () => {
     expect(h.coordinator.snapshot(id).state).toBe('running');
     h.emit(id, { kind: 'result', result: { isError: false, subtype: 'completed', numTurns: null } });
     expect(h.coordinator.snapshot(id).state).toBe('idle');
+  });
+
+  it('snapshot_inicioDelTurno_seFijaAlEmpezarYNoCambiaHastaElResult', () => {
+    const h = harness();
+    const id = h.create();
+    h.emit(id, init('n1'));
+    expect(h.coordinator.snapshot(id).turnStartedAtMs).toBeUndefined();
+
+    h.coordinator.send({ sessionId: id, text: 'hola', commandId: 'c1' });
+    const started = h.coordinator.snapshot(id).turnStartedAtMs;
+    h.emit(id, { kind: 'request_started' });
+    h.emit(id, { kind: 'session_state', state: 'requires_action' });
+    h.emit(id, { kind: 'stream_delta', text: 'x' });
+
+    expect(started).toEqual(expect.any(Number));
+    expect(h.coordinator.snapshot(id).turnStartedAtMs).toBe(started);
+    h.emit(id, { kind: 'result', result: { isError: false, subtype: 'success', numTurns: 1 } });
+    expect(h.coordinator.snapshot(id).turnStartedAtMs).toBeUndefined();
+  });
+
+  it('snapshot_turnoQueAbreElMotorSolo_arrancaConSuPrimerEvento', () => {
+    const h = harness();
+    const id = h.create();
+    h.emit(id, init('n1'));
+
+    h.emit(id, { kind: 'request_started' });
+
+    expect(h.coordinator.snapshot(id)).toMatchObject({ state: 'running', turnStartedAtMs: expect.any(Number) });
   });
 
   it('snapshot_esperandoRespuesta_unDeltaNoLoPisa', () => {
@@ -192,6 +262,53 @@ describe('SessionCoordinator — secuencia e identidades', () => {
     expect(() => h.coordinator.stop(id)).toThrow(/inexistente/);
     expect(h.coordinator.snapshot(id).sessionId).toBe(id);
     expect(h.index.recordLastSeq).not.toHaveBeenCalled();
+  });
+
+  it('handleEvent_resultConUsageDeAgy_loGuardaEnElIndice', () => {
+    const h = harness();
+    const id = h.create({ provider: 'agy' });
+    h.emit(id, init('conv-agy'));
+    const turn = { inputTokens: 12000, outputTokens: 20, totalTokens: 12020, thinkingTokens: 5, cacheReadTokens: 8000 };
+    const context = { totalTokens: 12802, maxTokens: 1048576, percentage: 1.22, categories: [] };
+
+    h.emit(id, { kind: 'context_usage', usage: { ...context, totalTokens: 100 } });
+    h.emit(id, { kind: 'context_usage', usage: context });
+    h.emit(id, { kind: 'result', result: { isError: false, subtype: 'success', numTurns: 1, usage: turn } });
+
+    expect(h.index.recordProviderUsage).toHaveBeenCalledTimes(1);
+    expect(h.index.recordProviderUsage).toHaveBeenCalledWith('conv-conv-agy', [{ kind: 'context', usage: context }, { kind: 'turn', usage: turn }]);
+  });
+
+  it('handleEvent_ocupacionSinResult_seGuardaAlSoltarLaSesion', () => {
+    const h = harness();
+    const id = h.create({ provider: 'codex', resumeSessionId: 'thread-7' });
+    const context = { totalTokens: 5000, maxTokens: 258400, percentage: 1.9, categories: [] };
+    h.emit(id, { kind: 'context_usage', usage: context });
+
+    h.coordinator.stop(id);
+
+    expect(h.index.recordProviderUsage).toHaveBeenCalledWith('conv-thread-7', [{ kind: 'context', usage: context }]);
+  });
+
+  it('handleEvent_resultDeClaude_noGuarda', () => {
+    const h = harness();
+    const id = h.create();
+    h.emit(id, { kind: 'context_usage', usage: { totalTokens: 1, maxTokens: 10, percentage: 10, categories: [] } });
+    h.emit(id, { kind: 'result', result: { isError: false, subtype: 'success', numTurns: 1, usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2, thinkingTokens: null, cacheReadTokens: null } } });
+
+    h.coordinator.stop(id);
+
+    expect(h.index.recordProviderUsage).not.toHaveBeenCalled();
+  });
+
+  it('handleEvent_indiceFallaAlGuardarElUso_sigueYLoTraza', () => {
+    const h = harness({ index: { recordProviderUsage: vi.fn(() => { throw new Error('disco lleno'); }) } });
+    const id = h.create({ provider: 'agy', resumeSessionId: 'conv-1' });
+
+    h.emit(id, { kind: 'result', result: { isError: false, subtype: 'success', numTurns: 1, usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2, thinkingTokens: null, cacheReadTokens: null } } });
+
+    expect(h.received.at(-1)?.event.kind).toBe('result');
+    expect(h.log).toHaveBeenCalledWith('warn', 'No se pudo guardar el uso de la conversacion', expect.objectContaining({ error: expect.stringContaining('disco lleno') }));
   });
 
   it('stopOwnedBy_soloSueltaLasQueParoElGestor', () => {

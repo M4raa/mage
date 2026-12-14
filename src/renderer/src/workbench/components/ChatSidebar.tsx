@@ -9,8 +9,7 @@ import { reportActionError } from '../notificationStore';
 import type { ChatProject } from '@shared/settings';
 import { conversationIdOfTab } from '../conversationId';
 import { newConversationInProject } from '../chatProjects';
-import { accountRecovery } from '../accountRecovery';
-import { CliLoginPanel, useCliLogin } from './CliLoginPanel';
+import { accountNeedsLogin } from '../accountRecovery';
 import { t as translate, useT } from '../../i18n/uiLanguage';
 import { displayTitle } from '../conversationTitle';
 import { EMPTY_SIDEBAR_FILTER, foldedGlyph, planLocate, rowHoldsTab, sidebarRowId, type SidebarRow } from '../sidebarModel';
@@ -24,9 +23,8 @@ import { SidebarRowItem, type RowFold } from './sidebar/SidebarRowItem';
 import { ArchivedSection, FlatGroup, LooseCard, NeedsTray, ProjectGroupView } from './sidebar/SidebarGroups';
 import { useSidebarModel, type SidebarView } from './sidebar/useSidebarModel';
 import { QuickProjects } from './sidebar/QuickProjects';
-import { SidebarPager, useSidebarPages } from './sidebar/SidebarPaging';
+import { useSidebarScrollLoad } from './sidebar/SidebarScrollLoad';
 import { buildSidebarBlocks, locateEntry, type BlockSource, type EntryLocation } from '../sidebarPages';
-import { DIALOG_DANGER_TONE_CLASS } from './dialogSkin';
 
 // Estado del menu contextual abierto (posicion + conversacion objetivo).
 interface MenuState {
@@ -80,7 +78,7 @@ export function ChatSidebar(): React.JSX.Element {
   const activeTabId = useWorkbenchStore((s) => s.activeTabId);
   const targetTabId = locatedTabId ?? activeTabId;
   const target = useTargetLocation(sources, targetTabId, view.groups.childrenOf, sessionIdByChat);
-  const paging = useSidebarPages(useMemo(() => sources.map((s) => s.block), [sources]), target, `${locatedTabId ?? ''}|${activeTabId ?? ''}|${filter.scope}|${filter.query}|${focusedProjectKey ?? ''}`);
+  const list = useSidebarScrollLoad(useMemo(() => sources.map((s) => s.block), [sources]), target, `${filter.scope}|${filter.query}|${focusedProjectKey ?? ''}`);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [editingProject, setEditingProject] = useState<ChatProject | 'new' | null>(null);
   // Un proyecto nuevo queda guardado arriba al aparecer; en un perfil sin `projectOrder` se guarda una vez el
@@ -91,7 +89,7 @@ export function ChatSidebar(): React.JSX.Element {
     if (projectKeys.length > 0) ensureProjectOrder(projectKeys.split('\n'));
   }, [projectKeys, ensureProjectOrder]);
   // «Localizar»: lo que esconde la conversación pedida (filtro, proyecto enfocado, tarjeta plegada, subsesiones plegadas,
-  // archivadas plegadas) se abre; la página pasa a la que la contiene y la fila se trae a la vista ella misma. Sin fila,
+  // archivadas plegadas) se abre; la lista carga hasta el tramo que la contiene y la fila se trae a la vista ella misma. Sin fila,
   // no hay nada que localizar.
   const { groups: viewGroups, archived: viewArchived, filterActive } = view;
   useEffect(() => {
@@ -173,8 +171,8 @@ export function ChatSidebar(): React.JSX.Element {
     );
   };
   const { groups } = view;
-  // El editor de proyecto (nuevo o existente) va encima de la lista, fuera de las páginas: se enfoca y se ve sea cual sea
-  // la página; la lista se encoge lo que él ocupa.
+  // El editor de proyecto (nuevo o existente) va encima de la lista, fuera de su scroll: se enfoca y se ve sin importar
+  // por dónde vaya la lista, que se encoge lo que él ocupa.
   const renderProjectEditor = (project: ChatProject | null): React.ReactNode => (
     <ProjectEditor project={project} onSave={async (saved) => { await actions.saveChatProject(saved); setEditingProject(null); }} onCancel={() => setEditingProject(null)} />
   );
@@ -211,7 +209,7 @@ export function ChatSidebar(): React.JSX.Element {
       />
     );
   };
-  // Un trozo de la página: las filas de un bloque que caen en ella, con su cabecera (repetida si viene de la anterior).
+  // Un trozo de lo cargado: las filas de un bloque que caen en él, con su cabecera.
   const renderSegment = (blockKey: string, from: number, to: number): React.ReactNode => {
     const source = sourceByKey.get(blockKey);
     if (source === undefined) return null;
@@ -249,8 +247,8 @@ export function ChatSidebar(): React.JSX.Element {
         contentUnreadable={view.contentUnreadable}
       />
 
-      {/* Cuenta sin login válido: iniciar sesión otra vez (Claude) y, si no es la principal, eliminarla. */}
-      <OrphanBanner key={account.id} account={account} onDelete={actions.deleteAccount} />
+      {/* Cuenta sin sesión: lleva a su ficha de Ajustes › Cuentas. */}
+      <OrphanBanner key={account.id} account={account} />
 
       <QuickProjects
         quick={view.quickProjects}
@@ -262,17 +260,16 @@ export function ChatSidebar(): React.JSX.Element {
       />
       {editingProject !== null && <div className="flex-none pt-[6px]">{renderProjectEditor(editingProject === 'new' ? null : editingProject)}</div>}
 
-      {/* La lista ocupa todo el alto que queda y se reparte en páginas de ese alto; el scroll solo aparece si una
-          conversación con muchas subsesiones abiertas no cabe sola en una página. */}
-      <div ref={paging.listRef} data-sidebar-list="true" className="flex min-h-0 flex-1 flex-col gap-[6px] overflow-y-auto p-[2px_6px_8px] text-ui-base">
+      {/* La lista ocupa todo el alto que queda, con scroll, y carga más tramos al acercarse al final (el centinela). */}
+      <div ref={list.listRef} data-sidebar-list="true" className="flex min-h-0 flex-1 flex-col gap-[6px] overflow-y-auto p-[2px_6px_8px] text-ui-base">
         {sources.length === 0 && !view.contentSearching && (
           <div data-volatile-text="true" className="p-[16px] text-ui-lg text-mg-ter">{view.filterActive ? t('sidebar.search.noMatches') : t('sidebar.shared.empty')}</div>
         )}
-        {paging.page.map((segment) => (
+        {list.segments.map((segment) => (
           <Fragment key={`${segment.blockKey}:${segment.from}`}>{renderSegment(segment.blockKey, segment.from, segment.to)}</Fragment>
         ))}
+        {list.hasMore && <div ref={list.sentinelRef} data-sidebar-more="true" aria-hidden="true" className="h-px flex-none" />}
       </div>
-      <SidebarPager index={paging.index} total={paging.total} onGo={paging.goTo} />
 
       <AnimatePresence>
         {menu !== null && (
@@ -343,7 +340,7 @@ interface SourcesState {
   readonly sessionIdByChat: Readonly<Record<string, string>>;
 }
 
-// Los bloques del lateral (con sus filas) que se reparten en páginas; se rehacen solo cuando cambia lo que los forma.
+// Los bloques del lateral (con sus filas) que se cargan por tramos; se rehacen solo cuando cambia lo que los forma.
 function useSidebarSources(view: SidebarView, state: SourcesState): readonly BlockSource[] {
   const { groups, tray, archived, filterActive, contentSnippetOf } = view;
   const { collapsedKeys, collapsedBranchIds, archivedOpen, focusedProjectKey, sessionIdByChat } = state;
@@ -390,7 +387,6 @@ function useSidebarActions(): {
   readonly openNewTabDialog: () => void;
   readonly openConversation: ReturnType<typeof useWorkbenchStore.getState>['openConversation'];
   readonly renameConversation: (tabId: string, title: string) => void;
-  readonly deleteAccount: (configDir: string) => Promise<void>;
   readonly saveChatProject: (project: ChatProject) => Promise<void>;
   readonly deleteChatProject: (projectId: string) => void;
   readonly assignChatProject: ReturnType<typeof useWorkbenchStore.getState>['assignChatProject'];
@@ -412,7 +408,6 @@ function useSidebarActions(): {
     openNewTabDialog: useWorkbenchStore((s) => s.openNewTabDialog),
     openConversation: useWorkbenchStore((s) => s.openConversation),
     renameConversation: useWorkbenchStore((s) => s.renameConversation),
-    deleteAccount: useWorkbenchStore((s) => s.deleteAccount),
     saveChatProject: useWorkbenchStore((s) => s.saveChatProject),
     deleteChatProject: useWorkbenchStore((s) => s.deleteChatProject),
     assignChatProject: useWorkbenchStore((s) => s.assignChatProject),
@@ -475,82 +470,24 @@ function ProjectEditor({ project, onSave, onCancel }: {
   );
 }
 
-// Aviso de cuenta sin login válido, con confirmación en la app (no un diálogo nativo del SO): ofrece iniciar sesión
-// de nuevo con el CLI oficial sobre la misma cuenta (conserva sus conversaciones); el siguiente arranque de sus
-// sesiones ya lee las credenciales nuevas de su config dir.
-function OrphanBanner({
-  account,
-  onDelete,
-}: {
-  readonly account: Account;
-  readonly onDelete: (configDir: string) => Promise<void>;
-}): React.JSX.Element | null {
+// Aviso de cuenta sin sesión, de cualquier proveedor: lleva a su ficha de Ajustes › Cuentas, donde se inicia sesión. Con
+// el token de acceso caducado no sale: main la renueva sola al leerla.
+function OrphanBanner({ account }: { readonly account: Account }): React.JSX.Element | null {
   const t = useT();
-  const [confirming, setConfirming] = useState(false);
-  const refreshAccounts = useWorkbenchStore((s) => s.refreshAccounts);
-  const login = useCliLogin(() => {
-    void refreshAccounts().catch((err: unknown) => reportActionError(t('sidebar.orphan.refreshFailed'), err, 'accounts'));
-  });
-  const recovery = accountRecovery(account);
-  if (recovery === null) return null;
-  if (confirming) return <DeleteAccountConfirm account={account} onCancel={() => setConfirming(false)} onDelete={onDelete} />;
+  const openSettings = useWorkbenchStore((s) => s.openSettings);
+  if (!accountNeedsLogin(account)) return null;
 
   return (
-    <div data-account-recovery="true" className="flex flex-col gap-[6px] border-b border-mg-border-subtle bg-mg-danger-bg p-[7px_12px] text-ui-sm text-mg-danger">
-      <div className="flex items-center justify-between gap-[8px]">
-        <span>{t('sidebar.orphan.message')}</span>
-        <div className="flex gap-[6px]">
-          {recovery.relogin && (
-            <button
-              onClick={() => login.begin(account.id, account.email)}
-              disabled={login.phase === 'starting' || login.phase === 'submitting'}
-              className="rounded-mg-ctl border border-mg-danger-border px-[8px] py-[3px] text-mg-danger hover:bg-mg-danger-bg disabled:opacity-50"
-            >
-              {t('sidebar.orphan.login')}
-            </button>
-          )}
-          {recovery.remove && (
-            <button onClick={() => setConfirming(true)} className="rounded-mg-ctl border border-mg-danger-border px-[8px] py-[3px] text-mg-danger hover:bg-mg-danger-bg">
-              {t('sidebar.orphan.delete')}
-            </button>
-          )}
-        </div>
-      </div>
-      <CliLoginPanel login={login} />
-    </div>
-  );
-}
-
-function DeleteAccountConfirm({
-  account,
-  onCancel,
-  onDelete,
-}: {
-  readonly account: Account;
-  readonly onCancel: () => void;
-  readonly onDelete: (configDir: string) => Promise<void>;
-}): React.JSX.Element {
-  const t = useT();
-  return (
-    <div className="flex flex-col gap-[7px] border-b border-mg-border-subtle bg-mg-danger-bg p-[8px_12px] text-ui-sm text-mg-danger">
-      <span>
-        {t('sidebar.deleteAccount.confirmStart')} <b>{account.alias}</b>
-        {t('sidebar.deleteAccount.confirmEnd')}
-      </span>
-      <div className="flex justify-end gap-[6px]">
-        <button
-          onClick={onCancel}
-          className="rounded-mg-ctl border border-mg-border-emph px-[8px] py-[3px] text-mg-body2 hover:bg-mg-hover"
-        >
-          {t('sidebar.deleteAccount.cancel')}
-        </button>
-        <button
-          onClick={() => void onDelete(account.id)}
-          className={`rounded-mg-ctl px-[8px] py-[3px] font-semibold ${DIALOG_DANGER_TONE_CLASS}`}
-        >
-          {t('sidebar.deleteAccount.confirm')}
-        </button>
-      </div>
+    <div data-account-recovery="true" className="flex items-center justify-between gap-[8px] border-b border-mg-border-subtle bg-mg-danger-bg p-[7px_12px] text-ui-sm text-mg-danger">
+      <span>{t('sidebar.orphan.message')}</span>
+      <button
+        type="button"
+        data-account-recovery-open={account.id}
+        onClick={() => openSettings('accounts', { kind: 'account', accountId: account.id })}
+        className="shrink-0 rounded-mg-ctl border border-mg-danger-border px-[8px] py-[3px] text-mg-danger hover:bg-mg-danger-bg"
+      >
+        {t('sidebar.orphan.openAccounts')}
+      </button>
     </div>
   );
 }

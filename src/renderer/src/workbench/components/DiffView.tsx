@@ -28,7 +28,7 @@ export function DiffView({ lines, path = null, fill = false }: { readonly lines:
       className={`overflow-auto bg-mg-code p-[8px_0] font-mono text-ui-md leading-[1.6] ${fill ? 'min-h-0 flex-1' : 'border-t border-mg-border-subtle'}`}
     >
       {lines.map((line, index) => (
-        <div key={index} className={`flex ${lineClass(line.sign)}`}>
+        <div key={index} data-file-line={line.newLine ?? undefined} className={`flex ${lineClass(line.sign)}`}>
           {numbered && (
             <>
               <LineNumber value={line.oldLine} />

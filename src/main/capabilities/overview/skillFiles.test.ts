@@ -1,7 +1,7 @@
 import { join, resolve, sep } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { SkillFileParams } from '@shared/capabilities';
-import type { LibraryActionResult, LibraryTarget } from '@shared/ipc';
+import type { LibraryRemoveResult, LibraryTarget } from '../library/libraryService';
 import type { OverviewFs } from './capabilitiesOverview';
 import { readSkillFile, SKILL_MAX_BYTES, skillFileCandidates, splitSkillName, uninstallSkill, type SkillUninstallDeps } from './skillFiles';
 
@@ -21,9 +21,9 @@ describe('skillFileCandidates', () => {
   it('skillFileCandidates_conCarpeta_buscaLaCarpetaNoElNombre', () => {
     const fs = memoryFs(new Map());
 
-    const result = skillFileCandidates({ fs, projectDir: null }, { ...skill('tdd-workflow', 'user'), folder: 'ecc-tdd-workflow' });
+    const result = skillFileCandidates({ fs, projectDir: null }, { ...skill('tdd-workflow', 'user'), folder: 'my-tdd-workflow' });
 
-    expect(result).toEqual([join(ACCOUNT, 'skills', 'ecc-tdd-workflow', 'SKILL.md')]);
+    expect(result).toEqual([join(ACCOUNT, 'skills', 'my-tdd-workflow', 'SKILL.md')]);
   });
 
   it('skillFileCandidates_sinCarpeta_comoHoy', () => {
@@ -108,7 +108,7 @@ interface UninstallHarness {
   readonly deps: SkillUninstallDeps;
   readonly files: Map<string, string>;
   readonly removedLinks: string[];
-  readonly libraryRemove: ReturnType<typeof vi.fn<(target: LibraryTarget, discard: boolean) => Promise<LibraryActionResult>>>;
+  readonly libraryRemove: ReturnType<typeof vi.fn<(target: LibraryTarget, discard: boolean) => LibraryRemoveResult>>;
 }
 
 function uninstallHarness(options: {
@@ -121,7 +121,7 @@ function uninstallHarness(options: {
   const files = new Map(options.files);
   const links = new Set(options.links ?? []);
   const removedLinks: string[] = [];
-  const libraryRemove = vi.fn(async (_target: LibraryTarget, _discard: boolean): Promise<LibraryActionResult> => ({ status: 'done', appliesOnNextSession: true }));
+  const libraryRemove = vi.fn((_target: LibraryTarget, _discard: boolean): LibraryRemoveResult => ({ status: 'done' }));
   const under = (dir: string): string[] => [...files.keys()].filter((key) => key.startsWith(dir + sep));
   const deps: SkillUninstallDeps = {
     fs: {
@@ -153,11 +153,11 @@ describe('uninstallSkill', () => {
   });
 
   it('uninstallSkill_conCarpeta_quitaEsaCarpeta', async () => {
-    const folder = join(ACCOUNT, 'skills', 'ecc-tdd-workflow');
+    const folder = join(ACCOUNT, 'skills', 'my-tdd-workflow');
     const other = join(ACCOUNT, 'skills', 'tdd-workflow', 'SKILL.md');
     const h = uninstallHarness({ files: new Map([[join(folder, 'SKILL.md'), 'x'], [other, 'z']]) });
 
-    await uninstallSkill(h.deps, { ...skill('tdd-workflow', 'user'), folder: 'ecc-tdd-workflow' });
+    await uninstallSkill(h.deps, { ...skill('tdd-workflow', 'user'), folder: 'my-tdd-workflow' });
 
     expect([...h.files.keys()]).toEqual([other]);
   });
@@ -215,11 +215,11 @@ describe('uninstallSkill', () => {
   });
 
   it('uninstallSkill_installedByLibrary_removesThroughLibrary', async () => {
-    const folder = join(ACCOUNT, 'skills', 'ecc-tdd-workflow');
-    const target: LibraryTarget = { packageId: 'ecc-tdd-workflow', engine: 'claude', accountDir: ACCOUNT };
+    const folder = join(ACCOUNT, 'skills', 'my-tdd-workflow');
+    const target: LibraryTarget = { packageId: 'my-tdd-workflow', engine: 'claude', accountDir: ACCOUNT };
     const h = uninstallHarness({ files: new Map([[join(folder, 'SKILL.md'), 'x']]), library: target });
 
-    const result = await uninstallSkill(h.deps, skill('ecc-tdd-workflow', 'user'));
+    const result = await uninstallSkill(h.deps, skill('my-tdd-workflow', 'user'));
 
     // La carpeta la quita la biblioteca (que también limpia su registro), no un borrado directo.
     expect(result).toEqual({ status: 'uninstalled' });
@@ -228,30 +228,22 @@ describe('uninstallSkill', () => {
   });
 
   it('uninstallSkill_libraryModifiedByUser_returnsItsItemsWithoutThrowing', async () => {
-    const target: LibraryTarget = { packageId: 'ecc-tdd-workflow', engine: 'claude', accountDir: ACCOUNT };
-    const h = uninstallHarness({ files: new Map([[join(ACCOUNT, 'skills', 'ecc-tdd-workflow', 'SKILL.md'), 'x']]), library: target });
-    h.libraryRemove.mockResolvedValueOnce({ status: 'modifiedByUser', items: ['SKILL.md'] });
+    const target: LibraryTarget = { packageId: 'my-tdd-workflow', engine: 'claude', accountDir: ACCOUNT };
+    const h = uninstallHarness({ files: new Map([[join(ACCOUNT, 'skills', 'my-tdd-workflow', 'SKILL.md'), 'x']]), library: target });
+    h.libraryRemove.mockReturnValueOnce({ status: 'modifiedByUser', items: ['SKILL.md'] });
 
-    const result = await uninstallSkill(h.deps, skill('ecc-tdd-workflow', 'user'));
+    const result = await uninstallSkill(h.deps, skill('my-tdd-workflow', 'user'));
 
     expect(result).toEqual({ status: 'modifiedByUser', items: ['SKILL.md'] });
   });
 
   it('uninstallSkill_discardChanges_asksTheLibraryToDiscard', async () => {
-    const target: LibraryTarget = { packageId: 'ecc-tdd-workflow', engine: 'claude', accountDir: ACCOUNT };
-    const h = uninstallHarness({ files: new Map([[join(ACCOUNT, 'skills', 'ecc-tdd-workflow', 'SKILL.md'), 'x']]), library: target });
+    const target: LibraryTarget = { packageId: 'my-tdd-workflow', engine: 'claude', accountDir: ACCOUNT };
+    const h = uninstallHarness({ files: new Map([[join(ACCOUNT, 'skills', 'my-tdd-workflow', 'SKILL.md'), 'x']]), library: target });
 
-    await uninstallSkill(h.deps, { ...skill('ecc-tdd-workflow', 'user'), discardChanges: true });
+    await uninstallSkill(h.deps, { ...skill('my-tdd-workflow', 'user'), discardChanges: true });
 
     expect(h.libraryRemove).toHaveBeenCalledWith(target, true);
-  });
-
-  it('uninstallSkill_libraryRefusesWithCollision_throwsWithStatus', async () => {
-    const target: LibraryTarget = { packageId: 'ecc-tdd-workflow', engine: 'claude', accountDir: ACCOUNT };
-    const h = uninstallHarness({ files: new Map([[join(ACCOUNT, 'skills', 'ecc-tdd-workflow', 'SKILL.md'), 'x']]), library: target });
-    h.libraryRemove.mockResolvedValueOnce({ status: 'collision', items: ['x'] });
-
-    await expect(uninstallSkill(h.deps, skill('ecc-tdd-workflow', 'user'))).rejects.toThrow('collision');
   });
 });
 

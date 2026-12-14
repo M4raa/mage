@@ -1,13 +1,17 @@
 import type { OnDone } from './delegatedCloser';
 import type { AskCreatorInput, AskCreatorOutput, CancelInput, CancelOutput, CloseOutput, CreatedBy, CreateInput, CreateOutput, ListInput, PublicMessage, SendInput, SendOutput, SessionState, SetResumeOnResetInput, SetResumeOnResetOutput, StatusOutput, UsageAccountEntry } from './types';
 
-export type CreationRequest = Pick<CreateInput, 'provider' | 'accountId' | 'cwd'>;
+export type CreationRequest = Pick<CreateInput, 'provider' | 'accountId' | 'cwd' | 'project' | 'detached'>;
 export interface CreationTarget {
   readonly projectId: string;
+  // El nombre del proyecto en que queda; ausente = en ninguno.
+  readonly projectName?: string;
   readonly accountId: string;
   readonly provider: CreateInput['provider'];
   readonly cwd: string;
 }
+// Lo que contesta el puerto al crear; el proyecto de la respuesta lo pone quien llama, desde el `CreationTarget`.
+export type CreatedSession = Pick<CreateOutput, 'conversationId' | 'state'>;
 export interface SessionMetadata {
   readonly conversationId: string;
   readonly title: string;
@@ -40,9 +44,10 @@ export interface CreateSessionCommand {
 // Todas las mutaciones resuelven al aceptar, nunca esperan la finalización del turno.
 export interface MageSessionsPort {
   listSessions(input: ListInput): Promise<readonly SessionMetadata[]>;
-  // Sin efectos: autoridad de proyecto canónico, cuenta y defaults; ninguna inferencia por ruta.
+  // Sin efectos: autoridad de proyecto canónico, cuenta y defaults. La carpeta solo decide el proyecto de una `detached`
+  // que no lo pide.
   resolveCreationTarget(input: CreationRequest): Promise<CreationTarget>;
-  createSession(input: CreateSessionCommand): Promise<CreateOutput>;
+  createSession(input: CreateSessionCommand): Promise<CreatedSession>;
   getSession(conversationId: string): Promise<SessionMetadata>;
   getStatus(conversationId: string): Promise<StatusOutput>;
   // Mensajes públicos, ordenados por seq, sin razonamiento interno. El servidor impone el presupuesto.

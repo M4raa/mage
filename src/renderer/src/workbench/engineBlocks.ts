@@ -1,4 +1,4 @@
-import type { PermissionRequest, PermissionScope, ToolResult, ToolUse, TurnUsage } from '@shared/events';
+import type { PermissionReason, PermissionRequest, PermissionScope, ToolResult, ToolUse, TurnUsage } from '@shared/events';
 import { SUBAGENT_ASYNC_LAUNCHED, type SubagentRunInfo } from '@shared/subagentRun';
 import type { AskQuestion } from '@shared/askUserQuestion';
 import type { DocumentRef } from '@shared/ipc';
@@ -154,6 +154,7 @@ export function appendPermissionBlock(
     readonly summary: string;
     readonly allowScopes?: readonly PermissionScope[];
     readonly rule?: string | null;
+    readonly reason?: PermissionReason;
   },
 ): readonly Block[] {
   return [...blocks, { kind: 'permission', ...permission, state: 'pending' }];

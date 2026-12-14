@@ -1,6 +1,6 @@
 import { delimiter, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { commandOnPathCheck, executableFileCheck, isOnPath, type CommandLookupDeps } from './commandOnPath';
+import { commandOnPathCheck, executableFileCheck, isOnPath, pathMatches, type CommandLookupDeps } from './commandOnPath';
 
 describe('isOnPath', () => {
   it('isOnPath_binarioEnUnDirectorioDelPath_true', () => {
@@ -12,6 +12,21 @@ describe('isOnPath', () => {
   it('isOnPath_sinPathOVacio_false', () => {
     expect(isOnPath('gnome-keyring-daemon', { env: {}, isExecutableFile: () => true })).toBe(false);
     expect(isOnPath('gnome-keyring-daemon', { env: { PATH: '' }, isExecutableFile: () => true })).toBe(false);
+  });
+});
+
+describe('pathMatches', () => {
+  it('pathMatches_variasCarpetasYUnaMuerta_devuelveSoloLasQueExistenEnOrden', () => {
+    const live = [join('/opt/a', 'claude'), join('/opt/c', 'claude')];
+    const env = { PATH: ['/opt/a', '/opt/muerta', '/opt/c'].join(delimiter) };
+
+    const result = pathMatches('claude', { env, isExecutableFile: (path) => live.includes(path) });
+
+    expect(result).toEqual(live);
+  });
+
+  it('pathMatches_sinPath_vacio', () => {
+    expect(pathMatches('claude', { env: {}, isExecutableFile: () => true })).toEqual([]);
   });
 });
 

@@ -1,4 +1,6 @@
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import type { AgentSessionDeps } from './agentSession';
 import type { ManagedSession } from './sessionManager';
 import type { ProviderAdapter } from './providerAdapter';
 import { createSessionFor, type SessionBase, type SessionFactoryDeps } from './sessionFactory';
@@ -23,6 +25,22 @@ describe('createSessionFor', () => {
     expect(sessions).toEqual([AGENT, AGENT, AGENT]);
     expect(buildRuntime).not.toHaveBeenCalled();
     expect(buildAdapter.mock.calls.map(([provider]) => provider)).toEqual(['claude', 'agy', 'codex']);
+  });
+
+  it('create_soloClaude_recibeSiHayTranscripcionEnSuCuentaYCwd', () => {
+    const seen: AgentSessionDeps[] = [];
+    const checked: string[] = [];
+    const factory: SessionFactoryDeps = {
+      ...deps().factory,
+      createAgentSession: (agentDeps) => { seen.push(agentDeps); return AGENT; },
+      fileExists: (path) => { checked.push(path); return true; },
+    };
+
+    for (const provider of ['claude', 'agy', 'codex']) createSessionFor(provider, BASE, factory);
+
+    expect(seen.map((d) => d.hasPersistedConversation !== undefined)).toEqual([true, false, false]);
+    expect(seen[0]!.hasPersistedConversation!({ ...BASE.params, sessionId: 'otro' })).toBe(true);
+    expect(checked).toEqual([join('/a', 'projects', '-p', 'otro.jsonl')]);
   });
 
   it('create_custom_usesRuntime', () => {

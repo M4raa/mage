@@ -1,6 +1,7 @@
 import { base64ByteLength } from '@shared/attachments';
 import { shiftImageTokens } from '@shared/imageRefs';
-import type { PromptDraft } from './types';
+import { draftPartsOf } from './quotedMessage';
+import type { DraftQuote, PromptDraft } from './types';
 import type { QueuedMessage } from '@shared/coordination';
 
 export type { QueuedMessage };
@@ -17,13 +18,17 @@ const JOIN = '\n\n';
 export function mergeIntoDraft(messages: readonly QueuedMessage[], draft: PromptDraft): PromptDraft {
   if (messages.length === 0) return draft;
   const texts: string[] = [];
+  const quotes: DraftQuote[] = [];
   const attachments: PromptDraft['attachments'][number][] = [];
   for (const message of messages) {
-    pushText(texts, shiftImageTokens(message.text, attachments.length));
+    // Las citas de un mensaje encolado vuelven como fichas, no como etiquetas en el texto.
+    const parts = draftPartsOf(message.text);
+    pushText(texts, shiftImageTokens(parts.text, attachments.length));
+    quotes.push(...parts.quotes);
     for (const attachment of message.attachments) attachments.push({ attachment, byteLength: base64ByteLength(attachment.data), sourcePath: null });
   }
   pushText(texts, shiftImageTokens(draft.text, attachments.length));
-  return { text: texts.join(JOIN), attachments: [...attachments, ...draft.attachments], mentions: draft.mentions, documents: draft.documents };
+  return { text: texts.join(JOIN), attachments: [...attachments, ...draft.attachments], mentions: draft.mentions, documents: draft.documents, quotes: [...quotes, ...draft.quotes] };
 }
 
 function pushText(texts: string[], text: string): void {

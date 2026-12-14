@@ -7,7 +7,8 @@ import { Icon } from './Icon';
 import { useCopyToClipboard } from '../useCopyToClipboard';
 import { inlinesToText, tableToMarkdown, tableToTsv } from '../tableCopy';
 import { useT } from '../../i18n/uiLanguage';
-import { extractReferenceTokens, type DocAnchor } from '../planReferences';
+import { extractReferenceTokens, fileDocId, type DocAnchor } from '../planReferences';
+import { codeSpanPath } from '../codePathLink';
 import { usePaneTabId } from '../paneContext';
 import { useWorkbenchStore } from '../workbenchStore';
 import { linkDestination } from '../linkTarget';
@@ -150,7 +151,8 @@ function CodeBlock({ lang, text }: { readonly lang: string | null; readonly text
           className="absolute right-[6px] top-[6px] bg-mg-code opacity-0 focus-visible:opacity-100 group-hover/code:opacity-100"
         />
       ) : (
-        <div className="flex h-[32px] items-center justify-between border-b border-mg-border pl-[12px] pr-[6px] font-mono text-ui-sm text-mg-ter">
+        // `select-none`: el nombre del lenguaje no entra en el texto de una selección que cruce la cabecera.
+        <div className="flex h-[32px] select-none items-center justify-between border-b border-mg-border pl-[12px] pr-[6px] font-mono text-ui-sm text-mg-ter">
           <span>{lang}</span>
           <CopyButton text={text} label={t('chat.code.copy')} />
         </div>
@@ -164,12 +166,12 @@ function CodeBlock({ lang, text }: { readonly lang: string | null; readonly text
 
 // Pinta los tokens de shiki como <span> con color inline. No se usa el HTML de shiki (`codeToHtml`) a propósito:
 // este componente nunca mete HTML crudo en el DOM. El fondo lo da el contenedor (bg-mg-code), no el tema de shiki.
-// Exportado para el panel de Ficheros.
-export function HighlightedLines({ lines }: { readonly lines: readonly ThemedToken[][] }): React.JSX.Element {
+// Exportado para el panel de Ficheros, que con `numbered` marca cada línea con `data-file-line` (1-based).
+export function HighlightedLines({ lines, numbered = false }: { readonly lines: readonly ThemedToken[][]; readonly numbered?: boolean }): React.JSX.Element {
   return (
     <>
       {lines.map((tokens, line) => (
-        <span key={line}>
+        <span key={line} data-file-line={numbered ? line + 1 : undefined}>
           {tokens.map((token, i) => (
             <span key={i} style={tokenStyle(token)}>
               {token.content}
@@ -238,7 +240,7 @@ function TableCopyButtons({ header, rows }: { readonly header: readonly string[]
   const t = useT();
   // En su propia franja, encima de la tabla: un control no puede tapar el contenido al que sirve. Oculta no recibe el puntero.
   return (
-    <div className="pointer-events-none flex justify-end gap-[2px] pb-[2px] opacity-0 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100">
+    <div className="pointer-events-none flex select-none justify-end gap-[2px] pb-[2px] opacity-0 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100">
       <TableCopyButton kind="markdown" label={t('chat.table.copyMarkdown')} text={() => tableToMarkdown(header, rows)} />
       <TableCopyButton kind="tsv" label={t('chat.table.copyTsv')} text={() => tableToTsv(header, rows)} />
     </div>
@@ -356,7 +358,7 @@ function InlineNode({ node }: { readonly node: MdInline }): React.JSX.Element {
         </del>
       );
     case 'code':
-      return <code className="rounded-[4px] bg-mg-sel px-[5px] py-px font-mono text-mg-sel-ink text-ui-lg break-words">{node.text}</code>;
+      return <InlineCode text={node.text} />;
     case 'link':
       return (
         <ChatLink href={node.href}>
@@ -364,6 +366,29 @@ function InlineNode({ node }: { readonly node: MdInline }): React.JSX.Element {
         </ChatLink>
       );
   }
+}
+
+const INLINE_CODE_CLASS = 'rounded-[4px] bg-mg-sel px-[5px] py-px font-mono text-mg-sel-ink text-ui-lg break-words';
+
+// Código en línea. En el hilo (con `ReferenceContext`), si tiene forma de ruta y la conversación tiene carpeta, es un
+// botón que abre el fichero en Ficheros; dentro de un enlace (contexto a null) y fuera del chat, texto.
+function InlineCode({ text }: { readonly text: string }): React.JSX.Element {
+  const links = useContext(ReferenceContext);
+  const tabId = usePaneTabId();
+  const cwd = useWorkbenchStore((s) => s.tabs.find((tab) => tab.id === tabId)?.cwd ?? '');
+  const openFileInPanel = useWorkbenchStore((s) => s.openFileInPanel);
+  const target = links === null || cwd.length === 0 ? null : codeSpanPath(text);
+  if (target === null) return <code className={INLINE_CODE_CLASS}>{text}</code>;
+  return (
+    <button
+      type="button"
+      data-code-path={target.path}
+      className="cursor-pointer decoration-mg-sel-ink decoration-dotted underline-offset-2 hover:underline"
+      onClick={() => openFileInPanel(tabId, fileDocId(target.path, cwd), target.line)}
+    >
+      <code className={INLINE_CODE_CLASS}>{text}</code>
+    </button>
+  );
 }
 
 // Un enlace del chat. El clic normal va al navegador de Mage; Ctrl/Cmd o el clic central, al del sistema; el botón derecho

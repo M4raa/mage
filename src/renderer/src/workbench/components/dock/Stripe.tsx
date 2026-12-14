@@ -4,6 +4,7 @@ import type { PanelDefinition } from '../../panels/panelRegistry';
 import type { PanelId, ZoneKey } from '@shared/panelLayout';
 import { usePanelDragStore } from '../../panels/dragState';
 import { resolveDropBeforeId } from '../../panels/panelLayoutOps';
+import { isBeforeHalf } from '../../dragGeometry';
 import { Icon } from '../Icon';
 import { AnimatedIcon } from '../AnimatedIcon';
 import { useT } from '../../../i18n/uiLanguage';
@@ -224,7 +225,7 @@ export function StripeZoneButtons({
   };
   const onDragOverIcon = (e: React.DragEvent<HTMLButtonElement>, id: PanelId): void => {
     if (!e.dataTransfer.types.includes(DRAG_MIME)) return;
-    const before = isUpperHalf(e.currentTarget, e.clientY);
+    const before = isBeforeHalf(e.currentTarget.getBoundingClientRect(), e.clientX, e.clientY, 'vertical');
     setTarget((t) => (t !== null && t.id === id && t.before === before ? t : { id, before }));
   };
   const endDrag = usePanelDragStore((s) => s.end);
@@ -264,7 +265,7 @@ export function StripeZoneButtons({
       // `min-h` de un icono: sin hijos el div mediría 0x0 y no sería un área de suelta válida.
       // `outline-offset: -2px` no es cosmético: la columna mide justo un icono y un contorno hacia fuera se
       // recortaría (ver docs/arquitectura/interfaz.md#invariantes-y-trampas).
-      className={`flex flex-col ${minSizeClass} gap-[2px] rounded-mg-ctl outline outline-2 [outline-offset:-2px] transition-[outline-color,background-color] duration-150 ease-out ${dragOver ? 'bg-mg-sel text-mg-sel-ink relative before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark outline-mg-focus' : 'outline-transparent'}`}
+      className={`flex flex-col ${minSizeClass} gap-[2px] rounded-mg-ctl outline outline-2 [outline-offset:-2px] transition-[outline-color,background-color] duration-150 ease-out ${dragOver ? 'bg-mg-sel text-mg-sel-ink outline-mg-focus' : 'outline-transparent'}`}
     >
       {panels.map((p, i) => (
         <StripeIconButton
@@ -360,7 +361,7 @@ function StripeIconButton({
       data-tip={panel.title}
       data-stripe-attention={badged ? 'true' : undefined}
       className={`relative flex h-7 w-7 shrink-0 items-center justify-center rounded-mg-ctl text-ui-xl transition-opacity duration-150 ease-out hover:text-mg-body ${
-        active ? 'bg-mg-sel text-mg-sel-ink before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark' : 'text-mg-icon'
+        active ? 'bg-mg-sel text-mg-sel-ink' : 'text-mg-icon'
       } ${dragging ? 'opacity-40' : ''}`}
     >
       <AnimatedIcon name={panel.icon} size={PANEL_ICON_PX} animation={badged ? 'pulse' : null} />
@@ -376,12 +377,6 @@ function StripeIconButton({
   );
 }
 
-// ¿Cae el puntero en la mitad de arriba del icono? Decide si la suelta va antes o despues de el.
-function isUpperHalf(icon: Element, clientY: number): boolean {
-  const rect = icon.getBoundingClientRect();
-  return clientY < rect.top + rect.height / 2;
-}
-
 // Icono sobre el que se suelta (dentro de la zona que atiende la suelta) y en que mitad; null si se
 // suelta en un hueco, que significa «al final».
 function dropTargetOf(e: React.DragEvent<HTMLElement>): { readonly id: PanelId; readonly before: boolean } | null {
@@ -389,5 +384,5 @@ function dropTargetOf(e: React.DragEvent<HTMLElement>): { readonly id: PanelId; 
   if (icon === null || !e.currentTarget.contains(icon)) return null;
   const id = icon.dataset.panelId as PanelId | undefined;
   if (id === undefined) return null;
-  return { id, before: isUpperHalf(icon, e.clientY) };
+  return { id, before: isBeforeHalf(icon.getBoundingClientRect(), e.clientX, e.clientY, 'vertical') };
 }

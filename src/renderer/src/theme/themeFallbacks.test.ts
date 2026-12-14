@@ -76,7 +76,7 @@ describe('deriveStructuralTokens con temas reales', () => {
   it.each(THEME_IDS)('deriveStructuralTokens_%s_marcaDeSeleccionSoloSiSeConfundeConElHover', (id) => {
     const tokens = deriveStructuralTokens(themes[id]);
 
-    expect(tokens.selectionMark).toEqual({ needed: EXPECTED[id].markNeeded, widthPx: 2 });
+    expect(tokens.selectionMark).toEqual({ needed: EXPECTED[id].markNeeded, widthPx: 3 });
   });
 });
 

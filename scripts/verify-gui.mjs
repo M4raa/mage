@@ -20,7 +20,7 @@ import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { AGY_FIXTURE_ID, AGY_FIXTURE_TITLE, CODEX_FIXTURE_ID, CODEX_FIXTURE_TITLE, CODEX_REVERT_DROPPED, CODEX_REVERT_FIXTURE_ID, CODEX_REVERT_FIXTURE_TITLE, CODEX_REVERT_KEPT, seedProviderHistory } from './lib/providerHistoryFixtures.mjs';
+import { AGY_FIXTURE_ID, AGY_FIXTURE_TITLE, AGY_NATIVE_FIXTURE_FILES, AGY_NATIVE_FIXTURE_ID, AGY_NATIVE_FIXTURE_TITLE, seedAgyNativeConversation, seedAgyNativeUsageIndex, CODEX_FIXTURE_ID, CODEX_FIXTURE_TITLE, CODEX_REVERT_DROPPED, CODEX_REVERT_FIXTURE_ID, CODEX_REVERT_FIXTURE_TITLE, CODEX_REVERT_KEPT, seedProviderHistory } from './lib/providerHistoryFixtures.mjs';
 import readline from 'node:readline/promises';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { connectVerified } from './mage-cli/hostLink.mjs';
@@ -228,130 +228,6 @@ const PROMPT_EDITOR_MIN_PX = 120;
 // que medir por debajo seria perseguir estados inalcanzables. Ahi aprietan los dos ejes a la vez — el
 // alto a las columnas de iconos y el ancho a los paneles del dock, que es quien estruja al centro.
 const VENTANAS_PEQUENAS = [{ etiqueta: 'minima', width: 900, height: 600 }];
-
-// Biblioteca: la cuenta de prueba vive en `library-fixture` dentro del perfil aislado.
-const LIBRARY_FIXTURE_ACCOUNT_SUFFIX = '.claude-vglib';
-const LIBRARY_CODEX_FIXTURE_ACCOUNT_SUFFIX = '.codex-vglib';
-const LIBRARY_SKILL_ID = 'ecc-tdd-workflow';
-const LIBRARY_SKILL_SHA256 = '8887afa786ef30de834e7567115d3df71934b343c3d9d849714f8ea43f979ee0';
-const LIBRARY_LICENSE_SHA256 = '326146379f01bb137c0a5d3c54770c1aa31076705c8b88a7f6b26a460f6221b2';
-const LIBRARY_MIN_ENTRIES = 13;
-
-// Lista recursiva «ruta relativa:tamaño» de una carpeta (vacía si no existe), ordenada para poder compararla.
-function listTreeWithSizes(root) {
-  if (!fs.existsSync(root)) return [];
-  return fs.readdirSync(root, { recursive: true, withFileTypes: true })
-    .filter((item) => item.isFile())
-    .map((item) => {
-      const file = path.join(item.parentPath, item.name);
-      return `${path.relative(root, file).split(path.sep).join('/')}:${fs.statSync(file).size}`;
-    })
-    .sort();
-}
-
-function sha256OfFile(file) {
-  return fs.existsSync(file) ? createHash('sha256').update(fs.readFileSync(file)).digest('hex') : null;
-}
-
-// Abre el registro de una ficha del catálogo (la lista abre sola la primera) y espera a su detalle.
-async function openCatalogRecord(page, id) {
-  await page.locator(`[data-library-entry="${id}"] button`).click();
-  await page.locator(`[data-library-detail="${id}"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-}
-
-// Mide la ficha de la skill de prueba en el catálogo de Skills: su fila y su detalle (todo en una sola lectura del DOM).
-async function measureCatalogSkill(page) {
-  await openCatalogRecord(page, LIBRARY_SKILL_ID);
-  return page.evaluate((skillId) => {
-    const row = document.querySelector(`[data-library-entry="${skillId}"]`);
-    const detail = document.querySelector(`[data-library-detail="${skillId}"]`);
-    return {
-      filas: document.querySelectorAll('[data-record-list="catalog"] [data-library-entry]').length,
-      tipo: (row?.textContent ?? '').includes('Skill'),
-      version: (row?.textContent ?? '').includes('2.2.3'),
-      licencia: (detail?.textContent ?? '').includes('MIT'),
-      claudeBloqueo: detail?.querySelector('[data-library-engine="claude"]')?.getAttribute('data-library-block') ?? null,
-      codexBloqueo: detail?.querySelector('[data-library-engine="codex"]')?.getAttribute('data-library-block') ?? null,
-    };
-  }, LIBRARY_SKILL_ID);
-}
-
-// Abre la vista previa de la skill de prueba, espera al diálogo y devuelve las rutas de los ficheros que enseña.
-async function openLibraryPreview(page) {
-  const dialog = page.locator(`[data-library-preview="${LIBRARY_SKILL_ID}"]`);
-  await openCatalogRecord(page, LIBRARY_SKILL_ID);
-  await page.locator('[data-record-list="catalog"] [data-library-action="preview"]').click();
-  await dialog.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  await dialog.locator('[data-library-preview-file]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  return dialog.locator('[data-library-preview-file]').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-library-preview-file') ?? ''));
-}
-
-// Nombre con el que sale la skill de prueba (el `name` de su frontmatter; la carpeta, `LIBRARY_SKILL_ID`, va de alias).
-const LIBRARY_SKILL_NAME = 'tdd-workflow';
-
-// Skills › «Añadir desde el catálogo» con «Para:» en la cuenta `cuenta` (ruta exacta): instala la skill de prueba y vuelve
-// a la lista de Skills. `false` si la cuenta no está en el selector.
-async function installCatalogSkillFor(page, cuenta) {
-  await page.locator(MODAL).first().getByRole('tab', { name: uiRegExp('settings.sections.skills.nav') }).click();
-  if (!(await selectCapabilityAccount(page, cuenta))) return false;
-  await page.locator('[data-skills-catalog]').click();
-  const picker = page.locator('[data-library-account]');
-  await picker.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  const value = await picker.locator('option').evaluateAll((options, wanted) => options.map((o) => o.value).find((v) => v.toLowerCase() === wanted.toLowerCase()) ?? null, cuenta);
-  if (value === null) return false;
-  await picker.selectOption(value);
-  const dialog = page.locator(`[data-library-preview="${LIBRARY_SKILL_ID}"]`);
-  await openLibraryPreview(page);
-  await dialog.locator('[data-library-action="install"]').click();
-  await dialog.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-  await page.locator(`[data-library-entry="${LIBRARY_SKILL_ID}"][data-library-status="installed"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  await page.locator('[data-catalog-back]').click();
-  return true;
-}
-
-// Ajustes › Skills (ya en la cuenta de prueba): abre el detalle de la skill de prueba, cuyo `name` NO es el de su carpeta, y
-// mide que «Contenido» enseña su SKILL.md y no el estado «no encontrada» (main busca la carpeta, no el nombre).
-async function measureLibrarySkillDetail(page) {
-  await page.locator(`[data-capability-row="${LIBRARY_SKILL_NAME}"] button`).click();
-  const detalle = page.locator(`[data-skill-detail="${LIBRARY_SKILL_NAME}"]`);
-  await detalle.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  await detalle.locator('[data-skill-detail-tab="content"]').click();
-  const contenido = detalle.locator('[data-skill-content="ok"]');
-  await contenido.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  return { sinFichero: await detalle.locator('[data-skill-content="missing"]').count(), caracteres: ((await contenido.textContent()) ?? '').trim().length };
-}
-
-// Desinstala desde Ajustes (no desde el catálogo) la skill de prueba cuyo detalle está abierto: pide confirmación y espera a
-// que su fila salga de la lista; un fallo de main deja la fila y el aviso de error, y la espera caduca.
-async function uninstallLibrarySkillFromSettings(page) {
-  await page.getByRole('button', { name: ui('settings.skills.uninstall'), exact: true }).click();
-  const aviso = page.locator(`${MODAL} [role="alert"]`).filter({ hasText: ui('settings.skills.uninstallConfirm') });
-  await aviso.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  await aviso.getByRole('button', { name: ui('settings.skills.uninstallConfirm'), exact: true }).click();
-  await page.locator(`[data-capability-row="${LIBRARY_SKILL_NAME}"]`).waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-}
-
-// Nombres del popover «/» tras teclear `query` en la pestaña activa (sin Enter); deja el prompt vacío.
-async function slashNamesFor(page, query) {
-  await clearPrompt(page);
-  await typeInPrompt(page, query);
-  const names = await slashOptionNames(page);
-  await clearPrompt(page);
-  return names;
-}
-
-// Entra en Skills › «Añadir desde el catálogo» y elige en «Para:» la cuenta de prueba que acaba en `suffix`. `false` si no existe.
-async function openSkillsCatalogFor(page, suffix) {
-  await page.locator(MODAL).first().getByRole('tab', { name: uiRegExp('settings.sections.skills.nav') }).click();
-  await page.locator('[data-skills-catalog]').click();
-  const picker = page.locator('[data-library-account]');
-  await picker.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  const value = await picker.locator('option').evaluateAll((options, wanted) => options.map((option) => option.value).find((v) => v.endsWith(wanted)) ?? null, suffix);
-  if (value === null) return false;
-  await picker.selectOption(value);
-  await page.locator('[data-record-list="catalog"] [data-library-entry]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  return true;
-}
 
 const CHECKS = [
   {
@@ -1180,10 +1056,10 @@ const CHECKS = [
     async run(page) {
       await openSection(page, uiRegExp('settings.sections.appearance.nav'));
       const before = await page.evaluate(() => document.documentElement.dataset.theme);
-      await page.getByText(ui('dialogs.onboarding.themeLight'), { exact: true }).first().click();
+      await page.getByText(ui('settings.appearance.theme.light'), { exact: true }).first().click();
       await page.waitForTimeout(250);
       const light = await page.evaluate(() => document.documentElement.dataset.theme);
-      await page.getByText(ui('dialogs.onboarding.themeDark'), { exact: true }).first().click();
+      await page.getByText(ui('settings.appearance.theme.dark'), { exact: true }).first().click();
       await page.waitForTimeout(250);
       const dark = await page.evaluate(() => document.documentElement.dataset.theme);
       const ok = light === 'light' && dark === 'dark';
@@ -2489,213 +2365,216 @@ const CHECKS = [
   // Estas cuatro llegan con el DOM SIN dialogos (justo despues de "Escape cierra el dialogo") y cada una
   // abre y cierra lo que necesita, para poder leerse (y reordenarse) por separado.
   {
-    // Asistente de primer arranque. Se mide el CICLO COMPLETO: reabrirlo, recorrer los
-    // tres pasos, comprobar que el paso del aspecto APLICA de verdad (la escala cambia el zoom del
-    // frame, que es lo unico que demuestra que el deslizador no es decorativo) y que al terminar no
-    // vuelve a salir. Un check de "aparece el modal" pasaria con un asistente que no hace nada.
-    //
-    // Deja el perfil como lo encontro: el asistente completado y la escala al 100 %.
-    name: 'Setup: el asistente de primer arranque guia, aplica y no vuelve a salir',
-    async run(page) {
-      const zoomInicial = await page.evaluate(() => window.__mageDev?.store.getState().settings.uiScale ?? null);
-      await page.evaluate(() => window.__mageDev?.store.getState().setOnboardingCompleted(false));
-      await page.locator('[data-onboarding="overlay"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-
-      // Paso 1: el motor. El sondeo es real (mismo `probeProvider` que Ajustes), asi que se
-      // espera a que responda algo — instalado o no, las dos respuestas son validas en una maquina
-      // cualquiera; lo que no vale es quedarse en "comprobando".
-      const motor = await waitForEngineStatus(page);
-      await page.locator('[data-onboarding="next"]').click();
-
-      // Paso 2: escala. Se mueve el deslizador con el teclado y se comprueba el zoom REAL del frame.
-      const escala = page.getByLabel(ui('dialogs.onboarding.uiScale'));
-      await escala.focus();
-      await escala.press('ArrowRight');
-      await page.waitForTimeout(CONFIG.settleMs);
-      const aplicado = await page.evaluate(() => ({
-        ajuste: window.__mageDev?.store.getState().settings.uiScale ?? null,
-        // `devicePixelRatio` cambia con el zoom del frame: es la medida del navegador, no la del store.
-        zoomAplicado: Math.round(window.devicePixelRatio * 1000) / 1000,
-      }));
-      await page.locator('[data-onboarding="next"]').click();
-
-      // Paso 3: los atajos que se enseñan, resueltos del catalogo real.
-      const atajos = await page.evaluate(() => {
-        const filas = [...document.querySelectorAll('[data-onboarding="shortcuts"] kbd')];
-        return { filas: filas.length, primero: filas[0]?.textContent?.trim() ?? '' };
-      });
-      await page.locator('[data-onboarding="next"]').click();
-      await page.locator('[data-onboarding="overlay"]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-
-      // Y no vuelve: se remonta el arbol (cambiando de pestaña activa no basta) leyendo el ajuste.
-      const tras = await page.evaluate(() => ({
-        completado: window.__mageDev?.store.getState().settings.onboardingCompletedVersion ?? 0,
-        overlays: document.querySelectorAll('[data-onboarding="overlay"]').length,
-      }));
-      // Restaurar la escala para las comprobaciones siguientes (miden pixeles).
-      await page.evaluate((valor) => window.__mageDev?.store.getState().setUiScale(valor ?? 100), zoomInicial);
-      await page.waitForTimeout(CONFIG.settleMs);
-
-      const ok =
-        motor !== null &&
-        (motor.instalado || motor.conComando) && // o esta, o se dice como instalarlo: nunca un hueco
-        aplicado.ajuste === (zoomInicial ?? 100) + 10 &&
-        aplicado.zoomAplicado > 1 && // el zoom del frame se movio de verdad
-        atajos.filas === 6 &&
-        atajos.primero.length > 0 &&
-        tras.completado >= 1 &&
-        tras.overlays === 0;
-      return { ok, detail: `motor=${JSON.stringify(motor)} escala=${JSON.stringify(aplicado)} atajos=${JSON.stringify(atajos)} tras terminar=${JSON.stringify(tras)}` };
-    },
-  },
-  {
-    // El selector de motor del asistente es el desplegable propio de la app (el de Ajustes), no un <select> nativo, y se
-    // maneja con el teclado: Enter lo abre con el foco en la opción elegida, la flecha baja pasa a la siguiente, Enter la
-    // elige (cambia el proveedor por defecto) y Escape lo cierra devolviendo el foco al disparador. Deja el proveedor y el
-    // asistente como los encontró.
-    name: 'Asistente: el selector de motor es el desplegable de la app y se maneja con el teclado',
-    async run(page, { runDir }) {
-      const proveedor = () => page.evaluate(() => window.__mageDev.store.getState().settings.defaultProvider);
-      const inicial = await proveedor();
-      await page.evaluate(() => window.__mageDev.store.getState().setOnboardingCompleted(false));
-      const overlay = page.locator('[data-onboarding="overlay"]');
-      await overlay.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+    // La bienvenida entera sobre la ventana principal. Se mide el CICLO: reabrirla pone la ventana a 760 × 480, «Opciones»
+    // (sin empaquetar) no ofrece ninguna y lo dice, «Tus IAs» enseña a Claude Code listo con su versión (el CLI real de
+    // esta máquina, medido por main), «Preparando» no tiene nada que preparar y el PATH del usuario sigue IGUAL (registro
+    // antes y después), «Abrir Mage» la cierra, devuelve la ventana a su tamaño de antes y no vuelve a salir. Los tamaños
+    // son los bounds que main anota en su log: fuera de pantalla el viewport del renderer no siempre sigue al cambio
+    // (medido). Deja capturas de cada paso en oscuro y en claro, la bienvenida completada y el tema como estaba.
+    name: 'Bienvenida: recorre sus pasos, la ventana pasa a 760×480 y vuelve a su tamaño, y no vuelve a salir',
+    async run(page, { runDir, userDataDir }) {
+      const capa = page.locator('[data-welcome="full"]');
+      const medido = {};
+      const pathAntes = readUserPathValue();
       try {
-        const disparador = overlay.getByRole('button', { name: ui('dialogs.onboarding.defaultProvider'), exact: true });
-        const medido = { nativos: await overlay.locator('select').count(), disparadores: await disparador.count() };
-        if (medido.disparadores !== 1) return { ok: false, detail: JSON.stringify(medido) };
-        medido.popup = await disparador.getAttribute('aria-haspopup');
-        await disparador.focus();
-        await page.keyboard.press('Enter');
-        const lista = page.getByRole('listbox', { name: ui('dialogs.onboarding.defaultProvider'), exact: true });
-        await lista.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        medido.opciones = await lista.getByRole('option').count();
-        medido.focoEnLaElegida = await page.evaluate((valor) => document.activeElement?.getAttribute('data-value') === valor, inicial);
-        await page.screenshot({ path: path.join(runDir, 'asistente-selector-de-motor.png') });
-        await page.keyboard.press('ArrowDown');
-        const siguiente = await page.evaluate(() => document.activeElement?.getAttribute('data-value') ?? null);
-        await page.keyboard.press('Enter');
-        await lista.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-        medido.elegida = (await proveedor()) === siguiente && siguiente !== inicial;
-        medido.etiqueta = ((await disparador.textContent()) ?? '').trim();
-        await page.keyboard.press('Enter');
-        await lista.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        await page.keyboard.press('Escape');
-        await lista.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-        medido.focoVuelve = await disparador.evaluate((node) => node === document.activeElement);
-        medido.asistenteAbierto = (await overlay.count()) === 1;
-        const ok = medido.nativos === 0 && medido.popup === 'listbox' && medido.opciones >= 2 && medido.focoEnLaElegida && medido.elegida
-          && medido.etiqueta.length > 0 && medido.focoVuelve && medido.asistenteAbierto;
-        return { ok, detail: JSON.stringify({ ...medido, inicial, siguiente }) };
+        const entradas = readWelcomeModeLog(userDataDir).length;
+        await page.evaluate(() => window.__mageDev.store.getState().setOnboardingCompleted(false));
+        await capa.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const entrada = await waitForWelcomeModeLog(userDataDir, entradas, 'enter');
+        medido.antes = entrada?.previous ?? null;
+        medido.enBienvenida = entrada?.bounds ?? null;
+        await shotWelcomeInBothThemes(page, runDir, 'bienvenida-1-bienvenida');
+        await advanceWelcomeTo(page, 'options');
+        await capa.locator('[data-welcome-options-empty]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        medido.opciones = await capa.locator('[data-welcome-option]').count();
+        medido.carpeta = ((await capa.locator('[data-welcome-folder]').textContent()) ?? '').trim().length > 0;
+        await shotWelcomeInBothThemes(page, runDir, 'bienvenida-2-opciones');
+        await advanceWelcomeTo(page, 'agents');
+        const claude = capa.locator('[data-welcome-agent="claude"]');
+        await claude.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        medido.claude = await claude.evaluate((node) => ({ estado: node.getAttribute('data-welcome-state'), texto: (node.textContent ?? '').trim() }));
+        await shotWelcomeInBothThemes(page, runDir, 'bienvenida-3-tus-ias');
+        await advanceWelcomeTo(page, 'preparing');
+        medido.nadaQuePreparar = ((await capa.locator('[data-welcome-nothing]').textContent()) ?? '').trim();
+        await shotWelcomeInBothThemes(page, runDir, 'bienvenida-4-preparando');
+        await advanceWelcomeTo(page, 'done');
+        await capa.locator('[data-welcome-action="open"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        medido.listas = ((await capa.locator('[data-welcome-summary="ready-agents"]').textContent()) ?? '').trim();
+        medido.terminal = await capa.locator('[data-welcome-summary="terminal"]').count();
+        await shotWelcomeInBothThemes(page, runDir, 'bienvenida-5-listo');
+        await capa.locator('[data-welcome-action="open"]').click();
+        await page.locator('[data-welcome]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        medido.despues = (await waitForWelcomeModeLog(userDataDir, entradas, 'exit'))?.bounds ?? null;
+        medido.completado = await page.evaluate(() => window.__mageDev.store.getState().settings.onboardingCompletedVersion);
+        await page.waitForTimeout(CONFIG.settleMs);
+        medido.vuelve = await page.locator('[data-welcome]').count();
       } finally {
-        await page.evaluate((valor) => {
-          const state = window.__mageDev.store.getState();
-          state.setDefaultProvider(valor);
-          state.setOnboardingCompleted(true);
-        }, inicial);
-        await overlay.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        await page.evaluate(() => window.__mageDev.store.getState().setOnboardingCompleted(true));
+        await page.locator('[data-welcome]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
       }
+      medido.pathIntacto = readUserPathValue() === pathAntes;
+      const mide = (bounds, size) => bounds !== null && bounds !== undefined && bounds.width === size.width && bounds.height === size.height;
+      const pasos = medido.opciones === 0 && medido.carpeta && medido.nadaQuePreparar === ui('welcome.preparing.nothing') && medido.terminal === 0 && medido.pathIntacto;
+      const ok = pasos && mide(medido.enBienvenida, WELCOME_WINDOW_SIZE) && mide(medido.despues, medido.antes ?? {}) && medido.claude.estado === 'ok'
+        && /\d+\.\d+\.\d+/.test(medido.claude.texto) && medido.listas.includes('Claude Code') && medido.completado === 1 && medido.vuelve === 0;
+      return { ok, detail: JSON.stringify(medido) };
     },
   },
   {
-    // El asistente se reabre SIEMPRE en su primer paso, lo hubieran dejado donde lo hubieran dejado: ni el paso en que se
-    // terminó ni el que se dejó al saltarlo se recuerdan. Se lleva al último paso, se termina, y se reabre por las dos
-    // vías que hay (el ajuste, y «Volver a verlo» de Acerca de), midiendo el título y el estado del motor, que son los del
-    // primer paso. Deja el asistente completado.
-    name: 'Asistente: se reabre en el primer paso, por el ajuste y por «Volver a verlo»',
+    // La bienvenida se reabre SIEMPRE en su primer paso: se lleva hasta el último, se termina con «Abrir Mage» y se reabre
+    // con «Volver a verlo» de Ajustes › Acerca de, que además cierra Ajustes. Deja la bienvenida completada.
+    name: 'Bienvenida: «Volver a verlo» de Acerca de la reabre en el primer paso',
     async run(page) {
-      const overlay = page.locator('[data-onboarding="overlay"]');
-      const siguiente = overlay.locator('[data-onboarding="next"]');
-      const enPrimerPaso = () => page.evaluate(() => ({
-        titulo: document.querySelector('#onboarding-title')?.textContent?.trim() ?? null,
-        motor: document.querySelectorAll('[data-onboarding="engine-status"]').length,
-        atajos: document.querySelectorAll('[data-onboarding="shortcuts"]').length,
-      }));
-      const llevarAlUltimoYTerminar = async () => {
-        // Avanza solo mientras no esté en el último: un asistente que se reabriera ya en él no debe acabar aquí sin medirse.
-        for (let pasos = 0; pasos < ONBOARDING_STEP_COUNT - 1 && (await page.locator('[data-onboarding="shortcuts"]').count()) === 0; pasos++) {
-          await siguiente.click();
-        }
-        await page.locator('[data-onboarding="shortcuts"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        await overlay.locator('[data-onboarding="skip"]').click();
-        await overlay.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-      };
+      const capa = page.locator('[data-welcome="full"]');
       const medido = {};
       try {
         await page.evaluate(() => window.__mageDev.store.getState().setOnboardingCompleted(false));
-        await overlay.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        await llevarAlUltimoYTerminar();
-
-        await page.evaluate(() => window.__mageDev.store.getState().setOnboardingCompleted(false));
-        await overlay.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        medido.porElAjuste = await enPrimerPaso();
-        await llevarAlUltimoYTerminar();
+        await capa.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await advanceWelcomeTo(page, 'done');
+        await capa.locator('[data-welcome-action="open"]').click();
+        await page.locator('[data-welcome]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
 
         await openSettingsDialog(page);
         await openSection(page, uiRegExp('settings.sections.about.nav'));
         await page.locator('[data-about="reopen-onboarding"]').click();
-        await overlay.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        medido.porAcercaDe = await enPrimerPaso();
-        await overlay.locator('[data-onboarding="skip"]').click();
-        await overlay.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-        medido.dialogosAlCerrar = await closeDialog(page);
-        const tituloEsperado = ui('dialogs.onboarding.stepEngine');
-        const esPrimero = (paso) => paso.titulo === tituloEsperado && paso.motor === 1 && paso.atajos === 0;
-        const ok = esPrimero(medido.porElAjuste) && esPrimero(medido.porAcercaDe) && medido.dialogosAlCerrar === 0;
-        return { ok, detail: JSON.stringify({ ...medido, tituloEsperado }) };
+        await capa.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        medido.paso = await capa.getAttribute('data-welcome-step');
+        medido.titulo = ((await capa.locator('#welcome-title').textContent()) ?? '').trim();
+        medido.ajustesAbiertos = await page.locator(`${MODAL}:not([data-welcome])`).count();
       } finally {
         await page.evaluate(() => window.__mageDev.store.getState().setOnboardingCompleted(true));
+        await page.locator('[data-welcome]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+      }
+      const tituloEsperado = ui('welcome.intro.title');
+      const ok = medido.paso === 'welcome' && medido.titulo === tituloEsperado && medido.ajustesAbiertos === 0;
+      return { ok, detail: JSON.stringify({ ...medido, tituloEsperado }) };
+    },
+  },
+  {
+    // «Listo» con Claude por defecto: con las cuentas del perfil (Claude con sesión) no avisa; sin ninguna, avisa de que
+    // falta una y su botón cierra la bienvenida y abre Ajustes › Cuentas. Deja las cuentas, la bienvenida completada y
+    // Ajustes cerrado.
+    name: 'Bienvenida: sin ninguna cuenta de Claude, «Listo» lo avisa y lleva a Cuentas',
+    async run(page, { runDir }) {
+      const capa = page.locator('[data-welcome="full"]');
+      const aviso = capa.locator('[data-welcome-no-account]');
+      const medido = {};
+      await page.evaluate(() => {
+        window.__vgWelcomeAccounts = window.__mageDev.store.getState().accounts;
+      });
+      try {
+        medido.proveedor = await page.evaluate(() => window.__mageDev.store.getState().settings.defaultProvider);
+        await page.evaluate(() => window.__mageDev.store.getState().setOnboardingCompleted(false));
+        await capa.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await advanceWelcomeTo(page, 'done');
+        medido.conCuentas = await aviso.count();
+        await page.evaluate(() => window.__mageDev.store.setState({ accounts: [] }));
+        await aviso.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        medido.texto = ((await aviso.textContent()) ?? '').trim();
+        await page.screenshot({ path: path.join(runDir, 'bienvenida-listo-sin-cuentas.png') });
+        await aviso.locator('[data-welcome-action="accounts"]').click();
+        await page.locator('[data-welcome]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        medido.ajustes = await page.evaluate(() => {
+          const s = window.__mageDev.store.getState();
+          return { abierto: s.settingsOpen, seccion: s.settingsSection, completada: s.settings.onboardingCompletedVersion };
+        });
+      } finally {
+        await page.evaluate(() => {
+          const store = window.__mageDev.store;
+          store.setState({ accounts: window.__vgWelcomeAccounts });
+          delete window.__vgWelcomeAccounts;
+          store.getState().closeSettings();
+          store.getState().setOnboardingCompleted(true);
+        });
+        await page.locator('[data-welcome]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+      }
+      const inicioAviso = uiPrefix('welcome.done.noAccount');
+      const ok = medido.proveedor === 'claude' && medido.conCuentas === 0 && medido.texto.startsWith(inicioAviso)
+        && medido.ajustes.abierto === true && medido.ajustes.seccion === 'accounts' && medido.ajustes.completada === 1;
+      return { ok, detail: JSON.stringify({ ...medido, inicioAviso }) };
+    },
+  },
+  {
+    // Con la bienvenida ya hecha, volver a abrir la ventana no la enseña NI UN INSTANTE: los ajustes reales llegan por IPC
+    // después del primer pintado, y con los de serie se pintaba hasta que llegaban. Un observador instalado antes de que
+    // cargue la página anota si en algún momento se montó (y cualquier diálogo en los primeros 3 s, por si asomara otra
+    // cosa). Quita su script al acabar, para no afectar a otras recargas.
+    name: 'Bienvenida: ya completada, recargar la ventana no la enseña ni un instante',
+    async run(page) {
+      // Precondición medida: el ajuste dice hecho y, con los ajustes ya cargados, la bienvenida no está montada.
+      const previo = await page.evaluate(() => ({
+        completado: window.__mageDev.store.getState().settings.onboardingCompletedVersion,
+        cargados: window.__mageDev.store.getState().settingsLoaded,
+        montado: document.querySelectorAll('[data-welcome]').length,
+      }));
+      if (previo.completado < 1 || !previo.cargados || previo.montado !== 0) return { ok: false, detail: `precondición: ${JSON.stringify(previo)}` };
+      const { completado } = previo;
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send('Page.enable');
+      const { identifier } = await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: WELCOME_FLASH_OBSERVER });
+      try {
+        await page.reload();
+        await page.waitForFunction(() => window.__mageDev?.store.getState().settingsLoaded === true, undefined, { timeout: CONFIG.bootTimeoutMs });
+        await page.waitForTimeout(WELCOME_FLASH_DIALOG_WINDOW_MS);
+        const medido = await page.evaluate(() => ({
+          bienvenida: window.__mageWelcomeFlash?.welcome ?? null,
+          dialogos: window.__mageWelcomeFlash?.dialogs ?? null,
+          ahora: document.querySelectorAll('[data-welcome]').length,
+        }));
+        const ok = medido.bienvenida === false && Array.isArray(medido.dialogos) && medido.dialogos.length === 0 && medido.ahora === 0;
+        return { ok, detail: JSON.stringify({ ...medido, completado }) };
+      } finally {
+        await cdp.send('Page.removeScriptToEvaluateOnNewDocument', { identifier }).catch(() => undefined);
+        await cdp.detach().catch(() => undefined);
       }
     },
   },
   {
-    // El aviso de «no hay ninguna cuenta» solo sale sin cuentas, y entonces el selector de cuentas no pinta nada (tampoco su
-    // «＋»): el aviso tiene que decir dónde se añade una hoy, Ajustes › Cuentas, y ese sitio ofrece el alta. Se vacían las
-    // cuentas EN EL STORE (el perfil aislado ve las del usuario) y se devuelven al terminar. No crea ninguna cuenta.
-    name: 'Asistente: sin cuentas, el aviso dice que se añaden en Ajustes › Cuentas y ahí está el alta',
+    // La compuerta: otra instancia con perfil propio, la bienvenida ya hecha y NINGUNA IA (los tres CLI apuntan a rutas
+    // que no existen y la sonda de IA local a un puerto de loopback donde aún no escucha nadie). Sale solo «Tus IAs» con
+    // el comando oficial de Claude Code para este SO y «Siguiente» desactivado. Después se arranca el servidor falso
+    // OpenAI-compatible en ese puerto, «Volver a comprobar» lo encuentra con sus modelos y «Dar de alta» lo guarda como
+    // proveedor en el `app-settings.json` de ESE perfil y quita la capa. Sin turnos: dar de alta solo sondea.
+    name: 'Bienvenida: sin ninguna IA bloquea y ofrece el comando; un servidor local se da de alta y deja pasar',
     async run(page, { runDir }) {
-      const previo = await page.evaluate(() => {
-        const state = window.__mageDev.store.getState();
-        return { accounts: state.accounts, activeAccountId: state.activeAccountId, provider: state.settings.defaultProvider };
-      });
-      const overlay = page.locator('[data-onboarding="overlay"]');
+      if (!fs.existsSync(path.join(repoRoot, 'out', 'main', 'index.js'))) return { ok: false, detail: 'falta out/main: la otra instancia arranca del main construido' };
+      const rendererUrl = page.url().split('#')[0];
+      const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'mage-verify-sin-ia-'));
+      seedOnboardingDone(profile);
+      seedMcpCommon(profile);
+      const missingBin = (name) => path.join(profile, 'no-existe', process.platform === 'win32' ? `${name}.exe` : name);
+      const port = await reserveLoopbackPort();
+      const baseUrl = `http://127.0.0.1:${port}/v1`;
+      let instance = null;
+      let server = null;
       try {
-        await page.evaluate(() => {
-          const store = window.__mageDev.store;
-          store.setState({ accounts: [], activeAccountId: '' });
-          store.getState().setDefaultProvider('claude');
-          store.getState().setOnboardingCompleted(false);
+        instance = await startRestartInstance(profile, rendererUrl, {
+          MAGE_CLAUDE_BIN: missingBin('claude'), MAGE_AGY_BIN: missingBin('agy'), MAGE_CODEX_BIN: missingBin('codex'), MAGE_LOCAL_AI_PROBE_URLS: baseUrl,
         });
-        await overlay.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        const aviso = overlay.locator('[data-onboarding="no-account"]');
-        await aviso.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        const donde = `${ui('settings.dialog.title')} › ${ui('settings.sections.accounts.nav')}`;
-        const texto = ((await aviso.textContent()) ?? '').trim();
-        const medido = {
-          texto,
-          dice: texto.includes(donde),
-          nombraElMas: texto.includes('＋'),
-          selectoresDeCuenta: await page.locator('[data-account-switcher]').count(),
-        };
-        await page.screenshot({ path: path.join(runDir, 'asistente-sin-cuentas.png') });
-        await overlay.locator('[data-onboarding="skip"]').click();
-        await overlay.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-        await openSettingsDialog(page);
-        await openSection(page, uiRegExp('settings.sections.accounts.nav'));
-        const alta = page.getByRole('button', { name: ui('accounts.add.title') });
-        await alta.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        medido.altas = await alta.count();
-        medido.dialogosAlCerrar = await closeDialog(page);
-        const ok = medido.dice && !medido.nombraElMas && medido.selectoresDeCuenta === 0 && medido.altas >= 1 && medido.dialogosAlCerrar === 0;
-        return { ok, detail: JSON.stringify({ ...medido, donde }) };
+        const capa = instance.page.locator('[data-welcome="agents"]');
+        await capa.waitFor({ state: 'visible', timeout: CONFIG.bootTimeoutMs });
+        const sinIa = await capa.evaluate((node) => ({
+          estados: Object.fromEntries([...node.querySelectorAll('[data-welcome-agent]')].map((fila) => [fila.getAttribute('data-welcome-agent'), fila.getAttribute('data-welcome-state')])),
+          comando: node.querySelector('[data-welcome-agent="claude"] [data-welcome-command]')?.textContent?.trim() ?? null,
+          siguiente: node.querySelector('[data-welcome-action="next"]')?.getAttribute('aria-disabled') ?? null,
+        }));
+        await instance.page.screenshot({ path: path.join(runDir, 'bienvenida-sin-ia.png') });
+        server = await startFakeOpenAiServer({ port });
+        await capa.locator('[data-welcome-action="recheck"]').click();
+        const fila = capa.locator(`[data-welcome-server="${baseUrl}"]`);
+        await fila.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const servidor = ((await fila.textContent()) ?? '').trim();
+        await instance.page.screenshot({ path: path.join(runDir, 'bienvenida-servidor-local.png') });
+        await fila.locator('[data-welcome-action="register-server"]').click();
+        await instance.page.locator('[data-welcome]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        const guardado = await waitForCondition(() => readSavedProviderUrls(profile).includes(baseUrl), CONFIG.actionTimeoutMs);
+        const ninguna = ['claude', 'agy', 'codex'].every((id) => sinIa.estados[id] !== undefined && sinIa.estados[id] !== 'ok');
+        const ok = ninguna && sinIa.comando === CLAUDE_INSTALL_COMMAND && sinIa.siguiente === 'true' && servidor.includes(baseUrl) && guardado;
+        return { ok, detail: JSON.stringify({ sinIa, servidor, guardado, baseUrl }) };
       } finally {
-        await page.evaluate((anterior) => {
-          const store = window.__mageDev.store;
-          store.setState({ accounts: anterior.accounts, activeAccountId: anterior.activeAccountId });
-          store.getState().setDefaultProvider(anterior.provider);
-          store.getState().setOnboardingCompleted(true);
-        }, previo);
-        await overlay.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        if (server !== null) await server.close();
+        if (instance !== null) await stopRestartInstance(instance);
+        fs.rmSync(profile, { recursive: true, force: true, maxRetries: PROFILE_RM_MAX_RETRIES, retryDelay: PROFILE_RM_RETRY_DELAY_MS });
       }
     },
   },
@@ -2739,6 +2618,31 @@ const CHECKS = [
       const closed = await closeDialog(page);
       const ok = medido.enlaces === 1 && medido.visor === 0 && medido.botonesDeLicencias === 0
         && JSON.stringify(medido.abiertas) === JSON.stringify([THIRD_PARTY_NOTICES_DEV_URL]) && medido.ventanasNuevas === 0 && closed === 0;
+      return { ok, detail: JSON.stringify({ ...medido, dialogosAlCerrar: closed }) };
+    },
+  },
+  {
+    // El log de main va a disco (`<userData>/logs/main.log`) desde el arranque, y «Acerca de» tiene el botón que abre
+    // su carpeta. El botón abre el explorador del sistema: no se pulsa; se mide que existe y que el fichero ya tiene
+    // líneas en el perfil de prueba.
+    name: 'Registros: Ajustes › Acerca de abre la carpeta de registros y main.log existe tras arrancar',
+    async run(page, { userDataDir, runDir }) {
+      await openSettingsDialog(page);
+      await openSection(page, uiRegExp('settings.sections.about.nav'));
+      const panel = page.locator('[role="tabpanel"]');
+      const boton = panel.locator('[data-about="open-logs"]');
+      await boton.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      const fichero = path.join(userDataDir, 'logs', 'main.log');
+      const texto = readIfExists(fichero) ?? '';
+      const medido = {
+        botones: await boton.count(),
+        rotulo: (await boton.first().textContent())?.trim() ?? null,
+        lineas: texto.split('\n').filter((linea) => linea.length > 0).length,
+        bytes: Buffer.byteLength(texto, 'utf8'),
+      };
+      await page.screenshot({ path: path.join(runDir, 'acerca-de-registros.png') });
+      const closed = await closeDialog(page);
+      const ok = medido.botones === 1 && medido.rotulo === ui('settings.about.openLogs') && medido.lineas > 0 && closed === 0;
       return { ok, detail: JSON.stringify({ ...medido, dialogosAlCerrar: closed }) };
     },
   },
@@ -3176,50 +3080,61 @@ const CHECKS = [
   {
     // El estado vacio ofrece los proyectos recientes como tarjetas, derivadas del historial y
     // filtrando las carpetas que ya no existen (IPC `existsDirs`). Se SIEMBRA el historial en el store
-    // (nunca el real): dos carpetas que existen, una borrada y una del scratch. Pulsar una tarjeta solo
-    // cambia la carpeta de la pestaña: no se envia nada ni se arranca ninguna sesion.
+    // (nunca el real): dos carpetas que existen, una borrada y una del scratch; y en el historial de todas
+    // las cuentas, la borrada otra vez y una tercera que existe. La borrada no sale en ninguna tarjeta ni en
+    // la columna «Carpetas»; la tercera sí, en la columna. Pulsar una tarjeta solo cambia la carpeta de la
+    // pestaña: no se envia nada ni se arranca ninguna sesion.
     name: 'Nuevo chat: el estado vacio ofrece los proyectos recientes y fija la carpeta al pulsar',
     state: { tabs: 1 },
     async run(page) {
       // La carga inicial del historial REAL (disco de la cuenta) puede aterrizar después de sembrar el del caso
       // y pisarlo: con un historial grande ocurría siempre y la tarjeta se desmontaba bajo el clic. Se espera
-      // a que esa carga acabe ANTES de sembrar.
+      // a que esa carga acabe ANTES de sembrar, y mientras se mide no se recarga.
       await page.evaluate(() => window.__mageDev.store.getState().loadConversationHistory());
       const previo = await page.evaluate(() => {
         const s = window.__mageDev.store.getState();
-        return { conversationHistory: s.conversationHistory, tabs: s.tabs };
+        return { conversationHistory: s.conversationHistory, allConversationHistory: s.allConversationHistory, loadConversationHistory: s.loadConversationHistory, tabs: s.tabs };
       });
       const existenteA = fs.mkdtempSync(path.join(os.tmpdir(), 'mage-verify-proyecto-a-'));
       const existenteB = fs.mkdtempSync(path.join(os.tmpdir(), 'mage-verify-proyecto-b-'));
+      const existenteC = fs.mkdtempSync(path.join(os.tmpdir(), 'mage-verify-proyecto-c-'));
       const borrada = path.join(os.tmpdir(), `mage-verify-no-existe-${Date.now()}`);
       let medido = null;
       try {
-        await page.evaluate(({ a, b, gone }) => {
+        await page.evaluate(({ a, b, c, gone }) => {
           const s = window.__mageDev.store.getState();
           const scratch = s.tabs.find((t) => t.id === s.activeTabId)?.cwd ?? '';
           const base = { configDir: '', title: 't', privacy: 'shared', sizeBytes: 1, isScheduled: false };
           window.__mageDev.store.setState({
+            loadConversationHistory: async () => undefined,
             conversationHistory: [
               { ...base, sessionId: 'v-a', cwd: a, updatedAtMs: 3 },
               { ...base, sessionId: 'v-b', cwd: b, updatedAtMs: 2 },
               { ...base, sessionId: 'v-gone', cwd: gone, updatedAtMs: 4 },
               { ...base, sessionId: 'v-scratch', cwd: scratch, updatedAtMs: 5 },
             ],
+            allConversationHistory: [
+              { accountId: s.activeAccountId, item: { ...base, sessionId: 'v-all-gone', cwd: gone, updatedAtMs: 6 } },
+              { accountId: s.activeAccountId, item: { ...base, sessionId: 'v-all-c', cwd: c, updatedAtMs: 1 } },
+            ],
           });
-        }, { a: existenteA, b: existenteB, gone: borrada });
+        }, { a: existenteA, b: existenteB, c: existenteC, gone: borrada });
         await page.locator('[data-recent-project]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        const tarjetas = await page.evaluate(() => [...document.querySelectorAll('[data-recent-project]')].map((n) => n.getAttribute('data-recent-project')));
+        await page.locator(`[data-recent-folder="${cssAttr(existenteC)}"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        const leidas = await page.evaluate(() => ({
+          tarjetas: [...document.querySelectorAll('[data-recent-project]')].map((n) => n.getAttribute('data-recent-project')),
+          columna: [...document.querySelectorAll('[data-recent-folder]')].map((n) => n.getAttribute('data-recent-folder')),
+        }));
         await page.locator(`[data-recent-project="${existenteB.replace(/\\/g, '\\\\')}"]`).click();
         await page.waitForTimeout(CONFIG.settleMs);
         const cwd = await page.evaluate(() => {
           const s = window.__mageDev.store.getState();
           return s.tabs.find((t) => t.id === s.activeTabId)?.cwd ?? null;
         });
-        medido = { tarjetas, cwd };
+        medido = { ...leidas, cwd };
       } finally {
         await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
-        fs.rmSync(existenteA, { recursive: true, force: true });
-        fs.rmSync(existenteB, { recursive: true, force: true });
+        for (const carpeta of [existenteA, existenteB, existenteC]) fs.rmSync(carpeta, { recursive: true, force: true });
         await page.waitForTimeout(CONFIG.settleMs);
       }
       const ok =
@@ -3227,8 +3142,71 @@ const CHECKS = [
         medido.tarjetas.length === 2 &&
         medido.tarjetas[0] === existenteA &&
         medido.tarjetas[1] === existenteB &&
+        !medido.columna.includes(borrada) &&
+        medido.columna.includes(existenteC) &&
         medido.cwd === existenteB;
-      return { ok, detail: JSON.stringify(medido) };
+      return { ok, detail: JSON.stringify({ ...medido, borrada, existenteC }) };
+    },
+  },
+  {
+    // Un proyecto cuya carpeta por defecto ya no existe sigue siendo del usuario: su tarjeta sale marcada
+    // (`data-folder-missing`, «Carpeta no encontrada» en vez de la ruta, que queda en el `title`) y pulsarlo deja la
+    // conversación en el proyecto, en una carpeta temporal que existe, con un aviso. Lo mismo al crear una conversación
+    // nueva dentro del proyecto (el «＋» de su tarjeta del lateral). Proyecto e historial SEMBRADOS; no se envía nada ni se
+    // arranca ninguna sesión. Restaura proyectos, pestañas e historial.
+    name: 'Nuevo chat: un proyecto con la carpeta borrada sale marcado y su conversación se abre en una temporal',
+    state: { tabs: 1 },
+    async run(page) {
+      await page.evaluate(() => window.__mageDev.store.getState().loadConversationHistory());
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { conversationHistory: s.conversationHistory, allConversationHistory: s.allConversationHistory, loadConversationHistory: s.loadConversationHistory, settings: s.settings, tabs: s.tabs, activeTabId: s.activeTabId };
+      });
+      const pestanasPrevias = previo.tabs.map((t) => t.id);
+      const borrada = path.join(os.tmpdir(), `mage-verify-proyecto-borrado-${Date.now()}`);
+      const proyecto = { id: 'vg-carpeta-borrada', name: 'vg carpeta borrada', instructions: '', cwd: borrada, sessionIds: [] };
+      // Del historial del centro de avisos, no de los toasts: un toast informativo caduca solo.
+      const avisos = () => page.evaluate((folder) => window.__mageDev.notifications.getState().history.filter((n) => n.source === 'conversation' && n.title.includes(folder)).length, borrada);
+      const pestana = (id) => page.evaluate(async (tabId) => {
+        const tab = window.__mageDev.store.getState().tabs.find((t) => t.id === tabId);
+        if (tab === undefined) return null;
+        const [existe] = await window.mage.existsDirs([tab.cwd]);
+        return { projectId: tab.projectId ?? null, cwd: tab.cwd, existe };
+      }, id);
+      const medido = {};
+      try {
+        await page.evaluate((p) => {
+          window.__mageDev.store.setState((s) => ({ loadConversationHistory: async () => undefined, conversationHistory: [], allConversationHistory: [], settings: { ...s.settings, chatProjects: [p] } }));
+        }, proyecto);
+        const tarjeta = page.locator(`[data-recent-column="projects"] [data-new-chat-project="${proyecto.id}"]`);
+        await page.locator(`[data-new-chat-project="${proyecto.id}"][data-folder-missing="true"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        medido.tarjeta = { marcada: await tarjeta.getAttribute('data-folder-missing'), texto: await tarjeta.innerText(), title: await tarjeta.getAttribute('title') };
+        medido.textoEsperado = ui('history.recentProjects.folderMissing');
+        // Pulsar la tarjeta en la pantalla vacía de la pestaña activa.
+        const avisosAntes = await avisos();
+        await tarjeta.click();
+        await page.waitForFunction((id) => window.__mageDev.store.getState().tabs.find((t) => t.id === window.__mageDev.store.getState().activeTabId)?.projectId === id, proyecto.id, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        await page.waitForTimeout(CONFIG.settleMs);
+        medido.alPulsar = { ...(await pestana(previo.activeTabId)), avisos: (await avisos()) - avisosAntes };
+        // Una conversación nueva dentro del proyecto.
+        await page.evaluate((p) => window.__mageDev.store.getState().createConversation({ projectId: p.id, cwd: p.cwd }), proyecto);
+        await page.waitForTimeout(CONFIG.settleMs);
+        const nueva = await page.evaluate((previas) => window.__mageDev.store.getState().tabs.find((t) => !previas.includes(t.id))?.id ?? null, pestanasPrevias);
+        medido.nueva = nueva === null ? null : { ...(await pestana(nueva)), avisos: (await avisos()) - avisosAntes };
+        const enProyectoYTemporal = (m) => m !== null && m.projectId === proyecto.id && m.cwd !== borrada && m.existe === true;
+        const ok = medido.tarjeta.marcada === 'true' && medido.tarjeta.texto.includes(medido.textoEsperado) && !medido.tarjeta.texto.includes(borrada) && medido.tarjeta.title === borrada
+          && enProyectoYTemporal(medido.alPulsar) && medido.alPulsar.avisos === 1
+          && enProyectoYTemporal(medido.nueva) && medido.nueva.avisos === 2;
+        return { ok, detail: JSON.stringify({ ...medido, borrada }) };
+      } finally {
+        await page.evaluate(async ({ estado, previas }) => {
+          const store = window.__mageDev.store;
+          for (const tab of store.getState().tabs) if (!previas.includes(tab.id)) await store.getState().closeTab(tab.id);
+          store.setState(estado);
+          if (estado.activeTabId !== null) store.getState().setActiveTab(estado.activeTabId);
+        }, { estado: previo, previas: pestanasPrevias });
+        await page.waitForTimeout(CONFIG.settleMs);
+      }
     },
   },
   {
@@ -3286,6 +3264,23 @@ const CHECKS = [
           const s = window.__mageDev.store.getState();
           return s.tabs.find((t) => t.id === s.activeTabId)?.projectId === 'vg-recientes-usado';
         }, null, { timeout: CONFIG.actionTimeoutMs }).then(() => medido.pulsadas.push('project'), () => medido.pulsadas.push(false));
+        // La tarjeta elegida se marca con el borde de foco y el fondo de selección, sin raya a la izquierda.
+        // El color del borde se anima al elegir la tarjeta: se espera a que acabe la transición antes de medirlo.
+        const tarjetaElegida = page.locator('[data-quick-card="p:vg-recientes-usado"]');
+        await tarjetaElegida.evaluate((tarjeta) => Promise.all(tarjeta.getAnimations().map((animacion) => animacion.finished.catch(() => undefined))));
+        medido.elegida = await tarjetaElegida.evaluate((tarjeta) => ({
+          pulsada: tarjeta.getAttribute('aria-pressed'),
+          marcaIzquierda: getComputedStyle(tarjeta, '::before').content,
+          borde: getComputedStyle(tarjeta).borderTopColor,
+          foco: (() => {
+            const sonda = document.createElement('span');
+            sonda.style.borderTop = '1px solid var(--color-mg-focus)';
+            document.body.appendChild(sonda);
+            const color = getComputedStyle(sonda).borderTopColor;
+            sonda.remove();
+            return color;
+          })(),
+        }));
       } finally {
         await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
         for (const dir of carpetas) fs.rmSync(dir, { recursive: true, force: true });
@@ -3295,7 +3290,9 @@ const CHECKS = [
       const ok = medido.titulo === ui('history.recentProjects.title') && JSON.stringify(medido.tarjetas) === JSON.stringify(esperadas)
         && JSON.stringify(medido.columnaProyectos) === JSON.stringify(['vg-recientes-sin-usar'])
         && JSON.stringify(medido.columnaCarpetas) === JSON.stringify([carpetas[2], carpetas[3]])
-        && medido.encima && JSON.stringify(medido.pulsadas) === JSON.stringify(['carpeta', 'project']);
+        && medido.encima && JSON.stringify(medido.pulsadas) === JSON.stringify(['carpeta', 'project'])
+        && medido.elegida?.pulsada === 'true' && ['none', 'normal'].includes(medido.elegida.marcaIzquierda)
+        && medido.elegida.borde === medido.elegida.foco;
       return { ok, detail: JSON.stringify(medido) };
     },
   },
@@ -3681,6 +3678,54 @@ const CHECKS = [
     },
   },
   {
+    // agy 1.5.x guarda en su historial las herramientas con su nombre nativo (`read_file`, `edit_file`, `write_file`) y main
+    // las traduce a las de Mage al reabrir: Ficheros lista lo leído, lo editado y lo creado, cada uno con su estado, y el
+    // hilo tiene sus tarjetas. Base SQLite sintética en la cuenta de agy de las fixtures, abierta desde Conversaciones con
+    // un clic en su fila; sin CLI ni Enter.
+    name: 'Ficheros: una conversación de agy reabierta lista lo que leyó, creó y editó',
+    async run(page, { userDataDir }) {
+      return withAgyNativeConversation(page, userDataDir, async ({ tabId }) => {
+        await page.evaluate(() => window.__mageDev.panelStore.getState().revealPanelById('files'));
+        const medido = await page.waitForFunction((esperadas) => {
+          const panel = document.querySelector('[data-files-panel="true"]');
+          const filas = [...(panel?.querySelectorAll('[data-created-file]') ?? [])].map((b) => `${b.getAttribute('data-file-state')}:${(b.getAttribute('data-created-file') ?? '').split(/[\\/]/).pop()}`);
+          return filas.length >= esperadas ? filas : false;
+        }, 3, { polling: 100, timeout: CONFIG.actionTimeoutMs }).then((handle) => handle.jsonValue(), (error) => ({ fallo: error.message }));
+        const herramientas = await page.evaluate((id) => (window.__mageDev.store.getState().blocksByChat[id] ?? []).filter((b) => b.kind === 'tool').map((b) => b.tool), tabId);
+        const f = AGY_NATIVE_FIXTURE_FILES;
+        const esperado = [`created:${f.created}`, `edited:${f.edited}`, `read:${f.read}`];
+        const ok = JSON.stringify(medido) === JSON.stringify(esperado) && JSON.stringify(herramientas) === JSON.stringify(['Read', 'Edit', 'Write']);
+        return { ok, detail: JSON.stringify({ filas: medido, esperado, herramientas }) };
+      });
+    },
+  },
+  {
+    // agy no guarda en su historial el uso del turno ni la ocupación del contexto: Mage guarda con la conversación lo que
+    // vio en vivo (`providerUsage` del índice) y el panel de Contexto lo enseña al reabrirla. El índice se siembra antes de
+    // arrancar la tanda, el fichero que lee main (`seedAgyNativeUsageIndex`); la conversación se abre desde Conversaciones.
+    name: 'Contexto: una conversación de agy reabierta enseña el uso que Mage guardó',
+    async run(page, { userDataDir }) {
+      return withAgyNativeConversation(page, userDataDir, async () => {
+        await page.evaluate(() => window.__mageDev.panelStore.getState().revealPanelById('context'));
+        await waitForPanelContent(page, 'context');
+        const medido = await page.locator('[data-provider-context-panel="agy"]').evaluate((panel, totalText) => {
+          const t = window.__mageDev.t;
+          const text = (panel.textContent ?? '').replace(/\s+/g, ' ');
+          return {
+            texto: text.slice(0, 400),
+            total: text.includes(totalText),
+            ultimoTurno: panel.querySelector('[data-last-turn-usage]') !== null,
+            ventana: panel.querySelector('[data-context-window] [data-context-breakdown] [data-context-figure]') !== null,
+            sinUso: text.includes(t('chat.context.noSavedUsageProvider', { name: 'agy' })) || text.includes(t('chat.context.noSavedUsage')),
+            pie: text.includes(t('chat.context.seenByMage')),
+          };
+        }, `${localizedInteger(13023)} tok`);
+        const ok = medido.total && medido.ultimoTurno && medido.ventana && !medido.sinUso && medido.pie;
+        return { ok, detail: JSON.stringify(medido) };
+      });
+    },
+  },
+  {
     // Una conversación de Codex con revert (rollout original con el turno descartado y un segmento) se reabre con los
     // turnos VIGENTES de `thread/turns/list`, servidos por el app-server falso (MAGE_CODEX_BIN, solo sin empaquetar), y
     // migrarla a otra cuenta de Codex no se lleva el turno descartado. Otra instancia con perfil propio; sin CLI real.
@@ -3712,6 +3757,30 @@ const CHECKS = [
       } finally {
         if (instance !== null) await stopRestartInstance(instance);
         fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+      }
+    },
+  },
+  {
+    // Claude Code ausente: otra instancia con perfil propio y MAGE_CLAUDE_BIN apuntando a una ruta que no existe (solo
+    // sin empaquetar). Main lo mide como `missing`, la pestaña de Claude enseña el aviso con el comando oficial de este
+    // SO, «Copiar» y «Volver a comprobar», y crear la sesión se rechaza sin lanzar nada. Nunca se pulsa Enter.
+    name: 'Claude Code: sin el CLI, la pestaña avisa con el comando oficial y «Volver a comprobar»',
+    async run(page, { runDir }) {
+      if (!fs.existsSync(path.join(repoRoot, 'out', 'main', 'index.js'))) return { ok: false, detail: 'falta out/main: la otra instancia arranca del main construido' };
+      const rendererUrl = page.url().split('#')[0];
+      const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'mage-verify-sin-claude-'));
+      seedOnboardingDone(profile);
+      seedMcpCommon(profile);
+      // Un proveedor propio (no se sondea): sin él, en una máquina sin agy ni Codex la compuerta de la bienvenida taparía la pestaña.
+      seedGateProvider(profile);
+      const missingBin = path.join(profile, 'no-existe', process.platform === 'win32' ? 'claude.exe' : 'claude');
+      let instance = null;
+      try {
+        instance = await startRestartInstance(profile, rendererUrl, { MAGE_CLAUDE_BIN: missingBin });
+        return await measureMissingClaudeCli(instance.page, runDir);
+      } finally {
+        if (instance !== null) await stopRestartInstance(instance);
+        fs.rmSync(profile, { recursive: true, force: true, maxRetries: PROFILE_RM_MAX_RETRIES, retryDelay: PROFILE_RM_RETRY_DELAY_MS });
       }
     },
   },
@@ -3833,6 +3902,33 @@ const CHECKS = [
     },
   },
   {
+    // La sección «Consumo en el equipo» del panel de Contexto mide el proceso del agente y sus hijos. En la instancia de
+    // la tanda, una conversación temporal (sin proceso: el CLI arranca con el primer mensaje) dice que el agente no está en
+    // marcha. Después, otra instancia con perfil propio y SOLO el app-server falso de Codex en su escenario `child`, que
+    // lanza un hijo inactivo y apunta los dos PID: la sesión se arranca por el store (sin Enter ni turnos), se abre el
+    // panel y se esperan dos muestras: los dos PID en la lista, RAM > 0 y la CPU como número tras la segunda.
+    name: 'Consumo: el panel de Contexto mide CPU y RAM del agente y de sus hijos (app-server falso de Codex)',
+    async run(page, { runDir }) {
+      if (!fs.existsSync(path.join(repoRoot, 'out', 'main', 'index.js'))) return { ok: false, detail: 'falta out/main: la otra instancia arranca del main construido' };
+      const sinProceso = await measureProcessUsageWithoutSession(page);
+      const rendererUrl = page.url().split('#')[0];
+      const { profile, fx } = seedRestartProfile();
+      const pidDir = path.join(profile, 'fake-codex-pids');
+      let instance = null;
+      try {
+        instance = await startRestartInstance(profile, rendererUrl, {
+          MAGE_CODEX_BIN: path.join(repoRoot, 'scripts', 'fake-codex-app-server.mjs'), MAGE_FAKE_CODEX_SCENARIO: 'child', MAGE_FAKE_CODEX_PID_DIR: pidDir,
+        });
+        const medido = await measureCodexProcessUsage(instance, { codexHome: fx.codexHome, pidDir, runDir });
+        const ok = sinProceso.estado === 'no-process' && sinProceso.texto === ui('chat.context.processUsage.notRunning') && processUsagePassed(medido);
+        return { ok, detail: JSON.stringify({ sinProceso, ...medido }) };
+      } finally {
+        if (instance !== null) await stopRestartInstance(instance);
+        await removeAfterFakeCodexExits(profile, pidDir);
+      }
+    },
+  },
+  {
     // agy REAL con el MCP de Mage: solo bajo petición (`MAGE_VERIFY_AGY_REAL_PROFILE`, la carpeta de una cuenta de agy),
     // porque gasta turnos reales de esa cuenta. Otra instancia con perfil propio, el MCP de Mage encendido y una COPIA
     // del login de esa cuenta dentro del perfil (se borra con él); la cuenta original no se toca. El turno sale por la
@@ -3947,7 +4043,7 @@ const CHECKS = [
           const dev = window.__mageDev;
           dev.store.getState().setActiveTab(id);
           dev.store.getState().renameTab(id, 'Título I3');
-          dev.store.getState().setDraft(id, { text: 'borrador I3', attachments: [], mentions: [], documents: [] });
+          dev.store.getState().setDraft(id, { text: 'borrador I3', attachments: [], mentions: [], documents: [], quotes: [] });
           const s = dev.store.getState();
           const hojaDe = (node, tab) => (node.kind === 'leaf' ? (node.tabIds.includes(tab) ? node : null) : (hojaDe(node.a, tab) ?? hojaDe(node.b, tab)));
           const hoja = hojaDe(s.splitLayout, id);
@@ -4031,12 +4127,13 @@ const CHECKS = [
     },
   },
   {
-    // «Volver a comprobar» relee del disco el login de una cuenta de Claude sin sesión o caducada (no renueva nada). Se
-    // escribe en el HOME de prueba el fichero que deja el CLI al fallar un refresh (bloque vacío) y luego uno válido con
-    // tokens falsos, como si otra instalación lo hubiera renovado; después, uno caducado y de nuevo uno vigente. No pulsa
-    // «Iniciar sesión» ni «Refrescar sesión» ni spawnea ningún CLI. Con la cuenta caducada, «Volver a comprobar» sin nada
-    // nuevo en el disco dice que sigue caducada. Restaura el fichero. Al final mira el auth.log del perfil aislado: recoge
-    // los cambios de estado y no lleva el token sembrado. La sesión se gestiona en el detalle de Ajustes › Cuentas.
+    // «Volver a comprobar» relee del disco el login de una cuenta de Claude sin sesión o caducada. Se escribe en el HOME
+    // de prueba el fichero que deja el CLI al fallar un refresh (bloque vacío) y luego uno válido con tokens falsos, como
+    // si otra instalación lo hubiera renovado; después, uno caducado y de nuevo uno vigente. Con la cuenta caducada,
+    // «Volver a comprobar» sin nada nuevo en el disco dice que sigue caducada, y «Refrescar sesión» (pulsado: el HOME de
+    // prueba cierra la red, ningún token sale) dice que no pudo renovar. No pulsa «Iniciar sesión» ni spawnea ningún
+    // CLI. Restaura el fichero. Al final mira el auth.log del perfil aislado: recoge los cambios de estado y los intentos
+    // de renovar (botón y detección) y no lleva el token sembrado. La sesión se gestiona en el detalle de Ajustes › Cuentas.
     name: 'Cuentas: una cuenta sin sesión o caducada ofrece Volver a comprobar y recoge una sesión escrita después',
     state: { settingsSection: ui('settings.sections.accounts.nav') },
     async run(page, { userDataDir }) {
@@ -4079,9 +4176,10 @@ const CHECKS = [
         && medido.despues === 'logged_in' && medido.botonesDespues === 0
         && medido.caducada === 'expired' && medido.comprobarCaducada === 1 && medido.refrescarCaducada === 1
         && medido.lineaAntesDePulsar === 0 && medido.lineaSigueCaducada === true && medido.loginTrasPulsarCaducada === 'expired'
+        && medido.refrescarSinRed === true && medido.loginTrasRefrescar === 'expired'
         && medido.trasComprobar === 'logged_in' && medido.refrescarDespues === 0
         && medido.authLog.existe && medido.authLog.lineasLogin > 0 && !medido.authLog.conToken && !medido.authLog.conAccessToken
-        && !medido.authLog.conRefrescar;
+        && medido.authLog.renovarBoton >= 1 && medido.authLog.renovarDetectada >= 1;
       return { ok, detail: JSON.stringify(medido) };
     },
   },
@@ -4425,6 +4523,49 @@ const CHECKS = [
       }, restore: async () => {
         try { await cancelInjectedPermission(page, 'vg-codex-edit'); } finally {
           await page.evaluate((value) => window.__mageDev.panelStore.setState({ layout: value }), layout);
+          await restoreTurnState(page, previous);
+          if (settings.section !== null) {
+            await openSettingsDialog(page);
+            await restoreSettingsPosition(page, { ownDialog: false, settings });
+          }
+        }
+      } });
+    },
+  },
+  {
+    // El motivo que da el CLI (`decision_reason_*`) sale en una línea bajo el título; sin motivo, no hay línea.
+    name: 'Permisos: la tarjeta de Claude dice el motivo del CLI',
+    async run(page) {
+      const previous = await captureTurnState(page);
+      const settings = await captureSettingsPosition(page);
+      const bash = { command: 'git push origin main', description: 'push' };
+      const pending = '[data-permission-card="pending"]';
+      return withGuiState({ capture: async () => ({ previous, settings }), prepare: async () => {
+        if (settings.section !== null) await restoreSettingsPosition(page, { ownDialog: true, settings });
+        await openTemporaryConversation(page);
+      }, run: async () => {
+        const provider = await page.evaluate(() => {
+          const state = window.__mageDev.store.getState();
+          return state.tabs.find((tab) => tab.id === state.activeTabId)?.provider ?? null;
+        });
+        await injectPermissionRequest(page, bash, 'vg-reason-rule', 'Bash', { requiresUserInteraction: false, reason: { type: 'rule', ruleSource: 'flagSettings' } });
+        await page.locator(pending).first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const withReason = await page.evaluate((selector) => {
+          const line = document.querySelector(`${selector} [data-permission-reason="rule"]`);
+          return { source: line?.getAttribute('data-permission-reason-source') ?? null, text: line?.textContent ?? null };
+        }, pending);
+        await cancelInjectedPermission(page, 'vg-reason-rule');
+        await injectPermissionRequest(page, bash, 'vg-reason-none', 'Bash', { requiresUserInteraction: false });
+        await page.locator(pending).first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const linesWithout = await page.evaluate((selector) => document.querySelectorAll(`${selector} [data-permission-reason]`).length, pending);
+        const measured = { provider, source: withReason.source, text: withReason.text, linesWithout };
+        const ok = provider === 'claude' && withReason.source === 'flagSettings' && withReason.text === ui('chat.permission.reason.mageRule') && linesWithout === 0;
+        return { ok, detail: JSON.stringify(measured) };
+      }, restore: async () => {
+        try {
+          await cancelInjectedPermission(page, 'vg-reason-rule');
+          await cancelInjectedPermission(page, 'vg-reason-none');
+        } finally {
           await restoreTurnState(page, previous);
           if (settings.section !== null) {
             await openSettingsDialog(page);
@@ -5458,6 +5599,69 @@ const CHECKS = [
     },
   },
   {
+    // Misma siembra que la anterior, con la hija ya terminada ('done') y su fila en el historial. Se le entrega el
+    // `closed_by_mage` que manda main al cerrarla (por `handleEvent`, el camino real del evento) y se mide que deja de
+    // contar como abierta y de pedir «Tu turno», que su glifo es el de cerrada y que la tarjeta de la creadora la pinta
+    // cerrada. Sin CLI, sin Enter y sin llegar nada a main.
+    name: 'Subsesiones: una subsesión sin pestaña que Mage cierra deja de contar como abierta y de pedir «Tu turno»',
+    state: { tabs: 1 },
+    async run(page) {
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return {
+          tabs: s.tabs, blocksByChat: s.blocksByChat, allConversationHistory: s.allConversationHistory, conversationHistory: s.conversationHistory,
+          loadConversationHistory: s.loadConversationHistory, backgroundSessions: s.backgroundSessions,
+        };
+      });
+      try {
+        await page.evaluate(() => {
+          const store = window.__mageDev.store;
+          const s = store.getState();
+          const herramienta = {
+            kind: 'tool', id: 'vg93-t0', toolUseId: 'u-vg93-0', tool: 'mcp__mage__mage_create_session', toolClass: 'command', command: '', meta: 'ok',
+            isError: false, output: [], filePath: null, diff: null, writtenContent: null, artifact: null, artifactDraft: null,
+            delegation: { title: 'VG hija cerrada', conversationId: 'vg93-hija' }, delegationDraft: { title: 'VG hija cerrada' }, parentToolUseId: null,
+          };
+          const hostSession = {
+            sessionId: 'vg93-hija', conversationId: 'vg93-hija', nativeId: null, provider: 'claude', accountId: s.activeAccountId, configDir: s.activeAccountId,
+            cwd: '', model: 'haiku', title: 'VG hija cerrada', origin: 'mcp', createdBy: { conversationId: 'vg93-madre', sessionId: 'vg93-madre-viva' },
+          };
+          const item = { configDir: '', title: 'VG hija cerrada', sizeBytes: 1, isScheduled: false, sessionId: 'vg93-hija', cwd: '', updatedAtMs: Date.now(), providerId: 'claude' };
+          store.setState({
+            loadConversationHistory: async () => undefined,
+            conversationHistory: [item],
+            allConversationHistory: [{ accountId: s.activeAccountId, item }],
+            tabs: s.tabs.map((t) => (t.id === s.activeTabId ? { ...t, resumeSessionId: 'vg93-madre' } : t)),
+            blocksByChat: { ...s.blocksByChat, [s.activeTabId]: [herramienta] },
+            backgroundSessions: {
+              ...s.backgroundSessions,
+              'vg93-hija': { sessionId: 'vg93-hija', conversationId: 'vg93-hija', title: 'VG hija cerrada', accountId: s.activeAccountId, state: 'done', sinceMs: Date.now(), hostSession },
+            },
+          });
+        });
+        const fila = page.locator('[data-sidebar-row]', { has: page.locator('[data-history-session="vg93-hija"]') }).first();
+        await fila.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const tarjeta = page.locator('[data-delegation-card="vg93-hija"]');
+        const medir = async () => ({
+          glifo: await fila.locator('[data-row-glyph]').first().getAttribute('data-row-glyph'),
+          abiertas: await page.locator('[data-sidebar-scope="open"] [data-scope-count]').getAttribute('data-scope-count'),
+          necesitan: await page.locator('[data-sidebar-scope="need"] [data-scope-count]').getAttribute('data-scope-count'),
+          tarjetaCerrada: await tarjeta.getAttribute('data-delegation-closed'),
+        });
+        const antes = await medir();
+        await page.evaluate(() => window.__mageDev.store.getState().handleEvent('vg93-hija', { kind: 'closed_by_mage' }));
+        await fila.locator('[data-row-glyph="closed"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const despues = await medir();
+        const entrada = await page.evaluate(() => window.__mageDev.store.getState().backgroundSessions['vg93-hija'] !== undefined);
+        const ok = antes.glifo === 'turn' && despues.glifo === 'closed' && Number(despues.abiertas) === Number(antes.abiertas) - 1
+          && Number(despues.necesitan) === Number(antes.necesitan) - 1 && antes.tarjetaCerrada === null && despues.tarjetaCerrada === 'true' && !entrada;
+        return { ok, detail: JSON.stringify({ antes, despues, entrada }) };
+      } finally {
+        await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
+      }
+    },
+  },
+  {
     // Una sesión pedida con `mage_create_session` sin modelo ni esfuerzo espera a la tarjeta «Lanzar» de su creadora. Se
     // siembra el bloque de la herramienta y el evento `delegation_launch` que manda main (por el reductor real), se mide la
     // tarjeta con lo heredado en sus dos selectores y se pulsa «Cancelar» con el IPC sustituido por un espía: tiene que
@@ -5519,6 +5723,228 @@ const CHECKS = [
           delete window.__vgLaunchIpc;
           delete window.__vgLaunchCalls;
         }, previo);
+      }
+    },
+  },
+  {
+    // Mismo montaje que la anterior, pero se pulsa «Lanzar» con un espía que devuelve una promesa que resuelve el script:
+    // mientras tanto la tarjeta dice «Lanzando…» con el spinner y los botones parados. Se resuelve el IPC SIN el evento y
+    // tiene que seguir lanzando (el resultado llega por otro canal); con `delegation_launch_settled` la tarjeta se queda,
+    // apagada, con el tick y el borde en el verde de estado del tema (oscuro y claro), y sin cambiar de alto.
+    name: 'Delegación: Lanzar enseña cargando, luego el tick verde y la tarjeta se queda oscurecida',
+    state: { tabs: 1 },
+    async run(page, { runDir }) {
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        window.__vgLaunchIpc = { ...window.__mageDev.launchCardIpc };
+        window.__vgLaunchCalls = [];
+        window.__mageDev.launchCardIpc.launch = (params) => {
+          window.__vgLaunchCalls.push(['launch', params]);
+          return new Promise((resolve) => { window.__vgLaunchResolve = resolve; });
+        };
+        return { blocksByChat: s.blocksByChat, launchCards: s.launchCards, theme: s.settings.theme };
+      });
+      try {
+        await page.evaluate(() => {
+          const store = window.__mageDev.store;
+          const s = store.getState();
+          const herramienta = {
+            kind: 'tool', id: 'vglanzada-t0', toolUseId: 'u-vglanzada-0', tool: 'mcp__mage__mage_create_session', toolClass: 'command', command: '', meta: 'ok',
+            isError: false, output: [], filePath: null, diff: null, writtenContent: null, artifact: null, artifactDraft: null,
+            delegation: { title: 'VG lanzada', conversationId: 'vglanzada-pend' }, delegationDraft: { title: 'VG lanzada' }, parentToolUseId: null,
+          };
+          const evento = {
+            kind: 'delegation_launch', childId: 'vglanzada-pend', title: 'VG lanzada', provider: 'claude', accountId: s.activeAccountId, model: 'haiku', effort: 'low',
+            models: [{ id: 'haiku', label: 'Haiku', efforts: ['low', 'high'] }],
+          };
+          store.setState({ blocksByChat: { ...s.blocksByChat, [s.activeTabId]: [herramienta] } });
+          store.setState((actual) => window.__mageDev.reduceEvent(actual, actual.activeTabId, evento));
+        });
+        const tarjeta = page.locator('[data-launch-card="vglanzada-pend"]');
+        await tarjeta.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const medirTarjeta = () => tarjeta.evaluate((n) => {
+          const caja = n.getBoundingClientRect();
+          const spinner = n.querySelector('[data-launch-spinner]');
+          return {
+            fase: n.getAttribute('data-launch-phase'), ocupada: n.getAttribute('aria-busy'), alto: Math.round(caja.height), ancho: Math.round(caja.width),
+            borde: getComputedStyle(n).borderTopColor, spinner: spinner === null ? 0 : Math.round(spinner.getBoundingClientRect().width),
+            botonesParados: [...n.querySelectorAll('[data-launch-go], [data-launch-cancel]')].map((b) => b.disabled),
+            estado: n.querySelector('[data-launch-status]')?.textContent?.trim() ?? null,
+          };
+        });
+        const medido = { formulario: await medirTarjeta() };
+        await tarjeta.locator('[data-launch-go]').click();
+        await page.locator('[data-launch-card="vglanzada-pend"][data-launch-phase="launching"] [data-launch-spinner]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        medido.lanzando = await medirTarjeta();
+        await page.screenshot({ path: path.join(runDir, 'delegacion-tarjeta-lanzando.png') });
+        // El IPC vuelve y el evento todavía no: dos fotogramas después la tarjeta tiene que seguir lanzando.
+        await page.evaluate(async () => {
+          window.__vgLaunchResolve();
+          await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        });
+        medido.ipcVuelto = await medirTarjeta();
+        await page.evaluate(() => {
+          const evento = { kind: 'delegation_launch_settled', childId: 'vglanzada-pend', outcome: { launched: true, model: 'haiku', effort: 'low', conversationId: 'vglanzada-hija' } };
+          window.__mageDev.store.setState((actual) => window.__mageDev.reduceEvent(actual, actual.activeTabId, evento));
+        });
+        medido.lanzada = {};
+        for (const tema of ['dark', 'light']) {
+          await page.evaluate((t) => window.__mageDev.store.getState().setTheme(t), tema);
+          await page.waitForFunction((t) => document.documentElement.dataset.theme === t, tema, { timeout: CONFIG.actionTimeoutMs });
+          // Terminal de las transiciones: el borde ya es la mezcla con el verde, el tick a opacidad plena y el spinner fuera.
+          await page.waitForFunction(() => {
+            const n = document.querySelector('[data-launch-card="vglanzada-pend"][data-launch-phase="launched"]');
+            const tick = n?.querySelector('[data-launch-tick]');
+            if (!n || !tick || n.querySelector('[data-launch-spinner]')) return false;
+            const sonda = document.createElement('div');
+            sonda.style.borderColor = 'color-mix(in srgb, var(--color-mg-ok) 40%, var(--color-mg-border-subtle))';
+            n.parentElement.appendChild(sonda);
+            const esperado = getComputedStyle(sonda).borderTopColor;
+            sonda.remove();
+            const controles = n.querySelector('[data-launch-controls]');
+            return getComputedStyle(n).borderTopColor === esperado && getComputedStyle(tick).opacity === '1' && Number(getComputedStyle(controles).opacity) < 0.7;
+          }, null, { timeout: CONFIG.actionTimeoutMs });
+          medido.lanzada[tema] = await tarjeta.evaluate((n) => {
+            const sonda = document.createElement('span');
+            sonda.style.color = 'var(--color-mg-ok)';
+            n.parentElement.appendChild(sonda);
+            const verde = getComputedStyle(sonda).color;
+            sonda.remove();
+            const tick = n.querySelector('[data-launch-tick]');
+            return {
+              fase: n.getAttribute('data-launch-phase'), resultado: n.getAttribute('data-launch-outcome'), alto: Math.round(n.getBoundingClientRect().height),
+              ancho: Math.round(n.getBoundingClientRect().width), borde: getComputedStyle(n).borderTopColor, tick: Math.round(tick.getBoundingClientRect().width),
+              colorTick: getComputedStyle(tick).color, verde,
+              opacidadContenido: Number(getComputedStyle(n.querySelector('[data-launch-controls]')).opacity), controlesInertes: n.querySelector('[data-launch-controls]').inert,
+              estado: n.querySelector('[data-launch-status]')?.textContent?.trim() ?? null,
+            };
+          });
+          await page.screenshot({ path: path.join(runDir, tema === 'dark' ? 'delegacion-tarjeta-lanzada.png' : 'delegacion-tarjeta-lanzada-claro.png') });
+        }
+        medido.llamadas = await page.evaluate(() => window.__vgLaunchCalls);
+        const { formulario, lanzando, ipcVuelto, lanzada } = medido;
+        // Nada salta: misma caja que el formulario (±2 px) en cada fase.
+        const mismaCaja = (m) => Math.abs(m.alto - formulario.alto) <= 2 && Math.abs(m.ancho - formulario.ancho) <= 2;
+        const parado = (m) => m.fase === 'launching' && m.ocupada === 'true' && m.spinner > 0 && m.botonesParados.every(Boolean) && m.estado === ui('chat.launchCard.launching') && mismaCaja(m);
+        const lanzadaBien = (m) => m.fase === 'launched' && m.resultado === 'launched' && m.tick > 0 && m.colorTick === m.verde && m.borde !== formulario.borde
+          && m.opacidadContenido < 0.7 && m.controlesInertes === true && mismaCaja(m) && m.estado === ui('chat.launchCard.launched', { model: 'Haiku', effort: 'low' });
+        const ok = formulario.fase === 'form' && formulario.botonesParados.every((d) => !d) && formulario.estado === ui('chat.launchCard.heading') && parado(lanzando) && parado(ipcVuelto)
+          && lanzadaBien(lanzada.dark) && lanzadaBien(lanzada.light) && lanzada.dark.verde !== lanzada.light.verde
+          && JSON.stringify(medido.llamadas) === JSON.stringify([['launch', { conversationId: 'vglanzada-pend', model: 'haiku', effort: 'low' }]]);
+        return { ok, detail: JSON.stringify(medido) };
+      } finally {
+        await page.evaluate((estado) => {
+          window.__mageDev.store.getState().setTheme(estado.theme);
+          window.__mageDev.store.setState({ blocksByChat: estado.blocksByChat, launchCards: estado.launchCards });
+          Object.assign(window.__mageDev.launchCardIpc, window.__vgLaunchIpc);
+          delete window.__vgLaunchIpc;
+          delete window.__vgLaunchCalls;
+          delete window.__vgLaunchResolve;
+        }, previo);
+      }
+    },
+  },
+  {
+    // Una conversación independiente (`detached`) pedida sin modelo: su tarjeta, lanzada, enlaza a ella. Se siembra el
+    // aviso con `detached: true` por el reductor real, se pulsa «Lanzar» con el IPC espiado y llega el resultado. La
+    // adopción de la sesión viva (pestaña nueva, enfocada y en su proyecto) no se puede montar aquí sin una sesión del
+    // host de verdad (`attachSession` va a main), así que la cubren los tests del store: aquí la pestaña adoptada se
+    // siembra como la deja la adopción y se apunta en su proyecto con `assignChatProject`, la acción real. Se mide: el
+    // enlace «Abrir conversación» a opacidad plena dentro de la tarjeta apagada, la fila bajo el proyecto en
+    // Conversaciones, y que el enlace activa esa pestaña tras cambiar a otra. Sin Enter, sin CLI, sin nada a main.
+    name: 'Delegación: la tarjeta de una independiente lanzada enlaza a su pestaña, que sale en su proyecto',
+    state: { tabs: 1 },
+    async run(page, { runDir }) {
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        window.__vgLaunchIpc = { ...window.__mageDev.launchCardIpc };
+        window.__vgLaunchCalls = [];
+        window.__mageDev.launchCardIpc.launch = (params) => { window.__vgLaunchCalls.push(['launch', params]); return Promise.resolve(); };
+        return {
+          tabs: s.tabs, activeTabId: s.activeTabId, splitLayout: s.splitLayout, blocksByChat: s.blocksByChat, launchCards: s.launchCards, settings: s.settings,
+          loadConversationHistory: s.loadConversationHistory, allConversationHistory: s.allConversationHistory,
+        };
+      });
+      const creadora = previo.activeTabId;
+      try {
+        await page.evaluate(() => {
+          const store = window.__mageDev.store;
+          const s = store.getState();
+          const herramienta = {
+            kind: 'tool', id: 'vg440-t0', toolUseId: 'u-vg440-0', tool: 'mcp__mage__mage_create_session', toolClass: 'command', command: '', meta: 'ok',
+            isError: false, output: [], filePath: null, diff: null, writtenContent: null, artifact: null, artifactDraft: null,
+            delegation: { title: 'VG suelta', conversationId: 'vg440-pend' }, delegationDraft: { title: 'VG suelta' }, parentToolUseId: null,
+          };
+          const evento = {
+            kind: 'delegation_launch', childId: 'vg440-pend', title: 'VG suelta', provider: 'claude', accountId: s.activeAccountId, model: 'haiku', effort: 'low',
+            models: [{ id: 'haiku', label: 'Haiku', efforts: ['low', 'high'] }], detached: true,
+          };
+          store.setState({
+            loadConversationHistory: async () => undefined, allConversationHistory: [],
+            settings: { ...s.settings, chatProjects: [...s.settings.chatProjects, { id: 'vg440-proyecto', name: 'vg440-proyecto', instructions: '', cwd: null, sessionIds: [] }] },
+            blocksByChat: { ...s.blocksByChat, [s.activeTabId]: [herramienta] },
+          });
+          store.setState((actual) => window.__mageDev.reduceEvent(actual, actual.activeTabId, evento));
+        });
+        const tarjeta = page.locator('[data-launch-card="vg440-pend"]');
+        await tarjeta.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const medido = { enlaceAntes: await tarjeta.locator('[data-launch-open]').count() };
+        await tarjeta.locator('[data-launch-go]').click();
+        await page.waitForFunction(() => window.__vgLaunchCalls.length === 1, undefined, { timeout: CONFIG.actionTimeoutMs });
+        medido.enlaceLanzando = await tarjeta.locator('[data-launch-open]').count();
+        // Lo que hace main al lanzarla: el resultado a la tarjeta y la pestaña adoptada, apuntada en su proyecto.
+        await page.evaluate((creadoraId) => {
+          const store = window.__mageDev.store;
+          const evento = { kind: 'delegation_launch_settled', childId: 'vg440-pend', outcome: { launched: true, model: 'haiku', effort: 'low', conversationId: 'vg440-suelta' } };
+          store.setState((actual) => window.__mageDev.reduceEvent(actual, actual.activeTabId, evento));
+          const base = store.getState().tabs.find((t) => t.id === creadoraId);
+          const adoptada = { ...base, id: 'vg440-tab', title: 'VG suelta', resumeSessionId: 'vg440-suelta', createdBy: undefined, projectId: undefined };
+          store.setState((s) => ({ tabs: [...s.tabs, adoptada] }));
+          store.getState().assignChatProject('vg440-suelta', 'vg440-tab', 'vg440-proyecto');
+        }, creadora);
+        const enlace = tarjeta.locator('[data-launch-open="vg440-suelta"]');
+        await enlace.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        // Terminal de la transición de apagado: los controles ya bajaron.
+        await page.waitForFunction(() => {
+          const controles = document.querySelector('[data-launch-card="vg440-pend"] [data-launch-controls]');
+          return controles !== null && Number(getComputedStyle(controles).opacity) < 0.7;
+        }, undefined, { timeout: CONFIG.actionTimeoutMs });
+        Object.assign(medido, await enlace.evaluate((n) => {
+          let opacidad = 1;
+          for (let nodo = n; nodo !== null && nodo.tagName !== 'BODY'; nodo = nodo.parentElement) opacidad *= Number(getComputedStyle(nodo).opacity);
+          const card = n.closest('[data-launch-card]');
+          return {
+            fase: card?.getAttribute('data-launch-phase') ?? null, texto: n.textContent?.trim() ?? '', opacidadEnlace: opacidad,
+            opacidadControles: Number(getComputedStyle(card.querySelector('[data-launch-controls]')).opacity),
+          };
+        }));
+        const proyecto = page.locator('[data-sidebar-group="project"]', { has: page.locator('[data-project-key="p:vg440-proyecto"]') });
+        const fila = proyecto.locator('[data-sidebar-tab="vg440-tab"]');
+        await fila.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        medido.filaEnProyecto = await fila.count();
+        medido.enProyecto = await page.evaluate(() => {
+          const s = window.__mageDev.store.getState();
+          return { tab: s.tabs.find((t) => t.id === 'vg440-tab')?.projectId ?? null, ids: s.settings.chatProjects.find((p) => p.id === 'vg440-proyecto')?.sessionIds ?? [] };
+        });
+        await page.screenshot({ path: path.join(runDir, 'delegacion-independiente-lanzada.png') });
+        medido.activaAntes = await page.evaluate(() => window.__mageDev.store.getState().activeTabId);
+        await enlace.click();
+        await page.waitForFunction(() => window.__mageDev.store.getState().activeTabId === 'vg440-tab', undefined, { timeout: CONFIG.actionTimeoutMs });
+        medido.activaDespues = await page.evaluate(() => window.__mageDev.store.getState().activeTabId);
+        const ok = medido.enlaceAntes === 0 && medido.enlaceLanzando === 0 && medido.fase === 'launched' && medido.texto === ui('chat.launchCard.open')
+          && medido.opacidadEnlace === 1 && medido.opacidadControles < 0.7 && medido.filaEnProyecto === 1
+          && medido.enProyecto.tab === 'vg440-proyecto' && JSON.stringify(medido.enProyecto.ids) === JSON.stringify(['vg440-suelta'])
+          && medido.activaAntes === creadora && medido.activaDespues === 'vg440-tab';
+        return { ok, detail: JSON.stringify(medido) };
+      } finally {
+        await page.evaluate((estado) => {
+          window.__mageDev.store.setState(estado);
+          window.__mageDev.disposeTranscriptStore('vg440-tab');
+          Object.assign(window.__mageDev.launchCardIpc, window.__vgLaunchIpc);
+          delete window.__vgLaunchIpc;
+          delete window.__vgLaunchCalls;
+        }, previo);
+        await page.evaluate((guardado) => window.mage.saveSettings(guardado), previo.settings);
       }
     },
   },
@@ -6496,7 +6922,7 @@ const CHECKS = [
   },
   {
     // El botón de la conversación localiza su fila en Conversaciones: abre la herramienta, despliega el proyecto que la
-    // contiene (plegado), pasa a la página que tiene la fila, la trae a la vista (hay 30 fijadas encima) y la deja
+    // contiene (plegado), carga la lista hasta la fila, la trae a la vista (hay 30 fijadas encima) y la deja
     // marcada como seleccionada. Se siembra el historial; no se pulsa ningún Enter.
     name: 'Conversaciones: un botón localiza y marca la conversación abierta',
     state: { tabs: 1 },
@@ -6526,17 +6952,21 @@ const CHECKS = [
           return { tabId: tab.id };
         });
         await page.waitForTimeout(CONFIG.settleMs * 2);
-        // Las 30 fijadas ocupan más de una página: la tarjeta del proyecto queda en otra. Se pliega por el store (su
-        // cabecera puede no estar en la página que se ve) y se vuelve a la primera página.
+        // Las 30 fijadas ocupan más que el alto de la lista: la tarjeta del proyecto queda debajo. Se pliega por el store
+        // (su cabecera puede no estar cargada) y la lista se lleva arriba.
         const claveProyecto = 'p:vg-loc';
         await page.evaluate((clave) => window.__mageDev.store.getState().toggleProjectCollapsed(clave), claveProyecto);
         await page.waitForTimeout(CONFIG.settleMs);
-        while ((await page.locator('[data-chat-sidebar] [data-pager="previous"]:not([disabled])').count()) > 0) await pasarPaginaDelLateral(page, 'previous');
+        const scrollDeLaLista = () => page.evaluate(() => {
+          const lista = document.querySelector('[data-chat-sidebar] [data-sidebar-list]');
+          return lista === null ? null : { arriba: lista.scrollTop, desborda: lista.scrollHeight > lista.clientHeight };
+        });
+        await page.evaluate(() => { const lista = document.querySelector('[data-chat-sidebar] [data-sidebar-list]'); if (lista !== null) lista.scrollTop = 0; });
         const fila = page.locator(`[data-sidebar-tab="${sembrado.tabId}"]`);
         const antes = {
           plegado: await page.evaluate((clave) => window.__mageDev.store.getState().settings.collapsedProjects.includes(clave), claveProyecto),
           filas: await fila.count(),
-          pagina: await posicionDelLateral(page),
+          lista: await scrollDeLaLista(),
         };
         const boton = page.locator('[data-locate-conversation]');
         await boton.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
@@ -6555,13 +6985,14 @@ const CHECKS = [
             enVista: rect !== null && box !== null && rect.top >= box.top - 1 && rect.bottom <= box.bottom + 1,
             marcada: row?.querySelector('button[aria-current="true"]') !== null && row !== null,
             resaltada: row?.hasAttribute('data-sidebar-located') ?? false,
-            pagina: document.querySelector('[data-chat-sidebar] [data-pager-position]')?.getAttribute('data-pager-position') ?? null,
+            bajada: list?.scrollTop ?? 0,
           };
         }, sembrado.tabId);
+        // Antes, la lista arriba y desbordando; después, bajada hasta la fila (que no estaba a la vista).
         const ok =
-          antes.plegado && antes.filas === 0 && antes.pagina?.startsWith('1/') === true &&
+          antes.plegado && antes.filas === 0 && antes.lista?.arriba === 0 && antes.lista.desborda &&
           etiqueta !== null && etiqueta.length > 0 &&
-          despues.desplegado === 'true' && despues.enVista && despues.marcada && despues.resaltada && despues.pagina !== null && despues.pagina !== antes.pagina;
+          despues.desplegado === 'true' && despues.enVista && despues.marcada && despues.resaltada && despues.bajada > 0;
         return { ok, detail: `antes=${JSON.stringify(antes)} etiqueta=${JSON.stringify(etiqueta)} despues=${JSON.stringify(despues)}` };
       } finally {
         await ponerProyecto(tabPrevia.projectId);
@@ -7107,6 +7538,24 @@ const CHECKS = [
     },
   },
   {
+    // Cada fallo de `getUserMedia` da su aviso: sin micrófono, ocupado o bloqueado por el sistema. `getUserMedia` se
+    // sustituye por uno que rechaza como Chromium; no se abre ningún micrófono. El borrador no cambia y el botón vuelve a reposo.
+    name: 'Micrófono: el aviso dice la causa (sin micrófono, ocupado o bloqueado por el sistema)',
+    state: { tabs: 1 },
+    async run(page) {
+      if (FAKE_VOICE === null) return VOICE_NOT_RUNNABLE;
+      try {
+        FAKE_VOICE.setScenario('ok');
+        await typeInPrompt(page, 'Antes ');
+        const casos = [];
+        for (const failure of MIC_FAILURE_CASES) casos.push(await measureMicFailureNotice(page, failure));
+        return { ok: casos.every((caso) => caso.ok), detail: JSON.stringify(casos.map((caso) => caso.medido)) };
+      } finally {
+        await resetDictation(page);
+      }
+    },
+  },
+  {
     // Cortes al parar: el servidor cierra con 1011 al recibir `CloseStream`, sin mandar el texto final. Lo dictado hasta
     // entonces NO se pierde: se inserta (con lo provisional que había) y junto al prompt sale el aviso de que la
     // transcripción puede estar incompleta, que es un aviso (`status`), no un error.
@@ -7433,7 +7882,7 @@ const CHECKS = [
       const caso = (m) => m !== null && Math.abs(m.masBottom - m.enviarBottom) <= 2 && m.editorRight <= m.enviarLeft + 1 && m.controlesTop >= m.filaBottom - 1;
       try {
         const vacio = await medir();
-        await page.evaluate((id) => window.__mageDev.store.getState().setDraft(id, { text: 'a '.repeat(400), attachments: [], mentions: [], documents: [] }), tabId);
+        await page.evaluate((id) => window.__mageDev.store.getState().setDraft(id, { text: 'a '.repeat(400), attachments: [], mentions: [], documents: [], quotes: [] }), tabId);
         await page.waitForTimeout(CONFIG.settleMs * 3);
         const largo = await medir();
         // Con el texto largo el editor crece hacia arriba: enviar se queda abajo y por encima de él no hay texto.
@@ -7630,18 +8079,32 @@ const CHECKS = [
           cuenta: f.getAttribute('data-usage-account-id'),
           activa: f.hasAttribute('data-usage-active'),
           linea: f.querySelector('[data-usage-line]') !== null,
+          alto: f.getBoundingClientRect().height,
           ventanas: [...f.querySelectorAll('[data-usage-window]')].map((w) => (w.textContent ?? '').trim()),
+          // Etiqueta, medidor y valor de cada ventana: «misma fila» si el centro de cada uno cae dentro del alto de los otros.
+          cajas: [...f.querySelectorAll('[data-usage-window]')].map((w) => {
+            const caja = (el) => { const r = el?.getBoundingClientRect(); return r === undefined ? null : { top: r.top, bottom: r.bottom }; };
+            return { etiqueta: caja(w.querySelector('[data-usage-label]')), medidor: caja(w.querySelector('[role="meter"]')), valor: caja(w.querySelector('[data-usage-value]')) };
+          }),
         }));
         return { titulo: pop?.getAttribute('aria-label') === window.__mageDev.t('usage.popover.title'), filas, pie: pop?.querySelectorAll('footer button').length ?? 0 };
       });
       await page.locator('[data-usage-popover="true"]').screenshot({ path: path.join(runDir, 'uso-emergente-todas.png') });
       await page.mouse.move(0, 0);
-      const conReset = (fila) => fila !== undefined && fila.ventanas.length === 2 && fila.ventanas.every((t) => t.includes(uiSegment('usage.popover.windowLine', 1)));
+      // Cada ventana: sin la palabra «reset», con etiqueta, medidor y valor en la MISMA fila (el centro de cada caja cae dentro
+      // del alto de las otras dos) y el valor de la cuenta sembrada con hora lleva la hora.
+      const centroDentro = (caja, otra) => caja !== null && otra !== null && (caja.top + caja.bottom) / 2 >= otra.top && (caja.top + caja.bottom) / 2 <= otra.bottom;
+      const enUnaFila = ({ etiqueta, medidor, valor }) => [[etiqueta, medidor], [etiqueta, valor], [medidor, etiqueta], [medidor, valor], [valor, etiqueta], [valor, medidor]].every(([a, b]) => centroDentro(a, b));
+      const enLinea = (fila) => fila !== undefined && fila.ventanas.length === 2 && fila.cajas.every(enUnaFila)
+        && fila.ventanas.every((t) => !/reset/i.test(t) && /\d{1,2}:\d{2}/.test(t));
       const [primera, ...resto] = medido.filas;
       const otra = medido.filas.find((f) => f.cuenta === sembradas.otra);
-      const ok = medido.titulo && medido.pie === 1 && primera?.cuenta === sembradas.activa && primera.activa && conReset(primera)
-        && resto.every((f) => !f.activa && !f.linea) && conReset(otra) && medido.filas.filter((f) => f.activa).length === 1;
-      return { ok, detail: JSON.stringify({ sembradas, ...medido }) };
+      // Alto de una cuenta con dos ventanas y sin proyección cuando cada ventana ocupaba dos filas: la de ahora ocupa menos.
+      const ALTO_CUENTA_DOS_FILAS_PX = 122;
+      const ok = medido.titulo && medido.pie === 1 && primera?.cuenta === sembradas.activa && primera.activa && enLinea(primera)
+        && resto.every((f) => !f.activa && !f.linea) && enLinea(otra) && medido.filas.filter((f) => f.activa).length === 1
+        && otra.alto < ALTO_CUENTA_DOS_FILAS_PX;
+      return { ok, detail: JSON.stringify({ sembradas, altoCuentaSinUso: otra?.alto, altoCuentaEnUso: primera?.alto, ...medido }) };
     },
   },
   {
@@ -7794,7 +8257,7 @@ const CHECKS = [
         JSON.stringify(grupos) === JSON.stringify(esperados.map((g) => ({ nombre: g.nombre, filas: g.filas }))) &&
         medido.trasCancelar.alias === cuenta.alias && medido.trasCancelar.campo === cuenta.alias &&
         medido.enDisco && medido.fila &&
-        medido.opcionesMenu === 1 && medido.gruposDeColor === 0 && medido.seccionAbierta && medido.cuentaElegida === 1;
+        medido.opcionesMenu && medido.gruposDeColor === 0 && medido.seccionAbierta && medido.cuentaElegida === 1;
       return { ok, detail: JSON.stringify({ grupos, esperados, ...medido }) };
     },
   },
@@ -8009,6 +8472,270 @@ const CHECKS = [
         const hechos = { burbujaSinContenido: medido.burbujaSinContenido, adjuntoConTamano: conTamano, fichaDesplegada: fichaDesplegada === 2, fichaAbreFicheros: abiertoPorLaFicha, ficheros: abierto };
         return { ok: Object.values(hechos).every(Boolean), detail: `${JSON.stringify(hechos)} adjunto="${medido.texto}"` };
       } finally {
+        await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
+        await page.waitForTimeout(CONFIG.settleMs);
+      }
+    },
+  },
+  {
+    // Citar: un mensaje enviado con citas se ve como tarjetas encima de su texto, no como el formato crudo, y uno que
+    // empieza por `/comando` pero lleva citas es burbuja, no chip. Sin Enter ni CLI: los bloques se siembran en el store.
+    name: 'Citar: la burbuja pinta las citas como tarjetas y no el formato crudo',
+    async run(page) {
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { tabs: s.tabs, activeTabId: s.activeTabId, splitLayout: s.splitLayout };
+      });
+      await openTemporaryConversation(page);
+      try {
+        const conRespuesta = 'explícame estas palabras\n\n<quote from="assistant">\nprimera cita\n</quote>\n<reply>\nok\n</reply>\n\n<quote from="user">\nsegunda cita\n</quote>';
+        await hydrateBlocks(page, [
+          { kind: 'user', id: 'vg-q-u1', text: conRespuesta, time: '10:00', attachments: [], nativeId: null },
+          { kind: 'user', id: 'vg-q-u2', text: '/compact\n\n<quote from="assistant">\nuna cita sin respuesta\n</quote>', time: '10:01', attachments: [], nativeId: null },
+        ]);
+        await page.locator('[data-sent-quote]').nth(2).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const medido = await page.evaluate(() => {
+          const tarjetas = [...document.querySelectorAll('[data-sent-quote]')];
+          const burbujas = [...new Set(tarjetas.map((tarjeta) => tarjeta.closest('.group')))];
+          const [primera, segunda] = burbujas;
+          const ultima = primera === undefined ? null : [...primera.querySelectorAll('[data-sent-quote]')].at(-1);
+          const parrafo = [...(primera?.querySelectorAll('p, div') ?? [])].find((el) => el.children.length === 0 && el.textContent === 'explícame estas palabras');
+          return {
+            burbujas: burbujas.length,
+            tarjetasPrimera: primera?.querySelectorAll('[data-sent-quote]').length ?? 0,
+            tarjetasSegunda: segunda?.querySelectorAll('[data-sent-quote]').length ?? 0,
+            respuestas: [...(primera?.querySelectorAll('[data-sent-quote-reply]') ?? [])].map((el) => el.textContent),
+            formatoCrudo: /<quote|<\/reply>|<reply>/.test(`${primera?.textContent ?? ''}${segunda?.textContent ?? ''}`),
+            textoDebajo: parrafo !== undefined && ultima !== null && ultima !== undefined && parrafo.getBoundingClientRect().top >= ultima.getBoundingClientRect().bottom - 1,
+            chipsDeComando: document.querySelectorAll('[data-command-chip]').length,
+          };
+        });
+        const hechos = {
+          dosBurbujas: medido.burbujas === 2,
+          dosTarjetas: medido.tarjetasPrimera === 2,
+          unaTarjetaEnLaSegunda: medido.tarjetasSegunda === 1,
+          unaRespuestaOk: medido.respuestas.length === 1 && medido.respuestas[0] === 'ok',
+          sinFormatoCrudo: !medido.formatoCrudo,
+          textoDebajoDeLasTarjetas: medido.textoDebajo,
+          comandoConCitaEsBurbuja: medido.chipsDeComando === 0,
+        };
+        return { ok: Object.values(hechos).every(Boolean), detail: `${JSON.stringify(hechos)} ${JSON.stringify(medido)}` };
+      } finally {
+        await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
+        await page.waitForTimeout(CONFIG.settleMs);
+      }
+    },
+  },
+  {
+    // Citar: las citas del borrador se apilan encima del campo, cada una con su X y su «Con respuesta», y el envío las lleva
+    // detrás del texto. La acción de enviar del store se sustituye por un espía y se restaura: ningún turno, ningún CLI.
+    name: 'Citar: fichas apiladas encima del prompt y el envío las lleva detrás del texto',
+    async run(page) {
+      await openTemporaryConversation(page);
+      const tabId = await page.evaluate(() => window.__mageDev.store.getState().activeTabId);
+      const pane = `[data-pane-tab-id="${tabId}"]`;
+      try {
+        await page.evaluate((id) => {
+          const store = window.__mageDev.store;
+          const quote = (n, reply, from) => ({ id: `vg-quote-${n}`, text: `cita número ${n}`, reply, from });
+          store.getState().setDraft(id, { text: 'explícame estas palabras', attachments: [], mentions: [], documents: [], quotes: [quote(1, 'ok', 'assistant'), quote(2, '', 'assistant'), quote(3, '', 'user')] });
+        }, tabId);
+        await page.locator(`${pane} [data-quote-chip]`).nth(2).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const geometria = await page.evaluate((selector) => {
+          const caja = document.querySelector(`${selector} [data-prompt-box="true"]`)?.getBoundingClientRect();
+          const filas = [...document.querySelectorAll(`${selector} [data-quote-chip]`)].map((el) => el.getBoundingClientRect());
+          return {
+            filas: filas.length,
+            enColumna: filas.every((r) => Math.abs(r.left - filas[0].left) < 1 && Math.abs(r.width - filas[0].width) < 1) && filas.every((r, i) => i === 0 || r.top >= filas[i - 1].bottom - 1),
+            encimaDeLaCaja: caja !== undefined && filas.every((r) => r.bottom <= caja.top + 1),
+            etiquetas: document.querySelectorAll(`${selector} [data-quote-reply-tag]`).length,
+          };
+        }, pane);
+        // Enfocar la etiqueta enseña su respuesta en el tooltip, igual que al pasar el ratón.
+        await page.locator(`${pane} [data-quote-reply-tag]`).first().focus();
+        const tooltipConRespuesta = await page.waitForFunction(() => document.querySelector('[role="tooltip"]')?.textContent === 'ok', undefined, { timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
+        await page.locator(`${pane} [data-quote-chip="vg-quote-2"]`).getByRole('button', { name: ui('prompt.quotes.remove', { text: 'cita número 2' }), exact: true }).click();
+        await page.waitForFunction((selector) => document.querySelectorAll(`${selector} [data-quote-chip]`).length === 2, pane, { timeout: CONFIG.actionTimeoutMs });
+        // El envío: se pulsa el BOTÓN (nunca Enter) con la acción del store sustituida por un espía.
+        await page.evaluate(() => {
+          const store = window.__mageDev.store;
+          window.__vgQuoteSent = [];
+          const previous = store.getState().sendMessageToTab;
+          store.setState({ sendMessageToTab: async (id, text) => { window.__vgQuoteSent.push({ id, text }); } });
+          window.__vgQuoteRestore = () => store.setState({ sendMessageToTab: previous });
+        });
+        await page.getByRole('button', { name: ui('menu.action.promptSend'), exact: true }).click();
+        const fichasFuera = await page.waitForFunction((selector) => document.querySelectorAll(`${selector} [data-quote-chip]`).length === 0, pane, { timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
+        const enviados = await page.evaluate(() => window.__vgQuoteSent);
+        const texto = enviados[0]?.text ?? '';
+        const hechos = {
+          tresFilas: geometria.filas === 3,
+          enColumna: geometria.enColumna,
+          encimaDeLaCaja: geometria.encimaDeLaCaja,
+          unaEtiqueta: geometria.etiquetas === 1,
+          tooltipConRespuesta,
+          unEnvio: enviados.length === 1 && enviados[0].id === tabId,
+          empiezaPorElTexto: texto.startsWith('explícame estas palabras'),
+          dosCitas: (texto.match(/<quote from=/g) ?? []).length === 2,
+          unaRespuesta: (texto.match(/<reply>/g) ?? []).length === 1,
+          fichasFuera,
+        };
+        return { ok: Object.values(hechos).every(Boolean), detail: `${JSON.stringify(hechos)} geometria=${JSON.stringify(geometria)}` };
+      } finally {
+        await page.evaluate((id) => {
+          window.__vgQuoteRestore?.();
+          window.__mageDev.store.getState().setDraft(id, null);
+        }, tabId);
+      }
+    },
+  },
+  {
+    // Citar: seleccionar texto de un mensaje del agente o del usuario enseña «Citar» junto a la selección; cruzar dos
+    // mensajes o seleccionar la línea de una herramienta no, y un scroll del hilo lo quita. Mide además qué texto da
+    // la selección de Chromium al cruzar la cabecera de un bloque de código, los botones de una tabla y una lista.
+    // Sin Enter ni CLI: los bloques se siembran en el store.
+    name: 'Citar: seleccionar texto de un mensaje enseña "Citar" y cruzar mensajes no',
+    async run(page) {
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { tabs: s.tabs, activeTabId: s.activeTabId, splitLayout: s.splitLayout };
+      });
+      await openTemporaryConversation(page);
+      const tabId = await page.evaluate(() => window.__mageDev.store.getState().activeTabId);
+      const pane = `[data-pane-tab-id="${tabId}"]`;
+      try {
+        await seedQuoteConversation(page, pane);
+        const lista = await selectQuoteRange(page, pane, ['assistant', 'elemento de lista', 'start'], ['assistant', 'otro elemento', 'end']);
+        const conLista = await quoteButtonShown(page, pane, true);
+        const tabla = await selectQuoteRange(page, pane, ['assistant', 'Párrafo tras el código.', 'start'], ['assistant', 'Antes de la lista.', 'end']);
+        const conTabla = await quoteButtonShown(page, pane, true);
+        const codigo = await selectQuoteRange(page, pane, ['assistant', 'Primer párrafo citable.', 'start'], ['assistant', 'Párrafo tras el código.', 'end']);
+        const conCodigo = await quoteButtonShown(page, pane, true);
+        const dentro = await page.evaluate((selector) => {
+          const caja = document.querySelector(selector)?.getBoundingClientRect();
+          const boton = document.querySelector(`${selector} [data-quote-action]`)?.getBoundingClientRect();
+          return caja !== undefined && boton !== undefined && boton.left >= caja.left && boton.right <= caja.right && boton.top >= caja.top && boton.bottom <= caja.bottom;
+        }, pane);
+        // Lo citado es lo que enseña la ventana de respuesta: sin la cabecera del código ni rótulos de botones.
+        const citado = await openQuoteReply(page, pane);
+        await page.keyboard.press('Escape');
+        const cerradaConEscape = await page.locator(`${pane} [data-quote-reply]`).waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
+        await selectQuoteRange(page, pane, ['assistant', 'Primer párrafo citable.', 'start'], ['assistant', 'Párrafo tras el código.', 'end']);
+        await quoteButtonShown(page, pane, true);
+        await page.evaluate((selector) => document.querySelector(`${selector} [data-chat-scroller]`)?.dispatchEvent(new Event('scroll')), pane);
+        const fueraConScroll = await quoteButtonShown(page, pane, false);
+        await selectQuoteRange(page, pane, ['assistant', 'otro elemento', 'start'], ['user', 'mi pregunta', 'end']);
+        const cruzandoMensajes = await quoteButtonShown(page, pane, false);
+        await selectQuoteRange(page, pane, ['tool', 'Read', 'start'], ['tool', 'Read', 'end']);
+        const enLaHerramienta = await quoteButtonShown(page, pane, false);
+        await selectQuoteRange(page, pane, ['user', 'mi pregunta', 'start'], ['user', 'de usuario', 'end']);
+        const enElUsuario = await quoteButtonShown(page, pane, true);
+        const rotulos = [ui('chat.copy.copy'), ui('chat.code.copy'), ui('chat.table.copyMarkdown'), ui('chat.table.copyTsv')];
+        const hechos = {
+          conLista,
+          listaEnDosLineas: lista.includes('elemento de lista') && lista.includes('otro elemento'),
+          conTabla,
+          tablaSinBotones: tabla.includes('celda uno') && !rotulos.some((rotulo) => tabla.includes(rotulo)),
+          conCodigo,
+          codigoSinCabecera: codigo.includes('const uno = 1;') && !/^ts$/m.test(codigo) && !rotulos.some((rotulo) => codigo.includes(rotulo)),
+          dentro,
+          citadoSinCabecera: citado.includes('const uno = 1;') && !/^ts$/m.test(citado) && !rotulos.some((rotulo) => citado.includes(rotulo)),
+          cerradaConEscape,
+          fueraConScroll,
+          cruzandoMensajes,
+          enLaHerramienta,
+          enElUsuario,
+        };
+        return { ok: Object.values(hechos).every(Boolean), detail: `${JSON.stringify(hechos)} medida=${JSON.stringify({ lista, tabla, codigo, citado })}` };
+      } finally {
+        await page.evaluate((estado) => {
+          document.getSelection()?.removeAllRanges();
+          window.__mageDev.store.setState(estado);
+        }, previo);
+        await page.waitForTimeout(CONFIG.settleMs);
+      }
+    },
+  },
+  {
+    // Citar: la ventana de respuesta. Intro EN ELLA (nunca en el prompt) deja la cita como ficha encima del prompt y el
+    // foco en él; Ctrl+Intro la manda ya como mensaje sin tocar el borrador, con la acción de enviar del store
+    // sustituida por un espía; Escape cierra sin añadir; Alt+Q abre la ventana con la selección. Sin CLI.
+    name: 'Citar: Intro añade la cita encima del prompt y Ctrl+Intro la envía ya',
+    async run(page, { runDir }) {
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { tabs: s.tabs, activeTabId: s.activeTabId, splitLayout: s.splitLayout };
+      });
+      await openTemporaryConversation(page);
+      const tabId = await page.evaluate(() => window.__mageDev.store.getState().activeTabId);
+      const pane = `[data-pane-tab-id="${tabId}"]`;
+      const sendNowKeys = process.platform === 'darwin' ? 'Meta+Enter' : 'Control+Enter';
+      const fichas = () => page.locator(`${pane} [data-quote-chip]`).count();
+      const ventanaCerrada = () => page.locator(`${pane} [data-quote-reply]`).waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
+      try {
+        await seedQuoteConversation(page, pane);
+        await page.evaluate((id) => window.__mageDev.store.getState().setDraft(id, null), tabId);
+        await selectQuoteRange(page, pane, ['assistant', 'citable', 'start'], ['assistant', 'citable', 'end']);
+        const primera = await openQuoteReply(page, pane);
+        await pressInQuoteReply(page, pane, 'ok', 'End');
+        await page.locator(pane).screenshot({ path: path.join(runDir, 'citar-ventana-respuesta.png') });
+        await pressInQuoteReply(page, pane, '', 'Enter');
+        const cerradaAlAnadir = await ventanaCerrada();
+        const focoEnElPrompt = await page.waitForFunction((selector) => (document.activeElement?.closest(`${selector} [data-prompt-editor="true"]`) ?? null) !== null, pane, { timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
+        const etiqueta = await page.locator(`${pane} [data-quote-chip] [data-quote-reply-tag]`).first().getAttribute('data-tip').catch(() => null);
+        await selectQuoteRange(page, pane, ['assistant', 'tras', 'start'], ['assistant', 'tras', 'end']);
+        await openQuoteReply(page, pane);
+        await pressInQuoteReply(page, pane, '', 'Enter');
+        await ventanaCerrada();
+        const dosFichas = await fichas();
+        await page.locator(pane).screenshot({ path: path.join(runDir, 'citar-fichas-apiladas.png') });
+        await page.evaluate(() => {
+          const store = window.__mageDev.store;
+          window.__vgQuoteSent = [];
+          const previous = store.getState().sendMessageToTab;
+          store.setState({ sendMessageToTab: async (id, text, attachments, options) => { window.__vgQuoteSent.push({ id, text, attachments, options }); } });
+          window.__vgQuoteRestore = () => store.setState({ sendMessageToTab: previous });
+        });
+        await selectQuoteRange(page, pane, ['assistant', 'celda uno', 'start'], ['assistant', 'celda uno', 'end']);
+        await openQuoteReply(page, pane);
+        await pressInQuoteReply(page, pane, '¿y esto?', sendNowKeys);
+        const cerradaAlEnviar = await ventanaCerrada();
+        const enviados = await page.evaluate(() => window.__vgQuoteSent);
+        const fichasTrasEnviar = await fichas();
+        await selectQuoteRange(page, pane, ['assistant', 'Primer', 'start'], ['assistant', 'Primer', 'end']);
+        await openQuoteReply(page, pane);
+        await pressInQuoteReply(page, pane, 'no', 'Escape');
+        const cerradaConEscape = await ventanaCerrada();
+        const fichasTrasEscape = await fichas();
+        await selectQuoteRange(page, pane, ['assistant', 'elemento de lista', 'start'], ['assistant', 'elemento de lista', 'end']);
+        await quoteButtonShown(page, pane, true);
+        await page.keyboard.press('Alt+KeyQ');
+        const conAtajo = await page.locator(`${pane} [data-quote-reply] [data-quote-preview]`).textContent({ timeout: CONFIG.actionTimeoutMs }).catch(() => null);
+        await pressInQuoteReply(page, pane, '', 'Escape');
+        await ventanaCerrada();
+        const texto = enviados[0]?.text ?? '';
+        const hechos = {
+          primeraCitada: primera === 'citable',
+          cerradaAlAnadir,
+          focoEnElPrompt,
+          fichaConRespuestaOk: etiqueta === 'ok',
+          dosFichas: dosFichas === 2,
+          cerradaAlEnviar,
+          unEnvio: enviados.length === 1 && enviados[0].id === tabId,
+          soloLaCitaConSuRespuesta: texto === '<quote from="assistant">\ncelda uno\n</quote>\n<reply>\n¿y esto?\n</reply>',
+          sinAdjuntos: (enviados[0]?.attachments ?? []).length === 0,
+          borradorIntacto: fichasTrasEnviar === 2,
+          cerradaConEscape,
+          escapeNoAnade: fichasTrasEscape === 2,
+          altQAbreLaVentana: conAtajo === 'elemento de lista',
+        };
+        return { ok: Object.values(hechos).every(Boolean), detail: `${JSON.stringify(hechos)} enviado=${JSON.stringify(texto)} modo=${enviados[0]?.options?.mode ?? null}` };
+      } finally {
+        await page.evaluate((id) => {
+          window.__vgQuoteRestore?.();
+          document.getSelection()?.removeAllRanges();
+          window.__mageDev.store.getState().setDraft(id, null);
+        }, tabId);
         await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
         await page.waitForTimeout(CONFIG.settleMs);
       }
@@ -8613,6 +9340,54 @@ const CHECKS = [
     },
   },
   {
+    // El fallo de una herramienta se despliega en el propio hilo (comando y salida) y se pliega otra vez; el icono de al
+    // lado sigue abriendo Actividad, que tiene el paso. Entra por el reducer real; sin Enter ni turno.
+    name: 'Chat: el fallo de una herramienta se despliega en el hilo y Actividad lo sigue teniendo',
+    async run(page) {
+      const previo = await captureTurnState(page);
+      const actividadAbierta = await page.evaluate(() => window.__mageDev.panelStore.getState().isPanelOpen('activity'));
+      try {
+        await openTemporaryConversation(page);
+        await injectTurn(page, [
+          { kind: 'tool_use', tool: { toolUseId: 'u24-t1', toolName: 'Bash', input: { command: 'pnpm vg-fallo' } } },
+          { kind: 'tool_result', result: { toolUseId: 'u24-t1', isError: true, output: 'salida del fallo u24', durationMs: 5 } },
+        ]);
+        const toggle = page.locator('[data-block="tool-failed"] [data-tool-failed-toggle]');
+        await toggle.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const lineas = await page.locator('[data-block="tool-failed"]').count();
+        const texto = (await toggle.first().textContent())?.trim() ?? '';
+        const plegada = await toggle.first().getAttribute('aria-expanded');
+        await toggle.first().click();
+        const cuerpo = page.locator('[data-block="tool-failed"] [data-tool-failed-body]');
+        await cuerpo.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await page.waitForFunction(() => {
+          const motionBox = document.querySelector('[data-block="tool-failed"] [data-tool-failed-body]')?.parentElement;
+          return motionBox !== null && motionBox !== undefined && motionBox.style.height === 'auto' && getComputedStyle(motionBox).opacity === '1';
+        }, undefined, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        const desplegada = await toggle.first().getAttribute('aria-expanded');
+        const enElCuerpo = await page.evaluate(() => {
+          const body = document.querySelector('[data-block="tool-failed"] [data-tool-failed-body]');
+          const rect = body?.getBoundingClientRect();
+          return { texto: body?.textContent ?? '', alto: Math.round(rect?.height ?? 0) };
+        });
+        await toggle.first().click();
+        await cuerpo.first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        const plegadaOtraVez = await toggle.first().getAttribute('aria-expanded');
+        await page.locator('[data-block="tool-failed"] [data-tool-failed-activity]').first().click();
+        await page.locator('[data-panel="activity"]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const enActividad = await page.locator('[data-panel="activity"] [data-activity-error="true"]').count();
+        const ok = lineas === 1 && texto === ui('chat.toolFailed.line', { tool: 'Bash' })
+          && plegada === 'false' && desplegada === 'true' && plegadaOtraVez === 'false'
+          && enElCuerpo.texto.includes('pnpm vg-fallo') && enElCuerpo.texto.includes('salida del fallo u24') && enElCuerpo.alto > 0
+          && enActividad === 1;
+        return { ok, detail: JSON.stringify({ lineas, texto, plegada, desplegada, enElCuerpo, plegadaOtraVez, enActividad }) };
+      } finally {
+        if (!actividadAbierta) await page.evaluate(() => window.__mageDev.panelStore.getState().hidePanel('activity'));
+        await restoreTurnState(page, previo);
+      }
+    },
+  },
+  {
     // El diff de un Edit, en el DETALLE del panel: numerado con el hunk real (la primera fila del
     // borrado empieza por su linea antigua, 14), fondo distinto por insercion/borrado y codigo resaltado.
     name: 'Actividad: el detalle de un Edit en Actividad pinta el diff numerado, con fondos y resaltado',
@@ -8801,6 +9576,48 @@ const CHECKS = [
     },
   },
   {
+    // La pestaña de encima del input y la caja se leen como una pieza: con el panel enfocado, mismo borde y mismo fondo,
+    // halo en las dos, y la pestaña baja 1 px y tapa el borde superior de la caja (en el punto de ese borde bajo la
+    // pestaña, lo que hay es la pestaña).
+    name: 'Prompt: las pestañas de encima del input llevan el borde y el halo de la caja y tapan su línea',
+    async run(page) {
+      const previo = await captureTurnState(page);
+      await openTemporaryConversation(page);
+      await injectTurn(page, [{ kind: 'tool_use', tool: { toolUseId: 'vg-tab-s1', toolName: 'Agent', input: { subagent_type: 'Explore', description: 'piel de la pestaña' } } }]);
+      try {
+        await waitForComposerTabs(page);
+        await page.waitForFunction(() => document.querySelector('[data-composer-tab]')?.closest('[data-pane-focused]')?.getAttribute('data-pane-focused') === 'true', undefined, { timeout: CONFIG.actionTimeoutMs });
+        await waitForFiniteAnimations(page);
+        const medido = await page.evaluate(() => {
+          const tab = document.querySelector('[data-composer-tab]');
+          const box = tab.closest('[data-pane-focused]').querySelector('[data-prompt-box="true"]');
+          const tabStyle = getComputedStyle(tab);
+          const boxStyle = getComputedStyle(box);
+          const tabRect = tab.getBoundingClientRect();
+          const boxRect = box.getBoundingClientRect();
+          const onBorder = document.elementFromPoint(tabRect.left + tabRect.width / 2, boxRect.top + 0.5);
+          return {
+            bordeTab: tabStyle.borderTopColor, bordeCaja: boxStyle.borderTopColor,
+            fondoTab: tabStyle.backgroundColor, fondoCaja: boxStyle.backgroundColor,
+            haloTab: tabStyle.boxShadow, haloCaja: boxStyle.boxShadow,
+            bottomTab: tabRect.bottom, topCaja: boxRect.top,
+            tapaLaLinea: onBorder !== null && tab.contains(onBorder),
+          };
+        });
+        const ok = medido.bordeTab === medido.bordeCaja && medido.fondoTab === medido.fondoCaja && medido.haloTab !== 'none' && medido.haloCaja !== 'none'
+          && medido.bottomTab >= medido.topCaja + 1 && medido.tapaLaLinea;
+        return { ok, detail: JSON.stringify(medido) };
+      } finally {
+        await page.evaluate(() => {
+          const dev = window.__mageDev;
+          const tabId = dev.store.getState().activeTabId;
+          dev.store.setState((s) => dev.reduceEvent(s, tabId, { kind: 'tool_result', result: { toolUseId: 'vg-tab-s1', isError: false, output: 'ok', durationMs: 1 } }));
+        });
+        await restoreTurnState(page, previo);
+      }
+    },
+  },
+  {
     // Un Agent en SEGUNDO PLANO (forma medida en 2.1.284: `async_launched` en el
     // `tool_use_result`, luego `task_notification`) sigue en marcha con la pestaña parada, hay una pestaña encima del
     // input por cada uno en marcha, el panel de agentes lleva la lista en vivo y la notificacion cierra cada uno. El
@@ -8893,7 +9710,10 @@ const CHECKS = [
       const layout = await page.evaluate(() => window.__mageDev.panelStore.getState().layout);
       const previo = await page.evaluate(() => {
         const s = window.__mageDev.store.getState();
-        return { tabs: s.tabs, activeTabId: s.activeTabId, sessionIdByChat: s.sessionIdByChat, locatedTabId: s.locatedTabId, blocksByChat: s.blocksByChat, statusByChat: s.statusByChat };
+        return {
+          tabs: s.tabs, activeTabId: s.activeTabId, sessionIdByChat: s.sessionIdByChat, locatedTabId: s.locatedTabId, blocksByChat: s.blocksByChat, statusByChat: s.statusByChat,
+          backgroundSessions: s.backgroundSessions,
+        };
       });
       const creator = previo.activeTabId;
       const addChild = (id) => page.evaluate(({ creatorId, childId }) => {
@@ -8935,6 +9755,7 @@ const CHECKS = [
         const opciones = await page.locator('[data-composer-tab="subsession"]').count();
         await page.locator('[data-composer-tab-id="vg-chips-k2-s"]').click();
         await page.waitForFunction((id) => window.__mageDev.store.getState().activeTabId === id, 'vg-chips-k2', { timeout: CONFIG.actionTimeoutMs });
+        const testigo = await measureSubsessionChipLifecycle(page, creator);
         const ok =
           // El orden es el de llegada, que depende de cuándo pinta cada cambio: aquí solo cuenta qué pestañas hay.
           JSON.stringify([...chips.chips].sort()) === JSON.stringify(['subagent:buscar el bug', 'subsession:Hija vg-chips-k1']) &&
@@ -8942,11 +9763,49 @@ const CHECKS = [
           chips.encimaDelInput && chips.docksViejos === 0 &&
           alPanel &&
           trasUna.activa === 'vg-chips-k1' && trasUna.localizada === 'vg-chips-k1' && trasUna.filaMarcada !== false &&
-          opciones === 2;
-        return { ok, detail: `chips=${JSON.stringify(chips)} alPanel=${alPanel} trasUna=${JSON.stringify(trasUna)} opciones=${opciones}` };
+          opciones === 2 &&
+          testigo.antes === 'working' && testigo.despues === 'done' && testigo.seFueSola &&
+          (testigo.huerfana.aviso || testigo.huerfana.abierta);
+        return { ok, detail: `chips=${JSON.stringify(chips)} alPanel=${alPanel} trasUna=${JSON.stringify(trasUna)} opciones=${opciones} testigo=${JSON.stringify(testigo)}` };
       } finally {
         await page.evaluate((l) => window.__mageDev.panelStore.setState({ layout: l }), layout);
         await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
+        await page.waitForTimeout(CONFIG.settleMs);
+      }
+    },
+  },
+  {
+    // Una subsesión sin pestaña que acaba bien no saca aviso dentro de Mage (ni historial ni toast); si falla, sí.
+    // Sin Enter ni CLI: la entrada de segundo plano es de mentira y los eventos entran por `handleEvent`.
+    name: 'Subsesiones: al acabar bien no avisan y al fallar sí',
+    async run(page) {
+      const previo = await page.evaluate(() => window.__mageDev.store.getState().backgroundSessions);
+      const avisos = () => page.evaluate(() => {
+        const n = window.__mageDev.notifications.getState();
+        const mine = (x) => (x.body ?? '').startsWith('VG42 hija');
+        return { historial: n.history.filter(mine).length, toasts: n.toasts.filter(mine).length };
+      });
+      try {
+        await page.evaluate(() => {
+          const host = { sessionId: 'vg42-sub', conversationId: 'vg42-sub', nativeId: null, provider: 'claude', accountId: 'vg42', configDir: '/vg42', cwd: '/vg42', model: 'm', origin: 'mcp', createdBy: { conversationId: 'vg42-madre', sessionId: 'vg42-madre-s' } };
+          window.__mageDev.store.setState((s) => ({ backgroundSessions: { ...s.backgroundSessions, 'vg42-sub': { sessionId: 'vg42-sub', conversationId: 'vg42-sub', title: 'VG42 hija', accountId: 'vg42', state: 'working', sinceMs: Date.now(), hostSession: host } } }));
+        });
+        const antes = await avisos();
+        await page.evaluate(() => window.__mageDev.store.getState().handleEvent('vg42-sub', { kind: 'result', result: { isError: false, subtype: 'success', numTurns: 1 } }));
+        await page.waitForTimeout(CONFIG.settleMs);
+        const trasBien = await avisos();
+        await page.evaluate(() => window.__mageDev.store.getState().handleEvent('vg42-sub', { kind: 'error', localized: { key: 'events.detailOnly', values: { detail: 'fallo de prueba' } } }));
+        await page.waitForFunction(() => window.__mageDev.notifications.getState().history.some((x) => (x.body ?? '').startsWith('VG42 hija')), undefined, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        const trasFallo = await avisos();
+        const ok = trasBien.historial === antes.historial && trasBien.toasts === antes.toasts && trasFallo.historial === antes.historial + 1;
+        return { ok, detail: `antes=${JSON.stringify(antes)} trasBien=${JSON.stringify(trasBien)} trasFallo=${JSON.stringify(trasFallo)}` };
+      } finally {
+        await page.evaluate((bg) => {
+          const notes = window.__mageDev.notifications;
+          const other = (x) => !(x.body ?? '').startsWith('VG42 hija');
+          notes.setState((s) => ({ toasts: s.toasts.filter(other), history: s.history.filter(other) }));
+          window.__mageDev.store.setState({ backgroundSessions: bg });
+        }, previo);
         await page.waitForTimeout(CONFIG.settleMs);
       }
     },
@@ -9156,7 +10015,22 @@ const CHECKS = [
           const queue = document.querySelector('[data-send-queue]');
           return { parar: withLabel(window.__mageDev.t('prompt.stop.ariaLabel')), cola: queue?.textContent, colaDesactivado: queue?.disabled, retorno: withLabel(window.__mageDev.t('menu.action.promptSend')) };
         });
-        await page.evaluate((id) => window.__mageDev.store.getState().setDraft(id, { text: 'hola', attachments: [], mentions: [], documents: [] }), tabId);
+        // «Parar» y «A la cola ▾» centrados en vertical con el «+» de la caja, con una línea y con cinco (siguen abajo).
+        const measureCenters = () => page.evaluate(() => {
+          const split = document.querySelector('[data-send-split]');
+          const box = split?.closest('[data-prompt-box]');
+          const stop = [...(box?.querySelectorAll('button[aria-label]') ?? [])].find((b) => b.getAttribute('aria-label') === window.__mageDev.t('prompt.stop.ariaLabel'));
+          const plus = box?.querySelector('[data-prompt-actions] button');
+          const center = (el) => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; };
+          if (!split || !stop || !plus) return null;
+          return { parar: center(stop) - center(plus), cola: center(split) - center(plus), alturaCaja: box.getBoundingClientRect().height };
+        });
+        const centrosUnaLinea = await measureCenters();
+        await page.evaluate((id) => window.__mageDev.store.getState().setDraft(id, { text: 'uno\ndos\ntres\ncuatro\ncinco', attachments: [], mentions: [], documents: [], quotes: [] }), tabId);
+        await page.waitForFunction((h) => (document.querySelector('[data-send-split]')?.closest('[data-prompt-box]')?.getBoundingClientRect().height ?? 0) > h + 40, centrosUnaLinea?.alturaCaja ?? 0, { timeout: CONFIG.actionTimeoutMs });
+        const centrosCincoLineas = await measureCenters();
+        const centrado = (c) => c !== null && Math.abs(c.parar) <= 1 && Math.abs(c.cola) <= 1;
+        await page.evaluate((id) => window.__mageDev.store.getState().setDraft(id, { text: 'hola', attachments: [], mentions: [], documents: [], quotes: [] }), tabId);
         const claude = await openMeasureClose();
         await setProvider('agy');
         const agy = await openMeasureClose();
@@ -9188,11 +10062,66 @@ const CHECKS = [
           agy.desactivado === true && (agy.tip ?? '').includes(ui('prompt.sendNow.providerUnsupported', { provider: 'agy' })) &&
           review.desactivado === true && (review.tip ?? '').includes(uiPlural('chat.steer.notSteerable', { turnKind: 'review' })) &&
           vacio.desactivado === true &&
-          reposo.retorno === 1 && reposo.split === 0;
-        return { ok, detail: JSON.stringify({ inicial, claude, agy, review, vacio, reposo }) };
+          reposo.retorno === 1 && reposo.split === 0 &&
+          centrado(centrosUnaLinea) && centrado(centrosCincoLineas);
+        return { ok, detail: JSON.stringify({ inicial, centrosUnaLinea, centrosCincoLineas, claude, agy, review, vacio, reposo }) };
       } finally {
         if (abierto !== null) await page.evaluate(({ previos }) => window.__mageDev.store.setState(previos), abierto);
         await restoreTurnState(page, previo);
+      }
+    },
+  },
+  {
+    // Un clic simple sobre el texto del hilo (no un enlace ni un botón) lleva el foco al input del panel. El scroller del
+    // hilo tiene tabindex (Virtuoso, para desplazarse con el teclado): si contara como control, el foco se quedaría en él
+    // y la primera tecla le pintaría el contorno de :focus-visible. Pulsa Shift, que no escribe ni envía.
+    name: 'Chat: pulsar en el texto del hilo lleva el foco al input y no pinta contorno',
+    async run(page) {
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { tabs: s.tabs, activeTabId: s.activeTabId, splitLayout: s.splitLayout, blocksByChat: s.blocksByChat };
+      });
+      try {
+        await openTemporaryConversation(page);
+        const texto = 'Párrafo del asistente para pulsar encima';
+        await page.evaluate((text) => {
+          const dev = window.__mageDev;
+          const s = dev.store.getState();
+          dev.store.setState({ blocksByChat: { ...s.blocksByChat, [s.activeTabId]: [{ kind: 'agent', id: 'vg-foco-a', runs: [{ code: false, text }], streaming: false }] } });
+        }, texto);
+        await page.waitForFunction((text) => document.querySelector('[data-chat-scroller]')?.textContent?.includes(text) === true, texto, { timeout: CONFIG.actionTimeoutMs });
+        const punto = await page.evaluate((text) => {
+          const scroller = document.querySelector('[data-chat-scroller]');
+          const walker = document.createTreeWalker(scroller, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+            const at = node.textContent.indexOf(text);
+            if (at < 0) continue;
+            const range = document.createRange();
+            range.setStart(node, at);
+            range.setEnd(node, at + 8);
+            const r = range.getBoundingClientRect();
+            return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+          }
+          return null;
+        }, texto);
+        if (punto === null) return { ok: false, detail: 'no se encontró el texto del asistente en el hilo' };
+        await page.mouse.click(punto.x, punto.y);
+        // El input toma el foco en el siguiente frame (PromptBar lo pide con requestAnimationFrame): se espera a él.
+        await page.waitForFunction(() => document.activeElement?.closest('[data-prompt-box] .cm-content') !== null, undefined, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        const trasClic = await page.evaluate(() => {
+          const active = document.activeElement;
+          return { activo: active?.getAttribute('data-chat-scroller') === 'true' ? 'scroller' : (active?.className?.toString().slice(0, 40) ?? null), enInput: active?.closest('[data-prompt-box]') !== null && active?.closest('.cm-content') !== null };
+        });
+        await page.keyboard.press('Shift');
+        const trasTecla = await page.evaluate(() => {
+          const scroller = document.querySelector('[data-chat-scroller]');
+          const style = getComputedStyle(scroller);
+          return { scrollerFocusVisible: scroller.matches(':focus-visible'), outline: `${style.outlineStyle} ${style.outlineWidth}`, enInput: document.activeElement?.closest('[data-prompt-box] .cm-content') !== null };
+        });
+        const ok = trasClic.enInput === true && trasTecla.enInput === true && trasTecla.scrollerFocusVisible === false;
+        return { ok, detail: JSON.stringify({ trasClic, trasTecla }) };
+      } finally {
+        await page.evaluate((state) => window.__mageDev.store.setState(state), previo);
       }
     },
   },
@@ -9267,6 +10196,65 @@ const CHECKS = [
         return { ok, detail: JSON.stringify(medido) };
       } finally {
         await cancelInjectedPermission(page, requestId);
+        await restoreTurnState(page, previo);
+      }
+    },
+  },
+  {
+    // El tiempo del turno cuenta desde el envío: un mensaje que Mage mete a mitad de turno (la respuesta de una subsesión)
+    // no lo vuelve a 0, y una pestaña sin inicio conocido no enseña «0 s». Sesión de mentira por `__mageDev.store`: sin
+    // CLI ni Enter.
+    name: 'Chat: un mensaje que Mage mete a mitad de turno no reinicia el tiempo del turno',
+    async run(page) {
+      const previo = await captureTurnState(page);
+      const previos = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { sessionIdByChat: s.sessionIdByChat, turnStartByChat: s.turnStartByChat };
+      });
+      const elapsedSeconds = (text) => {
+        const match = /(?:(\d+) m )?(\d+) s/.exec(text ?? '');
+        return match === null ? null : Number(match[1] ?? 0) * 60 + Number(match[2]);
+      };
+      try {
+        await openTemporaryConversation(page);
+        // El inicio ANTES de poner la pestaña en marcha: la línea toma su «ahora» al montarse.
+        await page.evaluate(() => {
+          const dev = window.__mageDev;
+          const tabId = dev.store.getState().activeTabId;
+          dev.store.setState((s) => ({
+            sessionIdByChat: { ...s.sessionIdByChat, [tabId]: 'verify-turn-clock-session' },
+            turnStartByChat: { ...s.turnStartByChat, [tabId]: Date.now() - 65_000 },
+          }));
+        });
+        await seedThinkingTurn(page, true);
+        await page.evaluate(() => window.__mageDev.store.getState().handleEvent('verify-turn-clock-session', { kind: 'injected_message_sent', text: 'vg' }));
+        const elapsed = page.locator('[data-turn-status] [data-turn-elapsed]').first();
+        await elapsed.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await page.waitForTimeout(CONFIG.settleMs);
+        const conInicio = await page.evaluate(() => ({
+          linea: document.querySelector('[data-turn-status]')?.textContent?.trim() ?? null,
+          cifra: document.querySelector('[data-turn-status] [data-turn-elapsed]')?.textContent?.trim() ?? null,
+          estado: window.__mageDev.store.getState().statusByChat[window.__mageDev.store.getState().activeTabId],
+        }));
+        await page.evaluate(() => {
+          const dev = window.__mageDev;
+          const tabId = dev.store.getState().activeTabId;
+          dev.store.setState((s) => {
+            const rest = { ...s.turnStartByChat };
+            delete rest[tabId];
+            return { turnStartByChat: rest };
+          });
+        });
+        await page.locator('[data-turn-status] [data-turn-elapsed]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        const sinInicio = await page.evaluate(() => ({
+          linea: document.querySelector('[data-turn-status]')?.textContent?.trim() ?? null,
+          cifras: document.querySelectorAll('[data-turn-status] [data-turn-elapsed]').length,
+        }));
+        const segundos = elapsedSeconds(conInicio.cifra);
+        const ok = conInicio.estado === 'streaming' && segundos !== null && segundos >= 65 && sinInicio.linea !== null && sinInicio.cifras === 0 && !/\b0 s\b/.test(sinInicio.linea);
+        return { ok, detail: JSON.stringify({ conInicio, segundos, sinInicio }) };
+      } finally {
+        await page.evaluate((state) => window.__mageDev.store.setState(state), previos);
         await restoreTurnState(page, previo);
       }
     },
@@ -9879,7 +10867,7 @@ const CHECKS = [
       });
       await openTemporaryConversation(page);
       const tabId = await page.evaluate(() => window.__mageDev.store.getState().activeTabId);
-      await page.evaluate((id) => window.__mageDev.store.getState().setDraft(id, { text: '1. uno\n2. dos\n3. tres', attachments: [], mentions: [], documents: [] }), tabId);
+      await page.evaluate((id) => window.__mageDev.store.getState().setDraft(id, { text: '1. uno\n2. dos\n3. tres', attachments: [], mentions: [], documents: [], quotes: [] }), tabId);
       await page.waitForTimeout(CONFIG.settleMs);
       const numeros = await page.evaluate(() =>
         [...document.querySelectorAll('[data-prompt-editor="true"] .cm-mg-ordinal')].map((node) => ({
@@ -10633,6 +11621,83 @@ const CHECKS = [
       }
     },
   },
+  {
+    // Una ruta que el modelo escribe como código en línea es un botón que abre el fichero en Ficheros (aunque ninguna
+    // herramienta lo haya tocado); un comando en código no lo es. Conversación temporal con un fichero escrito por el
+    // harness y un mensaje del agente sembrado: ningún turno. Una ruta con `:línea` abre el fichero con esa línea a la vista
+    // y resaltada; con una línea que no existe, el aviso de «ya no está». Deja el panel Ficheros como estaba.
+    name: 'Chat: una ruta en código del modelo abre el fichero en Ficheros, en su línea',
+    async run(page) {
+      const ficherosAbierto = await page.evaluate(() => window.__mageDev.panelStore.getState().isPanelOpen('files'));
+      let carpeta = null;
+      try {
+        await openTemporaryConversation(page);
+        const cwd = await page.evaluate(() => {
+          const s = window.__mageDev.store.getState();
+          return s.tabs.find((t) => t.id === s.activeTabId)?.cwd ?? null;
+        });
+        if (cwd === null) throw new Error('la conversacion temporal no tiene cwd');
+        carpeta = path.join(cwd, 'sub');
+        fs.mkdirSync(carpeta, { recursive: true });
+        fs.writeFileSync(path.join(carpeta, 'fichero.ts'), `${Array.from({ length: 60 }, (_, i) => `export const l${i + 1} = ${i + 1};`).join('\n')}\n`, 'utf-8');
+        await page.evaluate(() => {
+          const dev = window.__mageDev;
+          const tabId = dev.store.getState().activeTabId;
+          const agente = { kind: 'agent', id: 'u23-agent', runs: [{ code: false, text: 'Cambié `sub/fichero.ts:45`; luego corre `pnpm test` y mira `console.log`.' }], streaming: false };
+          dev.store.setState((state) => ({ blocksByChat: { ...state.blocksByChat, [tabId]: [...(state.blocksByChat[tabId] ?? []), agente] } }));
+        });
+        const boton = page.locator('[data-code-path="sub/fichero.ts"]');
+        await boton.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const botones = await page.locator('[data-code-path]').count();
+        await boton.first().click();
+        const abierto = await page
+          .waitForFunction(() => {
+            const panel = document.querySelector('[data-files-panel="true"]');
+            const elegido = [...(panel?.querySelectorAll('[data-created-file]') ?? [])].find((n) => n.getAttribute('aria-pressed') === 'true');
+            return elegido?.getAttribute('data-created-file') ?? null;
+          }, null, { timeout: CONFIG.actionTimeoutMs })
+          .then((handle) => handle.jsonValue())
+          .catch(() => null);
+        // La línea 45 a la vista dentro de su contenedor con scroll y resaltada (el resaltado dura 2 s desde que se desplaza).
+        const medirLinea = (n) => page.evaluate((linea) => {
+          const el = document.querySelector(`[data-file-viewer] [data-file-line="${linea}"]`);
+          if (el === null) return null;
+          let scroller = el.parentElement;
+          while (scroller !== null && !['auto', 'scroll'].includes(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+          const caja = el.getBoundingClientRect();
+          const area = scroller?.getBoundingClientRect() ?? null;
+          return {
+            resaltada: el.getAttribute('data-anchor-highlight') === 'true',
+            visible: area !== null && caja.top >= area.top && caja.bottom <= area.bottom,
+            scrollTop: scroller?.scrollTop ?? null,
+          };
+        }, n);
+        let linea45 = null;
+        const limite = Date.now() + CONFIG.actionTimeoutMs;
+        while (Date.now() < limite) {
+          linea45 = await medirLinea(45);
+          if (linea45?.resaltada && linea45.visible) break;
+          await page.waitForTimeout(50);
+        }
+        // Una línea que no existe: el visor avisa y no desplaza nada.
+        await page.evaluate(() => {
+          const dev = window.__mageDev;
+          const tabId = dev.store.getState().activeTabId;
+          const agente = { kind: 'agent', id: 'u23-agent-2', runs: [{ code: false, text: 'Y mira `sub/fichero.ts:999`.' }], streaming: false };
+          dev.store.setState((state) => ({ blocksByChat: { ...state.blocksByChat, [tabId]: [...(state.blocksByChat[tabId] ?? []), agente] } }));
+        });
+        const botonFuera = page.locator('[data-code-path="sub/fichero.ts"]', { hasText: 'sub/fichero.ts:999' });
+        await botonFuera.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await botonFuera.first().click();
+        const aviso = await page.waitForSelector('[data-file-viewer] [data-anchor-gone="true"]', { timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
+        const ok = botones === 1 && (abierto ?? '').replaceAll('\\', '/').endsWith('sub/fichero.ts') && linea45?.resaltada === true && linea45.visible === true && aviso;
+        return { ok, detail: JSON.stringify({ botones, abierto, linea45, aviso }) };
+      } finally {
+        if (!ficherosAbierto) await page.evaluate(() => window.__mageDev.panelStore.getState().hidePanel('files'));
+        if (carpeta !== null) fs.rmSync(carpeta, { recursive: true, force: true });
+      }
+    },
+  },
   // Las referencias del chat (F0.4, §3.4…) se enlazan a encabezados UNICOS de los documentos asociados. Cada comprobación monta SU conversación temporal con dos .md escritos por el harness y un mensaje del agente con las referencias: runGuiCheck restaura los stores al acabar cada caso, así que nada se comparte entre ellas. Se inyecta por `handleEvent` y `setState`: ningún turno, ningún CLI.
   ...(() => {
     const REFERENCIA = '[data-plan-ref="F0.4"]';
@@ -11349,6 +12414,53 @@ const CHECKS = [
     },
   },
   {
+    // «Creado …» y «Editado …» se leen con la letra del resto del hilo (la de un párrafo del asistente); los contadores
+    // +A −R siguen en mono. Sin Enter ni CLI.
+    name: 'Chat: la ficha de un fichero creado o editado usa la fuente del hilo',
+    async run(page) {
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { tabs: s.tabs, activeTabId: s.activeTabId, splitLayout: s.splitLayout };
+      });
+      await openTemporaryConversation(page);
+      const tool = (id, name, kind, over) => ({
+        kind: 'tool', id: `vg-ff-${id}`, toolUseId: `u-vg-ff-${id}`, tool: kind, toolClass: 'edit', command: name, meta: 'ok', isError: false,
+        output: [], filePath: name, diff: null, writtenContent: null, artifact: null, artifactDraft: null, parentToolUseId: null, ...over,
+      });
+      try {
+        await hydrateBlocks(page, [
+          { kind: 'agent', id: 'vg-ff-a', runs: [{ code: false, text: 'Párrafo del asistente' }], streaming: false },
+          tool('e', 'notas.md', 'Edit', { diff: [{ sign: '-', text: 'a', oldLine: 1, newLine: null }, { sign: '+', text: 'b', oldLine: null, newLine: 1 }] }),
+          tool('w', 'nuevo.md', 'Write', { writtenContent: ['# Nuevo'] }),
+        ]);
+        await page.locator('[data-file-card$="nuevo.md"]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const medido = await page.evaluate(() => {
+          const scroller = document.querySelector('[data-chat-scroller]');
+          const walker = document.createTreeWalker(scroller, NodeFilter.SHOW_TEXT);
+          let parrafo = null;
+          for (let node = walker.nextNode(); node !== null && parrafo === null; node = walker.nextNode()) {
+            if (node.textContent.includes('Párrafo del asistente')) parrafo = node.parentElement;
+          }
+          const fuente = (el) => (el === null ? null : getComputedStyle(el).fontFamily);
+          const etiqueta = (name) => document.querySelector(`[data-file-card$="${name}"] [data-file-card-label]`);
+          return {
+            parrafo: fuente(parrafo),
+            editado: fuente(etiqueta('notas.md')), textoEditado: etiqueta('notas.md')?.textContent ?? null,
+            creado: fuente(etiqueta('nuevo.md')),
+            contadores: fuente(document.querySelector('[data-file-card$="notas.md"] [data-file-card-counts]')),
+          };
+        });
+        const ok = medido.parrafo !== null && medido.editado === medido.parrafo && medido.creado === medido.parrafo
+          && medido.contadores !== null && /mono/i.test(medido.contadores) && medido.contadores !== medido.parrafo
+          && medido.textoEditado === ui('chat.fileCard.edited', { name: 'notas.md' });
+        return { ok, detail: JSON.stringify(medido) };
+      } finally {
+        await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
+        await page.waitForTimeout(CONFIG.settleMs);
+      }
+    },
+  },
+  {
     // Bajo un mensaje del agente que cita una imagen y un PDF de la carpeta salen sus miniaturas: la imagen en un <img>
     // perezoso ya cargado, el PDF como ficha con su numero de paginas (3 objetos `/Type /Page`). Un tercer nombre citado que
     // no existe no se pinta. Pulsar cada una abre Ficheros en esa fila. Sin Enter ni CLI.
@@ -11529,6 +12641,22 @@ const CHECKS = [
             };
           }),
         );
+        // Ventana de compactado de 400k en un modelo de 1M (`CLAUDE_CODE_AUTO_COMPACT_WINDOW=400000`, medido con 2.1.337):
+        // la ventana que se enseña es la del modelo y se dice a cuánto compacta.
+        await page.evaluate(() => {
+          const dev = window.__mageDev;
+          const tabId = dev.store.getState().activeTabId;
+          dev.store.setState((s) => ({
+            contextUsageByChat: { ...s.contextUsageByChat, [tabId]: { ...s.contextUsageByChat[tabId], maxTokens: 400_000, percentage: 10, autocompactSource: 'env', model: 'claude-opus-5-5' } },
+          }));
+        });
+        const compacta = page.locator('[data-active-panel="context"] [data-context-window="true"] [data-context-compact]');
+        await compacta.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        medido.compactado = await page.evaluate(() => {
+          const ventana = document.querySelector('[data-active-panel="context"] [data-context-window="true"]');
+          const cifra = ventana?.querySelector('[data-context-breakdown] [data-context-figure]')?.parentElement?.textContent ?? '';
+          return { cifra, compacta: ventana?.querySelector('[data-context-compact]')?.getAttribute('data-context-compact') ?? null };
+        });
         await boton.click();
         await page.waitForTimeout(CONFIG.settleMs);
       } else {
@@ -11547,7 +12675,10 @@ const CHECKS = [
         medido.categorias?.includes('Free space') === false &&
         medido.pctPanel === '4' &&
         medido.pctStore === medido.pctPanel &&
-        medido.acumulado === true;
+        medido.acumulado === true &&
+        medido.compactado?.compacta === '400k' &&
+        medido.compactado.cifra.includes('/ 1M') &&
+        medido.compactado.cifra.includes('400k');
       return { ok, detail: JSON.stringify(medido) };
     },
   },
@@ -12256,6 +13387,53 @@ const CHECKS = [
     },
   },
   {
+    // Junto a «Localizar en Conversaciones», el botón del fichero de la conversación: al pasar el ratón pregunta a main
+    // dónde está; sin fichero dice que aún no se ha guardado y, con su .jsonl escrito en el HOME de prueba, da su ruta.
+    // Sin turno. NO se pulsa: abriría el explorador de ficheros del sistema.
+    name: 'Chat: debajo del input se ve dónde se guarda la conversación',
+    async run(page) {
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { tabs: s.tabs, activeTabId: s.activeTabId, splitLayout: s.splitLayout, sessionIdByChat: s.sessionIdByChat };
+      });
+      await openTemporaryConversation(page);
+      const tab = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        const active = s.tabs.find((t) => t.id === s.activeTabId);
+        return { id: active?.id ?? null, cwd: active?.cwd ?? null, accountDir: active?.resolvedConfigDir ?? active?.accountId ?? null };
+      });
+      if (tab.cwd === null || tab.accountDir === null || tab.accountDir.length === 0) throw new Error(`la conversacion temporal no tiene cwd o cuenta: ${JSON.stringify(tab)}`);
+      const transcriptDir = path.join(tab.accountDir, 'projects', encodeProjectFolderName(tab.cwd));
+      const chip = page.locator(`[data-pane-tab-id="${tab.id}"] [data-conversation-file]`);
+      const setSession = (id) => page.evaluate(({ tabId, sessionId }) => window.__mageDev.store.setState((s) => ({ sessionIdByChat: { ...s.sessionIdByChat, [tabId]: sessionId } })), { tabId: tab.id, sessionId: id });
+      const hoverAndWaitFor = async (expected) => {
+        await page.mouse.move(0, 0);
+        await chip.hover();
+        await page.waitForFunction(({ tabId, label }) => document.querySelector(`[data-pane-tab-id="${tabId}"] [data-conversation-file]`)?.getAttribute('aria-label') === label, { tabId: tab.id, label: expected }, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        return chip.getAttribute('aria-label');
+      };
+      try {
+        const sinSesion = await chip.count();
+        await setSession(randomUUID());
+        await chip.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const sinFichero = await hoverAndWaitFor(ui('chat.conversationFile.notSaved'));
+        const sessionId = randomUUID();
+        const fichero = path.join(transcriptDir, `${sessionId}.jsonl`);
+        fs.mkdirSync(transcriptDir, { recursive: true });
+        fs.writeFileSync(fichero, `${JSON.stringify({ type: 'user', uuid: randomUUID(), parentUuid: null, isSidechain: false, timestamp: new Date().toISOString(), sessionId, message: { role: 'user', content: 'hola' } })}\n`, 'utf-8');
+        await setSession(sessionId);
+        const conFichero = await hoverAndWaitFor(ui('chat.conversationFile.savedAt', { path: fichero }));
+        const ok = sinSesion === 0 && sinFichero === ui('chat.conversationFile.notSaved') && conFichero === ui('chat.conversationFile.savedAt', { path: fichero }) && (await chip.count()) === 1;
+        return { ok, detail: JSON.stringify({ sinSesion, sinFichero, conFichero, esperado: fichero }) };
+      } finally {
+        await page.mouse.move(0, 0);
+        fs.rmSync(transcriptDir, { recursive: true, force: true });
+        await page.evaluate((p) => window.__mageDev.store.setState(p), previo);
+        await page.waitForTimeout(CONFIG.settleMs);
+      }
+    },
+  },
+  {
     // Git en la fila del chat. El SCRIPT (no la app) monta un repo temporal con un commit, una segunda rama,
     // un fichero cambiado y otro sin seguir; la pestaña apunta ahi. La carpeta no es de confianza en el
     // perfil aislado, asi que primero tiene que salir el dialogo de confianza y solo al confiar aparecen los
@@ -12767,6 +13945,91 @@ const CHECKS = [
     },
   },
   {
+    // PR #7 del `gh` falso (un check roto). Va ANTES de la barra del PR: esa relanza el check y el falso lo recuerda. Encender «Ofrecer arreglo» NO envía nada: sale el aviso «El CI ha
+    // fallado · Intentar arreglarlo» y la pestaña sigue sin sesión ni burbuja tras dos sondeos. El botón no se pulsa
+    // (abriría un turno); que el clic manda un solo turno sin push lo cubren los tests del store.
+    name: 'PR: un CI fallido ofrece arreglarlo y no envía nada solo',
+    async run(page) {
+      const repo = createTempGhRepo('vg-pr');
+      if (repo === null) return { ok: true, detail: 'saltada: no hay git en esta maquina' };
+      const previo = await capturePrState(page);
+      const readTab = () =>
+        page.evaluate(() => {
+          const s = window.__mageDev.store.getState();
+          const tabId = s.activeTabId;
+          return { session: s.sessionIdByChat[tabId] ?? null, userBlocks: (s.blocksByChat[tabId] ?? []).filter((b) => b.kind === 'user').length, status: s.statusByChat[tabId] ?? null, offer: s.ciFixOfferByTab[tabId] ?? null };
+        });
+      try {
+        await pointActiveTabAtTrustedRepo(page, repo);
+        await page.locator('[data-pr-chip]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const antes = await readTab();
+        await page.locator('[data-pr-chip]').first().click();
+        const casilla = page.locator('[data-pr-details]').getByRole('checkbox', { name: ui('app.prBar.offerFix'), exact: true });
+        await casilla.click();
+        await page.locator('[data-pr-ci-fix]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const aviso = ((await page.locator('[data-pr-ci-fix]').first().textContent()) ?? '').trim();
+        await page.evaluate(async () => {
+          const st = window.__mageDev.store.getState();
+          await st.refreshPr(st.activeTabId);
+        });
+        await page.waitForTimeout(CONFIG.settleMs * 2);
+        const despues = await readTab();
+        const ok =
+          aviso.includes(ui('app.prBar.ciFailed')) &&
+          aviso.includes(ui('app.prBar.tryFix')) &&
+          (await casilla.isChecked()) &&
+          antes.session === null &&
+          despues.session === null &&
+          despues.userBlocks === antes.userBlocks &&
+          despues.offer !== null;
+        return { ok, detail: `aviso=${JSON.stringify(aviso)} antes=${JSON.stringify(antes)} despues=${JSON.stringify({ ...despues, offer: despues.offer?.keys ?? null })}` };
+      } finally {
+        await restorePrState(page, previo, repo);
+      }
+    },
+  },
+  {
+    // PR #7 del `gh` falso en `vg-pr` con upstream y un commit sin subir. El origen sigue siendo el de github.com (lo
+    // pide el `gh` falso) pero su URL de push apunta a un bare LOCAL: el push real de main no sale a la red. Va antes
+    // de la barra del PR y no toca los runs del falso.
+    name: 'PR: con commits sin subir sale «Subir cambios» y un clic sube la rama',
+    async run(page) {
+      const repo = createTempGhRepo('vg-pr');
+      if (repo === null) return { ok: true, detail: 'saltada: no hay git en esta maquina' };
+      const bareRoot = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'mage-verify-push-')));
+      const bare = path.join(bareRoot, 'remote.git');
+      const previo = await capturePrState(page);
+      const boton = page.locator('[data-pr-push]');
+      try {
+        runGit(bareRoot, ['-c', 'init.defaultBranch=main', 'init', '--bare', bare]);
+        runGit(repo, ['remote', 'set-url', '--push', 'origin', bare]);
+        runGit(repo, ['push', '-u', 'origin', 'vg-pr']);
+        commitFile(repo, 'sin-subir.txt');
+        const local = readGit(repo, ['rev-parse', 'HEAD']);
+        await pointActiveTabAtTrustedRepo(page, repo);
+        await page.locator('[data-pr-chip]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await boton.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const antes = { texto: ((await boton.first().textContent()) ?? '').trim(), deshabilitado: await boton.first().getAttribute('aria-disabled'), tip: await boton.first().getAttribute('data-tip') };
+        const remotoAntes = readGit(bare, ['rev-parse', 'refs/heads/vg-pr']);
+        await page.screenshot({ path: path.join(CONFIG.outDir, 'pr-subir-cambios.png') });
+        await boton.first().click();
+        await waitForGitSnapshot(page, repo, 'ahead', 0);
+        await boton.first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        const remotoDespues = readGit(bare, ['rev-parse', 'refs/heads/vg-pr']);
+        const ok =
+          antes.texto === `${ui('app.prBar.push')}↑1` &&
+          antes.deshabilitado === null &&
+          antes.tip === ui('app.prBar.pushTip', { branch: 'vg-pr', target: 'origin/vg-pr' }) &&
+          remotoAntes !== local &&
+          remotoDespues === local;
+        return { ok, detail: `antes=${JSON.stringify(antes)} remotoAntes=${remotoAntes.slice(0, 7)} remotoDespues=${remotoDespues.slice(0, 7)} local=${local.slice(0, 7)}` };
+      } finally {
+        await restorePrState(page, previo, repo);
+        fs.rmSync(bareRoot, { recursive: true, force: true });
+      }
+    },
+  },
+  {
     // En una rama con PR abierto (el #7 del `gh` falso: borrador, un check roto y otro en
     // marcha) la pestaña lo vincula sola, la barra enseña sus cuentas, y relanzar, cancelar y el
     // auto-merge piden confirmacion antes de llegar al runner falso (que cambia de estado al recibirlos).
@@ -13236,7 +14499,7 @@ const CHECKS = [
         // esta siempre) el primero no es el que se acaba de abrir.
         medido.paneles[nombre] = await page.evaluate((id) => {
           const pane = document.querySelector(`[data-active-panel="${id}"]`);
-          return (pane?.innerText ?? '(no se monto)').replace(/\s+/g, ' ').slice(0, 140);
+          return (pane?.innerText ?? '(no se monto)').replace(/\s+/g, ' ');
         }, panelId);
         await page.evaluate((id) => window.__mageDev.panelStore.getState().togglePanelById(id), panelId);
         await page.locator(`[data-active-panel="${panelId}"]`).waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
@@ -13260,7 +14523,9 @@ const CHECKS = [
         // ...y MCP, que de verdad no puede saberlo sin sesion, tiene que decir POR QUE en vez de
         // afirmar en falso que esta conversacion no cargo ninguno.
         medido.paneles.MCP.includes(ui('mcp.inspector.noSessionYet').split('. ')[0]);
-      return { ok, detail: JSON.stringify(medido) };
+      // Se compara con el texto entero: el panel de Contexto crece con sus secciones. Solo la medida va recortada.
+      const recortados = Object.fromEntries(Object.entries(medido.paneles).map(([nombre, texto]) => [nombre, texto.slice(0, 140)]));
+      return { ok, detail: JSON.stringify({ paneles: recortados }) };
     },
   },
   {
@@ -13635,36 +14900,46 @@ const CHECKS = [
     },
   },
   {
-    // Una cuenta de Claude sin login válido, la principal incluida, ofrece iniciar sesión
-    // otra vez desde el sidebar. NO se pulsa: lanzaria el login real del CLI y abriria el navegador.
-    name: 'Cuentas: una cuenta de Claude caducada ofrece iniciar sesión sin recrearla',
+    // En Chats, una cuenta caducada (solo el token de acceso) no da aviso: main la renueva al leerla. Una sin sesión, la
+    // principal y una secundaria, da un aviso con un único botón, «Ir a Cuentas», que abre Ajustes › Cuentas con esa
+    // cuenta desplegada. Todo sobre el store: no lanza ningún login ni CLI. Restaura las cuentas y cierra Ajustes.
+    name: 'Cuentas: en Chats, una cuenta sin sesión lleva a Cuentas y una caducada no da aviso',
     async run(page) {
       const previo = await page.evaluate(() => window.__mageDev.store.getState().accounts);
+      const id = await page.evaluate(() => window.__mageDev.store.getState().activeAccountId);
+      const marcar = (cambios) => page.evaluate((c) => {
+        const store = window.__mageDev.store;
+        const activa = store.getState().activeAccountId;
+        store.setState((s) => ({ accounts: s.accounts.map((a) => (a.id === activa ? { ...a, ...c } : a)) }));
+      }, cambios);
       const medir = () => page.evaluate(() => {
         const banner = document.querySelector('[data-account-recovery="true"]');
         const botones = banner === null ? [] : [...banner.querySelectorAll('button')].map((b) => b.textContent?.trim());
         return { visible: banner !== null, botones };
       });
+      const medido = {};
       try {
-        await page.evaluate(() => {
-          const store = window.__mageDev.store;
-          const id = store.getState().activeAccountId;
-          store.setState((s) => ({ accounts: s.accounts.map((a) => (a.id === id ? { ...a, isMain: true, loginStatus: 'expired', providerId: 'claude', apiBilled: false } : a)) }));
-        });
+        await marcar({ isMain: true, loginStatus: 'expired', providerId: 'claude', apiBilled: false });
         await page.waitForTimeout(CONFIG.settleMs);
-        const principal = await medir();
-        await page.evaluate(() => {
-          const store = window.__mageDev.store;
-          const id = store.getState().activeAccountId;
-          store.setState((s) => ({ accounts: s.accounts.map((a) => (a.id === id ? { ...a, isMain: false } : a)) }));
-        });
+        medido.caducada = await medir();
+        await marcar({ loginStatus: 'logged_out' });
         await page.waitForTimeout(CONFIG.settleMs);
-        const secundaria = await medir();
-        const ok = principal.visible && principal.botones.join('|') === ui('dialogs.newTab.relogin') && secundaria.botones.join('|') === `${ui('sidebar.orphan.login')}|${ui('sidebar.orphan.delete')}`;
-        return { ok, detail: JSON.stringify({ principal, secundaria }) };
+        medido.principal = await medir();
+        await marcar({ isMain: false });
+        await page.waitForTimeout(CONFIG.settleMs);
+        medido.secundaria = await medir();
+        await page.locator(`[data-account-recovery-open="${cssAttr(id)}"]`).click();
+        const fila = page.locator(`[data-record-list="accounts"] [data-settings-account="${cssAttr(id)}"]`);
+        await fila.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        medido.desplegada = await fila.locator('button[aria-expanded="true"]').count();
+        medido.ajustesCerrados = await closeDialog(page);
       } finally {
         await page.evaluate((accounts) => window.__mageDev.store.setState({ accounts }), previo);
       }
+      const boton = ui('sidebar.orphan.openAccounts');
+      const ok = medido.caducada.visible === false && medido.principal.botones.join('|') === boton && medido.secundaria.botones.join('|') === boton
+        && medido.desplegada === 1 && medido.ajustesCerrados === 0;
+      return { ok, detail: JSON.stringify(medido) };
     },
   },
   {
@@ -14599,23 +15874,40 @@ const CHECKS = [
         const pop = page.locator('[data-usage-popover="true"]');
         const caja = await pop.boundingBox();
         // Del disparador al popover sin salir de la zona de hover, y una vuelta de rueda dentro.
-        await page.mouse.move(caja.x + caja.width / 2, caja.y + caja.height - 4, { steps: 6 });
+        // La rueda va sobre la zona con scroll: el pie (el borde inferior del emergente) no desplaza nada.
+        const cajaZona = await page.locator('[data-usage-popover-scroll]').boundingBox();
+        await page.mouse.move(cajaZona.x + cajaZona.width / 2, cajaZona.y + cajaZona.height - 4, { steps: 6 });
         await page.mouse.wheel(0, 400);
         await page.waitForTimeout(CONFIG.settleMs);
-        const medido = await pop.evaluate((node) => ({
-          alto: Math.round(node.getBoundingClientRect().height),
-          ventana: window.innerHeight,
-          desplazado: Math.round(node.scrollTop),
-          visible: getComputedStyle(node.parentElement).opacity === '1',
-          dentroDeLaVentana: node.getBoundingClientRect().top >= 0,
-          // La cuenta en uso va arriba y debajo las demás (las 24 sembradas), una fila cada una.
-          primeraActiva: node.querySelector('[data-usage-account]')?.hasAttribute('data-usage-active') ?? false,
-          otras: node.querySelectorAll('[data-usage-account]:not([data-usage-active])').length,
-          conPie: node.querySelectorAll('footer button').length === 1,
-        }));
+        const medido = await pop.evaluate((node) => {
+          // Solo se desplaza la lista de cuentas: la barra de scroll es la de esa zona y el pie queda fuera de ella.
+          const zona = node.querySelector('[data-usage-popover-scroll]');
+          const pie = node.querySelector('footer');
+          const cajaZona = zona?.getBoundingClientRect();
+          const cajaPie = pie?.getBoundingClientRect();
+          return {
+            zonaConScroll: zona !== null,
+            pieFueraDeLaZona: pie !== null && zona !== null && !zona.contains(pie),
+            bordeInferiorZona: cajaZona === undefined ? null : Number(cajaZona.bottom.toFixed(1)),
+            bordeSuperiorPie: cajaPie === undefined ? null : Number(cajaPie.top.toFixed(1)),
+            zonaDesbordada: zona !== null && zona.scrollHeight > zona.clientHeight,
+            alto: Math.round(node.getBoundingClientRect().height),
+            ventana: window.innerHeight,
+            desplazado: Math.round(zona?.scrollTop ?? 0),
+            visible: getComputedStyle(node.parentElement).opacity === '1',
+            dentroDeLaVentana: node.getBoundingClientRect().top >= 0,
+            // La cuenta en uso va arriba y debajo las demás (las 24 sembradas), una fila cada una.
+            primeraActiva: node.querySelector('[data-usage-account]')?.hasAttribute('data-usage-active') ?? false,
+            otras: node.querySelectorAll('[data-usage-account]:not([data-usage-active])').length,
+            conPie: node.querySelectorAll('footer button').length === 1,
+          };
+        });
+        await page.screenshot({ path: path.join(CONFIG.outDir, 'uso-popover-desplazado.png') });
         await page.mouse.move(0, 0);
         const ok = medido.alto <= medido.ventana * 0.7 + 1 && medido.dentroDeLaVentana && medido.desplazado > 0 && medido.visible
-          && medido.primeraActiva && medido.otras >= 24 && medido.conPie;
+          && medido.primeraActiva && medido.otras >= 24 && medido.conPie
+          && medido.zonaConScroll && medido.pieFueraDeLaZona && medido.zonaDesbordada
+          && medido.bordeInferiorZona <= medido.bordeSuperiorPie + 0.5;
         return { ok, detail: JSON.stringify(medido) };
       } finally {
         await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
@@ -15401,8 +16693,8 @@ const CHECKS = [
   },
   {
     // Solo son proyectos los que crea el usuario: doce proyectos (cinco accesos rápidos y «Ver todos») y dos conversaciones
-    // sin proyecto, una en una carpeta normal y otra en el scratch de otro perfil, que van a «Sin proyecto». La lista está
-    // paginada: se recorren sus páginas para encontrar las tarjetas.
+    // sin proyecto, una en una carpeta normal y otra en el scratch de otro perfil, que van a «Sin proyecto». La lista carga
+    // al bajar: se carga entera para encontrar las tarjetas.
     name: 'Lateral: los accesos rápidos enseñan 5 proyectos y «Ver todos» los 12; una conversación sin proyecto va suelta aunque tenga carpeta',
     async run(page) {
       const previo = await page.evaluate(() => {
@@ -15454,35 +16746,41 @@ const CHECKS = [
     },
   },
   {
-    // 200 conversaciones sintéticas sin proyecto y siete proyectos plegados (uno fijado). Mide: ningún «Mostrar más», la
-    // lista llena su alto sin desbordar (lo que sobra abajo no da para otra fila), «Siguiente» y «Anterior» cambian de
-    // página, encoger el panel da más páginas y sigue llenando, localizar la conversación abierta vuelve a su página, la
-    // búsqueda pagina sus resultados, los accesos rápidos enseñan cinco (el fijado primero) y «Ver todos» los siete, y
-    // pulsar un acceso deja solo ese proyecto. Se siembra el historial; no se pulsa ningún Enter.
-    name: 'Conversaciones: 200 conversaciones se paginan a todo el alto, sin «Mostrar más», con accesos rápidos a proyectos',
+    // 200 conversaciones sintéticas sin proyecto y siete proyectos plegados (uno fijado). Mide: ningún «Mostrar más» ni
+    // botones de página; al abrir hay menos de 200 filas (y más que las que caben: la lista desborda) con la activa
+    // montada; bajando con el scroll se cargan las 200 exactas sin cabeceras repetidas; cambiar de conversación activa
+    // no recoloca la lista; encoger el panel no la pliega; localizar la conversación abierta la trae a la vista; la
+    // búsqueda vuelve arriba y también carga al bajar; los accesos rápidos enseñan cinco (el fijado primero) y «Ver todos»
+    // los siete, y pulsar un acceso deja solo ese proyecto. Se siembra el historial; no se pulsa ningún Enter.
+    name: 'Conversaciones: 200 conversaciones cargan al bajar con el scroll, sin botones de página, con accesos rápidos a proyectos',
     state: { tabs: 1 },
     async run(page, { runDir }) {
       const previo = await page.evaluate(() => {
         const s = window.__mageDev.store.getState();
-        return { allConversationHistory: s.allConversationHistory, settings: s.settings, loadConversationHistory: s.loadConversationHistory };
+        return { allConversationHistory: s.allConversationHistory, settings: s.settings, loadConversationHistory: s.loadConversationHistory, activeTabId: s.activeTabId };
       });
       const lista = () =>
         page.evaluate(() => {
           const nodo = document.querySelector('[data-chat-sidebar] [data-sidebar-list]');
           if (nodo === null) return null;
-          const caja = nodo.getBoundingClientRect();
-          const ultimo = nodo.lastElementChild?.getBoundingClientRect();
-          const fondo = caja.bottom - parseFloat(getComputedStyle(nodo).paddingBottom);
+          const sesiones = [...nodo.querySelectorAll('[data-history-session]')].map((n) => n.getAttribute('data-history-session'));
+          const grupos = [...nodo.querySelectorAll('[data-sidebar-group]')].map((g) => `${g.getAttribute('data-sidebar-group')}:${g.getAttribute('data-chat-project') ?? ''}`);
+          const activa = window.__mageDev.store.getState().activeTabId;
           return {
-            alto: Math.round(caja.height),
-            libre: ultimo === undefined ? null : Math.round((fondo - ultimo.bottom) * 10) / 10,
+            alto: Math.round(nodo.getBoundingClientRect().height),
+            arriba: Math.round(nodo.scrollTop),
             desborda: nodo.scrollHeight - nodo.clientHeight,
-            filas: nodo.querySelectorAll('[data-sidebar-row]').length,
-            sesiones: [...nodo.querySelectorAll('[data-history-session]')].map((n) => n.getAttribute('data-history-session')),
+            sueltas: sesiones.filter((id) => /^vgpag-\d+$/.test(id)).length,
+            distintas: new Set(sesiones.filter((id) => /^vgpag-\d+$/.test(id))).size,
+            sesiones,
+            gruposRepetidos: grupos.length - new Set(grupos).size,
+            centinela: nodo.querySelector('[data-sidebar-more]') !== null,
+            activaMontada: activa !== null && nodo.querySelector(`[data-sidebar-tab="${activa}"]`) !== null,
           };
         });
-      // Llena el alto: lo que sobra bajo la última fila no da para otra (30 px de fila y 1 de separación) y no hay scroll.
-      const llena = (m) => m !== null && m.libre !== null && m.libre > -1 && m.libre < 31 && m.desborda <= 1;
+      // Ningún nodo del lateral lleva un atributo de paginador (los «Anterior · n/N · Siguiente» que había antes).
+      const sinPaginador = () => page.evaluate(() => ![...document.querySelectorAll('[data-chat-sidebar] *')].some((el) => [...el.attributes].some((a) => a.name.includes('pager'))));
+      const bajarA = (y) => page.evaluate((top) => { const nodo = document.querySelector('[data-chat-sidebar] [data-sidebar-list]'); if (nodo !== null) nodo.scrollTop = top; }, y);
       const medido = {};
       try {
         await page.evaluate(() => {
@@ -15502,35 +16800,62 @@ const CHECKS = [
         });
         await page.waitForTimeout(CONFIG.settleMs * 2);
         medido.mostrarMas = await page.evaluate(() => [...document.querySelectorAll('[data-chat-sidebar] button')].filter((b) => /^(Mostrar|Show)\b/.test(b.textContent?.trim() ?? '')).length);
-        medido.pagina1 = { posicion: await posicionDelLateral(page), ...(await lista()) };
-        await page.screenshot({ path: path.join(runDir, 'conversaciones-pagina-1.png') });
-        await pasarPaginaDelLateral(page, 'next');
-        medido.pagina2 = { posicion: await posicionDelLateral(page), ...(await lista()) };
-        await page.screenshot({ path: path.join(runDir, 'conversaciones-pagina-2.png') });
-        await pasarPaginaDelLateral(page, 'next');
+        medido.sinPaginador = await sinPaginador();
+        // Lo cargado vuelve a un tramo, y la lista arriba, al cambiar la búsqueda: así se parte de la lista recién abierta.
+        const buscador = page.getByRole('textbox', { name: ui('menu.action.sidebarFocusSearch'), exact: true });
+        await buscador.fill('x');
         await page.waitForTimeout(CONFIG.settleMs);
-        medido.sigueEnLa3 = await posicionDelLateral(page);
-        await pasarPaginaDelLateral(page, 'previous');
-        medido.trasAnterior = await posicionDelLateral(page);
-        // Encoger el panel: la lista mide menos, hay más páginas y sigue llenando su alto.
+        await buscador.fill('');
+        await page.waitForTimeout(CONFIG.settleMs * 2);
+        const resumen = (m) => ({ ...m, sesiones: m.sesiones.length });
+        const inicio = resumen(await lista());
+        medido.inicio = inicio;
+        await page.screenshot({ path: path.join(runDir, 'conversaciones-al-abrir.png') });
+        medido.todoCargado = await cargarTodoElLateral(page);
+        const todo = resumen(await lista());
+        medido.todo = todo;
+        await page.screenshot({ path: path.join(runDir, 'conversaciones-al-final.png') });
+        // Cambiar de conversación activa no recoloca la lista ni pliega lo cargado.
+        const mitad = Math.round(todo.desborda / 2);
+        await bajarA(mitad);
+        await page.evaluate(() => window.__mageDev.store.setState({ activeTabId: null }));
+        await page.waitForTimeout(CONFIG.settleMs);
+        const sinActiva = await lista();
+        await page.evaluate((id) => window.__mageDev.store.setState({ activeTabId: id }), previo.activeTabId);
+        await page.waitForTimeout(CONFIG.settleMs);
+        const conActiva = await lista();
+        medido.cambioDeActiva = { mitad, sinActiva: sinActiva.arriba, conActiva: conActiva.arriba, sueltas: conActiva.sueltas };
+        // Encoger el panel: la lista mide menos y no pierde lo cargado.
         await page.evaluate(() => { document.querySelector('[data-chat-sidebar]').style.height = '70%'; });
         await page.waitForTimeout(CONFIG.settleMs);
-        medido.encogido = { posicion: await posicionDelLateral(page), ...(await lista()) };
+        medido.encogido = resumen(await lista());
         await page.evaluate(() => { document.querySelector('[data-chat-sidebar]').style.height = ''; });
         await page.waitForTimeout(CONFIG.settleMs);
-        // Localizar la conversación abierta desde otra página vuelve a la suya.
-        await pasarPaginaDelLateral(page, 'next');
-        medido.antesDeLocalizar = await posicionDelLateral(page);
+        // Localizar la conversación abierta desde el final de la lista la trae a la vista.
+        await bajarA(1e6);
         await page.evaluate(() => { const s = window.__mageDev.store; s.setState({ locatedTabId: s.getState().activeTabId }); });
         await page.locator('[data-chat-sidebar] [data-sidebar-located]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        medido.trasLocalizar = await posicionDelLateral(page);
+        await page.waitForTimeout(CONFIG.settleMs);
+        medido.trasLocalizar = await page.evaluate(() => {
+          const fila = document.querySelector('[data-chat-sidebar] [data-sidebar-located]')?.getBoundingClientRect();
+          const caja = document.querySelector('[data-chat-sidebar] [data-sidebar-list]')?.getBoundingClientRect();
+          return fila !== undefined && caja !== undefined && fila.top >= caja.top - 1 && fila.bottom <= caja.bottom + 1;
+        });
         await page.evaluate(() => window.__mageDev.store.setState({ locatedTabId: null }));
-        // La búsqueda pagina sus resultados: «vgpag 1» casa con 111 de las 200.
-        const buscador = page.getByRole('textbox', { name: ui('menu.action.sidebarFocusSearch'), exact: true });
+        // La búsqueda vuelve arriba y carga sus resultados al bajar: «vgpag 1» casa con 111 de las 200.
+        await bajarA(1e6);
         await buscador.fill('vgpag 1');
         await page.waitForTimeout(CONFIG.settleMs * 2);
         const busqueda = await lista();
-        medido.busqueda = { posicion: await posicionDelLateral(page), filas: busqueda?.filas, todasCasan: (busqueda?.sesiones ?? []).every((id) => id.startsWith('vgpag-1')), llena: llena(busqueda) };
+        await cargarTodoElLateral(page);
+        const busquedaEntera = await lista();
+        medido.busqueda = {
+          arriba: busqueda.arriba,
+          alAbrir: busqueda.sueltas,
+          entera: busquedaEntera.distintas,
+          todasCasan: busquedaEntera.sesiones.every((id) => id.startsWith('vgpag-1')),
+          gruposRepetidos: busquedaEntera.gruposRepetidos,
+        };
         await buscador.fill('');
         await page.waitForTimeout(CONFIG.settleMs);
         // Accesos rápidos: cinco, el fijado primero y después los más recientes; «Ver todos» enseña los siete.
@@ -15547,24 +16872,24 @@ const CHECKS = [
           sueltas: document.querySelectorAll('[data-sidebar-list] [data-sidebar-group="unassigned"]').length,
           suFila: document.querySelectorAll('[data-sidebar-list] [data-history-session="vgpag-ps2"]').length,
           pulsado: document.querySelector('[data-quick-project="p:vgpag-p2"]')?.getAttribute('aria-pressed'),
-          paginador: document.querySelector('[data-chat-sidebar] [data-sidebar-pager]') !== null,
+          centinela: document.querySelector('[data-chat-sidebar] [data-sidebar-more]') !== null,
         }));
         await page.screenshot({ path: path.join(runDir, 'conversaciones-proyecto-enfocado.png') });
         await page.locator('[data-quick-project="p:vgpag-p2"]').click();
         await page.waitForTimeout(CONFIG.settleMs);
         medido.trasSoltar = await page.evaluate(() => document.querySelectorAll('[data-sidebar-list] [data-sidebar-group="unassigned"]').length);
-        const total = (posicion) => Number(posicion?.split('/')[1] ?? 0);
+        medido.sinPaginadorAlFinal = await sinPaginador();
+        const { inicio: i, todo: t, cambioDeActiva: c, encogido: e } = medido;
         const ok =
-          medido.mostrarMas === 0
-          && medido.pagina1.posicion !== null && medido.pagina1.posicion.startsWith('1/') && total(medido.pagina1.posicion) >= 3
-          && llena(medido.pagina1) && llena(medido.pagina2) && medido.pagina1.filas < 200
-          && medido.pagina2.posicion?.startsWith('2/') && medido.pagina2.sesiones[0] !== medido.pagina1.sesiones[0]
-          && medido.sigueEnLa3?.startsWith('3/') && medido.trasAnterior?.startsWith('2/')
-          && medido.encogido.alto < medido.pagina1.alto && total(medido.encogido.posicion) > total(medido.pagina1.posicion) && llena(medido.encogido)
-          && medido.antesDeLocalizar !== medido.trasLocalizar
-          && total(medido.busqueda.posicion) >= 2 && medido.busqueda.todasCasan && medido.busqueda.llena
+          medido.mostrarMas === 0 && medido.sinPaginador && medido.sinPaginadorAlFinal
+          && i.sueltas > 0 && i.sueltas < 200 && i.desborda > 0 && i.centinela && i.activaMontada && i.arriba === 0
+          && medido.todoCargado && !t.centinela && t.sueltas === 200 && t.distintas === 200 && t.gruposRepetidos === 0
+          && c.mitad > 0 && Math.abs(c.sinActiva - c.mitad) <= 1 && Math.abs(c.conActiva - c.mitad) <= 1 && c.sueltas === 200
+          && e.alto < i.alto && e.sueltas === 200
+          && medido.trasLocalizar
+          && medido.busqueda.arriba === 0 && medido.busqueda.alAbrir < 111 && medido.busqueda.entera === 111 && medido.busqueda.todasCasan && medido.busqueda.gruposRepetidos === 0
           && JSON.stringify(medido.accesos) === JSON.stringify(['p:vgpag-p6', 'p:vgpag-p0', 'p:vgpag-p1', 'p:vgpag-p2', 'p:vgpag-p3']) && medido.accesosTodos === 7
-          && JSON.stringify(medido.enfocado.proyectos) === JSON.stringify(['vgpag-p2']) && medido.enfocado.sueltas === 0 && medido.enfocado.suFila === 1 && medido.enfocado.pulsado === 'true' && !medido.enfocado.paginador
+          && JSON.stringify(medido.enfocado.proyectos) === JSON.stringify(['vgpag-p2']) && medido.enfocado.sueltas === 0 && medido.enfocado.suFila === 1 && medido.enfocado.pulsado === 'true' && !medido.enfocado.centinela
           && medido.trasSoltar === 1;
         return { ok, detail: JSON.stringify(medido) };
       } finally {
@@ -16529,6 +17854,31 @@ const CHECKS = [
     },
   },
   {
+    // El centro guarda las cien ultimas: con 105 avisos quedan vg-105..vg-6 y la campana dice «99+».
+    name: 'Notificaciones: el centro guarda las cien últimas y la campana dice 99+',
+    async run(page) {
+      await clearNotifications(page);
+      await page.evaluate(() => {
+        for (let i = 1; i <= 105; i += 1) window.__mageDev.notify({ level: 'info', title: `vg-${i}`, timeoutMs: 0, source: 'verify' });
+      });
+      const bell = page.locator('[data-notification-bell="true"]');
+      const insignia = (await page.locator('[data-notification-unread="true"]').innerText()).trim();
+      const etiqueta = await bell.getAttribute('aria-label');
+      await bell.click();
+      const centro = page.locator('[data-notification-center="true"]');
+      await centro.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      const entradas = centro.locator('[data-notification-entry]');
+      const total = await entradas.count();
+      const primera = (await entradas.first().innerText()).includes('vg-105');
+      const ultima = (await entradas.last().innerText()).includes('vg-6') && !(await entradas.last().innerText()).includes('vg-60');
+      await page.keyboard.press('Escape');
+      await centro.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+      await clearNotifications(page);
+      const ok = insignia === '99+' && etiqueta !== null && etiqueta.includes('100') && total === 100 && primera && ultima;
+      return { ok, detail: JSON.stringify({ insignia, etiqueta, total, primera, ultima }) };
+    },
+  },
+  {
     // El reloj solo corre con la ventana enfocada y sin el raton encima; un toast no roba el foco;
     // el error va a la region `alert` y el resto a `status`; Escape con el foco dentro lo descarta; queda
     // por debajo de los modales (z-50); con movimiento reducido entra sin desplazamiento. El foco del SO
@@ -16863,7 +18213,7 @@ const CHECKS = [
         const trasProyecto = await leer();
         trasProyecto.lateral = { proyecto: await enGrupo(proyecto, vacia.tabId), sueltas: await enGrupo('[data-sidebar-group="unassigned"]', vacia.tabId) };
         await page.locator('[data-chat-sidebar]').screenshot({ path: path.join(runDir, 'lateral-proyecto-y-nuevo-chat.png') });
-        // 40 fijadas no caben en una página: los dos botones de arriba se miden antes y después de pasar de página.
+        // 40 fijadas no caben en el alto de la lista: los dos botones de arriba se miden antes y después de bajarla hasta el final.
         await page.evaluate(() => {
           const store = window.__mageDev.store;
           const s = store.getState();
@@ -16874,10 +18224,11 @@ const CHECKS = [
         await page.waitForTimeout(CONFIG.settleMs * 2);
         const botones = () => page.evaluate(() => {
           const top = (selector) => { const rect = document.querySelector(selector)?.getBoundingClientRect(); return rect === undefined ? null : Math.round(rect.top); };
-          return { chat: top('[data-sidebar-new-chat]'), proyecto: top('[data-sidebar-new-project]'), pagina: document.querySelector('[data-chat-sidebar] [data-pager-position]')?.getAttribute('data-pager-position') ?? null };
+          return { chat: top('[data-sidebar-new-chat]'), proyecto: top('[data-sidebar-new-project]'), bajada: Math.round(document.querySelector('[data-chat-sidebar] [data-sidebar-list]')?.scrollTop ?? 0) };
         });
+        await page.evaluate(() => { const lista = document.querySelector('[data-chat-sidebar] [data-sidebar-list]'); if (lista !== null) lista.scrollTop = 0; });
         const antes = await botones();
-        if (antes.pagina !== null) await pasarPaginaDelLateral(page, (await page.locator('[data-chat-sidebar] [data-pager="next"]:not([disabled])').count()) > 0 ? 'next' : 'previous');
+        await cargarTodoElLateral(page);
         const despues = await botones();
         Object.assign(medido, { vacia, trasCarpeta, trasProyecto, antes, despues });
         const pertenencia = medido.dentroOtra.proyecto === 1 && medido.dentroOtra.sueltas === 0 &&
@@ -16886,7 +18237,7 @@ const CHECKS = [
           trasCarpeta.lateral.proyecto === 0 && trasCarpeta.lateral.sueltas === 1;
         const proyectoAsigna = trasProyecto.tabId === vacia.tabId && trasProyecto.pestanas === vacia.pestanas && trasProyecto.projectId === pestanas.projectId &&
           trasProyecto.lateral.proyecto === 1 && trasProyecto.lateral.sueltas === 0;
-        const fijos = antes.chat !== null && antes.proyecto !== null && antes.pagina !== null && despues.pagina !== antes.pagina &&
+        const fijos = antes.chat !== null && antes.proyecto !== null && antes.bajada === 0 && despues.bajada > 0 &&
           antes.chat === despues.chat && antes.proyecto === despues.proyecto;
         return { ok: pertenencia && carpetaSinProyecto && proyectoAsigna && fijos, detail: JSON.stringify(medido) };
       } finally {
@@ -16963,9 +18314,9 @@ const CHECKS = [
         }
         return (await enDisco(clave)).includes(id);
       };
-      // El lateral pagina: el orden se lee en todas sus páginas y antes de pulsar se pasa a la página que pinta lo pulsado.
+      // El lateral carga al bajar: el orden se lee con la lista entera y antes de pulsar se trae a la vista lo pulsado.
       const ordenProyectos = () => sidebarProjectOrder(page);
-      const mostrar = (selector) => showSidebarPageWith(page, selector);
+      const mostrar = (selector) => mostrarEnElLateral(page, selector);
       const esperarPintado = (selector) => waitSidebarMeasure(page, () => mostrar(selector), Boolean);
       const filaSelector = '[data-history-session="vg-q02-p1"]';
       const cabeceraBSelector = `[data-project-key="${otroProyecto.key}"]`;
@@ -17262,10 +18613,10 @@ const CHECKS = [
   },
   {
     // «Nuevo chat» y «Nuevo proyecto» van fijos arriba, con el buscador y los filtros; los proyectos y las conversaciones
-    // de debajo son la lista paginada. Con 40 fijadas hay más de una página: al pasar de página los dos botones siguen en
-    // el mismo sitio, y el editor de «Nuevo proyecto» se abre a la vista, encima de la lista. Se mide la caja, no se mira.
+    // de debajo son la lista con scroll. Con 40 fijadas la lista desborda: al bajarla hasta el final los dos botones siguen
+    // en el mismo sitio, y el editor de «Nuevo proyecto» se abre a la vista, encima de la lista. Se mide la caja, no se mira.
     // Sin Enter ni CLI; el estado se siembra y se restaura.
-    name: 'Conversaciones: nuevo chat y nuevo proyecto fijos arriba, la lista paginada debajo',
+    name: 'Conversaciones: nuevo chat y nuevo proyecto fijos arriba, la lista con scroll debajo',
     state: { tabs: 1 },
     async run(page) {
       const previo = await seedSidebar(page);
@@ -17296,18 +18647,21 @@ const CHECKS = [
             chatFueraDeLaLista: fuera('[data-sidebar-new-chat]'),
             proyectoFueraDeLaLista: fuera('[data-sidebar-new-project]'),
             buscadorFueraDeLaLista: fuera('[data-sidebar-search]'),
-            pagina: document.querySelector('[data-chat-sidebar] [data-pager-position]')?.getAttribute('data-pager-position') ?? null,
+            bajada: Math.round(lista?.scrollTop ?? 0),
+            quedaPorCargar: lista?.querySelector('[data-sidebar-more]') !== null && lista !== null,
           };
         });
+        await page.evaluate(() => { const lista = document.querySelector('[data-chat-sidebar] [data-sidebar-list]'); if (lista !== null) lista.scrollTop = 0; });
         const antes = await medir();
-        if (antes.pagina !== null) await pasarPaginaDelLateral(page, (await page.locator('[data-chat-sidebar] [data-pager="next"]:not([disabled])').count()) > 0 ? 'next' : 'previous');
+        await cargarTodoElLateral(page);
         const despues = await medir();
         const fijos = antes.chat !== null && antes.proyecto !== null && antes.lista !== null && despues.chat !== null && despues.proyecto !== null &&
+          antes.bajada === 0 && despues.bajada > 0 && !despues.quedaPorCargar &&
           antes.chatFueraDeLaLista && antes.proyectoFueraDeLaLista && antes.buscadorFueraDeLaLista &&
           antes.chat.bottom <= antes.lista.top && antes.proyecto.bottom <= antes.lista.top &&
           antes.chat.top === despues.chat.top && antes.proyecto.top === despues.proyecto.top &&
           antes.chat.height > 0 && antes.proyecto.height > 0;
-        // Desde otra página, «Nuevo proyecto» abre su editor encima de la lista, a la vista.
+        // Con la lista bajada hasta el final, «Nuevo proyecto» abre su editor encima de la lista, a la vista.
         await page.locator('[data-sidebar-new-project]').click({ timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
         await page.waitForTimeout(CONFIG.settleMs);
         const editor = await page.evaluate(() => {
@@ -17320,7 +18674,7 @@ const CHECKS = [
           return { abierto: true, enVista: rect.top >= box.top - 1 && rect.bottom <= lista.getBoundingClientRect().top + 1 };
         });
         await page.locator('[data-chat-project-editor] button[type="button"]').last().click({ timeout: 1000 }).catch(() => undefined);
-        const ok = fijos && antes.pagina !== null && despues.pagina !== antes.pagina && editor.abierto && editor.enVista;
+        const ok = fijos && editor.abierto && editor.enVista;
         return { ok, detail: JSON.stringify({ antes, despues, editor }) };
       } finally {
         await restoreSidebar(page, previo);
@@ -17423,6 +18777,329 @@ const CHECKS = [
         await page.evaluate((v) => window.__mageDev.store.getState().setAccountAvatarsPlacement(v), previo);
         await page.waitForTimeout(CONFIG.settleMs);
       }
+    },
+  },
+  {
+    // Los avatares de la barra de cuentas se reordenan con el gesto de los iconos laterales: el arrastrado al 40 %, una
+    // línea de inserción en el avatar destino, el contorno del grupo y el orden guardado en `accountLayout` (store y
+    // disco). Arrastra con el ratón de Playwright (`dragTo`) en la cabecera, que es región de arrastre de ventana, y en el
+    // raíl; la línea se mide con un `dragstart` sintético, como en las barras. El menú del avatar mueve con el teclado.
+    // Restaura el orden y el sitio de los avatares.
+    name: 'Cuentas: los avatares se reordenan arrastrando como los iconos laterales, con línea de inserción, y el orden se guarda',
+    async run(page, { userDataDir }) {
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState().settings;
+        return { placement: s.accountAvatarsPlacement, layout: s.accountLayout };
+      });
+      const avatares = page.locator('[data-account-switcher] [data-account-key]');
+      const orden = () => page.evaluate(() => [...document.querySelectorAll('[data-account-switcher] [data-account-key]')].map((b) => b.getAttribute('data-account-key')));
+      const guardado = () => page.evaluate(() => window.__mageDev.store.getState().settings.accountLayout.map((i) => (i.kind === 'account' ? `a:${i.accountId}` : `f:${i.folderId}`)));
+      const pulsadas = () => page.evaluate(() => document.querySelectorAll('[data-account-switcher] button[aria-pressed]').length);
+      const lineaDuranteArrastre = async (eje) => {
+        await page.evaluate(() => {
+          const [, segundo] = document.querySelectorAll('[data-account-switcher] [data-account-key]');
+          const dt = new DataTransfer();
+          dt.setData('application/x-mage-account-key', segundo.getAttribute('data-account-key'));
+          window.__vgAccountDrag = dt;
+          segundo.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: dt }));
+        });
+        // El estado se publica en el tick siguiente y la opacidad va con transición: se espera a que acabe.
+        await page.waitForTimeout(CONFIG.settleMs * 2);
+        const durante = await page.evaluate(async (axis) => {
+          const [primero, segundo] = document.querySelectorAll('[data-account-switcher] [data-account-key]');
+          const r = primero.getBoundingClientRect();
+          const punto = axis === 'horizontal' ? { clientX: r.left + 2, clientY: r.top + r.height / 2 } : { clientX: r.left + r.width / 2, clientY: r.top + 2 };
+          primero.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: window.__vgAccountDrag, ...punto }));
+          await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          return {
+            opacidad: getComputedStyle(segundo).opacity,
+            linea: primero.querySelector('[data-drop-line]')?.getAttribute('data-drop-line') ?? null,
+            contorno: primero.closest('[data-account-switcher]').className.includes('outline-mg-focus'),
+          };
+        }, eje);
+        await page.evaluate(() => {
+          const [primero, segundo] = document.querySelectorAll('[data-account-switcher] [data-account-key]');
+          primero.closest('[data-account-switcher]').dispatchEvent(new DragEvent('dragleave', { bubbles: true, dataTransfer: window.__vgAccountDrag }));
+          segundo.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: window.__vgAccountDrag }));
+          delete window.__vgAccountDrag;
+        });
+        await page.waitForTimeout(CONFIG.settleMs);
+        return durante;
+      };
+      const arrastrar = async (eje) => {
+        const antes = await orden();
+        const pulsadasAntes = await pulsadas();
+        const durante = await lineaDuranteArrastre(eje);
+        const caja = await avatares.nth(0).boundingBox();
+        const destino = eje === 'horizontal' ? { x: 3, y: Math.round(caja.height / 2) } : { x: Math.round(caja.width / 2), y: 3 };
+        await avatares.nth(1).dragTo(avatares.nth(0), { targetPosition: destino });
+        await page.waitForTimeout(CONFIG.settleMs);
+        const despues = await orden();
+        const esperado = [antes[1], antes[0], ...antes.slice(2)];
+        const enStore = (await guardado()).filter((k) => despues.includes(k));
+        return { antes, despues, durante, pulsadasAntes, pulsadasDespues: await pulsadas(), movido: JSON.stringify(despues) === JSON.stringify(esperado), guardadoIgual: JSON.stringify(enStore) === JSON.stringify(despues) };
+      };
+      const moverConMenu = async () => {
+        const antes = await orden();
+        await avatares.nth(0).click({ button: 'right' });
+        const menu = page.locator('[data-account-menu="true"]');
+        await menu.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const izquierdaApagada = await menu.getByRole('menuitem', { name: ui('accounts.menu.moveLeft'), exact: true }).isDisabled();
+        await menu.getByRole('menuitem', { name: ui('accounts.menu.moveRight'), exact: true }).click();
+        await menu.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        const despues = await orden();
+        return { izquierdaApagada, movido: JSON.stringify(despues) === JSON.stringify([antes[1], antes[0], ...antes.slice(2)]), despues };
+      };
+      const medido = {};
+      try {
+        await page.mouse.move(1, 1);
+        for (const [placement, eje] of [['top', 'horizontal'], ['rail', 'vertical']]) {
+          await page.evaluate((p) => window.__mageDev.store.getState().setAccountAvatarsPlacement(p), placement);
+          await page.waitForTimeout(CONFIG.settleMs);
+          if ((await avatares.count()) < 2) return { ok: false, detail: `${placement}: hacen falta dos cuentas en la barra y hay ${await avatares.count()}: falló la siembra` };
+          medido[placement] = await arrastrar(eje);
+        }
+        await page.evaluate(() => window.__mageDev.store.getState().setAccountAvatarsPlacement('top'));
+        await page.waitForTimeout(CONFIG.settleMs);
+        medido.menu = await moverConMenu();
+        const esperadoEnDisco = JSON.stringify(medido.menu.despues);
+        const enDisco = await waitForFile(path.join(userDataDir, 'app-settings.json'), (texto) =>
+          JSON.stringify((JSON.parse(texto).accountLayout ?? []).map((i) => `a:${i.accountId}`).filter((k) => medido.menu.despues.includes(k))) === esperadoEnDisco);
+        medido.enDisco = enDisco !== null;
+      } finally {
+        if ((await page.locator('[data-account-menu="true"]').count()) > 0) await page.keyboard.press('Escape');
+        await page.evaluate((estado) => {
+          const store = window.__mageDev.store.getState();
+          store.setAccountLayout(estado.layout);
+          store.setAccountAvatarsPlacement(estado.placement);
+        }, previo);
+        await page.waitForTimeout(CONFIG.settleMs);
+      }
+      const bien = (m, linea) => m.movido && m.guardadoIgual && m.durante.opacidad === '0.4' && m.durante.linea === linea && m.durante.contorno && m.pulsadasDespues === m.pulsadasAntes;
+      const ok = bien(medido.top, 'left') && bien(medido.rail, 'top') && medido.menu.izquierdaApagada && medido.menu.movido && medido.enDisco;
+      return { ok, detail: JSON.stringify(medido) };
+    },
+  },
+  {
+    // «Visible en el inicio» (el ajuste `hiddenAccounts`): desmarcado en la cuenta que no está en uso y guardado, la quita
+    // de la barra de cuentas y de «Cambiar a» del menú del avatar, y la cuenta sigue en Mage; el de la cuenta en uso está
+    // deshabilitado con su aviso. Abre Ajustes y lo cierra; restaura la visibilidad y el sitio de los avatares.
+    name: 'Ajustes › Cuentas: «Visible en el inicio» quita la cuenta de la barra y de "Cambiar a"; la activa no se puede ocultar',
+    async run(page) {
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        const otra = s.accounts.find((a) => a.id !== s.activeAccountId && !a.apiBilled)?.id ?? null;
+        return { activa: s.activeAccountId, otra, oculta: otra !== null && s.settings.hiddenAccounts.includes(otra), placement: s.settings.accountAvatarsPlacement };
+      });
+      if (previo.otra === null) return { ok: false, detail: 'el perfil de prueba no tiene una segunda cuenta de suscripción: falló la siembra' };
+      const lista = page.locator('[data-record-list="accounts"]');
+      const interruptor = lista.getByRole('switch', { name: ui('settings.accounts.field.visibleOnHomeAria'), exact: true });
+      const ajustes = page.locator(`${MODAL}[aria-labelledby="settings-title"]`);
+      const enBarra = () => page.evaluate((id) => [...document.querySelectorAll('[data-account-switcher] [data-account-key]')].filter((b) => b.getAttribute('data-account-key') === `a:${id}`).length, previo.otra);
+      const enCambiarA = async () => {
+        const menu = page.locator('[data-account-quick-menu="true"]');
+        await page.locator('[data-account-switcher="horizontal"] button[aria-haspopup="menu"]').click();
+        await menu.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const filas = await menu.locator(`[data-quick-account="${cssAttr(previo.otra)}"]`).count();
+        await page.keyboard.press('Escape');
+        await menu.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        return filas;
+      };
+      const abrirDetalle = async (id) => {
+        await lista.locator(`[data-settings-account="${cssAttr(id)}"] button[aria-expanded]`).click();
+        await lista.locator(`[data-settings-account="${cssAttr(id)}"] button[aria-expanded="true"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      };
+      const medido = {};
+      try {
+        await page.evaluate((id) => window.__mageDev.store.getState().setAccountHidden(id, false), previo.otra);
+        await page.evaluate(() => window.__mageDev.store.getState().setAccountAvatarsPlacement('top'));
+        await page.waitForTimeout(CONFIG.settleMs);
+        medido.antes = { barra: await enBarra(), cambiarA: await enCambiarA() };
+        await page.evaluate(() => window.__mageDev.store.getState().openSettings('accounts'));
+        await ajustes.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await abrirDetalle(previo.otra);
+        medido.marcadoAntes = await interruptor.getAttribute('aria-checked');
+        await interruptor.click();
+        await lista.getByRole('button', { name: ui('settings.records.save'), exact: true }).click();
+        await page.waitForFunction((id) => window.__mageDev.store.getState().settings.hiddenAccounts.includes(id), previo.otra, { timeout: CONFIG.actionTimeoutMs });
+        await abrirDetalle(previo.activa);
+        medido.activa = { deshabilitado: await interruptor.isDisabled(), aviso: (await lista.innerText()).includes(ui('accountsUsage.hideActiveTip')) };
+        await page.evaluate(() => window.__mageDev.store.getState().closeSettings());
+        await ajustes.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        await page.waitForTimeout(CONFIG.settleMs);
+        medido.despues = { barra: await enBarra(), cambiarA: await enCambiarA() };
+        medido.sigueEnMage = await page.evaluate((id) => window.__mageDev.store.getState().accounts.some((a) => a.id === id), previo.otra);
+      } finally {
+        if ((await ajustes.count()) > 0) {
+          await page.evaluate(() => window.__mageDev.store.getState().closeSettings());
+          await ajustes.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        }
+        await page.evaluate((estado) => {
+          const store = window.__mageDev.store.getState();
+          store.setAccountHidden(estado.otra, estado.oculta);
+          store.setAccountAvatarsPlacement(estado.placement);
+        }, previo);
+        await page.waitForTimeout(CONFIG.settleMs);
+      }
+      const ok = medido.antes.barra === 1 && medido.antes.cambiarA === 1 && medido.marcadoAntes === 'true'
+        && medido.activa.deshabilitado && medido.activa.aviso
+        && medido.despues.barra === 0 && medido.despues.cambiarA === 0 && medido.sigueEnMage;
+      return { ok, detail: JSON.stringify(medido) };
+    },
+  },
+  {
+    // Carpetas de la barra de cuentas con el aspecto de las de iOS, con cinco cuentas (tres sintéticas). Soltar una cuenta
+    // en el centro de otra (ratón del navegador) crea la carpeta: sin `aria-pressed`, translúcida, redondeada y con como
+    // mucho cuatro miniaturas. Abierta enseña todas las cuentas con su nombre; Escape la cierra y devuelve el foco; se
+    // renombra con Enter; sacar todas sus cuentas por el menú la deshace. Deja capturas de la carpeta cerrada y abierta.
+    name: 'Cuentas: soltar una cuenta sobre otra crea una carpeta de iOS con sus miniaturas, que se abre, se renombra y se deshace al vaciarse',
+    async run(page, { runDir }) {
+      const sembrado = await seedFolderAccounts(page);
+      if (sembrado === null) return { ok: false, detail: 'el perfil de prueba no tiene una segunda cuenta visible: falló la siembra' };
+      const { activa, otra, sinteticas } = sembrado;
+      const [s1, s2, s3] = sinteticas;
+      const nombreNuevo = 'vg Renombrada';
+      const carpeta = '[data-account-switcher] [data-account-folder]';
+      const panel = page.locator('[data-account-folder-panel]');
+      const pulsadas = () => page.locator('[data-account-switcher] button[aria-pressed]').count();
+      const abrir = async () => {
+        await page.locator(carpeta).click();
+        await panel.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await page.waitForTimeout(CONFIG.settleMs);
+      };
+      const cerrar = async () => {
+        await page.keyboard.press('Escape');
+        await panel.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        await page.waitForTimeout(CONFIG.settleMs);
+      };
+      const medido = {};
+      try {
+        await page.mouse.move(1, 1);
+        await page.evaluate(() => {
+          const store = window.__mageDev.store.getState();
+          store.setAccountLayout([]);
+          store.setAccountAvatarsPlacement('top');
+        });
+        await page.waitForTimeout(CONFIG.settleMs);
+        medido.pulsadasAntes = await pulsadas();
+        await dragToCenter(page, `a:${s2}`, `[data-account-switcher] [data-account-key="a:${s1}"]`);
+        medido.conDos = await measureClosedFolder(page);
+        for (const id of [s3, otra, activa]) await dragToCenter(page, `a:${id}`, carpeta);
+        medido.conCinco = await measureClosedFolder(page);
+        await page.locator('[data-titlebar]').screenshot({ path: path.join(runDir, 'cuentas-carpeta-cerrada.png') });
+        await abrir();
+        const alias = await page.evaluate((ids) => ids.map((id) => window.__mageDev.store.getState().accounts.find((a) => a.id === id)?.alias ?? id), [activa, otra, ...sinteticas]);
+        medido.abierta = await panel.evaluate((p, nombres) => {
+          const mosaicos = [...p.querySelectorAll('[data-folder-tile]')];
+          return { rol: p.getAttribute('role'), mosaicos: mosaicos.length, conNombre: nombres.every((n) => mosaicos.some((m) => (m.textContent ?? '').includes(n))) };
+        }, alias);
+        await page.screenshot({ path: path.join(runDir, 'cuentas-carpeta-abierta.png') });
+        await cerrar();
+        medido.focoDevuelto = await page.evaluate(() => document.activeElement?.hasAttribute('data-account-folder') === true);
+        await abrir();
+        await panel.locator('h2 button').click();
+        const campo = panel.locator('[data-account-folder-name]');
+        await campo.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await campo.fill(nombreNuevo);
+        await campo.press('Enter');
+        await page.waitForTimeout(CONFIG.settleMs);
+        await cerrar();
+        const renombrada = await measureClosedFolder(page);
+        medido.renombrada = {
+          tip: renombrada?.tip ?? null,
+          enLayout: await page.evaluate((id) => window.__mageDev.store.getState().settings.accountLayout.find((i) => i.kind === 'folder' && i.folderId === id)?.name ?? null, renombrada?.id ?? ''),
+        };
+        await abrir();
+        medido.sacadas = await removeAllFromOpenFolder(page);
+        medido.despues = { carpetas: await page.locator(carpeta).count(), pulsadas: await pulsadas(), layout: await savedLayoutKeys(page) };
+      } finally {
+        await restoreFolderAccounts(page, sembrado.previo);
+      }
+      const { conDos, conCinco, abierta, renombrada, despues } = medido;
+      const ok = conDos?.miniaturas === 2 && conDos.ariaPressed === false
+        && conCinco?.miniaturas === 4 && conCinco.alfa < 1 && conCinco.radio > 0
+        && abierta.rol === 'dialog' && abierta.mosaicos === 5 && abierta.conNombre && medido.focoDevuelto
+        && renombrada.tip === uiPlural('accounts.folder.aria', { name: nombreNuevo, count: 5 }) && renombrada.enLayout === nombreNuevo
+        && medido.sacadas === 5 && despues.carpetas === 0 && despues.pulsadas === medido.pulsadasAntes && despues.layout.every((k) => k.startsWith('a:'));
+      return { ok, detail: JSON.stringify(medido) };
+    },
+  },
+  {
+    // Las carpetas también se crean y se deshacen con el menú contextual. En el raíl, «Crear carpeta» sobre una cuenta
+    // abre la carpeta a su derecha con el nombre en edición. En la cabecera, con la cuenta activa dentro de una carpeta, su
+    // píldora (la que abre el menú del avatar) sigue a la vista justo delante y la carpeta lleva el aro de la activa.
+    // «Deshacer carpeta» deja las cuentas en su sitio y en su orden, y la barra cuenta las mismas cuentas que antes.
+    name: 'Cuentas: clic derecho › Crear carpeta y Deshacer carpeta, también en el raíl, con la cuenta activa siempre a la vista',
+    async run(page) {
+      const sembrado = await seedFolderAccounts(page);
+      if (sembrado === null) return { ok: false, detail: 'el perfil de prueba no tiene una segunda cuenta visible: falló la siembra' };
+      const { activa, sinteticas } = sembrado;
+      const [s1] = sinteticas;
+      const carpeta = '[data-account-switcher] [data-account-folder]';
+      const panel = page.locator('[data-account-folder-panel]');
+      const pulsadas = () => page.locator('[data-account-switcher] button[aria-pressed]').count();
+      const medido = {};
+      try {
+        await page.mouse.move(1, 1);
+        await page.evaluate(() => {
+          const store = window.__mageDev.store.getState();
+          store.setAccountLayout([]);
+          store.setAccountAvatarsPlacement('rail');
+        });
+        await page.waitForTimeout(CONFIG.settleMs);
+        medido.pulsadasAntes = await pulsadas();
+        await page.locator(`[data-account-switcher="vertical"] [data-account-key="a:${cssAttr(s1)}"]`).click({ button: 'right' });
+        const menu = page.locator('[data-account-menu="true"]');
+        await menu.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await menu.getByRole('menuitem', { name: ui('accounts.folder.create'), exact: true }).click();
+        await panel.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await page.waitForTimeout(CONFIG.settleMs);
+        medido.rail = await page.evaluate(() => {
+          const boton = document.querySelector('[data-account-switcher="vertical"] [data-account-folder]');
+          const capa = document.querySelector('[data-account-folder-panel]');
+          return {
+            carpetas: document.querySelectorAll('[data-account-switcher="vertical"] [data-account-folder]').length,
+            enEdicion: document.activeElement?.hasAttribute('data-account-folder-name') === true,
+            aLaDerecha: boton !== null && capa !== null && capa.getBoundingClientRect().left >= boton.getBoundingClientRect().right,
+          };
+        });
+        await page.keyboard.press('Escape'); // deja el nombre de antes
+        await page.keyboard.press('Escape'); // cierra la carpeta
+        await panel.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        await page.evaluate(() => window.__mageDev.store.getState().setAccountAvatarsPlacement('top'));
+        await page.waitForTimeout(CONFIG.settleMs);
+        await dragToCenter(page, `a:${activa}`, carpeta);
+        medido.cabecera = await page.evaluate(() => {
+          const pildora = document.querySelector('[data-account-switcher="horizontal"] button[aria-haspopup="menu"]');
+          const boton = document.querySelector('[data-account-switcher="horizontal"] [data-account-folder]');
+          const estilo = boton === null ? null : getComputedStyle(boton);
+          return {
+            pildoraVisible: pildora !== null && pildora.getBoundingClientRect().width > 0,
+            delante: pildora !== null && pildora.nextElementSibling === boton,
+            aro: estilo !== null && estilo.outlineStyle === 'solid' && estilo.outlineWidth === '2px',
+          };
+        });
+        medido.layoutAntes = await savedLayoutKeys(page);
+        await page.locator(carpeta).click({ button: 'right' });
+        const menuCarpeta = page.locator('[data-account-folder-menu="true"]');
+        await menuCarpeta.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await menuCarpeta.getByRole('menuitem', { name: ui('accounts.folder.dissolve'), exact: true }).click();
+        await menuCarpeta.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        await page.waitForTimeout(CONFIG.settleMs);
+        medido.layoutDespues = await savedLayoutKeys(page);
+        medido.carpetasDespues = await page.locator(carpeta).count();
+        medido.pulsadasDespues = await pulsadas();
+      } finally {
+        await restoreFolderAccounts(page, sembrado.previo);
+      }
+      const at = (medido.layoutAntes ?? []).findIndex((k) => k.startsWith('f:'));
+      const esperado = at === -1 ? null : [...medido.layoutAntes.slice(0, at), `a:${s1}`, `a:${activa}`, ...medido.layoutAntes.slice(at + 1)];
+      const ok = medido.rail?.carpetas === 1 && medido.rail.enEdicion && medido.rail.aLaDerecha
+        && medido.cabecera?.pildoraVisible && medido.cabecera.delante && medido.cabecera.aro
+        && at !== -1 && medido.layoutAntes[at].endsWith(`[${s1},${activa}]`)
+        && JSON.stringify(medido.layoutDespues) === JSON.stringify(esperado)
+        && medido.carpetasDespues === 0 && medido.pulsadasDespues === medido.pulsadasAntes;
+      return { ok, detail: JSON.stringify(medido) };
     },
   },
   {
@@ -17723,6 +19400,62 @@ const CHECKS = [
     },
   },
   {
+    // La marca izquierda de seleccionado es una pieza común (`mg-sel-row`): una pastilla corta y centrada que no llega a
+    // las esquinas del elemento. Se mide en dos pantallas (el lateral y Ajustes, que se abre y se cierra aquí) sobre TODOS
+    // los elementos cuyo ::before pinta el color de la marca, sin fiarse de qué componentes lo usan.
+    name: 'Selección: toda marca izquierda es la pieza común, centrada y sin tocar las esquinas',
+    state: { tabs: 1 },
+    async run(page) {
+      const medirMarcas = () => page.evaluate((modal) => {
+        const sonda = document.createElement('span');
+        sonda.style.backgroundColor = 'var(--color-mg-sel-mark)';
+        document.body.appendChild(sonda);
+        const colorMarca = getComputedStyle(sonda).backgroundColor;
+        sonda.remove();
+        const marcas = [];
+        for (const el of document.querySelectorAll('*')) {
+          const pseudo = getComputedStyle(el, '::before');
+          if (pseudo.content === 'none' || pseudo.content === 'normal' || pseudo.backgroundColor !== colorMarca) continue;
+          const caja = el.getBoundingClientRect();
+          if (caja.height === 0) continue;
+          const altoMarca = parseFloat(pseudo.height);
+          marcas.push({
+            etiqueta: el.tagName.toLowerCase(),
+            clases: [...el.classList].slice(0, 3).join(' '),
+            piezaComun: el.classList.contains('mg-sel-row'),
+            enModal: el.closest(modal) !== null,
+            alto: Number(caja.height.toFixed(1)),
+            altoMarca,
+            anchoMarca: parseFloat(pseudo.width),
+            radioMarca: parseFloat(pseudo.borderTopLeftRadius),
+            radioElemento: parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0,
+            huecoArriba: Number(((caja.height - altoMarca) / 2).toFixed(1)),
+          });
+        }
+        return { colorMarca, marcas };
+      }, MODAL);
+      const sana = (m) => m.piezaComun && m.altoMarca <= 16.5 && m.altoMarca <= m.alto / 2 + 0.5
+        && m.radioMarca >= m.anchoMarca / 2 && m.huecoArriba >= m.radioElemento - 0.5;
+      const lateral = await medirMarcas();
+      const filaActiva = page.locator('[data-sidebar-row="true"]:has([aria-current="true"])').first();
+      if ((await filaActiva.count()) > 0) await filaActiva.screenshot({ path: path.join(CONFIG.outDir, 'seleccion-marca-lateral.png') });
+      await openSettingsDialog(page);
+      let ajustes;
+      try {
+        await page.waitForTimeout(CONFIG.settleMs);
+        ajustes = await medirMarcas();
+        await page.locator(`${MODAL} .mg-sel-row`).first().screenshot({ path: path.join(CONFIG.outDir, 'seleccion-marca-ajustes.png') });
+      } finally {
+        await closeDialog(page);
+      }
+      const todas = [...lateral.marcas, ...ajustes.marcas];
+      const enLateral = lateral.marcas.filter((m) => !m.enModal).length;
+      const enAjustes = ajustes.marcas.filter((m) => m.enModal).length;
+      const ok = enLateral >= 1 && enAjustes >= 1 && todas.length >= 2 && todas.every(sana);
+      return { ok, detail: JSON.stringify({ colorMarca: lateral.colorMarca, enLateral, enAjustes, lateral: lateral.marcas, ajustes: ajustes.marcas }) };
+    },
+  },
+  {
     name: 'Tema: contraste de separaciones Marcado sube el borde',
     async run(page) {
       const previo = await applySyntheticNord(page);
@@ -17911,6 +19644,102 @@ const CHECKS = [
         await page.locator('[data-mention-chip="notas.md"]').first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
         const fichas = await page.locator('[data-mention-chip]').count();
         return { ok: fichas === 0, detail: JSON.stringify({ fichas }) };
+      });
+    },
+  },
+  {
+    // La ficha de una mención no ofrece «Usar la ruta»; su ✕ quita token y ficha, Ctrl+Z los devuelve juntos (en el
+    // borrador del store, que es lo que se envía) y Ctrl+Y los vuelve a quitar. Sin Enter: no envía nada.
+    name: 'Menciones @: la ✕ de la ficha se deshace con Ctrl+Z y se rehace con Ctrl+Y, texto y ficha juntos',
+    async run(page, { userDataDir }) {
+      return withMentionTab(page, userDataDir, async ({ tabId }) => {
+        await mentionFile(page, 'not', 'notas.md');
+        const borrador = () => page.evaluate((id) => {
+          const draft = window.__mageDev.store.getState().draftByChat[id];
+          return { texto: draft?.text ?? '', fichas: (draft?.mentions ?? []).map((m) => m.relPath) };
+        }, tabId);
+        const esperar = (texto, fichas) => page.waitForFunction(({ id, texto: t, fichas: f }) => {
+          const draft = window.__mageDev.store.getState().draftByChat[id];
+          return (draft?.text ?? '') === t && (draft?.mentions.length ?? 0) === f;
+        }, { id: tabId, texto, fichas }, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        const usarRuta = await page.locator('[data-mention-chip] [data-use-path]').count();
+        await page.locator('[data-mention-chip="notas.md"]').getByRole('button', { name: ui('prompt.mentions.remove', { name: 'notas.md' }) }).click();
+        await esperar('', 0);
+        const trasQuitar = await borrador();
+        await page.keyboard.press('Control+z');
+        await esperar('@notas.md ', 1);
+        const trasDeshacer = await borrador();
+        const fichaVisible = await page.locator('[data-mention-chip="notas.md"]').count();
+        await page.keyboard.press('Control+y');
+        await esperar('', 0);
+        const trasRehacer = await borrador();
+        const ok = usarRuta === 0
+          && trasQuitar.texto === '' && trasQuitar.fichas.length === 0
+          && trasDeshacer.texto === '@notas.md ' && JSON.stringify(trasDeshacer.fichas) === '["notas.md"]' && fichaVisible === 1
+          && trasRehacer.texto === '' && trasRehacer.fichas.length === 0;
+        return { ok, detail: JSON.stringify({ usarRuta, trasQuitar, trasDeshacer, fichaVisible, trasRehacer }) };
+      });
+    },
+  },
+  {
+    // El editor es uno por panel: escribir en A, pasar a B y pulsar Ctrl+Z no trae a B el texto de A (cada pestaña empieza
+    // su deshacer limpia) y volver a A conserva su borrador. Dos conversaciones temporales; sin Enter.
+    name: 'Prompt: Ctrl+Z en otra pestaña no trae el texto de la anterior',
+    async run(page) {
+      const previo = await page.evaluate(() => window.__mageDev.store.getState().activeTabId);
+      const abiertas = [];
+      const activa = () => page.evaluate(() => window.__mageDev.store.getState().activeTabId);
+      const borradorDe = (id) => page.evaluate((tab) => window.__mageDev.store.getState().draftByChat[tab]?.text ?? '', id);
+      try {
+        await openTemporaryConversation(page);
+        abiertas.push(await activa());
+        await openTemporaryConversation(page);
+        abiertas.push(await activa());
+        const [a, b] = abiertas;
+        // B con su propio borrador: con la fuga, Ctrl+Z en B lo cambiaba por el texto de A (o lo vaciaba, si el cambio de
+        // pestaña llegaba a tiempo de juntarse con lo último escrito en A).
+        await page.evaluate((id) => window.__mageDev.store.getState().setDraft(id, { text: 'borrador de B', attachments: [], mentions: [], documents: [], quotes: [] }), b);
+        await page.evaluate((id) => window.__mageDev.store.getState().setActiveTab(id), a);
+        await clearPrompt(page);
+        await typeInPrompt(page, 'texto de A');
+        await page.evaluate((id) => window.__mageDev.store.getState().setActiveTab(id), b);
+        await page.waitForTimeout(CONFIG.settleMs);
+        await promptAreas(page).first().click();
+        await page.keyboard.press('Control+z');
+        await page.waitForTimeout(CONFIG.settleMs);
+        const enB = await borradorDe(b);
+        const enA = await borradorDe(a);
+        return { ok: enB === 'borrador de B' && enA === 'texto de A', detail: JSON.stringify({ enB, enA }) };
+      } finally {
+        await page.evaluate(async (ids) => {
+          const state = window.__mageDev.store.getState();
+          for (const id of ids) {
+            state.setDraft(id, null);
+            await state.closeTab(id);
+          }
+        }, abiertas);
+        if (previo !== '') await page.evaluate((id) => window.__mageDev.store.getState().setActiveTab(id), previo);
+      }
+    },
+  },
+  {
+    // Mientras se escribe, un enlace, un comando del catálogo y una mención con ficha se pintan cada uno con su clase; el
+    // borrador sigue siendo el mismo texto plano. Sin Enter: no envía nada.
+    name: 'Prompt: enlaces, comandos y menciones se resaltan mientras se escriben',
+    async run(page, { userDataDir }) {
+      return withMentionTab(page, userDataDir, async ({ tabId }) => {
+        await mentionFile(page, 'not', 'notas.md');
+        await page.keyboard.type('mira https://ejemplo.com /compact ', { delay: PROMPT_TYPE_DELAY_MS });
+        await page.waitForTimeout(CONFIG.settleMs);
+        const pane = `[data-pane-tab-id="${tabId}"] [data-prompt-editor]`;
+        const marcas = await page.evaluate((sel) => {
+          const read = (cls) => [...document.querySelectorAll(`${sel} .${cls}`)].map((el) => el.textContent);
+          return { link: read('cm-mg-link'), skill: read('cm-mg-skill'), mention: read('cm-mg-mention') };
+        }, pane);
+        const texto = await page.evaluate((id) => window.__mageDev.store.getState().draftByChat[id]?.text ?? '', tabId);
+        const ok = JSON.stringify(marcas) === JSON.stringify({ link: ['https://ejemplo.com'], skill: ['/compact'], mention: ['@notas.md'] })
+          && texto === '@notas.md mira https://ejemplo.com /compact ';
+        return { ok, detail: JSON.stringify({ marcas, texto }) };
       });
     },
   },
@@ -19316,104 +21145,6 @@ const CHECKS = [
     },
   },
   {
-    // «Añadir desde el catálogo» de Skills, contra una cuenta de Claude de PRUEBA dentro del perfil aislado
-    // (MAGE_TEST_LIBRARY_CLAUDE_DIR). Mide las fichas, que la vista previa no escribe nada, y que instalar y quitar una skill
-    // deja en disco lo esperado y lo borra. Lo de las fichas de MCP y plugins (Exa con clave, ECC que ejecuta código) se
-    // lee de la vista de la biblioteca, que es la misma que pinta sus catálogos. No lanza ningún CLI ni pulsa Enter. Abre
-    // Ajustes y lo cierra; autosuficiente con --only=Skills.
-    name: 'Skills: «Añadir desde el catálogo» enseña la vista previa sin efectos, instala y quita en una cuenta de Claude de prueba',
-    async run(page, { userDataDir, runDir }) {
-      const fixtureRoot = path.join(userDataDir, 'library-fixture');
-      const capabilitiesRoot = path.join(userDataDir, 'capabilities');
-      const skillDir = path.join(fixtureRoot, LIBRARY_FIXTURE_ACCOUNT_SUFFIX, 'skills', LIBRARY_SKILL_ID);
-      await openSettingsDialog(page);
-      try {
-        if (!(await openSkillsCatalogFor(page, LIBRARY_FIXTURE_ACCOUNT_SUFFIX))) return { ok: false, detail: 'sin cuenta de prueba: falta MAGE_TEST_LIBRARY_CLAUDE_DIR' };
-        const fichas = await measureCatalogSkill(page);
-        await page.screenshot({ path: path.join(runDir, 'skills-catalogo.png') });
-        const vista = await page.evaluate(() => window.mage.libraryView());
-        const entrada = (id) => vista.entries.find((item) => item.id === id);
-        const filasEsperadas = vista.entries.filter((item) => ['skill', 'agent', 'hook'].includes(item.kind)).length;
-        // Desde R, Exa (MCP stdio con clave) se instala: sin bloqueo para Claude y pidiendo una clave. ECC ejecuta código.
-        const exa = entrada('exa-mcp');
-        const fichasOk = vista.entries.length >= LIBRARY_MIN_ENTRIES && fichas.filas === filasEsperadas && filasEsperadas > 0 && fichas.tipo && fichas.version && fichas.licencia
-          && fichas.claudeBloqueo === '' && fichas.codexBloqueo === ''
-          && exa?.blocks.claude === null && exa.requiresSecrets.length > 0 && entrada('ecc')?.runsCode === true;
-
-        // Sin efectos: abrir la vista previa y cancelarla no cambia ni un fichero.
-        const antes = [...listTreeWithSizes(fixtureRoot), '--', ...listTreeWithSizes(capabilitiesRoot)];
-        const rutas = (await openLibraryPreview(page)).map((ruta) => ruta.split('\\').join('/'));
-        const previewFiles = rutas.length === 2 && rutas.some((r) => r.endsWith(`${LIBRARY_SKILL_ID}/SKILL.md`)) && rutas.some((r) => r.endsWith('/LICENSE'));
-        const despues = [...listTreeWithSizes(fixtureRoot), '--', ...listTreeWithSizes(capabilitiesRoot)];
-        const dialog = page.locator(`[data-library-preview="${LIBRARY_SKILL_ID}"]`);
-        await dialog.getByRole('button', { name: ui('accounts.add.cancel'), exact: true }).click();
-        await dialog.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-        const sinEfectos = JSON.stringify(antes) === JSON.stringify(despues);
-
-        // Instalar: solo desde dentro de la vista previa.
-        await openLibraryPreview(page);
-        await dialog.locator('[data-library-action="install"]').click();
-        await page.locator('[data-library-notice="done"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        await dialog.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-        await page.locator(`[data-library-entry="${LIBRARY_SKILL_ID}"][data-library-status="installed"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        const skillSha = sha256OfFile(path.join(skillDir, 'SKILL.md'));
-        const licenseSha = sha256OfFile(path.join(skillDir, 'LICENSE'));
-        const instalada = skillSha === LIBRARY_SKILL_SHA256 && licenseSha === LIBRARY_LICENSE_SHA256;
-
-        // Quitar: el estado de la ficha llega tras recargar la vista, o sea con la acción ya aplicada.
-        await page.locator('[data-record-list="catalog"] [data-library-action="remove"]').click();
-        await page.locator(`[data-library-entry="${LIBRARY_SKILL_ID}"][data-library-status="none"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        const registro = readIfExists(path.join(capabilitiesRoot, 'library.json'));
-        const instalaciones = registro === null ? null : JSON.parse(registro).installs;
-        const quitada = !fs.existsSync(path.join(skillDir, 'SKILL.md')) && !fs.existsSync(path.join(skillDir, 'LICENSE'))
-          && Array.isArray(instalaciones) && instalaciones.length === 0;
-
-        const ok = fichasOk && previewFiles && sinEfectos && instalada && quitada;
-        return { ok, detail: `fichas=${JSON.stringify(fichas)} previewFicheros=${previewFiles} sinEfectos=${sinEfectos} instalada=${instalada} skillSha=${skillSha} licenseSha=${licenseSha} quitada=${quitada} installs=${JSON.stringify(instalaciones)}` };
-      } finally {
-        await page.keyboard.press('Escape');
-        await page.locator(MODAL).first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-      }
-    },
-  },
-  {
-    // Skills de Codex: el catálogo instala una skill en una cuenta de Codex de PRUEBA, bajo su
-    // CODEX_HOME\skills (MAGE_TEST_LIBRARY_CODEX_DIR, dentro del perfil aislado), y la quita. Es la misma ruta de ficheros que
-    // Claude: no lanza ningún CLI ni pulsa Enter. Abre Ajustes y lo cierra; autosuficiente con --only=Skills.
-    name: 'Skills: el catálogo instala una skill en una cuenta de Codex de prueba bajo CODEX_HOME\\skills y la quita',
-    async run(page, { userDataDir }) {
-      const fixtureRoot = path.join(userDataDir, 'library-fixture');
-      const capabilitiesRoot = path.join(userDataDir, 'capabilities');
-      const skillDir = path.join(fixtureRoot, LIBRARY_CODEX_FIXTURE_ACCOUNT_SUFFIX, 'skills', LIBRARY_SKILL_ID);
-      const dialog = page.locator(`[data-library-preview="${LIBRARY_SKILL_ID}"]`);
-      await openSettingsDialog(page);
-      try {
-        if (!(await openSkillsCatalogFor(page, LIBRARY_CODEX_FIXTURE_ACCOUNT_SUFFIX))) return { ok: false, detail: 'sin cuenta de Codex de prueba: falta MAGE_TEST_LIBRARY_CODEX_DIR' };
-        // La vista previa de Codex ya no está bloqueada: lista los ficheros bajo `<CODEX_HOME>/skills/<nombre>` y deja instalar.
-        const antes = listTreeWithSizes(fixtureRoot);
-        const rutas = (await openLibraryPreview(page)).map((ruta) => ruta.split('\\').join('/'));
-        const bajoCodexHome = rutas.length === 2 && rutas.every((ruta) => ruta.includes(`/${LIBRARY_CODEX_FIXTURE_ACCOUNT_SUFFIX}/skills/${LIBRARY_SKILL_ID}/`));
-        const instalable = await dialog.locator('[data-library-action="install"]').isEnabled();
-        const sinEfectos = JSON.stringify(antes) === JSON.stringify(listTreeWithSizes(fixtureRoot));
-        await dialog.locator('[data-library-action="install"]').click();
-        await page.locator('[data-library-notice="done"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        await dialog.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-        await page.locator(`[data-library-entry="${LIBRARY_SKILL_ID}"][data-library-status="installed"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        const instalada = sha256OfFile(path.join(skillDir, 'SKILL.md')) === LIBRARY_SKILL_SHA256 && sha256OfFile(path.join(skillDir, 'LICENSE')) === LIBRARY_LICENSE_SHA256;
-        const registrada = JSON.parse(readIfExists(path.join(capabilitiesRoot, 'library.json')) ?? '{"installs":[]}').installs.map((item) => item.engine);
-        await page.locator('[data-record-list="catalog"] [data-library-action="remove"]').click();
-        await page.locator(`[data-library-entry="${LIBRARY_SKILL_ID}"][data-library-status="none"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        const instalaciones = JSON.parse(readIfExists(path.join(capabilitiesRoot, 'library.json')) ?? '{"installs":[]}').installs;
-        const quitada = !fs.existsSync(path.join(skillDir, 'SKILL.md')) && !fs.existsSync(path.join(skillDir, 'LICENSE')) && instalaciones.length === 0;
-        const ok = bajoCodexHome && instalable && sinEfectos && instalada && JSON.stringify(registrada) === JSON.stringify(['codex']) && quitada;
-        return { ok, detail: `rutas=${JSON.stringify(rutas)} bajoCodexHome=${bajoCodexHome} instalable=${instalable} sinEfectos=${sinEfectos} instalada=${instalada} registrada=${JSON.stringify(registrada)} quitada=${quitada}` };
-      } finally {
-        await page.keyboard.press('Escape');
-        await page.locator(MODAL).first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-      }
-    },
-  },
-  {
     // Desinstalar una skill propia: «Desinstalar» pide confirmación en la línea («no se puede deshacer»); «No» no borra nada;
     // confirmar borra su carpeta de la cuenta de prueba (el HOME de la tanda) y la skill sale de la lista. Las de la organización
     // y las de un plugin no lo ofrecen: llevan su candado. Siembra y deshace lo suyo; sin CLI ni Enter. Abre Ajustes y lo cierra.
@@ -19535,67 +21266,11 @@ const CHECKS = [
     },
   },
   {
-    // Una skill instalada desde el catálogo sale sin reiniciar: en Ajustes › Skills (se lee del disco) y en el «/» de una
-    // pestaña NUEVA de esa cuenta (main la añade a la caché del catálogo). Su nombre no es el de su carpeta: el detalle enseña
-    // su SKILL.md y se desinstala desde Ajustes (no desde el catálogo); eso la saca de los dos, con la pestaña ya
-    // abierta (main avisa y el «/» relee la caché). Cuenta de Claude del HOME de prueba; siembra y deshace lo suyo. Sin CLI
-    // ni Enter: la pestaña no tiene sesión. Abre Ajustes y lo cierra; deja una pestaña de más, que la
-    // restauración retira.
-    name: 'Skills: una skill añadida desde el catálogo sale en Ajustes y en el menú «/» sin reiniciar',
-    state: { tabs: 1 },
-    async run(page, { userDataDir }) {
-      if (HARNESS_HOME === os.homedir()) return { ok: false, notRunnable: true, detail: 'HOME real: no se escribe en él' };
-      const cuenta = path.join(HARNESS_HOME, '.claude');
-      const sembrados = seedCapabilitiesFixture(cuenta, userDataDir);
-      const fila = page.locator(`[data-capability-row="${LIBRARY_SKILL_NAME}"]`);
-      const cerrarAjustes = async () => {
-        await page.keyboard.press('Escape');
-        await page.locator(MODAL).first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-      };
-      try {
-        await openSettingsDialog(page);
-        if (!(await installCatalogSkillFor(page, cuenta))) return { ok: false, detail: 'sin la cuenta de prueba en los selectores' };
-        await fila.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        const enAjustes = await fila.count();
-        await cerrarAjustes();
-        const pestana = await page.evaluate(async (dir) => {
-          const store = window.__mageDev.store;
-          const account = store.getState().accounts.find((a) => a.id.toLowerCase() === dir.toLowerCase());
-          if (account === undefined) return null;
-          const cwd = store.getState().tabs.find((tab) => tab.id === store.getState().activeTabId)?.cwd ?? '';
-          await store.getState().newTab({ accountId: account.id, cwd, model: 'haiku', provider: 'claude' });
-          const state = store.getState();
-          return { provider: state.tabs.find((tab) => tab.id === state.activeTabId)?.provider ?? null, sesion: state.sessionIdByChat[state.activeTabId] ?? null };
-        }, cuenta);
-        if (pestana === null) return { ok: false, detail: 'sin la cuenta de prueba en el store' };
-        const conSkill = await slashNamesFor(page, '/tdd');
-        await openSettingsDialog(page);
-        await page.locator(MODAL).first().getByRole('tab', { name: uiRegExp('settings.sections.skills.nav') }).click();
-        if (!(await selectCapabilityAccount(page, cuenta))) return { ok: false, detail: 'sin la cuenta de prueba en el selector' };
-        const detalle = await measureLibrarySkillDetail(page);
-        await uninstallLibrarySkillFromSettings(page);
-        // La biblioteca quita los ficheros que instaló y puede dejar la carpeta vacía: se mira el SKILL.md.
-        const carpetaQuitada = !fs.existsSync(path.join(cuenta, 'skills', LIBRARY_SKILL_ID, 'SKILL.md'));
-        await cerrarAjustes();
-        const sinSkill = await slashNamesFor(page, '/tdd');
-        const cache = JSON.parse(fs.readFileSync(path.join(userDataDir, 'command-catalog.json'), 'utf8')).byAccount[cuenta]?.commands ?? [];
-        const enCache = cache.some((c) => c.name === LIBRARY_SKILL_NAME);
-        const ok = enAjustes === 1 && pestana.provider === 'claude' && pestana.sesion === null
-          && conSkill.includes(`/${LIBRARY_SKILL_NAME}`) && !sinSkill.includes(`/${LIBRARY_SKILL_NAME}`) && !enCache
-          && detalle.sinFichero === 0 && detalle.caracteres > 0 && carpetaQuitada;
-        return { ok, detail: JSON.stringify({ enAjustes, pestana, conSkill, sinSkill, enCache, detalle, carpetaQuitada }) };
-      } finally {
-        if ((await page.locator(MODAL).count()) > 0) await cerrarAjustes();
-        restoreCapabilitiesFixture(sembrados);
-      }
-    },
-  },
-  {
-    // Plugins (los instalados con su detalle y Descubrir de un marketplace FALSO del HOME de prueba, ordenado por instalaciones, más
-    // el catálogo de plugins de Mage) y «MCP y conectores» con los conectores por cuenta y el catálogo de MCP. NO pulsa Instalar,
+    // Plugins (los instalados con su detalle y Descubrir de un marketplace FALSO del HOME de prueba, ordenado por instalaciones)
+    // y «MCP y conectores» con los conectores por cuenta; ninguna de las dos ofrece un catálogo de Mage. NO pulsa Instalar,
     // el interruptor ni confirmar Desinstalar: lanzarían el CLI. Sin Enter. Abre Ajustes y lo cierra;
     // autosuficiente con --only="Plugins, MCP y conectores". Siembra y deshace lo suyo.
-    name: 'Plugins, MCP y conectores: instalados, descubrir y catálogo, sin instalar nada',
+    name: 'Plugins, MCP y conectores: instalados y descubrir, sin catálogo de Mage ni instalar nada',
     async run(page, { runDir }) {
       if (HARNESS_HOME === os.homedir()) return { ok: false, notRunnable: true, detail: 'HOME real: no se escribe en él' };
       const cuenta = path.join(HARNESS_HOME, '.claude');
@@ -19988,6 +21663,68 @@ const CHECKS = [
     },
   },
   {
+    // El buscador de la galería filtra por título (y tipo) sin mayúsculas ni tildes sobre lo cargado, se combina con los
+    // segmentos y se conserva al cerrar y reabrir la ventana; vaciarlo devuelve todas. Siembra los artifacts (sin red), con
+    // dos títulos con tilde, parte de los filtros de serie y deja los que había.
+    name: 'Artifacts: el buscador filtra la galería por título sin mayúsculas ni tildes y lo conserva al cerrar y reabrir',
+    state: { tabs: 1 },
+    async run(page) {
+      await sembrarArtifacts(page);
+      const filtrosPrevios = await page.evaluate(() => window.__mageDev.store.getState().viewStates.artifacts ?? null);
+      const tarjetas = () => page.evaluate(() => ({
+        ids: [...document.querySelectorAll('[data-artifacts-library] [data-artifact-card]')].map((n) => n.getAttribute('data-artifact-card')).sort(),
+        contador: document.querySelector('[data-artifacts-library] [data-artifacts-count]')?.textContent?.trim() ?? null,
+      }));
+      const esperarTarjetas = (n) => page.waitForFunction((esperadas) => document.querySelectorAll('[data-artifacts-library] [data-artifact-card]').length === esperadas, n, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+      const buscador = page.locator('[data-artifacts-library] [data-artifacts-search]');
+      const medido = {};
+      try {
+        await page.evaluate(() => {
+          const src = window.__mageDev.artifactsSource;
+          const sembrada = src.list;
+          const titulos = { vgDocA: 'vg Informe de Migración', vgSinTipoB: 'vg migración de datos' };
+          const retitular = (lista) => (lista.ok ? { ...lista, page: { ...lista.page, items: lista.page.items.map((i) => ({ ...i, title: titulos[i.id] ?? i.title })) } } : lista);
+          src.list = async (...args) => (await sembrada(...args)).map((cuenta) => ({ ...cuenta, mine: retitular(cuenta.mine), shared: retitular(cuenta.shared) }));
+          window.__mageDev.store.getState().patchViewState('artifacts', { filters: { rel: 'all', accountId: null, typeTitle: null, query: '' } });
+          window.__mageDev.store.getState().openArtifactsLibrary();
+        });
+        await esperarTarjetas(5);
+        medido.alAbrir = await tarjetas();
+        medido.placeholder = await buscador.getAttribute('placeholder');
+        medido.placeholderEsperado = ui('artifactsLibrary.search.placeholder');
+        await buscador.fill('MIGRACION');
+        await esperarTarjetas(2);
+        medido.buscado = await tarjetas();
+        await page.locator('[data-artifacts-library] [data-artifacts-filter="account"][data-artifacts-filter-value="vg-cuenta-b"]').click();
+        await esperarTarjetas(1);
+        medido.conCuenta = await tarjetas();
+        await page.locator('[data-artifacts-library] [data-artifacts-filter="account"][data-artifacts-filter-value="all"]').click();
+        await esperarTarjetas(2);
+        await cerrarVentana(page, '[data-artifacts-library]');
+        await page.evaluate(() => window.__mageDev.store.getState().openArtifactsLibrary());
+        await esperarVentana(page, '[data-artifacts-library]');
+        await esperarTarjetas(2);
+        medido.trasReabrir = { texto: await buscador.inputValue(), ...(await tarjetas()) };
+        await buscador.fill('');
+        await esperarTarjetas(5);
+        medido.vaciado = await tarjetas();
+        const ok = medido.alAbrir.ids.length === 5 && medido.placeholder === medido.placeholderEsperado
+          && JSON.stringify(medido.buscado.ids) === JSON.stringify(['vgDocA', 'vgSinTipoB']) && medido.buscado.contador === ui('artifactsLibrary.countOf', { shown: 2, total: 5 })
+          && JSON.stringify(medido.conCuenta.ids) === JSON.stringify(['vgSinTipoB'])
+          && medido.trasReabrir.texto === 'MIGRACION' && JSON.stringify(medido.trasReabrir.ids) === JSON.stringify(['vgDocA', 'vgSinTipoB'])
+          && medido.vaciado.ids.length === 5;
+        return { ok, detail: JSON.stringify(medido) };
+      } finally {
+        await restaurarArtifacts(page);
+        await page.evaluate((previos) => {
+          const store = window.__mageDev.store;
+          if (previos === null) store.setState((s) => { const { artifacts: _olvidado, ...resto } = s.viewStates; return { viewStates: resto }; });
+          else store.getState().patchViewState('artifacts', previos);
+        }, filtrosPrevios);
+      }
+    },
+  },
+  {
     // El botón de la barra izquierda abre la ventana «Tareas programadas»; «Nueva tarea» abre el diálogo de tarea encima;
     // sin carpeta no deja guardar (el selector nativo no se puede pulsar desde CDP) y Escape cierra SOLO el diálogo de tarea,
     // no la ventana. Quien abre un diálogo lo cierra y se espera a su desmontaje.
@@ -20208,56 +21945,26 @@ const CHECKS = [
     },
   },
   {
-    // Un MCP con clave se instala con la clave en la bóveda de main y esa clave no queda escrita en ningún
-    // fichero del perfil aislado (ni de la cuenta de prueba ni de la carpeta de la tanda). Usa la MISMA cuenta de prueba
-    // que la comprobación de la Biblioteca (`.claude-vglib`, MAGE_TEST_LIBRARY_CLAUDE_DIR). No lanza ningún CLI ni pulsa
-    // Enter. El log de main no llega a las comprobaciones (vive en `main()`), así que se miran los ficheros de log del perfil.
-    name: 'R: Biblioteca: un MCP con clave se instala con la clave en la bóveda y no queda en ningún fichero',
-    async run(page, { userDataDir, runDir }) {
-      const MAX_BYTES = 5 * 1024 * 1024;
-      const BINARY_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.ico', '.woff', '.woff2', '.ttf', '.otf', '.zip', '.gz', '.br', '.pak', '.bin', '.dll', '.exe', '.node', '.db', '.sqlite', '.ldb', '.dat', '.mp4', '.webm']);
-      const NUL_SCAN_BYTES = 8000;
-      const view0 = await page.evaluate(() => window.mage.libraryView());
-      const cuenta = view0.accounts.find((account) => account.engine === 'claude' && account.accountDir.endsWith(LIBRARY_FIXTURE_ACCOUNT_SUFFIX));
-      if (cuenta === undefined) return { ok: true, detail: 'sin cuenta de Claude de prueba de la biblioteca: omitida' };
-      const secret = `mage-r-verify-${Date.now()}`;
-      const params = { packageId: 'exa-mcp', engine: 'claude', accountDir: cuenta.accountDir };
-      const installed = (view) => view.installs.find((item) => item.packageId === params.packageId && item.engine === 'claude' && item.accountDir === params.accountDir);
-      // Recorre los árboles buscando `secret` en los ficheros de texto. Lo que no se puede leer se cuenta (y se dice), no se calla.
-      const scan = (roots) => {
-        const found = { visitados: 0, apariciones: [], omitidos: 0, noLegibles: 0 };
-        const walk = (current) => {
-          for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
-            const full = path.join(current, entry.name);
-            if (entry.isDirectory()) { walk(full); continue; }
-            if (!entry.isFile()) continue;
-            if (BINARY_EXTENSIONS.has(path.extname(entry.name).toLowerCase()) || fs.statSync(full).size > MAX_BYTES) { found.omitidos += 1; continue; }
-            let data;
-            try { data = fs.readFileSync(full); } catch { found.noLegibles += 1; continue; } // bloqueado por Chromium/Windows: se cuenta en el detalle
-            if (data.subarray(0, NUL_SCAN_BYTES).includes(0)) { found.omitidos += 1; continue; }
-            found.visitados += 1;
-            if (data.includes(secret)) found.apariciones.push(full);
-          }
-        };
-        // Una raíz dentro de otra (la cuenta de prueba vive en el perfil) no se recorre dos veces.
-        const distinct = roots.filter((dir) => fs.existsSync(dir) && !roots.some((other) => other !== dir && (dir === other || dir.startsWith(other + path.sep))));
-        for (const root of new Set(distinct)) walk(root);
-        return found;
-      };
-      let installedByUs = false;
+    // Mage no trae catálogo propio. Con la cuenta del HOME de prueba sin ningún plugin, Plugins enseña su estado vacío (que solo
+    // nombra «Descubrir») y sus dos pestañas, y ni Plugins ni «MCP y conectores» ofrecen «Añadir desde el catálogo». La API de la
+    // biblioteca ya no existe en el renderer. Sin Enter ni CLI; abre Ajustes y lo cierra. Autosuficiente con --only=Biblioteca.
+    name: 'Biblioteca: sin nada instalado, solo lo del usuario y «Descubrir»',
+    async run(page, { runDir }) {
+      if (HARNESS_HOME === os.homedir()) return { ok: false, notRunnable: true, detail: 'HOME real: no se escribe en él' };
+      const cuenta = path.join(HARNESS_HOME, '.claude');
+      await openSettingsDialog(page);
       try {
-        const resultado = await page.evaluate((args) => window.mage.libraryApply({ ...args.params, action: 'install', secrets: { EXA_API_KEY: args.secret } }), { params, secret });
-        installedByUs = resultado.status === 'done';
-        const registro = installed(await page.evaluate(() => window.mage.libraryView()));
-        const ficheros = scan([...new Set([userDataDir, params.accountDir, runDir])]);
-        const quitar = await page.evaluate((args) => window.mage.libraryApply({ ...args, action: 'remove' }), params);
-        installedByUs = quitar.status !== 'done';
-        const quedaInstalado = installed(await page.evaluate(() => window.mage.libraryView())) !== undefined;
-        const ok = resultado.status === 'done' && registro?.keyed === true && ficheros.apariciones.length === 0 && ficheros.visitados > 0
-          && quitar.status === 'done' && !quedaInstalado;
-        return { ok, detail: JSON.stringify({ instalar: resultado.status, keyed: registro?.keyed ?? null, ficherosRecorridos: ficheros.visitados, aparicionesDeLaClave: ficheros.apariciones.length, omitidosPorBinarios: ficheros.omitidos, noLegibles: ficheros.noLegibles, quitar: quitar.status, quedaInstalado }) };
+        const plugins = await measureEmptyPlugins(page, { cuenta, runDir });
+        await page.locator(MODAL).first().getByRole('tab', { name: uiRegExp('mcp.section.tabsAria') }).click();
+        await page.locator('[data-mcp-tab="servers"]').click();
+        await page.locator('[data-record-list="mcp-servers"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const botonMcp = await page.locator('[data-mcp-catalog]').count();
+        const api = await page.evaluate(() => ['libraryView', 'libraryPreview', 'libraryApply'].filter((name) => name in window.mage));
+        const ok = plugins.ok && botonMcp === 0 && api.length === 0;
+        return { ok, detail: JSON.stringify({ plugins, botonMcp, apiDeLaBiblioteca: api }) };
       } finally {
-        if (installedByUs) await page.evaluate((args) => window.mage.libraryApply({ ...args, action: 'remove' }), params);
+        await page.keyboard.press('Escape');
+        await page.locator(MODAL).first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
       }
     },
   },
@@ -20390,6 +22097,50 @@ const CHECKS = [
       } finally {
         await clearPrompt(page);
       }
+    },
+  },
+  {
+    // Una skill copiada a mano en la carpeta de la cuenta (como haría `npx skills add` o la terminal), sin pasar por Mage.
+    // Se escribe su SKILL.md en la cuenta de la pestaña activa (la del HOME de prueba), se devuelve el foco a la ventana
+    // y se teclea `/<nombre>` SIN Enter: la sugerencia sale de la caché del «/», que main pone al día con el disco al
+    // leerla. Al acabar se borra la carpeta y otro foco la quita de la caché. Sin CLI ni sesión.
+    name: 'Comandos: una skill creada en la carpeta de la cuenta aparece en el «/» sin reiniciar',
+    state: { tabs: 1 },
+    async run(page, { userDataDir }) {
+      if (HARNESS_HOME === os.homedir()) return { ok: false, notRunnable: true, detail: 'HOME real: no se escribe en él' };
+      const nombre = 'vg-skill-externa';
+      const cuenta = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        const tab = s.tabs.find((t) => t.id === s.activeTabId);
+        return tab === undefined ? s.activeAccountId : (tab.resolvedConfigDir ?? tab.accountId);
+      });
+      if (!path.resolve(cuenta).startsWith(path.resolve(HARNESS_HOME) + path.sep)) return { ok: false, detail: `la cuenta activa no es del HOME de prueba: ${cuenta}` };
+      const carpeta = path.join(cuenta, 'skills', nombre);
+      const enCache = () => (JSON.parse(fs.readFileSync(path.join(userDataDir, 'command-catalog.json'), 'utf8')).byAccount[cuenta]?.commands ?? []).some((c) => c.name === nombre);
+      const enfocar = () => page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      const listbox = page.getByRole('listbox', { name: ui('prompt.slash.listLabel') });
+      fs.mkdirSync(carpeta, { recursive: true });
+      fs.writeFileSync(path.join(carpeta, 'SKILL.md'), `---\nname: ${nombre}\ndescription: Skill copiada a mano por verify:gui\n---\n\nCuerpo.\n`, 'utf-8');
+      const medido = {};
+      try {
+        await clearPrompt(page);
+        await enfocar();
+        await typeInPrompt(page, `/${nombre.slice(0, -3)}`);
+        const opcion = listbox.getByRole('option').filter({ hasText: `/${nombre}` });
+        medido.sugerida = await opcion.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
+        medido.opciones = await slashOptionNames(page).catch(() => []);
+        medido.enCache = enCache();
+        await page.keyboard.press('Escape');
+      } finally {
+        await clearPrompt(page);
+        fs.rmSync(carpeta, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+        await enfocar();
+      }
+      const limite = Date.now() + CONFIG.actionTimeoutMs;
+      while (enCache() && Date.now() < limite) await page.waitForTimeout(CONFIG.settleMs);
+      medido.quitadaTrasBorrar = !enCache();
+      const ok = medido.sugerida && medido.enCache && medido.quitadaTrasBorrar;
+      return { ok, detail: JSON.stringify(medido) };
     },
   },
   {
@@ -21007,7 +22758,94 @@ async function closeReleaseNotesTab(page) {
 const EXTERNAL_LINK_PROBE_URL = 'http://127.0.0.1:9/vg-enlace';
 // Lo que se deja a Electron para crear la ventana del `window.open` antes de contar.
 const EXTERNAL_LINK_WAIT_MS = 1500;
-const ONBOARDING_STEP_COUNT = 3; // motor, aspecto y atajos
+// Tamaño fijo de la ventana principal en modo bienvenida (`src/main/windows/welcomeWindowMode.ts`).
+const WELCOME_WINDOW_SIZE = { width: 760, height: 480 };
+const WELCOME_MODE_LOG = /Ventana principal (en|fuera del) modo bienvenida (\{.*\})\s*$/;
+// Bienvenida, Opciones, Tus IAs, Preparando y Listo (`welcomeSteps('full')`).
+const WELCOME_FULL_STEPS = 5;
+
+// Cuánto tiempo tras cargar los ajustes se sigue anotando cualquier diálogo montado al recargar.
+const WELCOME_FLASH_DIALOG_WINDOW_MS = 3000;
+// Se evalúa en cada documento nuevo ANTES de los scripts de la página: anota si se montó la bienvenida en algún momento
+// y los diálogos montados en los primeros 3 s.
+const WELCOME_FLASH_OBSERVER = `(() => {
+  const marca = { welcome: false, dialogs: [] };
+  window.__mageWelcomeFlash = marca;
+  const inicio = performance.now();
+  const anotar = () => {
+    if (document.querySelector('[data-welcome]') !== null) marca.welcome = true;
+    if (performance.now() - inicio > ${WELCOME_FLASH_DIALOG_WINDOW_MS}) return;
+    for (const dialogo of document.querySelectorAll('[role="dialog"]')) {
+      const id = dialogo.getAttribute('aria-labelledby') || dialogo.getAttribute('aria-label') || dialogo.className.toString().slice(0, 60);
+      if (!marca.dialogs.includes(id)) marca.dialogs.push(id);
+    }
+  };
+  new MutationObserver(anotar).observe(document, { childList: true, subtree: true });
+})();`;
+
+// Las entradas y salidas del modo bienvenida que main anota en el log del perfil, con sus bounds.
+function readWelcomeModeLog(userDataDir) {
+  const texto = readIfExists(path.join(userDataDir, 'logs', 'main.log')) ?? '';
+  return texto.split('\n').flatMap((linea) => {
+    const entrada = WELCOME_MODE_LOG.exec(linea);
+    return entrada === null ? [] : [{ kind: entrada[1] === 'en' ? 'enter' : 'exit', ...JSON.parse(entrada[2]) }];
+  });
+}
+
+// La primera entrada de ese tipo tras las `skip` primeras (el log se escribe de forma asíncrona), o null.
+async function waitForWelcomeModeLog(userDataDir, skip, kind) {
+  const find = () => readWelcomeModeLog(userDataDir).slice(skip).find((entry) => entry.kind === kind) ?? null;
+  await waitForCondition(() => find() !== null, CONFIG.actionTimeoutMs);
+  return find();
+}
+
+// «Siguiente» hasta que la bienvenida esté en `step`.
+async function advanceWelcomeTo(page, step) {
+  const capa = page.locator('[data-welcome="full"]');
+  const destino = page.locator(`[data-welcome-step="${step}"]`);
+  for (let paso = 0; paso < WELCOME_FULL_STEPS && (await destino.count()) === 0; paso++) {
+    await capa.locator('[data-welcome-action="next"]:not([aria-disabled="true"])').click();
+    await page.waitForTimeout(CONFIG.settleMs);
+  }
+  await destino.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+}
+
+// El PATH del usuario tal como está en el registro (sin expandir), o null fuera de Windows: la bienvenida sin empaquetar
+// no debe tocarlo nunca.
+function readUserPathValue() {
+  if (process.platform !== 'win32') return null;
+  const salida = spawnSync('reg', ['query', 'HKCU\\Environment', '/v', 'Path'], { encoding: 'utf8', windowsHide: true });
+  return `${salida.status}:${salida.stdout}`;
+}
+
+// Captura del paso de la bienvenida en oscuro y en claro; deja el tema como estaba.
+async function shotWelcomeInBothThemes(page, runDir, name) {
+  const previo = await page.evaluate(() => window.__mageDev.store.getState().settings.theme);
+  try {
+    for (const theme of ['dark', 'light']) {
+      await page.evaluate((valor) => window.__mageDev.store.getState().setTheme(valor), theme);
+      await page.waitForTimeout(CONFIG.settleMs);
+      await page.screenshot({ path: path.join(runDir, `${name}-${theme}.png`) });
+    }
+  } finally {
+    await page.evaluate((valor) => window.__mageDev.store.getState().setTheme(valor), previo);
+  }
+}
+
+// Un puerto de loopback libre que `fetch` acepta: lo abre el servidor falso y lo suelta en el acto.
+async function reserveLoopbackPort() {
+  const probe = await startFakeOpenAiServer();
+  await probe.close();
+  return probe.port;
+}
+
+// Las URL de los proveedores propios guardados en el `app-settings.json` de un perfil.
+function readSavedProviderUrls(userDataDir) {
+  const file = path.join(userDataDir, 'app-settings.json');
+  if (!fs.existsSync(file)) return [];
+  const settings = JSON.parse(fs.readFileSync(file, 'utf-8'));
+  return (settings.customProviders ?? []).map((provider) => provider.baseUrl);
+}
 
 // Todas las paginas que ve CDP ahora mismo.
 function allPages(page) {
@@ -21170,11 +23008,21 @@ async function installSyntheticMicrophone(page) {
   }, SYNTHETIC_TONE_HZ);
 }
 
+// `getUserMedia` falla como lo haría Chromium (`DOMException` con su nombre y su mensaje): no se abre ningún micrófono.
+async function installRejectingMicrophone(page, failure) {
+  await page.evaluate(({ name, message }) => {
+    navigator.mediaDevices.getUserMedia = async () => {
+      throw new DOMException(message, name);
+    };
+  }, failure);
+}
+
+// Quita la sustitución de `getUserMedia` (la sintética o la que rechaza) y, si había tono, lo para.
 async function removeSyntheticMicrophone(page) {
   await page.evaluate(() => {
+    delete navigator.mediaDevices.getUserMedia;
     const mic = window.__vgSyntheticMic;
     if (mic === undefined) return;
-    delete navigator.mediaDevices.getUserMedia;
     mic.oscillator.stop();
     void mic.context.close();
     delete window.__vgSyntheticMic;
@@ -21198,6 +23046,30 @@ async function startDictation(page, needle) {
 async function stopDictation(page) {
   await dictationButton(page).click();
   await waitDictationState(page, 'idle');
+}
+
+// Los tres fallos de `getUserMedia` que el usuario resuelve de forma distinta, con el aviso que debe ver.
+const MIC_FAILURE_CASES = [
+  { name: 'NotFoundError', message: 'Requested device not found', key: 'voice.errors.micNotFound' },
+  { name: 'NotReadableError', message: 'Could not start audio source', key: 'voice.errors.micBusy' },
+  { name: 'NotAllowedError', message: 'Permission denied by system', key: 'voice.errors.micDenied' },
+];
+
+// Pulsa el micrófono con `getUserMedia` fallando como en `failure` y mide el aviso cuando ya dice el texto esperado.
+async function measureMicFailureNotice(page, failure) {
+  await installRejectingMicrophone(page, failure);
+  const expected = ui(failure.key);
+  await dictationButton(page).click();
+  await page.waitForFunction(
+    (text) => document.querySelector('[data-dictation-notice="error"]')?.textContent?.trim().startsWith(text) === true,
+    expected,
+    { timeout: VOICE_WAIT_MS },
+  ).catch(() => undefined);
+  await waitDictationState(page, 'idle');
+  const aviso = page.locator('[data-dictation-notice="error"]');
+  const texto = (await aviso.textContent().catch(() => null))?.trim() ?? null;
+  const medido = { error: failure.name, texto, rol: await aviso.getAttribute('role').catch(() => null), documento: await promptDocument(page) };
+  return { medido, ok: texto?.startsWith(expected) === true && medido.rol === 'alert' && medido.documento === 'Antes ' };
 }
 
 // Deja el dictado como estaba aunque la comprobación fallara a medias: lo cancela con Escape, suelta el micrófono falso y
@@ -21359,7 +23231,7 @@ async function medirEnlacesInvertidos(page, { sessionId, url }) {
 // «1. uno\n2. dos» en el borrador, el cursor al final de «1. uno» y Mayús+Enter; después «1.» con dos espacios y Retroceso.
 async function medirListaNumerada(page, tabId) {
   const borrador = () => page.evaluate((id) => window.__mageDev.store.getState().draftByChat[id]?.text ?? '', tabId);
-  await page.evaluate((id) => window.__mageDev.store.getState().setDraft(id, { text: '1. uno\n2. dos', attachments: [], mentions: [], documents: [] }), tabId);
+  await page.evaluate((id) => window.__mageDev.store.getState().setDraft(id, { text: '1. uno\n2. dos', attachments: [], mentions: [], documents: [], quotes: [] }), tabId);
   await page.waitForTimeout(CONFIG.settleMs);
   await promptAreas(page).first().click();
   await page.keyboard.press('Control+Home');
@@ -21916,7 +23788,9 @@ async function manageFromAvatar(page, lista) {
   await avatares.nth(visibles.indexOf(destino)).click({ button: 'right' });
   const menu = page.locator('[data-account-menu="true"]');
   await menu.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  const opcionesMenu = await menu.getByRole('menuitem').count();
+  // Mover, crear carpeta, ocultar del inicio (si no es la activa) y gestionar; ni color ni eliminar, que viven en Ajustes.
+  const esperadas = ['accounts.menu.moveLeft', 'accounts.menu.moveRight', 'accounts.folder.create', ...(destino.activa ? [] : ['accounts.menu.hideFromHome']), 'accounts.menu.manage'].map((key) => ui(key));
+  const opcionesMenu = JSON.stringify(await menu.getByRole('menuitem').allTextContents()) === JSON.stringify(esperadas);
   const gruposDeColor = await menu.getByRole('group').count();
   await menu.getByRole('menuitem', { name: ui('accounts.menu.manage'), exact: true }).click();
   await page.locator(`${MODAL}[aria-labelledby="settings-title"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
@@ -21924,6 +23798,95 @@ async function manageFromAvatar(page, lista) {
   await elegida.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
   const seccionAbierta = (await page.locator('#settings-tab-accounts').getAttribute('aria-selected')) === 'true';
   return { opcionesMenu, gruposDeColor, seccionAbierta, cuentaElegida: await elegida.count() };
+}
+
+// Prefijo de las cuentas sintéticas de las comprobaciones de carpetas. Solo existen en el store del renderer: nunca se
+// pulsan (cambiar a una cuenta que main no conoce falla), solo se arrastran y se meten en carpetas.
+const VG_FOLDER_ACCOUNT_PREFIX = 'vg-carpeta-';
+
+// Guarda lo que tocan las comprobaciones de carpetas y añade tres cuentas sintéticas, copias de una de prueba que no
+// está en uso con otro id, alias y acento. Devuelve lo guardado y los ids: la activa, otra real visible y las tres.
+async function seedFolderAccounts(page) {
+  return page.evaluate((prefix) => {
+    const store = window.__mageDev.store;
+    const s = store.getState();
+    const base = s.accounts.find((a) => a.id !== s.activeAccountId && !s.settings.hiddenAccounts.includes(a.id));
+    if (base === undefined) return null;
+    const colores = ['#3f7fd8', '#3fae6a', '#b85ad6'];
+    const sinteticas = colores.map((color, i) => ({ ...base, id: `${prefix}${i + 1}`, alias: `${prefix}${i + 1}`, monogram: String(i + 1), isMain: false, accent: { ...base.accent, base: color, solid: color } }));
+    store.setState({ accounts: [...s.accounts, ...sinteticas] });
+    return {
+      previo: { layout: s.settings.accountLayout, placement: s.settings.accountAvatarsPlacement },
+      activa: s.activeAccountId,
+      otra: base.id,
+      sinteticas: sinteticas.map((a) => a.id),
+    };
+  }, VG_FOLDER_ACCOUNT_PREFIX);
+}
+
+// Cierra lo que haya abierto, quita las cuentas sintéticas y deja el orden y el sitio de la barra como estaban.
+async function restoreFolderAccounts(page, previo) {
+  for (const abierto of ['[data-account-menu="true"]', '[data-account-folder-menu="true"]', '[data-account-folder-panel]']) {
+    if ((await page.locator(abierto).count()) > 0) await page.keyboard.press('Escape');
+    if ((await page.locator(abierto).count()) > 0) await page.keyboard.press('Escape');
+  }
+  await page.evaluate(({ estado, prefix }) => {
+    const store = window.__mageDev.store;
+    store.setState({ accounts: store.getState().accounts.filter((a) => !a.id.startsWith(prefix)) });
+    store.getState().setAccountLayout(estado.layout);
+    store.getState().setAccountAvatarsPlacement(estado.placement);
+  }, { estado: previo, prefix: VG_FOLDER_ACCOUNT_PREFIX });
+  await page.waitForTimeout(CONFIG.settleMs);
+}
+
+// Las claves del `accountLayout` guardado, con las cuentas de cada carpeta: `f:<id>[a,b]`.
+function savedLayoutKeys(page) {
+  return page.evaluate(() => window.__mageDev.store.getState().settings.accountLayout.map((i) => (i.kind === 'account' ? `a:${i.accountId}` : `f:${i.folderId}[${i.accountIds.join(',')}]`)));
+}
+
+// Arrastra con el ratón del navegador el elemento `fromKey` de la barra al centro de `toSelector` (meter en carpeta).
+async function dragToCenter(page, fromKey, toSelector) {
+  const destino = page.locator(toSelector).first();
+  const caja = await destino.boundingBox();
+  await page.locator(`[data-account-switcher] [data-account-key="${cssAttr(fromKey)}"]`).dragTo(destino, { targetPosition: { x: Math.round(caja.width / 2), y: Math.round(caja.height / 2) } });
+  await page.waitForTimeout(CONFIG.settleMs);
+}
+
+// Lo que se ve de la carpeta cerrada: miniaturas, `aria-pressed`, alfa de su fondo, radio de sus esquinas, tooltip y aro.
+function measureClosedFolder(page) {
+  return page.evaluate(() => {
+    const carpeta = document.querySelector('[data-account-switcher] [data-account-folder]');
+    if (carpeta === null) return null;
+    const estilo = getComputedStyle(carpeta);
+    const fondo = estilo.backgroundColor;
+    const alfa = fondo.match(/\/\s*([\d.]+)\s*\)$/) ?? fondo.match(/rgba\([^,]+,[^,]+,[^,]+,\s*([\d.]+)\)/);
+    return {
+      id: carpeta.getAttribute('data-account-folder'),
+      miniaturas: carpeta.querySelectorAll('[data-folder-preview]').length,
+      ariaPressed: carpeta.hasAttribute('aria-pressed'),
+      fondo,
+      alfa: alfa === null ? 1 : Number(alfa[1]),
+      radio: parseFloat(estilo.borderTopLeftRadius),
+      tip: carpeta.getAttribute('data-tip'),
+      aro: estilo.outlineStyle === 'solid' && estilo.outlineWidth === '2px',
+    };
+  });
+}
+
+// Saca una a una, por el menú contextual de su mosaico, todas las cuentas de la carpeta abierta. Devuelve cuántas sacó.
+async function removeAllFromOpenFolder(page) {
+  const panel = page.locator('[data-account-folder-panel]');
+  const menu = page.locator('[data-account-menu="true"]');
+  let sacadas = 0;
+  while ((await panel.count()) > 0 && sacadas < 10) {
+    await panel.locator('[data-folder-tile]').first().click({ button: 'right' });
+    await menu.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+    await menu.getByRole('menuitem', { name: ui('accounts.folder.removeAccount'), exact: true }).click();
+    await menu.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+    await page.waitForTimeout(CONFIG.settleMs);
+    sacadas += 1;
+  }
+  return sacadas;
 }
 
 // Abre el menú del avatar desde la píldora de la cabecera y mide: la cuenta en uso con sus dos ventanas y la raya del tope, las
@@ -22040,28 +24003,6 @@ async function restoreSettingsPosition(page, { ownDialog, settings }) {
   if (settings.mcpTab !== null) {
     await page.locator(`[data-mcp-tab="${settings.mcpTab}"]`).click();
   }
-}
-
-// Estado del paso "motor" del asistente, ya resuelto (el sondeo del CLI es asincrono). Devuelve si se
-// detecto instalado o si, no estandolo, se ofrece el comando de instalacion.
-async function waitForEngineStatus(page) {
-  const deadline = Date.now() + CONFIG.actionTimeoutMs;
-  let last = null;
-  while (Date.now() < deadline) {
-    last = await page.evaluate(() => {
-      const caja = document.querySelector('[data-onboarding="engine-status"]');
-      if (caja === null) return null;
-      const texto = caja.textContent ?? '';
-      return {
-        comprobando: texto.includes(window.__mageDev.t('dialogs.onboarding.checking')),
-        instalado: texto.includes(window.__mageDev.t('dialogs.onboarding.installed')),
-        conComando: caja.querySelector('code') !== null && document.querySelector('[data-onboarding="recheck"]') !== null,
-      };
-    });
-    if (last !== null && !last.comprobando) return last;
-    await page.waitForTimeout(CONFIG.pollIntervalMs);
-  }
-  return last;
 }
 
 // Servidor FALSO en loopback con la forma de un clasificador con API propia: solo `POST /v1/systemone`; lo demás, 404
@@ -22223,8 +24164,8 @@ async function medirCabeceraDeCuenta(page, vista, cuenta) {
   return medido;
 }
 
-// Sesión caducada en el disco → la ficha ofrece «Volver a comprobar» junto a «Refrescar sesión»; otra instalación deja
-// una vigente → pulsar la recoge sin lanzar el CLI (el auth.log no debe tener ninguna línea de «Refrescar sesión»).
+// Sesión caducada en el disco → la ficha ofrece «Volver a comprobar» junto a «Refrescar sesión», que con la red cerrada
+// dice que no pudo renovar; otra instalación deja una vigente → «Volver a comprobar» la recoge sin lanzar el CLI.
 async function recheckExpiredLogin({ page, ficha, cuenta, escribir, loginDe, tokenSembrado }) {
   const hora = 60 * 60 * 1000;
   const comprobar = ficha.locator(`[data-retry-login="${cssAttr(cuenta)}"]`);
@@ -22241,23 +24182,33 @@ async function recheckExpiredLogin({ page, ficha, cuenta, escribir, loginDe, tok
   await linea.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
   medido.lineaSigueCaducada = (await linea.textContent())?.trim() === ui('accountsUsage.retryLoginStillExpired');
   medido.loginTrasPulsarCaducada = await loginDe();
+  // «Refrescar sesión» contra la red cerrada del HOME de prueba: dice que no pudo y la cuenta sigue caducada.
+  await refrescar.click();
+  const resultado = ficha.locator(`[data-refresh-login-result="${cssAttr(cuenta)}"]`);
+  await resultado.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  medido.refrescarSinRed = (await resultado.textContent())?.trim() === ui('accountsUsage.refreshLoginResult.unavailable');
+  medido.loginTrasRefrescar = await loginDe();
   escribir({ accessToken: tokenSembrado, refreshToken: tokenSembrado, expiresAt: Date.now() + hora });
   await comprobar.click();
   await comprobar.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
   return { ...medido, trasComprobar: await loginDe(), refrescarDespues: await refrescar.count() };
 }
 
-// Lo que el auth.log del perfil aislado deja ver: que existe, que anota los cambios de login y que no lleva secretos.
+// Lo que el auth.log del perfil aislado deja ver: que existe, que anota los cambios de login y los intentos de renovar
+// (del botón y de la detección), y que no lleva secretos.
 function readAuthLogEvidence(userDataDir, tokenSembrado) {
   const fichero = path.join(userDataDir, 'logs', 'auth.log');
   if (!fs.existsSync(fichero)) return { existe: false };
   const texto = fs.readFileSync(fichero, 'utf-8');
+  const lineas = texto.split('\n');
+  const renovar = lineas.filter((linea) => linea.includes('Renovar sesión de '));
   return {
     existe: true,
-    lineasLogin: texto.split('\n').filter((linea) => linea.includes(' Login de ')).length,
+    lineasLogin: lineas.filter((linea) => linea.includes(' Login de ')).length,
+    renovarBoton: renovar.filter((linea) => linea.includes('botón Refrescar sesión')).length,
+    renovarDetectada: renovar.filter((linea) => linea.includes('caducada al leerla')).length,
     conToken: texto.includes(tokenSembrado),
     conAccessToken: texto.includes('accessToken'),
-    conRefrescar: texto.includes('Refrescar sesión de'),
   };
 }
 
@@ -22573,6 +24524,42 @@ async function withProviderHistoryFixtures(page, userDataDir, measure) {
     } finally {
       fx.cleanup();
     }
+  }
+}
+
+// La conversación de agy con herramientas nativas de 1.5.29, en la cuenta de agy de las fixtures y con su carpeta de trabajo
+// (temporal, con los tres ficheros), abierta con un clic en su fila de Conversaciones como lo haría el usuario. Al acabar
+// deja los paneles como estaban; `withProviderHistoryFixtures` cierra la pestaña, devuelve la cuenta y borra la base.
+async function withAgyNativeConversation(page, userDataDir, measure) {
+  const paneles = await page.evaluate(() => ({ files: window.__mageDev.panelStore.getState().isPanelOpen('files'), context: window.__mageDev.panelStore.getState().isPanelOpen('context') }));
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'mage-verify-agy-native-'));
+  try {
+    for (const name of Object.values(AGY_NATIVE_FIXTURE_FILES)) fs.writeFileSync(path.join(cwd, name), 'uno\n', 'utf-8');
+    return await withProviderHistoryFixtures(page, userDataDir, async (fx) => {
+      seedAgyNativeConversation(fx.agyHome, cwd);
+      await refreshAccountsUntil(page, fx.agyHome);
+      await page.evaluate((id) => window.__mageDev.store.getState().setActiveAccount(id), fx.agyHome);
+      const search = page.getByRole('textbox', { name: ui('menu.action.sidebarFocusSearch'), exact: true });
+      await search.fill(AGY_NATIVE_FIXTURE_TITLE);
+      const fila = page.locator(`[data-history-session="${AGY_NATIVE_FIXTURE_ID}"]`);
+      await fila.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      if ((await fila.count()) !== 1) return { ok: false, detail: `filas de la conversación: ${await fila.count()}` };
+      await fila.click();
+      await search.fill('');
+      const tabId = await page.waitForFunction((id) => {
+        const s = window.__mageDev.store.getState();
+        const tab = s.tabs.find((t) => t.resumeSessionId === id);
+        return tab !== undefined && (s.blocksByChat[tab.id] ?? []).some((b) => b.kind === 'tool') && s.activeTabId === tab.id ? tab.id : false;
+      }, AGY_NATIVE_FIXTURE_ID, { timeout: CONFIG.actionTimeoutMs }).then((handle) => handle.jsonValue());
+      return measure({ tabId, cwd });
+    });
+  } finally {
+    await page.evaluate((abiertos) => {
+      const panels = window.__mageDev.panelStore.getState();
+      for (const [id, abierto] of Object.entries(abiertos)) if (!abierto && panels.isPanelOpen(id)) panels.hidePanel(id);
+    }, paneles);
+    await page.waitForTimeout(CONFIG.settleMs);
+    fs.rmSync(cwd, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
   }
 }
 
@@ -23013,17 +25000,17 @@ function restorePluginsFixture({ files, dirs, settingsPath, settingsBefore }) {
   else fs.writeFileSync(settingsPath, settingsBefore, 'utf-8');
 }
 
-// Plugins: «Instalados» (lista de registros con su detalle, sus filtros y la confirmación de Desinstalar sin confirmarla), el catálogo
-// de plugins de Mage y «Descubrir» del marketplace falso. NUNCA pulsa [data-plugin-install], el interruptor ni «Desinstalar el
+// Plugins: «Instalados» (lista de registros con su detalle, sus filtros y la confirmación de Desinstalar sin confirmarla), sin
+// «Añadir desde el catálogo», y «Descubrir» del marketplace falso. NUNCA pulsa [data-plugin-install], el interruptor ni «Desinstalar el
 // plugin»: lanzarían el CLI de verdad.
 async function measurePluginsPage(page, { cuenta, runDir }) {
   await page.locator(MODAL).first().getByRole('tab', { name: uiRegExp('settings.sections.plugins.nav') }).click();
   if (!(await selectCapabilityAccount(page, cuenta))) return { ok: false, motivo: 'sin la cuenta de prueba' };
   const instalados = await measureInstalledPlugins(page, { runDir });
-  const catalogo = await measurePluginsCatalog(page);
+  const catalogo = { botones: await page.locator('[data-plugins-catalog]').count() };
   const descubrir = await measureDiscoverPlugins(page, { runDir });
   await page.locator('[data-capability-tab="mine"]').click();
-  return { ok: instalados.ok && catalogo.ok && descubrir.ok, instalados, catalogo, descubrir };
+  return { ok: instalados.ok && catalogo.botones === 0 && descubrir.ok, instalados, catalogo, descubrir };
 }
 
 async function measureInstalledPlugins(page, { runDir }) {
@@ -23057,16 +25044,18 @@ async function measureInstalledPlugins(page, { runDir }) {
   return { ok, activado, interruptor, pestana, filtros, identificador, copiar, aviso, trasCancelar, ocupado, conDesactivados };
 }
 
-// «Añadir desde el catálogo» de Instalados: el catálogo de Mage de plugins, con su vuelta a la lista. Solo mira: no instala.
-async function measurePluginsCatalog(page) {
-  await page.locator('[data-plugins-catalog]').click();
-  const catalogo = page.locator('[data-catalog-list]');
-  await catalogo.locator('[data-library-entry]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  const fichas = await catalogo.locator('[data-library-entry]').count();
-  const biblioteca = await page.locator('[data-library-section]').count();
-  await page.locator('[data-catalog-back]').click();
-  await page.locator('[data-record-list="plugins"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  return { ok: fichas >= 1 && biblioteca === 0, fichas, biblioteca };
+// Plugins de una cuenta sin ninguno: el estado vacío y las pestañas «Instalados» y «Descubrir», sin «Añadir desde el catálogo».
+async function measureEmptyPlugins(page, { cuenta, runDir }) {
+  await page.locator(MODAL).first().getByRole('tab', { name: uiRegExp('settings.sections.plugins.nav') }).click();
+  if (!(await selectCapabilityAccount(page, cuenta))) return { ok: false, motivo: 'sin la cuenta de prueba' };
+  const lista = page.locator('[data-record-list="plugins"]');
+  await lista.getByText(ui('settings.plugins.emptyText')).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const filas = await lista.locator('[data-capability-row]').count();
+  const pestanas = await page.locator('[data-capability-tab]').evaluateAll((nodes) => nodes.map((n) => n.getAttribute('data-capability-tab')));
+  const botones = await page.locator('[data-plugins-catalog]').count();
+  await page.screenshot({ path: path.join(runDir, 'biblioteca-plugins-sin-nada.png') });
+  const ok = filas === 0 && JSON.stringify(pestanas) === JSON.stringify(['mine', 'discover']) && botones === 0;
+  return { ok, filas, pestanas, botones };
 }
 
 async function measureDiscoverPlugins(page, { runDir }) {
@@ -23098,7 +25087,7 @@ async function measureDiscoverPlugins(page, { runDir }) {
 }
 
 // MCP y conectores: los conectores por cuenta (campos, sin tabla, «Claude in Chrome» incluido, con «Gestionar en claude.ai») y
-// el «Añadir desde el catálogo» de Servidores, que sustituye al antiguo Descubrir: el catálogo de MCP con su vuelta a la lista.
+// Servidores sin «Añadir desde el catálogo»: Mage no trae MCP de terceros.
 async function measureConnectorsPage(page, { runDir }) {
   await page.locator(MODAL).first().getByRole('tab', { name: uiRegExp('mcp.section.tabsAria') }).click();
   await page.locator('[data-mcp-tab="connectors"]').click();
@@ -23109,15 +25098,10 @@ async function measureConnectorsPage(page, { runDir }) {
   const gestionar = await page.locator('[data-mcp-connectors]').getByRole('button', { name: ui('mcp.connectors.manage'), exact: true }).count();
   await page.screenshot({ path: path.join(runDir, 'capacidades-conectores.png') });
   await page.locator('[data-mcp-tab="servers"]').click();
-  await page.locator('[data-mcp-catalog]').click();
-  const catalogo = page.locator('[data-catalog-list]');
-  await catalogo.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  await catalogo.locator('[data-library-entry]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  const fichas = await catalogo.locator('[data-library-entry]').count();
-  await page.locator('[data-catalog-back]').click();
   await page.locator('[data-record-list="mcp-servers"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  const ok = tablas === 0 && chrome.includes(ui('capabilities.connectors.chip.included')) && chrome.includes(ui('mcp.connectors.desktopOnly')) && gestionar === 1 && fichas >= 1;
-  return { ok, tablas, chrome, gestionar, fichasDelCatalogo: fichas };
+  const botonesDeCatalogo = await page.locator('[data-mcp-catalog]').count();
+  const ok = tablas === 0 && chrome.includes(ui('capabilities.connectors.chip.included')) && chrome.includes(ui('mcp.connectors.desktopOnly')) && gestionar === 1 && botonesDeCatalogo === 0;
+  return { ok, tablas, chrome, gestionar, botonesDeCatalogo };
 }
 
 // Elige en el selector de cuenta de la cabecera la que se llama como `cuenta` (sin distinguir mayúsculas).
@@ -23445,8 +25429,8 @@ async function openContentResultAtMatch(page, { sessionId, termino, total, holdM
 const CONTENT_PASS_TERM = 'respuesta vg-continuar';
 
 // Fija el proyecto `projectId` con el clic derecho en su cabecera y mide sobre el orden de TODO el lateral: antes no era el
-// primero; después es el primero, lleva la chincheta y está en los ajustes del disco. El lateral pagina y enseña la página
-// de la pestaña activa: el primer proyecto pintado no es el primero de la lista si los anteriores caen en otra página.
+// primero; después es el primero, lleva la chincheta y está en los ajustes del disco. El lateral carga al bajar: el orden
+// se mide con la lista cargada entera.
 async function pinProjectFromSidebar(page, projectId) {
   const enDisco = async () => (await page.evaluate(async () => (await window.mage.loadSettings()).pinnedProjects)).includes(projectId);
   const cabecera = page.locator(`[data-project-key="p:${projectId}"]`);
@@ -23474,25 +25458,16 @@ async function pinProjectFromSidebar(page, projectId) {
   return medido;
 }
 
-// Proyectos de todo el lateral en orden, recorriendo sus páginas (la cabecera de un bloque partido entre dos cuenta una vez).
+// Proyectos de todo el lateral en orden, con la lista cargada entera.
 async function sidebarProjectOrder(page) {
-  const porPagina = await recorrerPaginasDelLateral(page, () => [...document.querySelectorAll('[data-chat-sidebar] [data-sidebar-group="project"]')].map((g) => g.getAttribute('data-chat-project')));
-  return [...new Set(porPagina.flat())];
+  const [orden] = await recorrerPaginasDelLateral(page, () => [...document.querySelectorAll('[data-chat-sidebar] [data-sidebar-group="project"]')].map((g) => g.getAttribute('data-chat-project')));
+  return orden;
 }
 
-// Vuelve a la página del lateral que pinta la fila de la pestaña activa (la que enseña el lateral por sí solo).
+// Trae a la vista la fila de la pestaña activa en el lateral.
 async function showActiveTabSidebarPage(page) {
   const activa = await page.evaluate(() => window.__mageDev.store.getState().activeTabId);
-  return showSidebarPageWith(page, `[data-sidebar-tab="${activa}"]`);
-}
-
-// Pasa a la página del lateral que pinta `selector` (primero hacia atrás, luego hacia delante); dice si lo encontró.
-async function showSidebarPageWith(page, selector) {
-  const pintado = () => page.evaluate((s) => document.querySelector(`[data-chat-sidebar] ${s}`) !== null, selector);
-  for (const cual of ['previous', 'next']) {
-    while (!(await pintado()) && (await page.locator(`[data-chat-sidebar] [data-pager="${cual}"]:not([disabled])`).count()) > 0) await pasarPaginaDelLateral(page, cual);
-  }
-  return pintado();
+  return mostrarEnElLateral(page, `[data-sidebar-tab="${activa}"]`);
 }
 
 // Repite `medir` (que puede recorrer el lateral) hasta que `cumple` acepte la medida o se agote el tope de las acciones;
@@ -23507,11 +25482,10 @@ async function waitSidebarMeasure(page, medir, cumple) {
   return medida;
 }
 
-// Página del lateral, búsqueda escrita y proyectos pintados en la página, en orden. Se evalúa en la página.
+// Búsqueda escrita del lateral y proyectos pintados (los cargados), en orden. Se evalúa en la página.
 function sidebarPagingState() {
   const lateral = document.querySelector('[data-chat-sidebar]');
   return {
-    pagina: lateral?.querySelector('[data-pager-position]')?.getAttribute('data-pager-position') ?? '1/1',
     busqueda: lateral?.querySelector('[data-sidebar-search]')?.value ?? null,
     proyectos: [...(lateral?.querySelectorAll('[data-sidebar-group="project"]') ?? [])].map((g) => g.getAttribute('data-chat-project')),
     enfocado: lateral?.querySelector('[data-quick-project][aria-pressed="true"]')?.getAttribute('data-quick-project') ?? null,
@@ -23992,27 +25966,42 @@ async function appendQ10LiveBlock(page) {
 const SIDEBAR_PROJECT = { id: 'vg-q02-proyecto-a', key: 'p:vg-q02-proyecto-a' };
 const SIDEBAR_PROJECT_HEADER = `[data-project-key="${SIDEBAR_PROJECT.key}"]`;
 
-// Posición del paginador del lateral («n/N»), o null si no hay paginador (una sola página).
-function posicionDelLateral(page) {
-  return page.evaluate(() => document.querySelector('[data-chat-sidebar] [data-pager-position]')?.getAttribute('data-pager-position') ?? null);
-}
-
-// Pulsa «Anterior» o «Siguiente» del lateral y espera a que cambie la posición.
-async function pasarPaginaDelLateral(page, cual) {
-  const antes = await posicionDelLateral(page);
-  await page.locator(`[data-chat-sidebar] [data-pager="${cual}"]`).click();
-  await page.waitForFunction((previa) => document.querySelector('[data-chat-sidebar] [data-pager-position]')?.getAttribute('data-pager-position') !== previa, antes, { timeout: CONFIG.actionTimeoutMs });
-}
-
-// Recorre todas las páginas del lateral desde la primera y devuelve lo que mide `medir` (en la página) en cada una.
-async function recorrerPaginasDelLateral(page, medir) {
-  while ((await page.locator('[data-chat-sidebar] [data-pager="previous"]:not([disabled])').count()) > 0) await pasarPaginaDelLateral(page, 'previous');
-  const medidas = [await page.evaluate(medir)];
-  while ((await page.locator('[data-chat-sidebar] [data-pager="next"]:not([disabled])').count()) > 0) {
-    await pasarPaginaDelLateral(page, 'next');
-    medidas.push(await page.evaluate(medir));
+// Lleva la lista del lateral al final una y otra vez, esperando a que crezca, hasta que no queda el centinela
+// (`data-sidebar-more`): entonces está cargada entera. Tope: `CONFIG.actionTimeoutMs`. Dice si lo consiguió.
+async function cargarTodoElLateral(page) {
+  const plazo = Date.now() + CONFIG.actionTimeoutMs;
+  const alFinal = () => page.evaluate(() => {
+    const lista = document.querySelector('[data-chat-sidebar] [data-sidebar-list]');
+    if (lista === null) return { queda: false, alto: 0 };
+    lista.scrollTop = lista.scrollHeight;
+    return { queda: lista.querySelector('[data-sidebar-more]') !== null, alto: lista.scrollHeight };
+  });
+  let estado = await alFinal();
+  while (estado.queda && Date.now() < plazo) {
+    await page.waitForFunction((previo) => {
+      const lista = document.querySelector('[data-chat-sidebar] [data-sidebar-list]');
+      return lista === null || lista.querySelector('[data-sidebar-more]') === null || lista.scrollHeight > previo;
+    }, estado.alto, { timeout: Math.max(1, plazo - Date.now()) }).catch(() => undefined);
+    estado = await alFinal();
   }
-  return medidas;
+  return !estado.queda;
+}
+
+// Carga todo el lateral y trae a la vista lo que pinta `selector`; dice si lo encontró.
+async function mostrarEnElLateral(page, selector) {
+  await cargarTodoElLateral(page);
+  return page.evaluate((s) => {
+    const nodo = document.querySelector(`[data-chat-sidebar] ${s}`);
+    nodo?.scrollIntoView({ block: 'nearest' });
+    return nodo !== null;
+  }, selector);
+}
+
+// Carga todo el lateral y devuelve, en una lista de un elemento, lo que mide `medir` (en la página): la forma que
+// esperan sus llamadores, que antes recorrían una medida por página.
+async function recorrerPaginasDelLateral(page, medir) {
+  await cargarTodoElLateral(page);
+  return [await page.evaluate(medir)];
 }
 
 async function seedSidebar(page) {
@@ -25065,7 +27054,7 @@ async function waitForRunText(page, prefix) {
 async function capturePrState(page) {
   return page.evaluate(() => {
     const s = window.__mageDev.store.getState();
-    return { tabs: s.tabs, activeTabId: s.activeTabId, splitLayout: s.splitLayout, draftByChat: s.draftByChat, gitByCwd: s.gitByCwd, sessionIdByChat: s.sessionIdByChat, prByTab: s.prByTab, ghRunsByTab: s.ghRunsByTab };
+    return { tabs: s.tabs, activeTabId: s.activeTabId, splitLayout: s.splitLayout, draftByChat: s.draftByChat, gitByCwd: s.gitByCwd, sessionIdByChat: s.sessionIdByChat, prByTab: s.prByTab, ghRunsByTab: s.ghRunsByTab, ciFixOfferByTab: s.ciFixOfferByTab };
   });
 }
 
@@ -25385,6 +27374,85 @@ async function hydrateBlocks(page, blocks) {
   }, blocks);
   await page.waitForTimeout(CONFIG.settleMs);
   return count;
+}
+
+// Conversación de las comprobaciones de «Citar»: un mensaje del agente con párrafos, un bloque de código con lenguaje,
+// una tabla y una lista; uno del usuario, y una herramienta que falló (la única que deja línea en el hilo).
+const QUOTE_AGENT_TEXT = [
+  'Primer párrafo citable.',
+  '```ts\nconst uno = 1;\n```',
+  'Párrafo tras el código.',
+  '| Columna A | Columna B |\n| --- | --- |\n| celda uno | celda dos |',
+  'Antes de la lista.',
+  '- elemento de lista\n- otro elemento',
+].join('\n\n');
+
+async function seedQuoteConversation(page, pane) {
+  await hydrateBlocks(page, [
+    { kind: 'agent', id: 'vg-qs-a1', runs: [{ code: false, text: QUOTE_AGENT_TEXT }], streaming: false },
+    { kind: 'user', id: 'vg-qs-u1', text: 'mi pregunta de usuario', time: '10:00', attachments: [], nativeId: null },
+    {
+      kind: 'tool', id: 'vg-qs-t1', toolUseId: 'vg-qs-tu1', tool: 'Read', command: 'src/a.ts', meta: 'error',
+      output: [{ code: false, text: 'no existe' }], filePath: null, previewLines: null, isError: true, parentToolUseId: null,
+    },
+  ]);
+  await page.locator(`${pane} [data-block="tool-failed"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+}
+
+// Selecciona en el hilo del panel desde un extremo a otro, como lo deja un arrastre (`addRange` + `mouseup`), y
+// devuelve el texto que da la selección. Cada extremo: [dónde, texto que lo contiene, 'start' | 'end'], con dónde =
+// 'assistant' | 'user' (el `data-quotable` del mensaje) o 'tool' (la línea de la herramienta).
+async function selectQuoteRange(page, pane, from, to) {
+  await page.evaluate(() => document.getSelection()?.removeAllRanges());
+  await quoteButtonShown(page, pane, false);
+  return page.evaluate(({ selector, ends }) => {
+    const roots = { assistant: '[data-quotable="assistant"]', user: '[data-quotable="user"]', tool: '[data-block="tool-failed"]' };
+    const point = ([where, needle, edge]) => {
+      const root = document.querySelector(`${selector} ${roots[where]}`);
+      if (root === null) throw new Error(`no hay ${where} en el panel`);
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+        const at = node.data.indexOf(needle);
+        if (at >= 0) return [node, edge === 'start' ? at : at + needle.length];
+      }
+      throw new Error(`no se encontró «${needle}» en ${where}`);
+    };
+    const range = document.createRange();
+    range.setStart(...point(ends[0]));
+    range.setEnd(...point(ends[1]));
+    const selection = document.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    return selection.toString();
+  }, { selector: pane, ends: [from, to] });
+}
+
+// Pulsa «Citar» (con la selección ya hecha) y devuelve el texto citado que enseña la ventana de respuesta.
+async function openQuoteReply(page, pane) {
+  await page.locator(`${pane} [data-quote-action]`).click();
+  const preview = page.locator(`${pane} [data-quote-reply] [data-quote-preview]`);
+  await preview.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  return preview.evaluate((el) => el.textContent ?? '');
+}
+
+// Escribe en el campo de la ventana de respuesta y pulsa `keys` EN ÉL. Antes afirma que el foco está en ese campo: un
+// Intro en el prompt enviaría un turno.
+async function pressInQuoteReply(page, pane, reply, keys) {
+  const enElCampo = await page.evaluate((selector) => document.activeElement === document.querySelector(`${selector} [data-quote-reply] textarea`), pane);
+  if (!enElCampo) throw new Error('el foco no está en el campo de la respuesta: no se pulsa ninguna tecla');
+  if (reply.length > 0) await page.keyboard.type(reply);
+  await page.keyboard.press(keys);
+}
+
+// ¿Sale (o no) el botón «Citar» en el panel? Lo que no debe salir se comprueba tras dos fotogramas y un respiro: la capa
+// lee la selección en el siguiente fotograma.
+async function quoteButtonShown(page, pane, shown) {
+  const locator = page.locator(`${pane} [data-quote-action]`);
+  if (shown) return locator.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await page.waitForTimeout(CONFIG.settleMs);
+  return (await locator.count()) === 0;
 }
 
 // Un turno de mentira con DOS bloques de pensamiento en la pestaña ACTIVA (sin Enter, sin sesión): `live` lo deja en curso.
@@ -26666,6 +28734,75 @@ async function measureCodexAlways(instance, { codexHome, runDir, profile }) {
   };
 }
 
+// La segunda muestra llega a los `PROCESS_USAGE_POLL_MS` (5 s) de la primera: holgura para un equipo cargado.
+const PROCESS_USAGE_SECOND_SAMPLE_WAIT_MS = 30_000;
+
+// La sección de consumo del panel de Contexto, leída del DOM.
+function readProcessUsageSection(page) {
+  return page.evaluate(() => {
+    const section = document.querySelector('[data-active-panel="context"] [data-process-usage]');
+    const text = (selector) => section?.querySelector(selector)?.textContent?.trim() ?? null;
+    return {
+      estado: section?.getAttribute('data-process-usage') ?? null,
+      texto: section?.querySelector('div:nth-of-type(2)')?.textContent?.trim() ?? null,
+      cpu: text('[data-process-usage-cpu]'),
+      memoria: text('[data-process-usage-memory]'),
+      procesos: Number(section?.querySelector('[data-process-usage-count]')?.getAttribute('data-process-usage-count') ?? 0),
+      pids: [...(section?.querySelectorAll('[data-process-usage-pid]') ?? [])].map((node) => Number(node.getAttribute('data-process-usage-pid'))),
+    };
+  });
+}
+
+// En la instancia de la tanda: una conversación temporal sin proceso. Restaura las pestañas.
+async function measureProcessUsageWithoutSession(page) {
+  const previo = await page.evaluate(() => {
+    const s = window.__mageDev.store.getState();
+    return { tabs: s.tabs, activeTabId: s.activeTabId, splitLayout: s.splitLayout };
+  });
+  try {
+    await openTemporaryConversation(page);
+    await page.evaluate(() => window.__mageDev.panelStore.getState().revealPanelById('context'));
+    await waitForPanelContent(page, 'context');
+    await page.locator('[data-active-panel="context"] [data-process-usage]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+    const sesionViva = await page.evaluate(() => window.__mageDev.store.getState().sessionIdByChat[window.__mageDev.store.getState().activeTabId] !== undefined);
+    return { ...(await readProcessUsageSection(page)), sesionViva };
+  } finally {
+    await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
+    await page.waitForTimeout(CONFIG.settleMs);
+  }
+}
+
+// En la otra instancia: una pestaña de Codex con su app-server falso (y su hijo) arrancado por el store, sin turno.
+async function measureCodexProcessUsage(instance, { codexHome, pidDir, runDir }) {
+  const { page } = instance;
+  const cwd = await page.evaluate(() => window.mage.getScratchDir());
+  await page.evaluate((folder) => window.__mageDev.store.getState().answerTrustRequest(folder, true), cwd);
+  const tabId = await page.evaluate(async ({ accountId, folder, model }) => {
+    await window.__mageDev.store.getState().newTab({ accountId, cwd: folder, model, provider: 'codex', title: 'VG Consumo', privacy: 'shared' });
+    return window.__mageDev.store.getState().activeTabId;
+  }, { accountId: codexHome, folder: cwd, model: HOST_TAB_MODEL });
+  await page.evaluate((id) => window.__mageDev.store.getState().ensureSession(id), tabId);
+  await page.evaluate(() => window.__mageDev.panelStore.getState().revealPanelById('context'));
+  await page.locator('[data-active-panel="context"] [data-process-usage="ok"]').waitFor({ state: 'visible', timeout: SLOW_PAINT_WAIT_MS });
+  const primera = await readProcessUsageSection(page);
+  await page.waitForFunction(() => {
+    const cpu = document.querySelector('[data-active-panel="context"] [data-process-usage-cpu]')?.textContent?.trim() ?? '—';
+    return cpu !== '—';
+  }, undefined, { timeout: PROCESS_USAGE_SECOND_SAMPLE_WAIT_MS });
+  const segunda = await readProcessUsageSection(page);
+  await page.locator('[data-active-panel="context"] [data-process-usage-count]').click();
+  await page.screenshot({ path: path.join(runDir, 'consumo-panel-contexto.png') });
+  await page.evaluate((id) => window.__mageDev.store.getState().closeTab(id), tabId);
+  return { primera, segunda, apuntados: readRecordedPids(pidDir) };
+}
+
+function processUsagePassed(medido) {
+  const { primera, segunda, apuntados } = medido;
+  const memoriaPositiva = /^[1-9]/.test(segunda.memoria ?? '') || /^0[,.]\d*[1-9]/.test(segunda.memoria ?? '');
+  return primera.cpu === '—' && segunda.estado === 'ok' && segunda.procesos >= 2 && apuntados.length >= 2
+    && apuntados.every((pid) => segunda.pids.includes(pid)) && memoriaPositiva && /\d/.test(segunda.cpu ?? '');
+}
+
 // «Siempre» desde la tarjeta, como el usuario: el botón (por su nombre accesible), el aviso y su confirmación. Devuelve el aviso.
 async function confirmAlwaysOnCard(card, alwaysName) {
   await card.getByRole('button', { name: alwaysName, exact: true }).click();
@@ -27412,6 +29549,58 @@ async function stopRestartInstance(instance) {
   await new Promise((resolve) => setTimeout(resolve, 3000));
 }
 
+// Añade al `app-settings.json` sembrado un proveedor propio en un puerto de loopback cualquiera: cuenta como IA para la
+// compuerta de la bienvenida sin sondearse.
+function seedGateProvider(userDataDir) {
+  const file = path.join(userDataDir, 'app-settings.json');
+  const settings = JSON.parse(fs.readFileSync(file, 'utf-8'));
+  const provider = { id: 'custom:vg-compuerta', label: 'VG compuerta', baseUrl: 'http://127.0.0.1:9/v1', hasApiKey: false, models: [] };
+  fs.writeFileSync(file, JSON.stringify({ ...settings, customProviders: [provider] }, null, 2), 'utf-8');
+}
+
+// Comando oficial de instalación de Claude Code que el aviso tiene que enseñar en ESTE SO.
+const CLAUDE_INSTALL_COMMAND = process.platform === 'win32' ? 'irm https://claude.ai/install.ps1 | iex' : 'curl -fsSL https://claude.ai/install.sh | bash';
+
+// Sobre una instancia sin Claude Code: estado de main, aviso de una pestaña de Claude nueva (sin sesión), «Volver a
+// comprobar» y crear la sesión, que se rechaza con el error propio en vez de lanzar el CLI.
+async function measureMissingClaudeCli(page, runDir) {
+  const estado = await page.evaluate(() => window.mage.getClaudeCliStatus());
+  // Con el proveedor sembrado, la detección (que main mide en segundo plano) no puede sacar la compuerta.
+  await page.waitForFunction(() => window.__mageDev.store.getState().agentDetection !== null, undefined, { timeout: CONFIG.actionTimeoutMs });
+  const bienvenida = await page.locator('[data-welcome]').count();
+  const pestana = await page.evaluate(async () => {
+    const store = window.__mageDev.store;
+    const account = store.getState().accounts.find((a) => a.providerId === 'claude');
+    if (account === undefined) return null;
+    const cwd = await window.mage.getScratchDir();
+    await store.getState().newTab({ accountId: account.id, cwd, model: 'haiku', provider: 'claude' });
+    const state = store.getState();
+    return { tabId: state.activeTabId, accountDir: account.id, cwd, sesion: state.sessionIdByChat[state.activeTabId] ?? null };
+  });
+  if (pestana === null) return { ok: false, detail: 'sin cuenta de Claude en la otra instancia' };
+  const aviso = page.locator(`[data-pane-tab-id="${pestana.tabId}"] [data-claude-cli-notice]`);
+  await aviso.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const visto = await aviso.evaluate((node) => ({
+    estado: node.getAttribute('data-claude-cli-notice'),
+    comando: node.querySelector('[data-claude-cli-command]')?.textContent?.trim() ?? null,
+    copiar: node.querySelectorAll('[data-copy-button]').length,
+    comprobar: node.querySelectorAll('[data-claude-cli-recheck]').length,
+    texto: node.textContent ?? '',
+  }));
+  await page.screenshot({ path: path.join(runDir, 'claude-code-ausente.png') });
+  await aviso.locator('[data-claude-cli-recheck]').click();
+  await page.waitForFunction(() => document.querySelector('[data-claude-cli-recheck]:not([disabled])') !== null, undefined, { timeout: CONFIG.actionTimeoutMs });
+  const trasComprobar = await page.evaluate(() => window.mage.getClaudeCliStatus());
+  const crear = await page.evaluate(({ accountDir, cwd }) => window.mage.createSession({ accountDir, cwd, model: 'haiku', provider: 'claude' }).then(() => 'creada', (err) => String(err?.message ?? err)), pestana);
+  const medido = {
+    estado: estado.state, trasComprobar: trasComprobar.state, sesion: pestana.sesion, aviso: visto.estado, comando: visto.comando,
+    copiar: visto.copiar, comprobar: visto.comprobar, titulo: visto.texto.includes(ui('chat.claudeCli.missingTitle')), crear: crear.slice(0, 160), bienvenida,
+  };
+  const ok = bienvenida === 0 && estado.state === 'missing' && trasComprobar.state === 'missing' && pestana.sesion === null && visto.estado === 'missing'
+    && visto.comando === CLAUDE_INSTALL_COMMAND && visto.copiar === 1 && visto.comprobar === 1 && medido.titulo && crear.includes('errors.os.claudeNotFound');
+  return { ok, detail: JSON.stringify(medido) };
+}
+
 // Bajo carga, el app-server falso de Codex puede seguir vivo tras cerrar la instancia y tener abierto algo del perfil: el
 // borrado fallaba con EPERM. Se espera a que salgan los procesos que apuntó (por su PID) y el borrado reintenta con tope.
 const FAKE_CODEX_EXIT_TIMEOUT_MS = 15_000;
@@ -27478,11 +29667,6 @@ function launchApp(userDataDir, extraEnv = {}) {
     env: {
       ...process.env,
       MAGE_SKIP_MODEL_PROBE: '1',
-      // La biblioteca instala en una cuenta de Claude de PRUEBA dentro del perfil aislado, nunca en una real, tampoco con
-      // `--turn=real`. Solo la lee una app sin empaquetar.
-      MAGE_TEST_LIBRARY_CLAUDE_DIR: path.join(userDataDir, 'library-fixture', '.claude-vglib'),
-      // Igual para Codex: instalar una skill copia ficheros bajo su CODEX_HOME de prueba; no se lanza ningún CLI.
-      MAGE_TEST_LIBRARY_CODEX_DIR: path.join(userDataDir, 'library-fixture', LIBRARY_CODEX_FIXTURE_ACCOUNT_SUFFIX),
       MAGE_MCP_FAKE_SOURCES: mcpFakeSourcesDir(userDataDir),
       MAGE_MCP_FAKE_CLI: '1',
       // MAGE_GH_FAKE: el PR y el CI salen de un `gh` falso en proceso; nunca se lanza el real.
@@ -27676,6 +29860,8 @@ async function main() {
   if (PERF_REVIEW && HARNESS_HOME === os.homedir()) throw new Error('--perf-review necesita el HOME de prueba (sin --turn=real)');
   const perfHistory = PERF_REVIEW ? seedPerfHistory(path.join(HARNESS_HOME, '.claude'), { nowMs: Date.now() }) : null;
   if (perfHistory !== null) seedPerfConversationIndex(path.join(userDataDir, 'conversation-index.json'), path.join(HARNESS_HOME, '.claude'), perfHistory.files);
+  // El uso que Mage habría guardado de la conversación de agy de las fixtures: main lee el índice una vez, al arrancar.
+  if (DESIGN_SHOTS === null) seedAgyNativeUsageIndex(path.join(userDataDir, 'conversation-index.json'));
   const spawnAtMs = Date.now();
   const { child, log } = launchApp(userDataDir, designEnv);
   let browser = null;
@@ -27740,6 +29926,8 @@ async function main() {
       results.push({ name: 'Revisión de rendimiento', ok: true, detail: 'medido' });
       return;
     }
+    // `App` carga el puente de desarrollo con un `import()` dinámico: la barra del dock puede estar montada antes que él.
+    if (!PROD_BUILD) await page.waitForFunction(() => window.__mageDev !== undefined, undefined, { timeout: CONFIG.bootTimeoutMs });
     const baselinePanels =await page.evaluate(() => window.__mageDev.panelStore.getState().layout);
     if (process.argv.includes('--initial-close-prompt')) {
       await page.evaluate(() => window.mage.closeWindow());
@@ -27995,6 +30183,65 @@ async function settleGuiState(page) {
 // Espera el estado terminal de la altura, no una relacion geometrica que podria ocultar un bug.
 // Las pestañas de encima del input no se despliegan (su franja mide siempre lo mismo): basta con que haya una y el
 // editor esté quieto.
+// Testigo de la pestaña de una subsesión (con la creadora activa): pasa de trabajando a terminada con su `result` y se va
+// sola con `closed_by_mage`, sin pulsarla. Y una subsesión sin pestaña cuya sesión ya no se puede abrir
+// (`openDelegatedSession` sustituida por una que devuelve false) abre su conversación o deja el aviso, y su pestaña no
+// desaparece sin más. Todo por `handleEvent`, sin Enter ni CLI.
+async function measureSubsessionChipLifecycle(page, creator) {
+  const statusOf = (id) => page.evaluate((sel) => document.querySelector(sel)?.getAttribute('data-composer-tab-status') ?? null, `[data-composer-tab-id="${id}"] [data-composer-tab-status]`);
+  const handle = (sessionId, event) => page.evaluate(({ sessionId: id, event: e }) => window.__mageDev.store.getState().handleEvent(id, e), { sessionId, event });
+  await page.evaluate((id) => window.__mageDev.store.getState().setActiveTab(id), creator);
+  await page.evaluate(() => window.__mageDev.store.setState((s) => ({ statusByChat: { ...s.statusByChat, 'vg-chips-k1': 'streaming' } })));
+  await page.locator('[data-composer-tab-id="vg-chips-k1-s"] [data-composer-tab-status="working"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const antes = await statusOf('vg-chips-k1-s');
+  await handle('vg-chips-k1-s', { kind: 'result', result: { isError: false, subtype: 'success', numTurns: 1 } });
+  await page.locator('[data-composer-tab-id="vg-chips-k1-s"] [data-composer-tab-status="done"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+  const despues = await statusOf('vg-chips-k1-s');
+  await handle('vg-chips-k1-s', { kind: 'closed_by_mage' });
+  const seFueSola = await page.locator('[data-composer-tab-id="vg-chips-k1-s"]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
+  const huerfana = await measureUnopenableSubsessionChip(page);
+  return { antes, despues, seFueSola, huerfana };
+}
+
+async function measureUnopenableSubsessionChip(page) {
+  const avisos = () => page.evaluate((title) => window.__mageDev.notifications.getState().history.filter((n) => n.title === title).length, ui('chat.delegation.cardMissing'));
+  await page.evaluate(() => {
+    const store = window.__mageDev.store;
+    const s = store.getState();
+    window.__vgChipsOpenDelegated = s.openDelegatedSession;
+    const hostSession = {
+      sessionId: 'vg-chips-bg-s', conversationId: 'vg-chips-bg-c', nativeId: null, provider: 'claude', accountId: s.activeAccountId, configDir: s.activeAccountId,
+      cwd: '/vg-chips', model: 'm', origin: 'mcp', createdBy: { conversationId: 'vg-chips-creator-c', sessionId: 'vg-chips-creator-s' },
+    };
+    store.setState({
+      openDelegatedSession: async () => false,
+      backgroundSessions: { ...s.backgroundSessions, 'vg-chips-bg-s': { sessionId: 'vg-chips-bg-s', conversationId: 'vg-chips-bg-c', title: 'Hija sin pestaña', accountId: s.activeAccountId, state: 'done', sinceMs: Date.now(), hostSession } },
+    });
+  });
+  try {
+    const chip = page.locator('[data-composer-tab-id="vg-chips-bg-s"]');
+    await chip.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+    // El aviso lleva `dedupeKey`: sin quitar antes uno igual, repetirlo no sumaría una entrada.
+    await page.evaluate(() => window.__mageDev.notifications.setState((s) => ({ toasts: s.toasts.filter((n) => n.source !== 'delegation'), history: s.history.filter((n) => n.source !== 'delegation') })));
+    const activaAntes = await page.evaluate(() => window.__mageDev.store.getState().activeTabId);
+    await chip.click();
+    await page.waitForFunction((title) => window.__mageDev.notifications.getState().history.some((n) => n.title === title), ui('chat.delegation.cardMissing'), { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+    await page.waitForTimeout(CONFIG.settleMs);
+    return {
+      aviso: (await avisos()) > 0,
+      abierta: (await page.evaluate(() => window.__mageDev.store.getState().activeTabId)) !== activaAntes,
+      chipTrasPulsar: await chip.count(),
+    };
+  } finally {
+    await page.evaluate(() => {
+      const notes = window.__mageDev.notifications;
+      notes.setState((s) => ({ toasts: s.toasts.filter((n) => n.source !== 'delegation'), history: s.history.filter((n) => n.source !== 'delegation') }));
+      window.__mageDev.store.setState({ openDelegatedSession: window.__vgChipsOpenDelegated });
+      delete window.__vgChipsOpenDelegated;
+    });
+  }
+}
+
 async function waitForComposerTabs(page) {
   await page.locator('[data-composer-tabs] [data-composer-tab]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
   await waitForStillBox(page, '[data-prompt-editor]');

@@ -4,13 +4,15 @@ import { commandRuleOf } from '@shared/alwaysRules';
 import { localized } from '@shared/i18n/localizedText';
 import type { ProviderModel } from '@shared/providers';
 import { isRecord, type RpcId } from './jsonRpc';
+import { agyNativeTool, normalizeAcpPath, type AgyMappedTool } from './agyNativeTools';
 
 // Traduccion PURA del protocolo ACP de `agy acp` (JSON-RPC 2.0, una linea por mensaje) al modelo de eventos de Mage.
 // Esquemas PROPIOS y tolerantes (`.passthrough()`/`.catch()`): agy se auto-actualiza y el protocolo no es nuestro.
 // Medido en agy 1.5.19 (protocolVersion 1); proyecciones redactadas de los mensajes en __fixtures__/acp/ y medicion
 // reproducible en spike/agy-acp-spike.mjs. En 1.5.24 siguen igual `initialize` (protocolVersion 1), `session/new`, la
-// peticion de permiso (solo `allow_once`/`reject_once`) y la forma de `tool_call`. Sin estado: el adapter guarda ids,
-// cola y fase.
+// peticion de permiso (solo `allow_once`/`reject_once`) y la forma de `tool_call`. En 1.5.29, los nombres y argumentos
+// nativos de sus herramientas (`agyNativeTools.ts`) y que `edit_file` llega sin diff en su `tool_call`. Sin estado: el
+// adapter guarda ids, cola y fase.
 
 // Una `session/update` (`params.update`): lo unico que se exige es su discriminante.
 export const AcpUpdateSchema = z.object({ sessionUpdate: z.string() }).passthrough();
@@ -90,14 +92,7 @@ function nonEmpty(value: unknown): string | null {
 
 // --- Rutas y modos ---
 
-// agy da la MISMA ruta de Windows en tres formas dentro de un `toolCallId` (`C:\x`, `C:/x` y `/C:/x`). Solo se toca el
-// patron de unidad de Windows: una ruta POSIX se queda como esta.
-const WINDOWS_DRIVE_PATH = /^\/?[A-Za-z]:[\\/]/;
-
-export function normalizeAcpPath(path: string): string {
-  if (!WINDOWS_DRIVE_PATH.test(path)) return path;
-  return path.replace(/^\//, '').replace(/\//g, '\\');
-}
+export { normalizeAcpPath };
 
 // `bypassPermissions` no existe en ACP (medido: «Unknown mode») y Mage no lo ofrece en agy.
 const ACP_MODE_BY_MAGE_MODE: ReadonlyMap<string, string> = new Map([
@@ -147,7 +142,7 @@ function pathOf(call: ToolCall): string | null {
   return found === null ? null : normalizeAcpPath(found);
 }
 
-type MappedTool = Pick<ToolUse, 'toolName' | 'input'>;
+type MappedTool = AgyMappedTool;
 
 // El comando sale de `args` (agy) o de `rawInput` (ACP), nunca del `title`: un titulo generico («Run command») haria
 // que dos comandos distintos compartieran la clave de «esta sesion».
@@ -173,13 +168,16 @@ function readOf(call: ToolCall): MappedTool | null {
   return filePath === null ? null : { toolName: 'Read', input: { file_path: filePath } };
 }
 
-// La herramienta de agy se pinta como la de Claude segun su `kind`, para que la tarjeta de comando y el diff del
-// renderer funcionen sin tocarlo. Cualquier otro `kind` (o uno al que le falten datos) conserva su nombre y `args`.
+// La herramienta de agy se pinta como la de Claude, para que la tarjeta de comando y el diff del renderer funcionen sin
+// tocarlo: primero por su nombre nativo (con los argumentos completos: `edit_file` llega sin diff en su `tool_call`) y,
+// si no se conoce, segun su `kind`. Cualquier otro `kind` (o uno al que le falten datos) conserva su nombre y `args`.
 function mappedTool(call: ToolCall): MappedTool {
   return knownTool(call) ?? { toolName: nonEmpty(call.name) ?? nonEmpty(call.kind) ?? 'tool', input: call.args };
 }
 
 function knownTool(call: ToolCall): MappedTool | null {
+  const native = agyNativeTool(call.name, call.args);
+  if (native !== null) return native;
   switch (call.kind) {
     case EXECUTE_KIND:
       return bashOf(call);

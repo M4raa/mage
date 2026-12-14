@@ -8,6 +8,7 @@ import type { Account, UsageWindow } from '../../types';
 import { useWorkbenchStore, type SettingsIntent } from '../../workbenchStore';
 import { AddAccountFlow } from '../AddAccountFlow';
 import { AccountDetail } from './AccountDetail';
+import { ClaudeCliStatusRow } from './ClaudeCliStatusRow';
 import {
   ACCOUNT_GROUP_ORDER,
   accountDraftProblem,
@@ -200,6 +201,7 @@ export function AccountsSection(): React.JSX.Element {
   const spec = filter === 'all' ? base : { ...base, empty: { title: nothingForProviderText(t, filter) } };
   return (
     <SettingsPage wide>
+      <ClaudeCliStatusRow />
       <RecordList spec={spec} />
     </SettingsPage>
   );

@@ -318,8 +318,9 @@ function citedFile(path: string): CreatedFile {
 
 // Lo que enseña el panel: Creados, Editados y Leídos (cada fichero en la sección más fuerte), los .md citados en el hilo y
 // las imágenes y PDF que cita el agente, si no están ya (Mencionados), y los planes del modo plan. Un fichero y un documento citado comparten `docId` (la ruta
-// resuelta), que es la clave con la que se indexan sus anclas.
-export function panelEntries(blocks: readonly Block[], cwd: string): readonly PanelEntry[] {
+// resuelta), que es la clave con la que se indexan sus anclas. `openedFromChat`: los `docId` que se pidieron abrir desde
+// el hilo (una ruta en código del modelo); sin ellos en la lista, Ficheros descartaría la petición.
+export function panelEntries(blocks: readonly Block[], cwd: string, openedFromChat: readonly string[] = []): readonly PanelEntry[] {
   const touched = touchedSections(blocks, cwd).map((f): PanelEntry => ({ kind: 'file', docId: f.docId, file: f.file, section: f.section, cited: false }));
   const known = new Set(touched.map((entry) => entry.docId));
   const attached = attachedEntries(blocks, cwd, known);
@@ -330,8 +331,20 @@ export function panelEntries(blocks: readonly Block[], cwd: string): readonly Pa
     .map((path): PanelEntry => ({ kind: 'file', docId: path, file: citedFile(path), section: 'mentioned', cited: true }));
   const alreadyListed = new Set([...known, ...attachedIds, ...cited.map((entry) => entry.docId)]);
   const citedMedia = citedMediaEntries(blocks, cwd, alreadyListed);
+  const opened = openedEntries(openedFromChat, new Set([...alreadyListed, ...citedMedia.map((entry) => entry.docId)]));
   const plans = planDocuments(blocks).map((doc): PanelEntry => ({ kind: 'plan', docId: doc.docId, title: doc.title, text: doc.text }));
-  return [...touched, ...cited, ...citedMedia, ...attached, ...plans];
+  return [...touched, ...cited, ...citedMedia, ...opened, ...attached, ...plans];
+}
+
+function openedEntries(docIds: readonly string[], listed: ReadonlySet<string>): readonly PanelEntry[] {
+  const seen = new Set(listed);
+  const entries: PanelEntry[] = [];
+  for (const docId of docIds) {
+    if (seen.has(docId)) continue;
+    seen.add(docId);
+    entries.push({ kind: 'file', docId, file: citedFile(docId), section: 'mentioned', cited: true });
+  }
+  return entries;
 }
 
 // Los ficheros adjuntos a mensajes del usuario que no estén ya listados, del más reciente al más antiguo.

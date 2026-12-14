@@ -156,3 +156,108 @@ describe('TokenRefreshService.refresh', () => {
     expect(messages).not.toContain('sk-nuevo');
   });
 });
+
+const failing = (status: number, statusText: string): typeof fetch => (async () => jsonResponse({}, { ok: false, status, statusText })) as unknown as typeof fetch;
+
+describe('TokenRefreshService.renew', () => {
+  it('renew_servidorResponde400_devuelveRejectedSinEscribir', async () => {
+    const writeOauthBlock = vi.fn();
+    const service = new TokenRefreshService(deps({ writeOauthBlock, fetch: failing(400, 'Bad Request') }));
+
+    const result = await service.renew('/home/u/.claude');
+
+    expect(result).toEqual({ kind: 'rejected' });
+    expect(writeOauthBlock).not.toHaveBeenCalled();
+  });
+
+  it('renew_servidorResponde401_devuelveRejected', async () => {
+    const service = new TokenRefreshService(deps({ fetch: failing(401, 'Unauthorized') }));
+
+    expect(await service.renew('/home/u/.claude')).toEqual({ kind: 'rejected' });
+  });
+
+  it('renew_servidorResponde503_devuelveUnavailable', async () => {
+    const log = vi.fn();
+    const service = new TokenRefreshService(deps({ log, fetch: failing(503, 'Service Unavailable') }));
+
+    const result = await service.renew('/home/u/.claude');
+
+    expect(result).toEqual({ kind: 'unavailable' });
+    expect(log).toHaveBeenCalledWith('warn', 'El refresh de /home/u/.claude respondio 503 Service Unavailable: no disponible');
+  });
+
+  it('renew_falloDeRed_devuelveUnavailable', async () => {
+    const service = new TokenRefreshService(
+      deps({
+        fetch: (async () => {
+          throw new Error('ECONNRESET');
+        }) as unknown as typeof fetch,
+      }),
+    );
+
+    expect(await service.renew('/home/u/.claude')).toEqual({ kind: 'unavailable' });
+  });
+
+  it('renew_respuestaQueNoValidaElEsquema_devuelveUnavailable', async () => {
+    const service = new TokenRefreshService(deps({ fetch: (async () => jsonResponse({ access_token: '' })) as unknown as typeof fetch }));
+
+    expect(await service.renew('/home/u/.claude')).toEqual({ kind: 'unavailable' });
+  });
+
+  it('renew_sinRefreshToken_devuelveNoRefreshTokenSinLlamarALaRed', async () => {
+    const fetchMock = vi.fn();
+    const service = new TokenRefreshService(deps({ readOauthBlock: () => ({ ...PREVIOUS, refreshToken: '' }), fetch: fetchMock as unknown as typeof fetch }));
+
+    expect(await service.renew('/home/u/.claude')).toEqual({ kind: 'no-refresh-token' });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('renew_happyPath_llamaOnRenewedTrasEscribir', async () => {
+    const order: string[] = [];
+    const service = new TokenRefreshService(
+      deps({ writeOauthBlock: () => order.push('write'), onRenewed: (dir) => order.push(`renewed:${dir}`) }),
+    );
+
+    const result = await service.renew('/home/u/.claude');
+
+    expect(result).toEqual({ kind: 'renewed' });
+    expect(order).toEqual(['write', 'renewed:/home/u/.claude']);
+  });
+
+  it('renew_noSePuedeEscribir_noLlamaOnRenewed', async () => {
+    const onRenewed = vi.fn();
+    const service = new TokenRefreshService(
+      deps({
+        onRenewed,
+        writeOauthBlock: () => {
+          throw new Error('EACCES');
+        },
+      }),
+    );
+
+    expect(await service.renew('/home/u/.claude')).toEqual({ kind: 'unavailable' });
+    expect(onRenewed).not.toHaveBeenCalled();
+  });
+
+  it('renew_yRefreshSimultaneos_hacenUnSoloGrant', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse(OK_TOKEN));
+    const service = new TokenRefreshService(deps({ fetch: fetchMock as unknown as typeof fetch }));
+
+    const [renewed, token] = await Promise.all([service.renew('/home/u/.claude'), service.refresh('/home/u/.claude')]);
+
+    expect(renewed).toEqual({ kind: 'renewed' });
+    expect(token).toBe('sk-nuevo');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('renew_resultadoNoLlevaToken', async () => {
+    const service = new TokenRefreshService(deps());
+
+    const result = await service.renew('/home/u/.claude');
+
+    const serialized = JSON.stringify(result);
+    expect(serialized).not.toContain('sk-nuevo');
+    expect(serialized).not.toContain('rt-nuevo');
+    expect(serialized).not.toContain(PREVIOUS.refreshToken);
+  });
+});

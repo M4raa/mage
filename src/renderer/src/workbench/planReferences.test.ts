@@ -224,6 +224,25 @@ describe('panelEntries', () => {
     expect(entries.map((e) => e.docId)).toEqual(['C:/proj/plan.md', 'C:/proj/otro.md', 'plan:p1']);
   });
 
+  it('panelEntries_ficheroAbiertoDesdeElChat_saleComoMencionado', () => {
+    const blocks = [userBlock('u1', 'mira @notas.md')];
+
+    const entries = panelEntries(blocks, 'C:/proj', ['C:/proj/src/app.ts']);
+
+    expect(entries.map((e) => (e.kind === 'file' ? [e.section, e.docId, e.cited, e.file.name] : ['plan', e.docId]))).toEqual([
+      ['mentioned', 'C:/proj/notas.md', true, 'notas.md'],
+      ['mentioned', 'C:/proj/src/app.ts', true, 'app.ts'],
+    ]);
+  });
+
+  it('panelEntries_ficheroAbiertoYaTocado_noSeDuplica', () => {
+    const blocks = [writeBlock('w1', 'C:/proj/src/app.ts')];
+
+    const entries = panelEntries(blocks, 'C:/proj', ['C:/proj/src/app.ts', 'C:/proj/src/app.ts']);
+
+    expect(entries.map((e) => e.docId)).toEqual(['C:/proj/src/app.ts']);
+  });
+
   it('panelEntries_secciones_cadaFicheroEnLaMasFuerteYElMasRecientePrimero', () => {
     const tool = (id: string, toolName: string, fileTouches: readonly { path: string; action: string }[], isError = false) =>
       ({ kind: 'tool', id, tool: toolName, isError, filePath: null, command: '', fileTouches });
