@@ -71,6 +71,18 @@ function captureSelection(pane: HTMLElement, readOnly: boolean): CapturedQuote |
   return decided === null ? null : { ...decided, anchor: anchorOf(range, pane) };
 }
 
+// Extremos de una selección, para reconocerla sin comparar su texto.
+type SelectionEnds = readonly [Node | null, number, Node | null, number];
+
+function selectionEndsOf(selection: Selection | null): SelectionEnds | null {
+  if (selection === null || selection.isCollapsed) return null;
+  return [selection.anchorNode, selection.anchorOffset, selection.focusNode, selection.focusOffset];
+}
+
+function sameEnds(a: SelectionEnds, b: SelectionEnds): boolean {
+  return a.every((value, index) => value === b[index]);
+}
+
 function draftOf(tabId: string): PromptDraft {
   return useWorkbenchStore.getState().draftByChat[tabId] ?? EMPTY_DRAFT;
 }
@@ -130,11 +142,23 @@ function useQuoteCandidate(tabId: string, paneRef: React.RefObject<HTMLElement |
     if (pane === null) return;
     let dragging = false;
     let frame = 0;
+    // La selección que el usuario apartó (scroll o Escape): un aviso de selección que llegue tarde no la vuelve a
+    // enseñar; una selección distinta, sí.
+    let dismissed: SelectionEnds | null = null;
     const refresh = (): void => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
-        if (!dragging) setCandidate(captureSelection(pane, readOnlyRef.current));
+        if (dragging) return;
+        const ends = selectionEndsOf(document.getSelection());
+        if (dismissed !== null && ends !== null && sameEnds(dismissed, ends)) return;
+        dismissed = null;
+        setCandidate(captureSelection(pane, readOnlyRef.current));
       });
+    };
+    const dismiss = (): void => {
+      cancelAnimationFrame(frame);
+      dismissed = selectionEndsOf(document.getSelection());
+      setCandidate(null);
     };
     const onMouseDown = (): void => {
       dragging = true;
@@ -144,14 +168,14 @@ function useQuoteCandidate(tabId: string, paneRef: React.RefObject<HTMLElement |
       refresh();
     };
     const onScroll = (e: Event): void => {
-      if (e.target instanceof Element && e.target.closest(THREAD_SELECTOR) !== null) setCandidate(null);
+      if (e.target instanceof Element && e.target.closest(THREAD_SELECTOR) !== null) dismiss();
     };
     const onEscape = (e: KeyboardEvent): void => {
       if (e.key !== 'Escape' || !visibleRef.current) return;
       // Solo quita el botón: que no llegue al Escape global (interrumpir el turno).
       e.preventDefault();
       e.stopPropagation();
-      setCandidate(null);
+      dismiss();
     };
     document.addEventListener('selectionchange', refresh);
     document.addEventListener('mouseup', onMouseUp);
