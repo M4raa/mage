@@ -1395,7 +1395,7 @@ function UserBlock({ block }: { readonly block: Extract<Block, { kind: 'user' }>
         {hasQuotes && <SentQuoteCards quotes={quoted.quotes} />}
         {(!hasQuotes || quoted.body.trim().length > 0) && (
           <Collapsible stateKey={block.id} maxHeightPx={USER_MESSAGE_MAX_HEIGHT_PX} expandLabel={t('chat.collapsible.showFullMessage')}>
-            <div className="min-w-0 break-words text-mg-text">
+            <div data-quotable="user" className="min-w-0 break-words text-mg-text">
               <Markdown text={quoted.body} />
             </div>
           </Collapsible>
@@ -1674,7 +1674,10 @@ function AgentBlock({ block }: { readonly block: Extract<Block, { kind: 'agent' 
           <ProviderGlyph providerId={provider.id} label={provider.label} size={PROVIDER_GLYPH_SIZE_PX} brand />
         </span>
         <div className="min-w-0 flex-1 text-mg-body">
-          <Markdown text={text} streaming={block.streaming} />
+          {/* Solo el texto del mensaje es citable (ver `quoteSelection.ts`): ni el cursor, ni los medios, ni la hora. */}
+          <div data-quotable="assistant">
+            <Markdown text={text} streaming={block.streaming} />
+          </div>
           {block.streaming && (
             <span className="mg-blink ml-[3px] inline-block h-[14px] w-[8px] translate-y-[2px] bg-mg-focus" />
           )}

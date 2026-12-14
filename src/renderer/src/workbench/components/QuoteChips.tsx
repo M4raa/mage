@@ -40,7 +40,7 @@ function QuoteChip({ quote, onRemove }: QuoteChipProps): React.JSX.Element {
       className="flex items-center gap-[6px] rounded-mg-ctl border border-mg-border-ctrl bg-mg-panel px-[8px] py-[4px] text-ui-md text-mg-body2"
       style={{ minHeight: ROW_HEIGHT_PX }}
     >
-      <Icon name="note" size={12} className="shrink-0 text-mg-sec" />
+      <Icon name="quote" size={12} className="shrink-0 text-mg-sec" />
       <span data-tip={clip(quote.text.trim(), TOOLTIP_MAX_CHARS)} className="min-w-0 flex-1 truncate">
         {t('prompt.quotes.quoted', { text: line })}
       </span>
@@ -99,6 +99,7 @@ export function SentQuoteCards({ quotes }: { readonly quotes: readonly SentQuote
       {quotes.map((quote, index) => (
         <div key={index} role="listitem" data-sent-quote={index} data-quote-from={quote.from} className="min-w-0 border-l-2 border-mg-border pl-[8px]">
           <div data-tip={clip(quote.text, TOOLTIP_MAX_CHARS)} className="line-clamp-3 whitespace-pre-line break-words text-mg-sec">
+            <Icon name="quote" size={12} className="mr-[4px] inline-block align-[-1px]" />
             {quote.text}
           </div>
           {quote.reply.trim().length > 0 && (

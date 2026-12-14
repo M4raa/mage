@@ -151,7 +151,8 @@ function CodeBlock({ lang, text }: { readonly lang: string | null; readonly text
           className="absolute right-[6px] top-[6px] bg-mg-code opacity-0 focus-visible:opacity-100 group-hover/code:opacity-100"
         />
       ) : (
-        <div className="flex h-[32px] items-center justify-between border-b border-mg-border pl-[12px] pr-[6px] font-mono text-ui-sm text-mg-ter">
+        // `select-none`: el nombre del lenguaje no entra en el texto de una selección que cruce la cabecera.
+        <div className="flex h-[32px] select-none items-center justify-between border-b border-mg-border pl-[12px] pr-[6px] font-mono text-ui-sm text-mg-ter">
           <span>{lang}</span>
           <CopyButton text={text} label={t('chat.code.copy')} />
         </div>
@@ -239,7 +240,7 @@ function TableCopyButtons({ header, rows }: { readonly header: readonly string[]
   const t = useT();
   // En su propia franja, encima de la tabla: un control no puede tapar el contenido al que sirve. Oculta no recibe el puntero.
   return (
-    <div className="pointer-events-none flex justify-end gap-[2px] pb-[2px] opacity-0 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100">
+    <div className="pointer-events-none flex select-none justify-end gap-[2px] pb-[2px] opacity-0 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100">
       <TableCopyButton kind="markdown" label={t('chat.table.copyMarkdown')} text={() => tableToMarkdown(header, rows)} />
       <TableCopyButton kind="tsv" label={t('chat.table.copyTsv')} text={() => tableToTsv(header, rows)} />
     </div>

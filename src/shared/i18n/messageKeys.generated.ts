@@ -980,6 +980,8 @@ export interface MessageValues {
   readonly "chat.project.pickAria": never;
   readonly "chat.project.pickFailed": never;
   readonly "chat.project.pickTip": never;
+  readonly "chat.quote.action": never;
+  readonly "chat.quote.actionAria": never;
   readonly "chat.quotes.listLabel": never;
   readonly "chat.rateLimit.autoContinue": never;
   readonly "chat.rateLimit.continueFailed": never;

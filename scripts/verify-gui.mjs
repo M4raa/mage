@@ -8590,6 +8590,65 @@ const CHECKS = [
     },
   },
   {
+    // Citar: seleccionar texto de un mensaje del agente o del usuario enseña «Citar» junto a la selección; cruzar dos
+    // mensajes o seleccionar la línea de una herramienta no, y un scroll del hilo lo quita. Mide además qué texto da
+    // la selección de Chromium al cruzar la cabecera de un bloque de código, los botones de una tabla y una lista.
+    // Sin Enter ni CLI: los bloques se siembran en el store.
+    name: 'Citar: seleccionar texto de un mensaje enseña "Citar" y cruzar mensajes no',
+    async run(page) {
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { tabs: s.tabs, activeTabId: s.activeTabId, splitLayout: s.splitLayout };
+      });
+      await openTemporaryConversation(page);
+      const tabId = await page.evaluate(() => window.__mageDev.store.getState().activeTabId);
+      const pane = `[data-pane-tab-id="${tabId}"]`;
+      try {
+        await seedQuoteConversation(page, pane);
+        const lista = await selectQuoteRange(page, pane, ['assistant', 'elemento de lista', 'start'], ['assistant', 'otro elemento', 'end']);
+        const conLista = await quoteButtonShown(page, pane, true);
+        const tabla = await selectQuoteRange(page, pane, ['assistant', 'Párrafo tras el código.', 'start'], ['assistant', 'Antes de la lista.', 'end']);
+        const conTabla = await quoteButtonShown(page, pane, true);
+        const codigo = await selectQuoteRange(page, pane, ['assistant', 'Primer párrafo citable.', 'start'], ['assistant', 'Párrafo tras el código.', 'end']);
+        const conCodigo = await quoteButtonShown(page, pane, true);
+        const dentro = await page.evaluate((selector) => {
+          const caja = document.querySelector(selector)?.getBoundingClientRect();
+          const boton = document.querySelector(`${selector} [data-quote-action]`)?.getBoundingClientRect();
+          return caja !== undefined && boton !== undefined && boton.left >= caja.left && boton.right <= caja.right && boton.top >= caja.top && boton.bottom <= caja.bottom;
+        }, pane);
+        await page.evaluate((selector) => document.querySelector(`${selector} [data-chat-scroller]`)?.dispatchEvent(new Event('scroll')), pane);
+        const fueraConScroll = await quoteButtonShown(page, pane, false);
+        await selectQuoteRange(page, pane, ['assistant', 'otro elemento', 'start'], ['user', 'mi pregunta', 'end']);
+        const cruzandoMensajes = await quoteButtonShown(page, pane, false);
+        await selectQuoteRange(page, pane, ['tool', 'Read', 'start'], ['tool', 'Read', 'end']);
+        const enLaHerramienta = await quoteButtonShown(page, pane, false);
+        await selectQuoteRange(page, pane, ['user', 'mi pregunta', 'start'], ['user', 'de usuario', 'end']);
+        const enElUsuario = await quoteButtonShown(page, pane, true);
+        const rotulos = [ui('chat.copy.copy'), ui('chat.code.copy'), ui('chat.table.copyMarkdown'), ui('chat.table.copyTsv')];
+        const hechos = {
+          conLista,
+          listaEnDosLineas: lista.includes('elemento de lista') && lista.includes('otro elemento'),
+          conTabla,
+          tablaSinBotones: tabla.includes('celda uno') && !rotulos.some((rotulo) => tabla.includes(rotulo)),
+          conCodigo,
+          codigoSinCabecera: codigo.includes('const uno = 1;') && !/^ts$/m.test(codigo) && !rotulos.some((rotulo) => codigo.includes(rotulo)),
+          dentro,
+          fueraConScroll,
+          cruzandoMensajes,
+          enLaHerramienta,
+          enElUsuario,
+        };
+        return { ok: Object.values(hechos).every(Boolean), detail: `${JSON.stringify(hechos)} medida=${JSON.stringify({ lista, tabla, codigo })}` };
+      } finally {
+        await page.evaluate((estado) => {
+          document.getSelection()?.removeAllRanges();
+          window.__mageDev.store.setState(estado);
+        }, previo);
+        await page.waitForTimeout(CONFIG.settleMs);
+      }
+    },
+  },
+  {
     // Maquetación del prompt: la caja vacía mide poco más que el botón y bajo la línea de información queda
     // poco margen. Sin Enter: solo se miden cajas.
     name: 'Prompt: alto de la caja vacía y hueco bajo la línea de información',
@@ -27222,6 +27281,68 @@ async function hydrateBlocks(page, blocks) {
   }, blocks);
   await page.waitForTimeout(CONFIG.settleMs);
   return count;
+}
+
+// Conversación de las comprobaciones de «Citar»: un mensaje del agente con párrafos, un bloque de código con lenguaje,
+// una tabla y una lista; uno del usuario, y una herramienta que falló (la única que deja línea en el hilo).
+const QUOTE_AGENT_TEXT = [
+  'Primer párrafo citable.',
+  '```ts\nconst uno = 1;\n```',
+  'Párrafo tras el código.',
+  '| Columna A | Columna B |\n| --- | --- |\n| celda uno | celda dos |',
+  'Antes de la lista.',
+  '- elemento de lista\n- otro elemento',
+].join('\n\n');
+
+async function seedQuoteConversation(page, pane) {
+  await hydrateBlocks(page, [
+    { kind: 'agent', id: 'vg-qs-a1', runs: [{ code: false, text: QUOTE_AGENT_TEXT }], streaming: false },
+    { kind: 'user', id: 'vg-qs-u1', text: 'mi pregunta de usuario', time: '10:00', attachments: [], nativeId: null },
+    {
+      kind: 'tool', id: 'vg-qs-t1', toolUseId: 'vg-qs-tu1', tool: 'Read', command: 'src/a.ts', meta: 'error',
+      output: [{ code: false, text: 'no existe' }], filePath: null, previewLines: null, isError: true, parentToolUseId: null,
+    },
+  ]);
+  await page.locator(`${pane} [data-block="tool-failed"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+}
+
+// Selecciona en el hilo del panel desde un extremo a otro, como lo deja un arrastre (`addRange` + `mouseup`), y
+// devuelve el texto que da la selección. Cada extremo: [dónde, texto que lo contiene, 'start' | 'end'], con dónde =
+// 'assistant' | 'user' (el `data-quotable` del mensaje) o 'tool' (la línea de la herramienta).
+async function selectQuoteRange(page, pane, from, to) {
+  await page.evaluate(() => document.getSelection()?.removeAllRanges());
+  await quoteButtonShown(page, pane, false);
+  return page.evaluate(({ selector, ends }) => {
+    const roots = { assistant: '[data-quotable="assistant"]', user: '[data-quotable="user"]', tool: '[data-block="tool-failed"]' };
+    const point = ([where, needle, edge]) => {
+      const root = document.querySelector(`${selector} ${roots[where]}`);
+      if (root === null) throw new Error(`no hay ${where} en el panel`);
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+        const at = node.data.indexOf(needle);
+        if (at >= 0) return [node, edge === 'start' ? at : at + needle.length];
+      }
+      throw new Error(`no se encontró «${needle}» en ${where}`);
+    };
+    const range = document.createRange();
+    range.setStart(...point(ends[0]));
+    range.setEnd(...point(ends[1]));
+    const selection = document.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    return selection.toString();
+  }, { selector: pane, ends: [from, to] });
+}
+
+// ¿Sale (o no) el botón «Citar» en el panel? Lo que no debe salir se comprueba tras dos fotogramas y un respiro: la capa
+// lee la selección en el siguiente fotograma.
+async function quoteButtonShown(page, pane, shown) {
+  const locator = page.locator(`${pane} [data-quote-action]`);
+  if (shown) return locator.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await page.waitForTimeout(CONFIG.settleMs);
+  return (await locator.count()) === 0;
 }
 
 // Un turno de mentira con DOS bloques de pensamiento en la pestaña ACTIVA (sin Enter, sin sesión): `live` lo deja en curso.

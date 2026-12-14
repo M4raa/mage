@@ -14,6 +14,7 @@ import { QuestionDock } from './QuestionDock';
 import { ElicitationDock } from './ElicitationDock';
 import { QueuedMessagesDock } from './QueuedMessagesDock';
 import { ClaudeCliNotice } from './ClaudeCliNotice';
+import { QuoteSelectionLayer } from './QuoteSelectionLayer';
 
 // Resalta la zona bajo el puntero al arrastrar una pestaña: la mitad del panel hacia ese borde o un recuadro
 // central («mover aquí sin dividir»). `zoneFromPoint` decide cuál.
@@ -152,6 +153,8 @@ export function ChatPane({
         <QueuedMessagesDock />
         <ClaudeCliNotice />
         <PromptBar fileDropRef={fileDropRef} />
+        {/* Por pestaña (`key`): cambiar de pestaña en el panel quita el botón de la anterior. */}
+        <QuoteSelectionLayer key={tabId} tabId={tabId} paneRef={containerRef} />
         {dropZone !== null && (
           <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-10">
             <div className={`absolute border-2 border-mg-focus bg-mg-focus/20 ${ZONE_RECT_CLASS[dropZone]}`} />

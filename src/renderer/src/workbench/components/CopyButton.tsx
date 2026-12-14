@@ -34,7 +34,8 @@ export function CopyButton({
       onClick={() => copy(text, image ?? null)}
       title={error ?? label}
       aria-label={error ?? (copied ? t('chat.copy.copied') : label)}
-      className={`flex cursor-pointer items-center gap-[4px] rounded-[5px] px-[5px] py-[2px] text-ui-sm hover:bg-mg-hover ${tone} ${className}`}
+      // `select-none`: su rótulo no entra en el texto de una selección que lo cruce (copiar o citar).
+      className={`flex cursor-pointer select-none items-center gap-[4px] rounded-[5px] px-[5px] py-[2px] text-ui-sm hover:bg-mg-hover ${tone} ${className}`}
     >
       <Icon name={copied ? 'check' : 'copy'} size={12} />
       <span>{shown}</span>
