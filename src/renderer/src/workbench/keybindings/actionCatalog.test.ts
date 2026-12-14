@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { KEYBINDING_ACTIONS } from './actionCatalog';
 import { PANEL_REGISTRY } from '../panels/panelRegistry';
+import { findConflict } from './conflicts';
 
 describe('KEYBINDING_ACTIONS — panel.toggle.<id> (I10b)', () => {
   it('generaUnaAccionPorCadaPanelSalvoConversationsYPermissions', () => {
@@ -73,6 +74,23 @@ describe('prompt.dictate', () => {
 
     expect(action?.label).toBeTruthy();
     expect(action?.category).toBe(KEYBINDING_ACTIONS.find((a) => a.id === 'prompt.send')?.category);
+  });
+});
+
+describe('chat.quoteSelection', () => {
+  it('catalogo_quoteSelection_esAltQEnElScopeGlobal', () => {
+    const action = KEYBINDING_ACTIONS.find((a) => a.id === 'chat.quoteSelection');
+
+    expect(action).toMatchObject({ scope: 'global', defaultKeys: 'Alt+Q', rebindable: true });
+    expect(action?.label).toBeTruthy();
+  });
+
+  it('catalogo_quoteSelection_sinConflictoPorDefecto', () => {
+    const conflict = findConflict({ actionId: 'chat.quoteSelection', keys: 'Alt+Q', overrides: [], catalog: KEYBINDING_ACTIONS });
+    const sameKeys = KEYBINDING_ACTIONS.filter((a) => a.defaultKeys === 'Alt+Q');
+
+    expect(conflict).toBeNull();
+    expect(sameKeys.map((a) => a.id)).toEqual(['chat.quoteSelection']);
   });
 });
 

@@ -8616,6 +8616,12 @@ const CHECKS = [
           const boton = document.querySelector(`${selector} [data-quote-action]`)?.getBoundingClientRect();
           return caja !== undefined && boton !== undefined && boton.left >= caja.left && boton.right <= caja.right && boton.top >= caja.top && boton.bottom <= caja.bottom;
         }, pane);
+        // Lo citado es lo que enseña la ventana de respuesta: sin la cabecera del código ni rótulos de botones.
+        const citado = await openQuoteReply(page, pane);
+        await page.keyboard.press('Escape');
+        const cerradaConEscape = await page.locator(`${pane} [data-quote-reply]`).waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
+        await selectQuoteRange(page, pane, ['assistant', 'Primer párrafo citable.', 'start'], ['assistant', 'Párrafo tras el código.', 'end']);
+        await quoteButtonShown(page, pane, true);
         await page.evaluate((selector) => document.querySelector(`${selector} [data-chat-scroller]`)?.dispatchEvent(new Event('scroll')), pane);
         const fueraConScroll = await quoteButtonShown(page, pane, false);
         await selectQuoteRange(page, pane, ['assistant', 'otro elemento', 'start'], ['user', 'mi pregunta', 'end']);
@@ -8633,17 +8639,104 @@ const CHECKS = [
           conCodigo,
           codigoSinCabecera: codigo.includes('const uno = 1;') && !/^ts$/m.test(codigo) && !rotulos.some((rotulo) => codigo.includes(rotulo)),
           dentro,
+          citadoSinCabecera: citado.includes('const uno = 1;') && !/^ts$/m.test(citado) && !rotulos.some((rotulo) => citado.includes(rotulo)),
+          cerradaConEscape,
           fueraConScroll,
           cruzandoMensajes,
           enLaHerramienta,
           enElUsuario,
         };
-        return { ok: Object.values(hechos).every(Boolean), detail: `${JSON.stringify(hechos)} medida=${JSON.stringify({ lista, tabla, codigo })}` };
+        return { ok: Object.values(hechos).every(Boolean), detail: `${JSON.stringify(hechos)} medida=${JSON.stringify({ lista, tabla, codigo, citado })}` };
       } finally {
         await page.evaluate((estado) => {
           document.getSelection()?.removeAllRanges();
           window.__mageDev.store.setState(estado);
         }, previo);
+        await page.waitForTimeout(CONFIG.settleMs);
+      }
+    },
+  },
+  {
+    // Citar: la ventana de respuesta. Intro EN ELLA (nunca en el prompt) deja la cita como ficha encima del prompt y el
+    // foco en él; Ctrl+Intro la manda ya como mensaje sin tocar el borrador, con la acción de enviar del store
+    // sustituida por un espía; Escape cierra sin añadir; Alt+Q abre la ventana con la selección. Sin CLI.
+    name: 'Citar: Intro añade la cita encima del prompt y Ctrl+Intro la envía ya',
+    async run(page, { runDir }) {
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { tabs: s.tabs, activeTabId: s.activeTabId, splitLayout: s.splitLayout };
+      });
+      await openTemporaryConversation(page);
+      const tabId = await page.evaluate(() => window.__mageDev.store.getState().activeTabId);
+      const pane = `[data-pane-tab-id="${tabId}"]`;
+      const sendNowKeys = process.platform === 'darwin' ? 'Meta+Enter' : 'Control+Enter';
+      const fichas = () => page.locator(`${pane} [data-quote-chip]`).count();
+      const ventanaCerrada = () => page.locator(`${pane} [data-quote-reply]`).waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
+      try {
+        await seedQuoteConversation(page, pane);
+        await page.evaluate((id) => window.__mageDev.store.getState().setDraft(id, null), tabId);
+        await selectQuoteRange(page, pane, ['assistant', 'citable', 'start'], ['assistant', 'citable', 'end']);
+        const primera = await openQuoteReply(page, pane);
+        await pressInQuoteReply(page, pane, 'ok', 'End');
+        await page.locator(pane).screenshot({ path: path.join(runDir, 'citar-ventana-respuesta.png') });
+        await pressInQuoteReply(page, pane, '', 'Enter');
+        const cerradaAlAnadir = await ventanaCerrada();
+        const focoEnElPrompt = await page.waitForFunction((selector) => (document.activeElement?.closest(`${selector} [data-prompt-editor="true"]`) ?? null) !== null, pane, { timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
+        const etiqueta = await page.locator(`${pane} [data-quote-chip] [data-quote-reply-tag]`).first().getAttribute('data-tip').catch(() => null);
+        await selectQuoteRange(page, pane, ['assistant', 'tras', 'start'], ['assistant', 'tras', 'end']);
+        await openQuoteReply(page, pane);
+        await pressInQuoteReply(page, pane, '', 'Enter');
+        await ventanaCerrada();
+        const dosFichas = await fichas();
+        await page.locator(pane).screenshot({ path: path.join(runDir, 'citar-fichas-apiladas.png') });
+        await page.evaluate(() => {
+          const store = window.__mageDev.store;
+          window.__vgQuoteSent = [];
+          const previous = store.getState().sendMessageToTab;
+          store.setState({ sendMessageToTab: async (id, text, attachments, options) => { window.__vgQuoteSent.push({ id, text, attachments, options }); } });
+          window.__vgQuoteRestore = () => store.setState({ sendMessageToTab: previous });
+        });
+        await selectQuoteRange(page, pane, ['assistant', 'celda uno', 'start'], ['assistant', 'celda uno', 'end']);
+        await openQuoteReply(page, pane);
+        await pressInQuoteReply(page, pane, '¿y esto?', sendNowKeys);
+        const cerradaAlEnviar = await ventanaCerrada();
+        const enviados = await page.evaluate(() => window.__vgQuoteSent);
+        const fichasTrasEnviar = await fichas();
+        await selectQuoteRange(page, pane, ['assistant', 'Primer', 'start'], ['assistant', 'Primer', 'end']);
+        await openQuoteReply(page, pane);
+        await pressInQuoteReply(page, pane, 'no', 'Escape');
+        const cerradaConEscape = await ventanaCerrada();
+        const fichasTrasEscape = await fichas();
+        await selectQuoteRange(page, pane, ['assistant', 'elemento de lista', 'start'], ['assistant', 'elemento de lista', 'end']);
+        await quoteButtonShown(page, pane, true);
+        await page.keyboard.press('Alt+KeyQ');
+        const conAtajo = await page.locator(`${pane} [data-quote-reply] [data-quote-preview]`).textContent({ timeout: CONFIG.actionTimeoutMs }).catch(() => null);
+        await pressInQuoteReply(page, pane, '', 'Escape');
+        await ventanaCerrada();
+        const texto = enviados[0]?.text ?? '';
+        const hechos = {
+          primeraCitada: primera === 'citable',
+          cerradaAlAnadir,
+          focoEnElPrompt,
+          fichaConRespuestaOk: etiqueta === 'ok',
+          dosFichas: dosFichas === 2,
+          cerradaAlEnviar,
+          unEnvio: enviados.length === 1 && enviados[0].id === tabId,
+          soloLaCitaConSuRespuesta: texto === '<quote from="assistant">\ncelda uno\n</quote>\n<reply>\n¿y esto?\n</reply>',
+          sinAdjuntos: (enviados[0]?.attachments ?? []).length === 0,
+          borradorIntacto: fichasTrasEnviar === 2,
+          cerradaConEscape,
+          escapeNoAnade: fichasTrasEscape === 2,
+          altQAbreLaVentana: conAtajo === 'elemento de lista',
+        };
+        return { ok: Object.values(hechos).every(Boolean), detail: `${JSON.stringify(hechos)} enviado=${JSON.stringify(texto)} modo=${enviados[0]?.options?.mode ?? null}` };
+      } finally {
+        await page.evaluate((id) => {
+          window.__vgQuoteRestore?.();
+          document.getSelection()?.removeAllRanges();
+          window.__mageDev.store.getState().setDraft(id, null);
+        }, tabId);
+        await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
         await page.waitForTimeout(CONFIG.settleMs);
       }
     },
@@ -27333,6 +27426,23 @@ async function selectQuoteRange(page, pane, from, to) {
     document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
     return selection.toString();
   }, { selector: pane, ends: [from, to] });
+}
+
+// Pulsa «Citar» (con la selección ya hecha) y devuelve el texto citado que enseña la ventana de respuesta.
+async function openQuoteReply(page, pane) {
+  await page.locator(`${pane} [data-quote-action]`).click();
+  const preview = page.locator(`${pane} [data-quote-reply] [data-quote-preview]`);
+  await preview.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  return preview.evaluate((el) => el.textContent ?? '');
+}
+
+// Escribe en el campo de la ventana de respuesta y pulsa `keys` EN ÉL. Antes afirma que el foco está en ese campo: un
+// Intro en el prompt enviaría un turno.
+async function pressInQuoteReply(page, pane, reply, keys) {
+  const enElCampo = await page.evaluate((selector) => document.activeElement === document.querySelector(`${selector} [data-quote-reply] textarea`), pane);
+  if (!enElCampo) throw new Error('el foco no está en el campo de la respuesta: no se pulsa ninguna tecla');
+  if (reply.length > 0) await page.keyboard.type(reply);
+  await page.keyboard.press(keys);
 }
 
 // ¿Sale (o no) el botón «Citar» en el panel? Lo que no debe salir se comprueba tras dos fotogramas y un respiro: la capa

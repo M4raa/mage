@@ -982,6 +982,14 @@ export interface MessageValues {
   readonly "chat.project.pickTip": never;
   readonly "chat.quote.action": never;
   readonly "chat.quote.actionAria": never;
+  readonly "chat.quote.add": never;
+  readonly "chat.quote.hintAdd": { readonly "keys": string | number };
+  readonly "chat.quote.hintCancel": never;
+  readonly "chat.quote.hintSendNow": { readonly "keys": string | number };
+  readonly "chat.quote.replyDialog": never;
+  readonly "chat.quote.replyLabel": never;
+  readonly "chat.quote.sendFailed": never;
+  readonly "chat.quote.sendNow": never;
   readonly "chat.quotes.listLabel": never;
   readonly "chat.rateLimit.autoContinue": never;
   readonly "chat.rateLimit.continueFailed": never;
@@ -1767,6 +1775,7 @@ export interface MessageValues {
   readonly "menu.action.appToggleInspector": never;
   readonly "menu.action.appToggleSidebar": never;
   readonly "menu.action.chatFind": never;
+  readonly "menu.action.chatQuoteSelection": never;
   readonly "menu.action.conversationNew": never;
   readonly "menu.action.conversationNextNeeding": never;
   readonly "menu.action.openWindowError": never;

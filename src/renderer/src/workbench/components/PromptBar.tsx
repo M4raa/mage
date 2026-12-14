@@ -16,7 +16,7 @@ import { assertPastedImages, base64ByteLength, sourcePathOf, validateAttachmentS
 import type { PromptEditorHandle } from './PromptEditor';
 import { Icon, type IconName } from './Icon';
 import { SendControls } from './SendControls';
-import { sendNowAvailability } from '../sendNow';
+import { sendNowAvailability, sendNowMode } from '../sendNow';
 import { providerLabel } from '../accountView';
 import { offersResumeOnReset } from '../resumeOnResetTab';
 import type { SendMode } from '@shared/coordination';
@@ -539,10 +539,8 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
     const state = currentTextState();
     return enterAction(state) === 'send' ? continueListOnNewline(state)?.value : undefined;
   };
-  // «Enviar ahora» (botón o atajo) entra en el turno si se puede; si no
-  // (en reposo, proveedor sin directo o turno review/compact) es el envío de siempre, que main pone en la cola.
   const sendFromButton = (): void => submit(draftToSend());
-  const sendNowFromUi = (): void => submit(draftToSend(), running && sendNow.enabled ? 'steer' : 'queue');
+  const sendNowFromUi = (): void => submit(draftToSend(), sendNowMode(running, sendNow));
 
   // Cambio de modelo en caliente + aviso de coste: el usuario ve que Opus gasta más bolsa que Sonnet y que el
   // cambio aplica al siguiente turno.

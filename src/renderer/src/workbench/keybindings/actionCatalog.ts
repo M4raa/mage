@@ -7,6 +7,7 @@ import { PANEL_REGISTRY } from '../panels/panelRegistry';
 import { t } from '../../i18n/uiLanguage';
 import { NEXT_NEEDING_ACTION_ID, NEXT_NEEDING_DEFAULT_KEYS } from './nextNeedingShortcut';
 import { SIDEBAR_SEARCH_ACTION_ID, SIDEBAR_SEARCH_DEFAULT_KEYS } from './sidebarSearchShortcut';
+import { QUOTE_SELECTION_ACTION_ID } from '../quoteRequest';
 
 // Zonas de la UI que puede tener el foco, apiladas de mas a menos especifica por el caller (resolver.ts
 // itera esa pila buscando la primera con una accion para la tecla pulsada).
@@ -43,7 +44,7 @@ export interface KeybindingAction {
 }
 
 // Definicion de una accion tal como se escribe aqui: etiqueta y categoria como CLAVES del catalogo de textos.
-type ActionLabelKey = 'menu.action.promptSend' | 'menu.action.promptSendNow' | 'menu.action.promptDictate' | 'menu.action.promptIndent' | 'menu.action.promptOutdent' | 'menu.action.promptCyclePermissionMode' | 'menu.action.conversationNew' | 'menu.action.windowNew' | 'menu.action.tabClose' | 'menu.action.tabReopenClosed' | 'menu.action.tabNext' | 'menu.action.tabPrevious' | 'menu.action.sessionInterrupt' | 'menu.action.sessionCompact' | 'menu.action.appOpenSettings' | 'menu.action.appToggleSidebar' | 'menu.action.appToggleInspector' | 'menu.action.permissionAllow' | 'i3.menu.action.permissionAllowSession' |'menu.action.permissionAllowAlways' | 'menu.action.permissionDeny' | 'menu.action.permissionCycleMode' | 'menu.action.sidebarFocusSearch' | 'menu.action.conversationNextNeeding' | 'menu.action.chatFind';
+type ActionLabelKey = 'menu.action.promptSend' | 'menu.action.promptSendNow' | 'menu.action.promptDictate' | 'menu.action.promptIndent' | 'menu.action.promptOutdent' | 'menu.action.promptCyclePermissionMode' | 'menu.action.conversationNew' | 'menu.action.windowNew' | 'menu.action.tabClose' | 'menu.action.tabReopenClosed' | 'menu.action.tabNext' | 'menu.action.tabPrevious' | 'menu.action.sessionInterrupt' | 'menu.action.sessionCompact' | 'menu.action.appOpenSettings' | 'menu.action.appToggleSidebar' | 'menu.action.appToggleInspector' | 'menu.action.permissionAllow' | 'i3.menu.action.permissionAllowSession' |'menu.action.permissionAllowAlways' | 'menu.action.permissionDeny' | 'menu.action.permissionCycleMode' | 'menu.action.sidebarFocusSearch' | 'menu.action.conversationNextNeeding' | 'menu.action.chatFind' | 'menu.action.chatQuoteSelection';
 type ActionCategoryKey = 'menu.category.prompt' | 'menu.category.app' | 'menu.category.session' | 'menu.category.permission' | 'menu.category.panels';
 interface ActionDefinition extends Omit<KeybindingAction, 'label' | 'category'> {
   readonly labelKey: ActionLabelKey;
@@ -151,6 +152,8 @@ const ACTION_DEFINITIONS: readonly ActionDefinition[] = [
   // Busca dentro de la conversación del panel enfocado. Ajustes tiene su propio Ctrl+F, local a su diálogo (con un modal
   // abierto el resolutor global no corre).
   { id: 'chat.find', labelKey: 'menu.action.chatFind', categoryKey: 'menu.category.app', scope: 'global', defaultKeys: 'CmdOrCtrl+F', rebindable: true },
+  // Cita la selección del panel enfocado y abre su respuesta: el camino de teclado y de lector de pantalla de «Citar».
+  { id: QUOTE_SELECTION_ACTION_ID, labelKey: 'menu.action.chatQuoteSelection', categoryKey: 'menu.category.app', scope: 'global', defaultKeys: 'Alt+Q', rebindable: true },
   // Salta a la siguiente conversación que te necesita (permiso primero, luego «tu turno»), en bucle.
   { id: NEXT_NEEDING_ACTION_ID, labelKey: 'menu.action.conversationNextNeeding', categoryKey: 'menu.category.app', scope: 'global', defaultKeys: NEXT_NEEDING_DEFAULT_KEYS, rebindable: true },
   {

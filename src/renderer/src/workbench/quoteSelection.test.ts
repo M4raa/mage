@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decideQuote, normalizeQuoteText, placeFloating, type QuotableRef } from './quoteSelection';
+import { decideQuote, normalizeQuoteText, placeFloating, quoteKeyAction, type QuotableRef } from './quoteSelection';
 
 const AGENT: QuotableRef = { key: 'row-1', from: 'assistant' };
 const USER: QuotableRef = { key: 'row-2', from: 'user' };
@@ -45,6 +45,47 @@ describe('decideQuote', () => {
     const result = decideQuote({ anchorQuotable: AGENT, focusQuotable: AGENT, rawText: 'texto', readOnly: true });
 
     expect(result).toBeNull();
+  });
+});
+
+describe('quoteKeyAction', () => {
+  const NO_MODS = { ctrlKey: false, metaKey: false, altKey: false, shiftKey: false };
+  const enter = { ...NO_MODS, code: 'Enter' };
+  const ctrlEnter = { ...enter, ctrlKey: true };
+
+  it('quoteKeyAction_enter_add', () => {
+    expect(quoteKeyAction(enter, [], false, false)).toBe('add');
+  });
+
+  it('quoteKeyAction_ctrlEnterWithReply_sendNow', () => {
+    expect(quoteKeyAction(ctrlEnter, [], false, false)).toBe('sendNow');
+  });
+
+  it('quoteKeyAction_cmdEnterOnMac_sendNow', () => {
+    expect(quoteKeyAction({ ...enter, metaKey: true }, [], true, false)).toBe('sendNow');
+  });
+
+  it('quoteKeyAction_ctrlEnterEmptyReply_add', () => {
+    expect(quoteKeyAction(ctrlEnter, [], false, true)).toBe('add');
+  });
+
+  it('quoteKeyAction_shiftEnter_null', () => {
+    expect(quoteKeyAction({ ...enter, shiftKey: true }, [], false, false)).toBeNull();
+  });
+
+  it('quoteKeyAction_escape_cancel', () => {
+    expect(quoteKeyAction({ ...NO_MODS, code: 'Escape' }, [], false, false)).toBe('cancel');
+  });
+
+  it('quoteKeyAction_otherPromptShortcut_null', () => {
+    expect(quoteKeyAction({ ...NO_MODS, code: 'Tab' }, [], false, false)).toBeNull();
+  });
+
+  it('quoteKeyAction_reboundSend_followsOverride', () => {
+    const overrides = [{ actionId: 'prompt.send', keys: 'CmdOrCtrl+S' }];
+
+    expect(quoteKeyAction({ ...NO_MODS, code: 'KeyS', ctrlKey: true }, overrides, false, false)).toBe('add');
+    expect(quoteKeyAction(enter, overrides, false, false)).toBeNull();
   });
 });
 
