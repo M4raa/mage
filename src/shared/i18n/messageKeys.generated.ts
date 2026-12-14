@@ -2082,6 +2082,11 @@ export interface MessageValues {
   readonly "prompt.queue.remove": never;
   readonly "prompt.queueSend.button": never;
   readonly "prompt.queueSend.tip": { readonly "keys": string | number };
+  readonly "prompt.quotes.listLabel": never;
+  readonly "prompt.quotes.quoted": { readonly "text": string | number };
+  readonly "prompt.quotes.remove": { readonly "text": string | number };
+  readonly "prompt.quotes.withReply": never;
+  readonly "prompt.quotes.withReplyAria": { readonly "reply": string | number };
   readonly "prompt.send.ariaLabel": never;
   readonly "prompt.send.tip": never;
   readonly "prompt.sendMenu.ariaLabel": never;

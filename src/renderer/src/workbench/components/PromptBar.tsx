@@ -20,7 +20,9 @@ import { sendNowAvailability } from '../sendNow';
 import { providerLabel } from '../accountView';
 import { offersResumeOnReset } from '../resumeOnResetTab';
 import type { SendMode } from '@shared/coordination';
-import type { DraftDocument, ImageAttachment, PendingAttachment, PromptDraft } from '../types';
+import type { DraftDocument, DraftQuote, ImageAttachment, PendingAttachment, PromptDraft } from '../types';
+import { composeQuotedMessage, removeQuote } from '../quotedMessage';
+import { QuoteChips } from './QuoteChips';
 import { buildSlashCatalog, insertSlashCommand, slashQueryAt, slashSuggestionsAt, type SlashCommand } from '../slashCommands';
 import { useActiveAccountDir, useCachedCommandCatalog } from '../commandCatalogStore';
 import { mergeStaleSkills } from '../skillCatalogChanges';
@@ -146,6 +148,11 @@ function mentionFailureMessages(failures: ReadonlyMap<string, MentionFailure>, m
   return [...failures]
     .map(([relPath, failure]) => translate(failure === 'missing' ? 'errors.mentions.missing' : 'errors.mentions.outside', { name: names.get(relPath) ?? relPath }))
     .join('. ');
+}
+
+// ¿Hay algo que enviar? El texto, una imagen, un documento o una cita bastan: no hace falta escribir nada.
+function hasContent(text: string, draft: PromptDraft): boolean {
+  return text.trim().length > 0 || draft.attachments.length > 0 || draft.documents.length > 0 || draft.quotes.length > 0;
 }
 
 // Borrador ACTUAL de una pestaña, leido del store (no del render): lo usan los callbacks asincronos.
@@ -448,9 +455,10 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
   // `setText` (que es asincrono y llegaria tarde): lo usa el envio desde un item de lista vacio, que
   // manda el borrador SIN el marcador huerfano.
   const submit = (override?: string, mode: SendMode = 'queue'): void => {
-    const trimmed = (override ?? text).trim();
-    // Con adjuntos o documentos, un mensaje SIN texto es valido (mandar solo una imagen o un PDF es un caso real).
-    if ((trimmed.length === 0 && attachments.length === 0 && draft.documents.length === 0) || disabled || resolvingRef.current) return;
+    // Con adjuntos, documentos o citas, un mensaje SIN texto es valido (mandar solo una imagen, un PDF o una cita es un caso real).
+    if (!hasContent(override ?? text, draft) || disabled || resolvingRef.current) return;
+    // Las citas van detrás del texto ANTES de decidir el camino: las colas de fichero de las menciones se añaden después.
+    const trimmed = composeQuotedMessage((override ?? text).trim(), draft.quotes);
     const sent = attachments.map((a) => a.attachment);
     // Las rutas se quedan en el renderer (solo la burbuja las usa al copiar): no viajan con `sent`. Los documentos
     // viajan SOLO por su ruta y nombre: main los lee del disco al enviar.
@@ -518,9 +526,14 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
     setDraft(activeTabId, { ...latest, documents: removeDocument(latest.documents, document.path) });
   };
 
+  // Una cita no vive en el texto del editor: quitarla no se deshace con Ctrl+Z (se vuelve a citar).
+  const removeQuoteChip = (quote: DraftQuote): void => {
+    setDraft(activeTabId, removeQuote(draftOf(activeTabId), quote.id));
+  };
+
   // El botón de enviar hace lo mismo que Enter cuando Enter envía: el borrador entero y, si el cursor está en un
   // item de lista vacío, sin su marcador huérfano. Vacío o sin pestaña, no se puede pulsar.
-  const canSend = !disabled && !resolving && (text.trim().length > 0 || attachments.length > 0 || draft.documents.length > 0);
+  const canSend = !disabled && !resolving && hasContent(text, draft);
   // El borrador tal como lo mandaría Enter: entero y, si el cursor está en un item de lista VACÍO, sin su marcador huérfano.
   const draftToSend = (): string | undefined => {
     const state = currentTextState();
@@ -898,6 +911,9 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
           onDismiss={() => setSkillRestartOffer(false)}
         />
       )}
+
+      {/* Citas del mensaje, apiladas encima de la tira de adjuntos. */}
+      <QuoteChips quotes={draft.quotes} onRemove={removeQuoteChip} />
 
       {/* Tira de adjuntos: las imágenes que se van a enviar con este mensaje. */}
       {(attachments.length > 0 || draft.mentions.length > 0 || draft.documents.length > 0) && (

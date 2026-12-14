@@ -8527,6 +8527,69 @@ const CHECKS = [
     },
   },
   {
+    // Citar: las citas del borrador se apilan encima del campo, cada una con su X y su «Con respuesta», y el envío las lleva
+    // detrás del texto. La acción de enviar del store se sustituye por un espía y se restaura: ningún turno, ningún CLI.
+    name: 'Citar: fichas apiladas encima del prompt y el envío las lleva detrás del texto',
+    async run(page) {
+      await openTemporaryConversation(page);
+      const tabId = await page.evaluate(() => window.__mageDev.store.getState().activeTabId);
+      const pane = `[data-pane-tab-id="${tabId}"]`;
+      try {
+        await page.evaluate((id) => {
+          const store = window.__mageDev.store;
+          const quote = (n, reply, from) => ({ id: `vg-quote-${n}`, text: `cita número ${n}`, reply, from });
+          store.getState().setDraft(id, { text: 'explícame estas palabras', attachments: [], mentions: [], documents: [], quotes: [quote(1, 'ok', 'assistant'), quote(2, '', 'assistant'), quote(3, '', 'user')] });
+        }, tabId);
+        await page.locator(`${pane} [data-quote-chip]`).nth(2).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const geometria = await page.evaluate((selector) => {
+          const caja = document.querySelector(`${selector} [data-prompt-box="true"]`)?.getBoundingClientRect();
+          const filas = [...document.querySelectorAll(`${selector} [data-quote-chip]`)].map((el) => el.getBoundingClientRect());
+          return {
+            filas: filas.length,
+            enColumna: filas.every((r) => Math.abs(r.left - filas[0].left) < 1 && Math.abs(r.width - filas[0].width) < 1) && filas.every((r, i) => i === 0 || r.top >= filas[i - 1].bottom - 1),
+            encimaDeLaCaja: caja !== undefined && filas.every((r) => r.bottom <= caja.top + 1),
+            etiquetas: document.querySelectorAll(`${selector} [data-quote-reply-tag]`).length,
+          };
+        }, pane);
+        // Enfocar la etiqueta enseña su respuesta en el tooltip, igual que al pasar el ratón.
+        await page.locator(`${pane} [data-quote-reply-tag]`).first().focus();
+        const tooltipConRespuesta = await page.waitForFunction(() => document.querySelector('[role="tooltip"]')?.textContent === 'ok', undefined, { timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
+        await page.locator(`${pane} [data-quote-chip="vg-quote-2"]`).getByRole('button', { name: ui('prompt.quotes.remove', { text: 'cita número 2' }), exact: true }).click();
+        await page.waitForFunction((selector) => document.querySelectorAll(`${selector} [data-quote-chip]`).length === 2, pane, { timeout: CONFIG.actionTimeoutMs });
+        // El envío: se pulsa el BOTÓN (nunca Enter) con la acción del store sustituida por un espía.
+        await page.evaluate(() => {
+          const store = window.__mageDev.store;
+          window.__vgQuoteSent = [];
+          const previous = store.getState().sendMessageToTab;
+          store.setState({ sendMessageToTab: async (id, text) => { window.__vgQuoteSent.push({ id, text }); } });
+          window.__vgQuoteRestore = () => store.setState({ sendMessageToTab: previous });
+        });
+        await page.getByRole('button', { name: ui('menu.action.promptSend'), exact: true }).click();
+        const fichasFuera = await page.waitForFunction((selector) => document.querySelectorAll(`${selector} [data-quote-chip]`).length === 0, pane, { timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
+        const enviados = await page.evaluate(() => window.__vgQuoteSent);
+        const texto = enviados[0]?.text ?? '';
+        const hechos = {
+          tresFilas: geometria.filas === 3,
+          enColumna: geometria.enColumna,
+          encimaDeLaCaja: geometria.encimaDeLaCaja,
+          unaEtiqueta: geometria.etiquetas === 1,
+          tooltipConRespuesta,
+          unEnvio: enviados.length === 1 && enviados[0].id === tabId,
+          empiezaPorElTexto: texto.startsWith('explícame estas palabras'),
+          dosCitas: (texto.match(/<quote from=/g) ?? []).length === 2,
+          unaRespuesta: (texto.match(/<reply>/g) ?? []).length === 1,
+          fichasFuera,
+        };
+        return { ok: Object.values(hechos).every(Boolean), detail: `${JSON.stringify(hechos)} geometria=${JSON.stringify(geometria)}` };
+      } finally {
+        await page.evaluate((id) => {
+          window.__vgQuoteRestore?.();
+          window.__mageDev.store.getState().setDraft(id, null);
+        }, tabId);
+      }
+    },
+  },
+  {
     // Maquetación del prompt: la caja vacía mide poco más que el botón y bajo la línea de información queda
     // poco margen. Sin Enter: solo se miden cajas.
     name: 'Prompt: alto de la caja vacía y hueco bajo la línea de información',

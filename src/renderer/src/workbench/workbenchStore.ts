@@ -72,6 +72,7 @@ export interface DocumentTarget {
   readonly at: number;
 }
 import { mergeIntoDraft, type QueuedMessage } from './messageQueue';
+import { draftPartsOf } from './quotedMessage';
 import { documentRefsOf, draftDocumentsOf, sentDocumentsOf, type SentDocuments } from './documentDraft';
 import type { ConversationSnapshot, SendMode, SendReceipt } from '@shared/coordination';
 import {
@@ -3538,13 +3539,15 @@ function unseenTurnPatch(s: WorkbenchState, tabId: string, turnEnded: boolean, t
 // Si el envío falla, lo enviado vuelve a la caja para reintentar sin reescribirlo. Solo si la caja sigue vacía: lo que
 // el usuario haya empezado a escribir después no se pisa.
 // Los documentos por ruta vuelven como fichas: main los lee al enviar, asi que un documento que falla (ya no existe, es
-// demasiado grande…) deja el mensaje sin salir y el usuario lo corrige sin volver a adjuntarlo todo.
+// demasiado grande…) deja el mensaje sin salir y el usuario lo corrige sin volver a adjuntarlo todo. Las citas vuelven como
+// fichas, no como etiquetas en el texto.
 function restoreDraftAfterFailedSend(set: SetFn, tabId: string, sent: { readonly text: string; readonly attachments: readonly ImageAttachment[]; readonly attachmentPaths?: readonly (string | null)[]; readonly documents?: readonly DocumentRef[] }): void {
-  const { text, attachments } = sent;
+  const { attachments } = sent;
   set((s) => {
     if (s.draftByChat[tabId] !== undefined) return {};
+    const { text, quotes } = draftPartsOf(sent.text);
     const restored = attachments.map((attachment, index) => ({ attachment, byteLength: base64ByteLength(attachment.data), sourcePath: sent.attachmentPaths?.[index] ?? null }));
-    return { draftByChat: { ...s.draftByChat, [tabId]: { text, attachments: restored, mentions: [], documents: draftDocumentsOf(sent.documents ?? []), quotes: [] } } };
+    return { draftByChat: { ...s.draftByChat, [tabId]: { text, attachments: restored, mentions: [], documents: draftDocumentsOf(sent.documents ?? []), quotes } } };
   });
 }
 
@@ -4628,7 +4631,7 @@ async function applyRewind(mage: MageClient, get: () => WorkbenchState, set: Set
   adoptProjection(set, tabId, result.projection);
   // En `rewind` el mensaje vuelve al cuadro de texto; en `retry` ya salió, salvo que main no pudiera enviarlo
   // (`retried` null): entonces su texto también vuelve, para no perderlo.
-  if (action === 'rewind' || result.retried === null) get().setDraft(tabId, { text: result.draft, attachments: pendingAttachmentsOf(attachments), mentions: [], documents: draftDocumentsOf(documentRefs), quotes: [] });
+  if (action === 'rewind' || result.retried === null) get().setDraft(tabId, { ...draftPartsOf(result.draft), attachments: pendingAttachmentsOf(attachments), mentions: [], documents: draftDocumentsOf(documentRefs) });
   returnMessagesToDraft(get, tabId, result.returnedQueue);
   if (result.retried === null) return;
   // `reconcileReceipt` pinta la burbuja del reintento (y el reloj del turno) si el recibo es `accepted`: no se

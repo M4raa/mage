@@ -6,6 +6,7 @@ import { disposeTranscriptStore, transcriptStoreForTab } from './transcriptStore
 import type { ConversationSummary } from '@shared/conversations';
 import { decodeUserFacingMessage, foreignText, localized, UserFacingError, type LocalizedText } from '@shared/i18n/localizedText';
 import { createWorkbenchStore, type ConversationFolderChoice } from './workbenchStore';
+import { composeQuotedMessage } from './quotedMessage';
 import { toPersistedWorkspace } from './workspaceView';
 import { t } from '../i18n/uiLanguage';
 import { STOPPED_TURN_TTL_MS } from './stoppedTurn';
@@ -302,6 +303,29 @@ describe('sendMessageToTab — envío fallido (#24)', () => {
       { path: '/f/informe.pdf', name: 'informe.pdf', bytes: 0, kind: 'pdf' },
       { path: '/f/plan.DOCX', name: 'plan.DOCX', bytes: 0, kind: 'office' },
     ]);
+  });
+
+  it('sendMessageToTab_failedWithQuotes_restoresQuotesAsChips', async () => {
+    const sendMessage = vi.fn().mockRejectedValue(new Error('sin red'));
+    const store = createWorkbenchStore(fakeMage({ saveWorkspace: vi.fn().mockResolvedValue(undefined), sendMessage }));
+    store.setState({ tabs: [tab('a')], activeTabId: 'a', splitLayout: singleLeaf('a'), sessionIdByChat: { a: 's-a' } });
+    const composed = composeQuotedMessage('explícame esto', [{ id: 'q1', text: 'unas palabras', reply: 'ok', from: 'assistant' }]);
+
+    await store.getState().sendMessageToTab('a', composed);
+
+    const draft = store.getState().draftByChat.a;
+    expect(draft?.text).toBe('explícame esto');
+    expect(draft?.quotes.map(({ text, reply, from }) => ({ text, reply, from }))).toEqual([{ text: 'unas palabras', reply: 'ok', from: 'assistant' }]);
+  });
+
+  it('setDraft_onlyQuotes_notEmpty', () => {
+    const store = createWorkbenchStore(fakeMage());
+    store.setState({ tabs: [tab('a')], activeTabId: 'a' });
+    const quote = { id: 'q1', text: 'unas palabras', reply: '', from: 'user' } as const;
+
+    store.getState().setDraft('a', { text: '', attachments: [], mentions: [], documents: [], quotes: [quote] });
+
+    expect(store.getState().draftByChat.a?.quotes).toEqual([quote]);
   });
 
   it('sendMessageToTab_fallaYaHayOtroBorrador_noLoPisa', async () => {
