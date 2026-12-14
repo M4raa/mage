@@ -344,6 +344,17 @@ export interface PromptDraft {
   // Documentos de fuera de la carpeta (PDF, Office, texto): solo su ruta; main los lee al enviar. OBLIGATORIO y
   // posiblemente vacio, para que el compilador encuentre cada constructor de borrador.
   readonly documents: readonly DraftDocument[];
+  // Citas de mensajes de la conversación, apiladas encima del campo: viajan detrás del texto (ver `quotedMessage.ts`). OBLIGATORIO
+  // y posiblemente vacio, por el mismo motivo que `documents`.
+  readonly quotes: readonly DraftQuote[];
+}
+
+// Una cita del borrador: el texto citado, de quién era y, si el usuario la comenta, su respuesta (vacia = sin respuesta).
+export interface DraftQuote {
+  readonly id: string;
+  readonly text: string;
+  readonly reply: string;
+  readonly from: 'assistant' | 'user';
 }
 
 // Ficha de un documento del borrador. `bytes` solo sirve para el tooltip y el prechequeo de tamaño (0 = no se sabe, p. ej.

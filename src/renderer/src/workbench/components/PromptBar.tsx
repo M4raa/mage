@@ -137,7 +137,7 @@ async function readFileHead(file: File): Promise<Uint8Array | null> {
 
 // Referencia ESTABLE para "esta pestaña no tiene borrador": un objeto nuevo por render haria que el
 // selector de zustand viera un valor distinto siempre y repintara la barra en bucle.
-const EMPTY_DRAFT: PromptDraft = { text: '', attachments: [], mentions: [], documents: [] };
+const EMPTY_DRAFT: PromptDraft = { text: '', attachments: [], mentions: [], documents: [], quotes: [] };
 const NO_FAILURES: ReadonlyMap<string, MentionFailure> = new Map();
 
 // El aviso de un envio rechazado: una frase por ficha que falla, con el nombre del fichero.
@@ -292,7 +292,7 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
   // Menciones y documentos se leen del store, no del cierre: una ficha puede haber llegado mientras se escribia.
   const setText = (next: string): void => {
     const latest = draftOf(activeTabId);
-    setDraft(activeTabId, { text: next, attachments: latest.attachments, mentions: mentionsFor(activeTabId, next, latest.mentions), documents: latest.documents });
+    setDraft(activeTabId, { ...latest, text: next, mentions: mentionsFor(activeTabId, next, latest.mentions) });
   };
   // Autocompletado de comandos «/»: índice seleccionado y marca de descartado (Escape).
   const [slashIndex, setSlashIndex] = useState(0);

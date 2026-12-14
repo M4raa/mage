@@ -3,6 +3,7 @@ import type { Translate } from '@shared/i18n/translator';
 import { isPlaceholderTitle } from '@shared/conversationTitle';
 import { classifySystemWrapper } from '@shared/systemWrappers';
 import { t } from '../i18n/uiLanguage';
+import { quoteTitleSource } from './quotedMessage';
 
 // Título de una conversación: las pestañas nuevas arrancan SIN título elegido ('') y se auto-titulan con el primer
 // prompt del usuario. Módulo PURO (sin DOM ni store).
@@ -17,7 +18,7 @@ export function deriveTitleFromPrompt(text: string): string {
   const wrapper = classifySystemWrapper(text);
   // La respuesta de una subsesión no es un prompt: sin título, antes que la etiqueta del envoltorio.
   if (wrapper.kind === 'mage-session-result') return '';
-  const source = wrapper.kind === 'scheduled-task' && wrapper.name.length > 0 ? wrapper.name : text;
+  const source = wrapper.kind === 'scheduled-task' && wrapper.name.length > 0 ? wrapper.name : quoteTitleSource(text);
   const firstLine = source.split(/\r?\n/).map((line) => line.trim()).find((line) => line.length > 0) ?? '';
   if (firstLine.length === 0) return '';
   if (firstLine.length <= MAX_TITLE_LENGTH) return firstLine;

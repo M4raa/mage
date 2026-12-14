@@ -4,11 +4,11 @@ import { mergeIntoDraft, queueEditAction, type QueueEditKey, type QueuedMessage 
 
 const img = (data: string): ImageAttachment => ({ mediaType: 'image/png', data });
 const msg = (id: string, text: string, attachments: readonly ImageAttachment[] = []): QueuedMessage => ({ id, text, attachments });
-const EMPTY_DRAFT = { text: '', attachments: [], mentions: [], documents: [] };
+const EMPTY_DRAFT = { text: '', attachments: [], mentions: [], documents: [], quotes: [] };
 
 describe('mergeIntoDraft (Stop y editar devuelven al input)', () => {
   it('merge_variosMensajes_seConcatenanEnOrdenDelanteDelBorrador', () => {
-    const draft = mergeIntoDraft([msg('a', 'uno'), msg('b', 'dos')], { text: 'tres', attachments: [], mentions: [], documents: [] });
+    const draft = mergeIntoDraft([msg('a', 'uno'), msg('b', 'dos')], { text: 'tres', attachments: [], mentions: [], documents: [], quotes: [] });
 
     expect(draft.text).toBe('uno\n\ndos\n\ntres');
   });
@@ -16,7 +16,7 @@ describe('mergeIntoDraft (Stop y editar devuelven al input)', () => {
   it('merge_conImagenes_renumeraLosTokensYJuntaLosAdjuntos', () => {
     const draft = mergeIntoDraft(
       [msg('a', 'mira [Imagen 1]', [img('AAAA')]), msg('b', '[Imagen 1] y [Imagen 2]', [img('BBBB'), img('CCCC')])],
-      { text: 'y [Imagen 1]', attachments: [{ attachment: img('DDDD'), byteLength: 3, sourcePath: null }], mentions: [], documents: [] },
+      { text: 'y [Imagen 1]', attachments: [{ attachment: img('DDDD'), byteLength: 3, sourcePath: null }], mentions: [], documents: [], quotes: [] },
     );
 
     expect(draft.text).toBe('mira [Imagen 1]\n\n[Imagen 2] y [Imagen 3]\n\ny [Imagen 4]');
@@ -32,7 +32,7 @@ describe('mergeIntoDraft (Stop y editar devuelven al input)', () => {
   });
 
   it('merge_sinMensajes_devuelveElMismoBorrador', () => {
-    const current = { text: 'hola', attachments: [], mentions: [], documents: [] };
+    const current = { text: 'hola', attachments: [], mentions: [], documents: [], quotes: [] };
 
     expect(mergeIntoDraft([], current)).toBe(current);
   });
@@ -40,7 +40,7 @@ describe('mergeIntoDraft (Stop y editar devuelven al input)', () => {
   it('merge_conFichasEnElBorrador_lasConserva', () => {
     const fichas = [{ path: '/f/a.pdf', name: 'a.pdf', bytes: 10, kind: 'pdf' as const }];
 
-    const draft = mergeIntoDraft([msg('a', 'uno')], { text: 'dos', attachments: [], mentions: [], documents: fichas });
+    const draft = mergeIntoDraft([msg('a', 'uno')], { text: 'dos', attachments: [], mentions: [], documents: fichas, quotes: [] });
 
     expect(draft.documents).toEqual(fichas);
   });

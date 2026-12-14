@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { sessionResultMessage } from '@shared/systemWrappers';
+import { composeQuotedMessage } from './quotedMessage';
 import type { Block } from './types';
 import type { TextState } from './promptEditing';
 import { historyDown, historyUp, IDLE_PROMPT_HISTORY, sentPrompts, type PromptHistoryState } from './promptHistory';
@@ -19,6 +20,19 @@ describe('sentPrompts', () => {
   it('sentPrompts_vaciosYRepetidosSeguidos_seQuitan', () => {
     const blocks = [user('1', 'uno'), user('2', '   '), user('3', 'uno'), user('4', 'dos'), user('5', 'dos')];
     expect(sentPrompts(blocks)).toEqual(['dos', 'uno']);
+  });
+
+  it('sentPrompts_messageWithQuotes_returnsBodyOnly', () => {
+    const quotes = [{ id: 'q', text: 'lo citado', reply: 'ok', from: 'assistant' as const }];
+    const blocks = [user('1', composeQuotedMessage('explícame esto', quotes)), user('2', 'sin citas')];
+
+    expect(sentPrompts(blocks)).toEqual(['sin citas', 'explícame esto']);
+  });
+
+  it('sentPrompts_onlyQuotes_skipped', () => {
+    const quotes = [{ id: 'q', text: 'lo citado', reply: '', from: 'user' as const }];
+
+    expect(sentPrompts([user('1', 'uno'), user('2', composeQuotedMessage('', quotes))])).toEqual(['uno']);
   });
 
   it('sentPrompts_respuestaDeSubsesion_noSeOfrece', () => {

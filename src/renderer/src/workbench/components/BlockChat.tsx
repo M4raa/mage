@@ -40,6 +40,8 @@ import { fileCardFrom } from '../fileCardView';
 import { ChatMedia } from './ChatMedia';
 import { FileCard } from './FileCard';
 import { SentAttachmentCards } from './SentAttachmentCards';
+import { SentQuoteCards } from './QuoteChips';
+import { splitQuotes } from '../quotedMessage';
 import { splitSentAttachments } from '../sentAttachments';
 import { chatRows, currentTurnSummary, runsText, stickResetKey, type ChatRow } from '../chatVisibility';
 import { currentThinkingTurn, liveThinkingKey, thinkingElapsedMs, type ThinkingBlock } from '../threadThinking';import { usePaneTabId, usePaneTranscriptStore } from '../paneContext';
@@ -1366,13 +1368,16 @@ function UserBlock({ block }: { readonly block: Extract<Block, { kind: 'user' }>
   // se pintan ya los quita `transcriptToBlocks`.
   const wrapper = useMemo(() => classifySystemWrapper(block.text), [block.text]);
   const sent = useMemo(() => splitSentAttachments(block.text), [block.text]);
+  const quoted = useMemo(() => splitQuotes(sent.body), [sent.body]);
   const t = useT();
   const tabId = usePaneTabId();
   const rewindActions = useRewindOffer(tabId, block);
   const [rewindAction, setRewindAction] = useState<RewindAction | null>(null);
-  if (wrapper.kind === 'command' && block.attachments.length === 0) return <CommandChip command={wrapper.command} />;
+  // Un mensaje con citas es siempre una burbuja: su texto puede empezar por `/comando`, pero lo que se ve es el mensaje.
+  const hasQuotes = quoted.quotes.length > 0;
+  if (!hasQuotes && wrapper.kind === 'command' && block.attachments.length === 0) return <CommandChip command={wrapper.command} />;
   // En directo el comando llega tal cual se tecleó: mismo chip que al reabrir.
-  if (block.attachments.length === 0 && isSlashCommandText(block.text)) return <CommandChip command={block.text.trim()} />;
+  if (!hasQuotes && block.attachments.length === 0 && isSlashCommandText(block.text)) return <CommandChip command={block.text.trim()} />;
   if (wrapper.kind === 'scheduled-task') return <ScheduledTaskCard id={block.id} name={wrapper.name} body={wrapper.body} />;
   if (wrapper.kind === 'mage-session-result') return <SessionResultCard id={block.id} name={wrapper.name} conversationId={wrapper.conversationId} body={wrapper.body} />;
   const copiedImage = firstImageOf(block.attachments);
@@ -1387,11 +1392,14 @@ function UserBlock({ block }: { readonly block: Extract<Block, { kind: 'user' }>
         {/* Sin cabecera «TU»: el lado, el ancho y el fondo ya dicen de quién es la burbuja. */}
         {/* El mensaje del usuario también es Markdown, con el mismo render que el del agente; `Markdown`
             conserva los saltos de línea dentro del párrafo. */}
-        <Collapsible stateKey={block.id} maxHeightPx={USER_MESSAGE_MAX_HEIGHT_PX} expandLabel={t('chat.collapsible.showFullMessage')}>
-          <div className="min-w-0 break-words text-mg-text">
-            <Markdown text={sent.body} />
-          </div>
-        </Collapsible>
+        {hasQuotes && <SentQuoteCards quotes={quoted.quotes} />}
+        {(!hasQuotes || quoted.body.trim().length > 0) && (
+          <Collapsible stateKey={block.id} maxHeightPx={USER_MESSAGE_MAX_HEIGHT_PX} expandLabel={t('chat.collapsible.showFullMessage')}>
+            <div className="min-w-0 break-words text-mg-text">
+              <Markdown text={quoted.body} />
+            </div>
+          </Collapsible>
+        )}
         {sent.files.length > 0 && <SentAttachmentCards files={sent.files} />}
         {block.attachments.length > 0 && <UserAttachments attachments={block.attachments} />}
         {block.documents !== undefined && block.documents.length > 0 && <UserDocuments documents={block.documents} />}

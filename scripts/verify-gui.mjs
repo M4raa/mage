@@ -4043,7 +4043,7 @@ const CHECKS = [
           const dev = window.__mageDev;
           dev.store.getState().setActiveTab(id);
           dev.store.getState().renameTab(id, 'Título I3');
-          dev.store.getState().setDraft(id, { text: 'borrador I3', attachments: [], mentions: [], documents: [] });
+          dev.store.getState().setDraft(id, { text: 'borrador I3', attachments: [], mentions: [], documents: [], quotes: [] });
           const s = dev.store.getState();
           const hojaDe = (node, tab) => (node.kind === 'leaf' ? (node.tabIds.includes(tab) ? node : null) : (hojaDe(node.a, tab) ?? hojaDe(node.b, tab)));
           const hoja = hojaDe(s.splitLayout, id);
@@ -7882,7 +7882,7 @@ const CHECKS = [
       const caso = (m) => m !== null && Math.abs(m.masBottom - m.enviarBottom) <= 2 && m.editorRight <= m.enviarLeft + 1 && m.controlesTop >= m.filaBottom - 1;
       try {
         const vacio = await medir();
-        await page.evaluate((id) => window.__mageDev.store.getState().setDraft(id, { text: 'a '.repeat(400), attachments: [], mentions: [], documents: [] }), tabId);
+        await page.evaluate((id) => window.__mageDev.store.getState().setDraft(id, { text: 'a '.repeat(400), attachments: [], mentions: [], documents: [], quotes: [] }), tabId);
         await page.waitForTimeout(CONFIG.settleMs * 3);
         const largo = await medir();
         // Con el texto largo el editor crece hacia arriba: enviar se queda abajo y por encima de él no hay texto.
@@ -8471,6 +8471,55 @@ const CHECKS = [
         const abierto = await panel.locator('[data-created-file$="notas.md"][aria-pressed="true"]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
         const hechos = { burbujaSinContenido: medido.burbujaSinContenido, adjuntoConTamano: conTamano, fichaDesplegada: fichaDesplegada === 2, fichaAbreFicheros: abiertoPorLaFicha, ficheros: abierto };
         return { ok: Object.values(hechos).every(Boolean), detail: `${JSON.stringify(hechos)} adjunto="${medido.texto}"` };
+      } finally {
+        await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
+        await page.waitForTimeout(CONFIG.settleMs);
+      }
+    },
+  },
+  {
+    // Citar: un mensaje enviado con citas se ve como tarjetas encima de su texto, no como el formato crudo, y uno que
+    // empieza por `/comando` pero lleva citas es burbuja, no chip. Sin Enter ni CLI: los bloques se siembran en el store.
+    name: 'Citar: la burbuja pinta las citas como tarjetas y no el formato crudo',
+    async run(page) {
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { tabs: s.tabs, activeTabId: s.activeTabId, splitLayout: s.splitLayout };
+      });
+      await openTemporaryConversation(page);
+      try {
+        const conRespuesta = 'explícame estas palabras\n\n<quote from="assistant">\nprimera cita\n</quote>\n<reply>\nok\n</reply>\n\n<quote from="user">\nsegunda cita\n</quote>';
+        await hydrateBlocks(page, [
+          { kind: 'user', id: 'vg-q-u1', text: conRespuesta, time: '10:00', attachments: [], nativeId: null },
+          { kind: 'user', id: 'vg-q-u2', text: '/compact\n\n<quote from="assistant">\nuna cita sin respuesta\n</quote>', time: '10:01', attachments: [], nativeId: null },
+        ]);
+        await page.locator('[data-sent-quote]').nth(2).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const medido = await page.evaluate(() => {
+          const tarjetas = [...document.querySelectorAll('[data-sent-quote]')];
+          const burbujas = [...new Set(tarjetas.map((tarjeta) => tarjeta.closest('.group')))];
+          const [primera, segunda] = burbujas;
+          const ultima = primera === undefined ? null : [...primera.querySelectorAll('[data-sent-quote]')].at(-1);
+          const parrafo = [...(primera?.querySelectorAll('p, div') ?? [])].find((el) => el.children.length === 0 && el.textContent === 'explícame estas palabras');
+          return {
+            burbujas: burbujas.length,
+            tarjetasPrimera: primera?.querySelectorAll('[data-sent-quote]').length ?? 0,
+            tarjetasSegunda: segunda?.querySelectorAll('[data-sent-quote]').length ?? 0,
+            respuestas: [...(primera?.querySelectorAll('[data-sent-quote-reply]') ?? [])].map((el) => el.textContent),
+            formatoCrudo: /<quote|<\/reply>|<reply>/.test(`${primera?.textContent ?? ''}${segunda?.textContent ?? ''}`),
+            textoDebajo: parrafo !== undefined && ultima !== null && ultima !== undefined && parrafo.getBoundingClientRect().top >= ultima.getBoundingClientRect().bottom - 1,
+            chipsDeComando: document.querySelectorAll('[data-command-chip]').length,
+          };
+        });
+        const hechos = {
+          dosBurbujas: medido.burbujas === 2,
+          dosTarjetas: medido.tarjetasPrimera === 2,
+          unaTarjetaEnLaSegunda: medido.tarjetasSegunda === 1,
+          unaRespuestaOk: medido.respuestas.length === 1 && medido.respuestas[0] === 'ok',
+          sinFormatoCrudo: !medido.formatoCrudo,
+          textoDebajoDeLasTarjetas: medido.textoDebajo,
+          comandoConCitaEsBurbuja: medido.chipsDeComando === 0,
+        };
+        return { ok: Object.values(hechos).every(Boolean), detail: `${JSON.stringify(hechos)} ${JSON.stringify(medido)}` };
       } finally {
         await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
         await page.waitForTimeout(CONFIG.settleMs);
@@ -9762,11 +9811,11 @@ const CHECKS = [
           return { parar: center(stop) - center(plus), cola: center(split) - center(plus), alturaCaja: box.getBoundingClientRect().height };
         });
         const centrosUnaLinea = await measureCenters();
-        await page.evaluate((id) => window.__mageDev.store.getState().setDraft(id, { text: 'uno\ndos\ntres\ncuatro\ncinco', attachments: [], mentions: [], documents: [] }), tabId);
+        await page.evaluate((id) => window.__mageDev.store.getState().setDraft(id, { text: 'uno\ndos\ntres\ncuatro\ncinco', attachments: [], mentions: [], documents: [], quotes: [] }), tabId);
         await page.waitForFunction((h) => (document.querySelector('[data-send-split]')?.closest('[data-prompt-box]')?.getBoundingClientRect().height ?? 0) > h + 40, centrosUnaLinea?.alturaCaja ?? 0, { timeout: CONFIG.actionTimeoutMs });
         const centrosCincoLineas = await measureCenters();
         const centrado = (c) => c !== null && Math.abs(c.parar) <= 1 && Math.abs(c.cola) <= 1;
-        await page.evaluate((id) => window.__mageDev.store.getState().setDraft(id, { text: 'hola', attachments: [], mentions: [], documents: [] }), tabId);
+        await page.evaluate((id) => window.__mageDev.store.getState().setDraft(id, { text: 'hola', attachments: [], mentions: [], documents: [], quotes: [] }), tabId);
         const claude = await openMeasureClose();
         await setProvider('agy');
         const agy = await openMeasureClose();
@@ -10603,7 +10652,7 @@ const CHECKS = [
       });
       await openTemporaryConversation(page);
       const tabId = await page.evaluate(() => window.__mageDev.store.getState().activeTabId);
-      await page.evaluate((id) => window.__mageDev.store.getState().setDraft(id, { text: '1. uno\n2. dos\n3. tres', attachments: [], mentions: [], documents: [] }), tabId);
+      await page.evaluate((id) => window.__mageDev.store.getState().setDraft(id, { text: '1. uno\n2. dos\n3. tres', attachments: [], mentions: [], documents: [], quotes: [] }), tabId);
       await page.waitForTimeout(CONFIG.settleMs);
       const numeros = await page.evaluate(() =>
         [...document.querySelectorAll('[data-prompt-editor="true"] .cm-mg-ordinal')].map((node) => ({
@@ -19434,7 +19483,7 @@ const CHECKS = [
         const [a, b] = abiertas;
         // B con su propio borrador: con la fuga, Ctrl+Z en B lo cambiaba por el texto de A (o lo vaciaba, si el cambio de
         // pestaña llegaba a tiempo de juntarse con lo último escrito en A).
-        await page.evaluate((id) => window.__mageDev.store.getState().setDraft(id, { text: 'borrador de B', attachments: [], mentions: [], documents: [] }), b);
+        await page.evaluate((id) => window.__mageDev.store.getState().setDraft(id, { text: 'borrador de B', attachments: [], mentions: [], documents: [], quotes: [] }), b);
         await page.evaluate((id) => window.__mageDev.store.getState().setActiveTab(id), a);
         await clearPrompt(page);
         await typeInPrompt(page, 'texto de A');
@@ -22967,7 +23016,7 @@ async function medirEnlacesInvertidos(page, { sessionId, url }) {
 // «1. uno\n2. dos» en el borrador, el cursor al final de «1. uno» y Mayús+Enter; después «1.» con dos espacios y Retroceso.
 async function medirListaNumerada(page, tabId) {
   const borrador = () => page.evaluate((id) => window.__mageDev.store.getState().draftByChat[id]?.text ?? '', tabId);
-  await page.evaluate((id) => window.__mageDev.store.getState().setDraft(id, { text: '1. uno\n2. dos', attachments: [], mentions: [], documents: [] }), tabId);
+  await page.evaluate((id) => window.__mageDev.store.getState().setDraft(id, { text: '1. uno\n2. dos', attachments: [], mentions: [], documents: [], quotes: [] }), tabId);
   await page.waitForTimeout(CONFIG.settleMs);
   await promptAreas(page).first().click();
   await page.keyboard.press('Control+Home');

@@ -1,4 +1,5 @@
 import { classifySystemWrapper } from '@shared/systemWrappers';
+import { splitSentQuotes } from './quotedMessage';
 import type { Block } from './types';
 import type { TextState } from './promptEditing';
 
@@ -19,9 +20,16 @@ export function sentPrompts(blocks: readonly Block[]): readonly string[] {
     const block = blocks[i];
     if (block === undefined || block.kind !== 'user' || block.text.trim().length === 0) continue;
     if (classifySystemWrapper(block.text).kind === 'mage-session-result') continue;
-    if (entries.at(-1) !== block.text) entries.push(block.text);
+    const text = promptTextOf(block.text);
+    if (text.trim().length > 0 && entries.at(-1) !== text) entries.push(text);
   }
   return entries;
+}
+
+// Un mensaje con citas vuelve sin ellas (solo el texto, como los adjuntos); uno que solo las lleva no se ofrece.
+function promptTextOf(text: string): string {
+  const { body, quotes } = splitSentQuotes(text);
+  return quotes.length === 0 ? text : body;
 }
 
 export function caretOnFirstLine(state: TextState): boolean {

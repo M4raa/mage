@@ -175,8 +175,8 @@ describe('setDraft', () => {
     store.setState({ tabs: [tab('a'), tab('b')], activeTabId: 'a' });
 
     // Act
-    store.getState().setDraft('a', { text: 'para A', attachments: [], mentions: [], documents: [] });
-    store.getState().setDraft('b', { text: 'para B', attachments: [], mentions: [], documents: [] });
+    store.getState().setDraft('a', { text: 'para A', attachments: [], mentions: [], documents: [], quotes: [] });
+    store.getState().setDraft('b', { text: 'para B', attachments: [], mentions: [], documents: [], quotes: [] });
 
     // Assert
     expect(store.getState().draftByChat['a']?.text).toBe('para A');
@@ -186,10 +186,10 @@ describe('setDraft', () => {
   it('setDraft_borradorVacio_borraLaEntradaEnVezDeGuardarla', () => {
     // Arrange
     const store = createWorkbenchStore(fakeMage());
-    store.setState({ tabs: [tab('a')], activeTabId: 'a', draftByChat: { a: { text: 'a medias', attachments: [], mentions: [], documents: [] } } });
+    store.setState({ tabs: [tab('a')], activeTabId: 'a', draftByChat: { a: { text: 'a medias', attachments: [], mentions: [], documents: [], quotes: [] } } });
 
     // Act
-    store.getState().setDraft('a', { text: '', attachments: [], mentions: [], documents: [] });
+    store.getState().setDraft('a', { text: '', attachments: [], mentions: [], documents: [], quotes: [] });
 
     // Assert
     expect(store.getState().draftByChat).toEqual({});
@@ -202,7 +202,7 @@ describe('setDraft', () => {
     const ficha = { path: '/f/informe.pdf', name: 'informe.pdf', bytes: 10, kind: 'pdf' } as const;
 
     // Act
-    store.getState().setDraft('a', { text: '', attachments: [], mentions: [], documents: [ficha] });
+    store.getState().setDraft('a', { text: '', attachments: [], mentions: [], documents: [ficha], quotes: [] });
 
     // Assert
     expect(store.getState().draftByChat.a?.documents).toEqual([ficha]);
@@ -211,7 +211,7 @@ describe('setDraft', () => {
   it('setDraft_null_borraElBorrador', () => {
     // Arrange
     const store = createWorkbenchStore(fakeMage());
-    store.setState({ tabs: [tab('a')], activeTabId: 'a', draftByChat: { a: { text: 'enviado', attachments: [], mentions: [], documents: [] } } });
+    store.setState({ tabs: [tab('a')], activeTabId: 'a', draftByChat: { a: { text: 'enviado', attachments: [], mentions: [], documents: [], quotes: [] } } });
 
     // Act
     store.getState().setDraft('a', null);
@@ -225,7 +225,7 @@ describe('setDraft', () => {
     const store = createWorkbenchStore(fakeMage());
 
     // Act
-    store.getState().setDraft('', { text: 'huerfano', attachments: [], mentions: [], documents: [] });
+    store.getState().setDraft('', { text: 'huerfano', attachments: [], mentions: [], documents: [], quotes: [] });
 
     // Assert
     expect(store.getState().draftByChat).toEqual({});
@@ -241,7 +241,7 @@ describe('sendMessageToTab — envío fallido (#24)', () => {
 
     await store.getState().sendMessageToTab('a', 'Arregla el login', [image]);
 
-    expect(store.getState().draftByChat.a).toEqual({ text: 'Arregla el login', attachments: [{ attachment: image, byteLength: 5, sourcePath: null }], mentions: [], documents: [] });
+    expect(store.getState().draftByChat.a).toEqual({ text: 'Arregla el login', attachments: [{ attachment: image, byteLength: 5, sourcePath: null }], mentions: [], documents: [], quotes: [] });
   });
 
   it('sendMessageToTab_conRutas_burbujaYBorradorConservanLaRuta', async () => {
@@ -306,7 +306,7 @@ describe('sendMessageToTab — envío fallido (#24)', () => {
 
   it('sendMessageToTab_fallaYaHayOtroBorrador_noLoPisa', async () => {
     const store = createWorkbenchStore(fakeMage({ saveWorkspace: vi.fn().mockResolvedValue(undefined), isFolderTrusted: vi.fn().mockResolvedValue(true), createSession: vi.fn().mockRejectedValue(new Error('sin red')) }));
-    store.setState({ tabs: [tab('a')], activeTabId: 'a', splitLayout: singleLeaf('a'), draftByChat: { a: { text: 'lo nuevo', attachments: [], mentions: [], documents: [] } } });
+    store.setState({ tabs: [tab('a')], activeTabId: 'a', splitLayout: singleLeaf('a'), draftByChat: { a: { text: 'lo nuevo', attachments: [], mentions: [], documents: [], quotes: [] } } });
 
     await store.getState().sendMessageToTab('a', 'lo enviado');
 
@@ -395,7 +395,7 @@ describe('closeTab', () => {
       blocksByChat: { a: [] },
       turnStartByChat: { a: 1_000 },
       lastActivityByChat: { a: 2_000 },
-      draftByChat: { a: { text: 'a medias', attachments: [], mentions: [], documents: [] } },
+      draftByChat: { a: { text: 'a medias', attachments: [], mentions: [], documents: [], quotes: [] } },
     });
 
     await store.getState().closeTab('a');
@@ -2503,7 +2503,7 @@ describe('requestAccountSwitch y continueInAccount', () => {
       activeTabId: 'a',
       splitLayout: { kind: 'leaf', tabIds: ['x', 'a', 'y'], activeTabId: 'a' },
       sessionIdByChat: { a: 's-old' },
-      draftByChat: { a: { text: 'borrador', attachments: [], mentions: [], documents: [] } },
+      draftByChat: { a: { text: 'borrador', attachments: [], mentions: [], documents: [], quotes: [] } },
     });
 
     // Act
@@ -2603,7 +2603,7 @@ describe('requestAccountSwitch y continueInAccount', () => {
       tabs: [tab('x'), tab('a', { resumeSessionId: 's-old', title: 'Mi título' }), tab('y')],
       activeTabId: 'a',
       splitLayout: { kind: 'split', direction: 'row', ratio: 0.5, a: { kind: 'leaf', tabIds: ['x', 'a'], activeTabId: 'a' }, b: { kind: 'leaf', tabIds: ['y'], activeTabId: 'y' } },
-      draftByChat: { a: { text: 'borrador', attachments: [], mentions: [], documents: [] } },
+      draftByChat: { a: { text: 'borrador', attachments: [], mentions: [], documents: [], quotes: [] } },
     });
 
     await store.getState().continueInAccount('a', 'C:/Users/u/.codex-x');
@@ -2902,7 +2902,7 @@ describe('rebobinar, reintentar y divergir', () => {
     await store.getState().rewindTo('a', 'b2', { restoreFiles: false, saveCopy: false, action: 'rewind' });
 
     expect(store.getState().blocksByChat.a?.map((b) => b.kind === 'user' && b.text)).toEqual(['uno']);
-    expect(store.getState().draftByChat.a).toEqual({ text: 'dos', attachments: [], mentions: [], documents: [] });
+    expect(store.getState().draftByChat.a).toEqual({ text: 'dos', attachments: [], mentions: [], documents: [], quotes: [] });
   });
 
   it('rewindTo_rewindWithQueue_queueGoesInFrontOfDraft', async () => {
@@ -3306,7 +3306,7 @@ describe('cola de mensajes', () => {
   it('interrupt_losMensajesQueDevuelveMainVuelvenAlInput', async () => {
     const { store, interrupt } = mounted('streaming');
     interrupt.mockResolvedValue([{ id: 'q1', text: 'uno', attachments: [] }, { id: 'q2', text: 'mira [Imagen 1]', attachments: [IMG] }]);
-    store.getState().setDraft('a', { text: 'borrador', attachments: [], mentions: [], documents: [] });
+    store.getState().setDraft('a', { text: 'borrador', attachments: [], mentions: [], documents: [], quotes: [] });
 
     store.getState().interruptActiveSession();
 
@@ -3450,7 +3450,7 @@ describe('cola de mensajes', () => {
     const { store, sendMessage } = mounted('streaming', steering());
     await store.getState().sendMessageToTab('a', 'ya', [], { mode: 'steer' });
     const commandId = commandIdOfFirstSend(sendMessage);
-    store.getState().setDraft('a', { text: 'sigo escribiendo', attachments: [], mentions: [], documents: [] });
+    store.getState().setDraft('a', { text: 'sigo escribiendo', attachments: [], mentions: [], documents: [], quotes: [] });
 
     // Act
     store.getState().handleEvent('s-a', {

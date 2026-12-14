@@ -4,7 +4,7 @@ import type { DraftDocument, PendingAttachment, PromptDraft } from './types';
 
 const image = (sourcePath: string | null): PendingAttachment => ({ attachment: { mediaType: 'image/png', data: 'AAAA' }, byteLength: 3, sourcePath });
 const documentFile = (path: string): DraftDocument => ({ path, name: path.slice(path.lastIndexOf('/') + 1), bytes: 10, kind: 'pdf' });
-const draftOf = (parts: Partial<PromptDraft>): PromptDraft => ({ text: '', attachments: [], mentions: [], documents: [], ...parts });
+const draftOf = (parts: Partial<PromptDraft>): PromptDraft => ({ text: '', attachments: [], mentions: [], documents: [], quotes: [], ...parts });
 const at = (value: string, position: number): { value: string; selectionStart: number; selectionEnd: number } => ({ value, selectionStart: position, selectionEnd: position });
 
 describe('usePath', () => {
