@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import {
   agyBridgeSpec,
   agyBridgeText,
@@ -374,7 +374,8 @@ describe('claude con cuenta alternativa', () => {
     });
 
     it('claudeGlobalInstructions_conImports_añadeCadaFicheroImportadoConSuRuta', () => {
-      const imported = join(HOME, 'shared', 'base.md');
+      // `resolve` y no `join`: en Linux `C:/…` no es absoluta y el import se resolvería contra la carpeta del CLAUDE.md.
+      const imported = resolve(HOME, 'shared', 'base.md');
       const files = { [USER_CLAUDE]: `# U\n@${imported.replaceAll('\\', '/')}\n`, [imported]: 'REGLA IMPORTADA' };
 
       const text = claudeGlobalInstructions(claudeFs(files), input) ?? '';
