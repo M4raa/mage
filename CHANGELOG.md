@@ -3,6 +3,68 @@
 Lo que cambia de una versión a otra, contado para quien usa la app. La más reciente va arriba. Mage
 enseña estas mismas notas en su pestaña de novedades al actualizarse, y en Ajustes › Versiones.
 
+## 0.1.10 — 2026-12-14
+
+### Añadido
+- **Bienvenida nueva.** Sustituye al asistente: Bienvenida → Opciones → Tus IAs → Preparando → Listo. «Tus IAs» comprueba solas Claude Code, Codex y Gemini y, si no hay ninguna, busca una IA local (Ollama, LM Studio u otro servidor compatible con OpenAI) y la deja «Dar de alta». De lo que falta enseña el comando oficial con «Copiar el comando de instalación» y «Guía oficial»: Mage no instala ninguna IA por su cuenta. Si no hay ninguna cuenta de Claude con sesión, «Listo» lo avisa con «Ir a Cuentas».
+- **Mage necesita al menos una IA.** Sin ninguna utilizable, Mage abre solo «Tus IAs» («Mage necesita al menos una IA») y no deja seguir hasta tener una; se vuelve a comprobar sola al volver a la ventana y con «Volver a comprobar», y «Usar un servidor…» lleva a Proveedores y modelos.
+- **Aviso de Claude Code ausente.** Una pestaña de Claude sin Claude Code instalado, o con uno que no responde, lo dice con el comando oficial para copiar y «Volver a comprobar», en vez de fallar al enviar. Ajustes › Cuentas enseña qué Claude Code usa Mage: ruta, versión y origen (instalador oficial, npm o PATH).
+- **Citar.** Al seleccionar texto de un mensaje sale «Citar»: escribes tu respuesta (opcional) y la cita se añade con Intro o se envía ya con Ctrl+Intro. Las citas se apilan encima del prompt, cada una con su respuesta al pasar el ratón, y en el mensaje enviado se ven como tarjetas.
+- **«Subir cambios».** Con commits sin subir, la barra del PR enseña «Subir cambios ↑N» (también en el menú de rama y en el panel Git): sube la rama a su destino de un clic y sin forzar, y se desactiva, diciendo por qué, si hay commits por traer.
+- **Consumo en el equipo.** El panel de Contexto enseña la CPU y la RAM de la conversación: su agente y todo lo que cuelga de él, con la lista de procesos.
+- **Carpetas y orden de cuentas en el inicio.** Los avatares de la barra de cuentas se reordenan arrastrando o con su menú; soltar uno sobre otro crea una carpeta, que se abre, se renombra y se deshace («Crear carpeta», «Sacar de la carpeta», «Deshacer carpeta»). «Visible en el inicio» (en Ajustes › Cuentas) y «Ocultar del inicio» (en el menú del avatar) quitan una cuenta de la barra sin tocarla.
+- **El motivo de cada permiso.** La tarjeta de permiso de Claude dice por qué pregunta: una regla «ask», el modo de permisos, el clasificador del modo Auto, un hook…
+- **Rutas que se abren.** Una ruta en código en una respuesta abre el fichero en Ficheros y, con `ruta:línea`, en esa línea resaltada.
+- **Dónde se guarda la conversación.** Debajo del input, «Fichero de la conversación» dice la ruta de su transcripción y la enseña en su carpeta.
+- **El prompt resalta** enlaces, comandos de «/» y menciones mientras escribes.
+- **Buscador en Artifacts**, por título o tipo.
+- **Registros.** Ajustes › Acerca de › «Abrir la carpeta de registros»: lo que ha pasado en Mage, para adjuntarlo a un aviso de fallo, sin credenciales ni el texto de tus mensajes.
+
+### Cambiado
+- **Instalador de un clic (Windows).** Se instala para tu usuario sin pantallas y abre Mage al acabar. Las opciones (añadir `mage` al PATH, acceso directo en el escritorio y abrir Mage al iniciar sesión, que en Windows arranca en la bandeja) pasan al paso «Opciones» de la bienvenida.
+- **Actualización silenciosa.** Mage se cierra, se actualiza sin enseñar el instalador y se vuelve a abrir.
+- **La Biblioteca ya no tiene catálogo propio.** Mage no trae skills, plugins ni MCP de terceros, y desaparece «Añadir desde el catálogo» en Skills, Plugins y MCP y conectores: lo que ves es lo que instalas tú. Si instalaste Exa o Firecrawl con una versión anterior, se conservan como MCP comunes tuyos, solo en la cuenta y el motor donde los instalaste y con su clave, y desde ahí se ven y se quitan. Lo demás que instaló el catálogo sigue en Ajustes y se quita como cualquier otro.
+- **El arreglo del CI se ofrece, no se lanza.** «Auto-fix» pasa a «Ofrecer arreglo»: con el CI roto o un conflicto, la barra del PR enseña «El CI ha fallado» (o «Conflicto con…») con «Intentar arreglarlo», y solo ese clic pide el arreglo al agente, que hace commit sin push: nada se envía ni se sube sin tu clic.
+- **«Omitir permisos» no pregunta.** Al pasar a «Omitir permisos» o salir de él, Mage reabre la conversación antes del siguiente mensaje, así que en «Omitir» ya no te pregunta por un `git push` y fuera de él vuelve a hacerlo.
+- **Conversación independiente en su proyecto.** Una conversación independiente lanzada desde otra abre su pestaña enfocada, en su proyecto y con sus instrucciones, y la tarjeta lanzada trae «Abrir conversación».
+- **Tarjeta «Lanzar».** Se queda en su sitio: «Lanzando…» mientras arranca y, al acabar, un tick con la tarjeta oscurecida.
+- **Tiempo del turno.** Cuenta desde el envío y no vuelve a cero a mitad de turno por la cola; una pestaña recargada ya no enseña «0 s» fijo.
+- **Gemini al reabrir.** Una conversación de Gemini reabierta enseña su contexto, y Ficheros lista lo que leyó, escribió o editó; en el hilo, una edición sale con su diff. El contexto de Codex también se guarda con la conversación.
+- **Emergente de uso compacto.** Una línea por ventana («5h ▬ 30 % · 14:32»), sin la palabra «reset»; solo se desplaza la lista de cuentas y el pie queda fijo.
+- **Centro de notificaciones.** Guarda las 100 últimas, y la campana dice «99+» por encima de 99.
+- **Lateral de Conversaciones.** La lista carga más al bajar, sin botones de página.
+- **Ventana de contexto.** El Inspector y el anillo dicen por separado la ventana del modelo y el punto en que se compacta, y se actualizan al cambiar de modelo.
+- **Subsesiones.** Siguen siendo usables con la creadora cerrada: si preguntan, la pregunta pasa a ti, y su resultado le llega a la creadora cuando vuelve. Solo avisan si fallan, y sus chips enseñan su estado y abren la conversación aunque ya esté cerrada.
+- **«Refrescar sesión»** dice siempre cómo acabó, y una sesión caducada se renueva sola al detectarla. El aviso rojo de Chats solo sale con una cuenta sin sesión y lleva a «Ir a Cuentas».
+- **Avisos del micrófono.** Dicen la causa: no hay micrófono, está ocupado o el sistema no deja usarlo.
+- **Una sola marca de selección**, centrada, solo en las filas de lista.
+- La ficha de una mención ya no trae «Usar la ruta»; cada pestaña tiene su propio deshacer, y deshacer devuelve la mención con su ficha.
+- El fallo de una herramienta se despliega en el hilo.
+- Pulsar en el hilo lleva el foco al input; Parar y «A la cola» van centrados con los demás botones de la caja, y las pestañas de encima del prompt comparten su borde y su fondo.
+- Las fichas de fichero usan la fuente del hilo.
+- Una palabra con punto (como `console.log`) ya no es una ruta salvo con una extensión de fichero conocida.
+
+### Corregido
+- Mage encuentra Claude Code instalado con npm y ya no usa la copia que trae Claude Desktop.
+- Una conversación de Claude que murió antes de guardarse ya no se queda reintentando; si Claude Code no la encuentra, lo dice, y «no está activa» dice por qué terminó el proceso.
+- El error de un agente que no llega a arrancar ya no se pierde.
+- Una subsesión que Mage cierra deja de contar como abierta y con «Tu turno», y la creadora recibe el error de un turno cortado.
+- La captura del navegador funciona con Mage minimizado o tapado, y el navegador abre los `.html` de las carpetas de confianza.
+- El «/» ve las skills instaladas por fuera de Mage.
+- Nuevo chat ya no sugiere carpetas que ya no existen y avisa de un proyecto sin carpeta.
+- La bienvenida ya no asoma un instante al volver a abrir Mage.
+- El mensaje que mantiene la caché ya no se manda con «Omitir permisos» ni con tareas en segundo plano vivas.
+
+### Seguridad
+- Las reglas que piden permiso para acciones externas (como `git push` o `gh pr create`) valen también por PowerShell, no solo por Bash.
+- Ningún push sale sin tu clic: ni el arreglo del CI ni «Subir cambios», que nunca fuerza.
+- Mage ya no añade a tus sesiones MCP que no hayas instalado tú.
+
+### Limitaciones conocidas
+- El consumo en el equipo no se ha comprobado en Linux ni en macOS.
+- «Subir cambios» se fía del último Fetch: si el remoto avanzó después, el push se rechaza (sin forzar nada).
+- Las conversaciones de Gemini y Codex de antes de esta versión no tienen su contexto guardado: lo tendrán desde su siguiente turno.
+
 ## 0.1.9 — 2026-12-07
 
 ### Añadido
